@@ -1,0 +1,55 @@
+# Build outputs
+build/
+*/build/
+**/build/
+.gradle/
+.cxx/
+out/
+target/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local machine settings and tool locations
+local.properties
+.env
+.env.*
+*.local
+.kotlin/
+.idea/
+*.iml
+.vscode/
+*.log
+
+# Signing keys and secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+secrets.properties
+keystore.properties
+
+# Android and Rust caches
+.android/
+.sdkman/
+.cargo/registry/
+.cargo/git/
+**/.cxx/
+**/.externalNativeBuild/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp
+
+# Personal screenshots and private reading data
+screenshots/
+private/
+*.har

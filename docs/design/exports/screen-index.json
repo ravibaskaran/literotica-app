@@ -1,0 +1,412 @@
+[
+  {
+    "id": 1,
+    "name": "Explore",
+    "area": "Discovery",
+    "description": "Resume a downloaded work from the first screen. Jackets are drawn from stable work identities and titles.",
+    "files": [
+      "01-explore-light.png",
+      "01-explore-dark.png"
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Categories",
+    "area": "Discovery",
+    "description": "A searchable category directory with pinned destinations.",
+    "files": [
+      "02-categories-light.png",
+      "02-categories-dark.png"
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Category feed",
+    "area": "Discovery",
+    "description": "The More action follows the verified continuation for this feed. Preserve scroll on return.",
+    "files": [
+      "03-category-feed-light.png",
+      "03-category-feed-dark.png"
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Tags",
+    "area": "Discovery",
+    "description": "Show the selected tags before the user commits the query.",
+    "files": [
+      "04-tags-light.png",
+      "04-tags-dark.png"
+    ]
+  },
+  {
+    "id": 5,
+    "name": "Search",
+    "area": "Discovery",
+    "description": "Query, scope and filters travel together through pagination.",
+    "files": [
+      "05-search-light.png",
+      "05-search-dark.png"
+    ]
+  },
+  {
+    "id": 6,
+    "name": "Advanced filters",
+    "area": "Discovery",
+    "description": "Draft changes locally. Apply resets the remote continuation and keeps the query.",
+    "files": [
+      "06-advanced-filters-light.png",
+      "06-advanced-filters-dark.png"
+    ]
+  },
+  {
+    "id": 7,
+    "name": "No results",
+    "area": "Discovery",
+    "description": "Use the empty state only after a successful search. A challenge has its own recovery route.",
+    "files": [
+      "07-no-results-light.png",
+      "07-no-results-dark.png"
+    ]
+  },
+  {
+    "id": 8,
+    "name": "Story details",
+    "area": "Work",
+    "description": "Work metadata remains legible beside a generated jacket. Save, download and share are independent.",
+    "files": [
+      "08-story-details-light.png",
+      "08-story-details-dark.png"
+    ]
+  },
+  {
+    "id": 9,
+    "name": "Illustrated work",
+    "area": "Work",
+    "description": "An illustrated work can use its verified attached image. This fixture has no eligible image and uses the same title fallback.",
+    "files": [
+      "09-illustrated-work-light.png",
+      "09-illustrated-work-dark.png"
+    ]
+  },
+  {
+    "id": 10,
+    "name": "Series",
+    "area": "Work",
+    "description": "Display the author\u2019s sequence. A chapter inside a work has its own table of contents.",
+    "files": [
+      "10-series-light.png",
+      "10-series-dark.png"
+    ]
+  },
+  {
+    "id": 11,
+    "name": "Author",
+    "area": "Work",
+    "description": "A site follow is performed on the author\u2019s official page. Local saved authors can be maintained separately.",
+    "files": [
+      "11-author-light.png",
+      "11-author-dark.png"
+    ]
+  },
+  {
+    "id": 12,
+    "name": "Reader",
+    "area": "Reading",
+    "description": "App theme applies to the reader by default. Save a logical position across reflow, rotation and process death.",
+    "files": [
+      "12-reader-light.png",
+      "12-reader-dark.png"
+    ]
+  },
+  {
+    "id": 13,
+    "name": "Reader settings",
+    "area": "Reading",
+    "description": "Follow the app palette or choose a dedicated reading palette. Typography changes reflow around the saved text anchor.",
+    "files": [
+      "13-reader-settings-light.png",
+      "13-reader-settings-dark.png"
+    ]
+  },
+  {
+    "id": 14,
+    "name": "Contents",
+    "area": "Reading",
+    "description": "Logical chapter and story pagination are independent. The active chapter is explicitly named.",
+    "files": [
+      "14-contents-light.png",
+      "14-contents-dark.png"
+    ]
+  },
+  {
+    "id": 15,
+    "name": "Bookmarks",
+    "area": "Reading",
+    "description": "Bookmarks and notes are device-local and link to a paragraph and offset.",
+    "files": [
+      "15-bookmarks-light.png",
+      "15-bookmarks-dark.png"
+    ]
+  },
+  {
+    "id": 16,
+    "name": "Find in story",
+    "area": "Reading",
+    "description": "Search a downloaded revision without network access. Return restores the original anchor.",
+    "files": [
+      "16-find-in-story-light.png",
+      "16-find-in-story-dark.png"
+    ]
+  },
+  {
+    "id": 17,
+    "name": "Library",
+    "area": "Device library",
+    "description": "The local scope is explicit. Account favorites and site lists have their own destination.",
+    "files": [
+      "17-library-light.png",
+      "17-library-dark.png"
+    ]
+  },
+  {
+    "id": 18,
+    "name": "Device lists",
+    "area": "Device library",
+    "description": "Private local lists survive website sign-out. Website list edits require an explicit site action.",
+    "files": [
+      "18-device-lists-light.png",
+      "18-device-lists-dark.png"
+    ]
+  },
+  {
+    "id": 19,
+    "name": "Save destination",
+    "area": "Device library",
+    "description": "Public visibility is shown before navigating to site Favorites. Saving locally performs no account write.",
+    "files": [
+      "19-save-destination-light.png",
+      "19-save-destination-dark.png"
+    ]
+  },
+  {
+    "id": 20,
+    "name": "History",
+    "area": "Device library",
+    "description": "Preserve reading progress separately from the last access timestamp.",
+    "files": [
+      "20-history-light.png",
+      "20-history-dark.png"
+    ]
+  },
+  {
+    "id": 21,
+    "name": "Downloads",
+    "area": "Device library",
+    "description": "Interrupted work is resumable. Keep the last complete revision available during refresh.",
+    "files": [
+      "21-downloads-light.png",
+      "21-downloads-dark.png"
+    ]
+  },
+  {
+    "id": 22,
+    "name": "Offline",
+    "area": "Device library",
+    "description": "Offline search stays scoped to the device. Complete downloads continue to open.",
+    "files": [
+      "22-offline-light.png",
+      "22-offline-dark.png"
+    ]
+  },
+  {
+    "id": 23,
+    "name": "Poetry",
+    "area": "Other formats",
+    "description": "Keep stanza breaks and preserve intentional lines. Allow wrapping for accessibility.",
+    "files": [
+      "23-poetry-light.png",
+      "23-poetry-dark.png"
+    ]
+  },
+  {
+    "id": 24,
+    "name": "Audio",
+    "area": "Other formats",
+    "description": "Provide progress, seek, speed, a sleep timer and system media controls for supported sources.",
+    "files": [
+      "24-audio-light.png",
+      "24-audio-dark.png"
+    ]
+  },
+  {
+    "id": 25,
+    "name": "Awards",
+    "area": "Other formats",
+    "description": "Rankings and contests expose their time range and source.",
+    "files": [
+      "25-awards-light.png",
+      "25-awards-dark.png"
+    ]
+  },
+  {
+    "id": 26,
+    "name": "Feedback",
+    "area": "Community",
+    "description": "Read supported public feedback. Account votes, posting and reporting use the official site.",
+    "files": [
+      "26-feedback-light.png",
+      "26-feedback-dark.png"
+    ]
+  },
+  {
+    "id": 27,
+    "name": "App appearance",
+    "area": "Preferences",
+    "description": "One app-wide setting supplies all native color roles. System follows the device dynamically.",
+    "files": [
+      "27-app-appearance-light.png",
+      "27-app-appearance-dark.png"
+    ]
+  },
+  {
+    "id": 28,
+    "name": "Privacy and storage",
+    "area": "Preferences",
+    "description": "Changing a local preference never edits the member profile. Clearing history has a separate confirmation.",
+    "files": [
+      "28-privacy-and-storage-light.png",
+      "28-privacy-and-storage-dark.png"
+    ]
+  },
+  {
+    "id": 29,
+    "name": "Account",
+    "area": "Literotica account",
+    "description": "A native directory opens official pages in the browser that holds the site session. It makes no claim about who is signed in.",
+    "files": [
+      "29-account-light.png",
+      "29-account-dark.png"
+    ]
+  },
+  {
+    "id": 30,
+    "name": "Sign in",
+    "area": "Literotica account",
+    "description": "The official origin hosts credentials and account recovery. Sign-in remains optional for local reading.",
+    "files": [
+      "30-sign-in-light.png",
+      "30-sign-in-dark.png"
+    ]
+  },
+  {
+    "id": 31,
+    "name": "Member activity",
+    "area": "Literotica account",
+    "description": "Each option points to the official activity view or its named location in the control panel.",
+    "files": [
+      "31-member-activity-light.png",
+      "31-member-activity-dark.png"
+    ]
+  },
+  {
+    "id": 32,
+    "name": "Member lists",
+    "area": "Literotica account",
+    "description": "Custom list visibility belongs to Literotica. Device lists are separate even if their names match.",
+    "files": [
+      "32-member-lists-light.png",
+      "32-member-lists-dark.png"
+    ]
+  },
+  {
+    "id": 33,
+    "name": "Author workspace",
+    "area": "Literotica account",
+    "description": "Each entry opens the official authoring surface. Available actions can depend on the member and work type.",
+    "files": [
+      "33-author-workspace-light.png",
+      "33-author-workspace-dark.png"
+    ]
+  },
+  {
+    "id": 34,
+    "name": "Manage works",
+    "area": "Literotica account",
+    "description": "A management directory can expose status choices before opening Literotica. The site confirms every submission.",
+    "files": [
+      "34-manage-works-light.png",
+      "34-manage-works-dark.png"
+    ]
+  },
+  {
+    "id": 35,
+    "name": "Member settings",
+    "area": "Literotica account",
+    "description": "My Profile is the public view. Options leads to profile edits and site-wide settings.",
+    "files": [
+      "35-member-settings-light.png",
+      "35-member-settings-dark.png"
+    ]
+  },
+  {
+    "id": 36,
+    "name": "Verification required",
+    "area": "Access recovery",
+    "description": "Stop the native request and offer a visible browser at the exact user-requested page.",
+    "files": [
+      "36-verification-required-light.png",
+      "36-verification-required-dark.png"
+    ]
+  },
+  {
+    "id": 37,
+    "name": "Browser return",
+    "area": "Access recovery",
+    "description": "Returning gives no proof of sign-in or challenge completion. Retry is explicit and bounded.",
+    "files": [
+      "37-browser-return-light.png",
+      "37-browser-return-dark.png"
+    ]
+  },
+  {
+    "id": 38,
+    "name": "Still restricted",
+    "area": "Access recovery",
+    "description": "After a challenged retry, end the retry cycle. Keep the original destination and any saved copy.",
+    "files": [
+      "38-still-restricted-light.png",
+      "38-still-restricted-dark.png"
+    ]
+  },
+  {
+    "id": 39,
+    "name": "Attached illustration",
+    "area": "Work",
+    "description": "Positive fixture: a small map supplied by a fictitious illustrated work. The synthetic vector map stands in for an eligible attachment. Ordinary works always keep their typographic jacket.",
+    "files": [
+      "39-attached-illustration-light.png",
+      "39-attached-illustration-dark.png"
+    ]
+  },
+  {
+    "id": 40,
+    "name": "Official sign-in",
+    "area": "Browser-owned example",
+    "description": "Illustrative browser view based on the supplied sign-in screenshot. Fields and recovery actions are delivered by Literotica. Both examples retain the website\u2019s own palette.",
+    "files": [
+      "40-official-sign-in-light.png",
+      "40-official-sign-in-dark.png"
+    ]
+  },
+  {
+    "id": 41,
+    "name": "Member control panel",
+    "area": "Browser-owned example",
+    "description": "Illustrative signed-in website menu using the supplied capture and a fictional member. Open a destination to manage it in the same browser session.",
+    "files": [
+      "41-member-control-panel-light.png",
+      "41-member-control-panel-dark.png"
+    ]
+  }
+]

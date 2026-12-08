@@ -1,0 +1,86 @@
+{
+  "viewportDp": [
+    392,
+    816
+  ],
+  "native": {
+    "light": {
+      "bg": "#FAF7EF",
+      "ink": "#182E2C",
+      "mut": "#52635E",
+      "act": "#204A40",
+      "on": "#FFF9E8",
+      "soft": "#E2E9DC",
+      "rule": "#CCD0C2",
+      "acc": "#913E2C",
+      "panel": "#EFEEE4"
+    },
+    "dark": {
+      "bg": "#152521",
+      "ink": "#F0ECDE",
+      "mut": "#BAC7BA",
+      "act": "#C4DDC2",
+      "on": "#17382F",
+      "soft": "#2B4135",
+      "rule": "#42554A",
+      "acc": "#F4AF91",
+      "panel": "#20322A"
+    }
+  },
+  "roleNames": {
+    "bg": "background",
+    "ink": "onBackground",
+    "mut": "secondaryText",
+    "act": "primary",
+    "on": "onPrimary",
+    "soft": "selectedContainer",
+    "rule": "divider",
+    "acc": "accent",
+    "panel": "secondarySurface"
+  },
+  "cover": {
+    "version": 1,
+    "paletteColumns": [
+      "paper",
+      "titleInk",
+      "motifInk"
+    ],
+    "palettes": [
+      [
+        "#183D35",
+        "#F9EBD3",
+        "#95B99E"
+      ],
+      [
+        "#97452E",
+        "#FFF1D6",
+        "#F2AE80"
+      ],
+      [
+        "#384B58",
+        "#FFF0D8",
+        "#BDCCD1"
+      ],
+      [
+        "#403348",
+        "#F2E6CF",
+        "#CCA9C0"
+      ],
+      [
+        "#D5BD88",
+        "#26392C",
+        "#786237"
+      ],
+      [
+        "#5F6242",
+        "#F9EDD4",
+        "#CECC96"
+      ]
+    ],
+    "motifs": [
+      "slowWave",
+      "foldedContours",
+      "closeWave"
+    ]
+  }
+}
