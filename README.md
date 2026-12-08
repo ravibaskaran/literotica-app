@@ -2,6 +2,8 @@
 
 An unofficial Android reader for the Literotica catalogue, built with Kotlin, Jetpack Compose and a Rust core.
 
+Dual licensed under MIT (`LICENSE-MIT`) and Apache 2.0 (`LICENSE-APACHE-2.0`), at your option.
+
 ## Where things are
 
 | Path | Contents |

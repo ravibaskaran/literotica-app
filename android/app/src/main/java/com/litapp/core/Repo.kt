@@ -5,6 +5,8 @@ import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
+import com.litapp.data.SearchHit
+import com.litapp.data.StorageStats
 import com.litapp.data.Work
 import org.json.JSONArray
 import org.json.JSONObject
@@ -119,6 +121,15 @@ class Repo(private val dbPath: String) {
         call("delete_bookmark", "id" to id)
     }
 
+    fun updateBookmark(id: Long, note: String?) {
+        call("update_bookmark", "id" to id, "note" to note)
+    }
+
+    fun clearHistory(): Long = call("clear_history").getLong("deleted")
+
+    fun storageStats(): StorageStats =
+        StorageStats.from(call("storage_stats").getJSONObject("stats"))
+
     fun setSaved(workId: String, saved: Boolean) {
         call("set_saved", "workId" to workId, "saved" to saved)
     }
@@ -130,12 +141,12 @@ class Repo(private val dbPath: String) {
         call("touch_history", "workId" to workId)
     }
 
-    fun searchLocal(workId: String, query: String, limit: Long = 50): List<Pair<Long, String>> {
+    fun searchLocal(workId: String, query: String, limit: Long = 50): List<SearchHit> {
         val items = call("search_local", "workId" to workId, "query" to query, "limit" to limit)
             .optJSONArray("hits") ?: JSONArray()
         return (0 until items.length()).map {
             val item = items.getJSONObject(it)
-            item.getLong("ordinal") to item.getString("snippet")
+            SearchHit(ordinal = item.getLong("ordinal"), snippet = item.getString("snippet"))
         }
     }
 }

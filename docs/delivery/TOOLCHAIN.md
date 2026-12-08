@@ -29,6 +29,7 @@ Recorded 8 December 2026 during the M0 build baseline. Every later story asserts
 | Kotlin Gradle plugin | 2.2.10 | Brought in at runtime by AGP 9.5 |
 | Compose compiler plugin | `org.jetbrains.kotlin.plugin.compose` 2.2.10 | Must match the Kotlin version |
 | Compose BOM | 2026.11.01 | |
+| material-icons-core | managed by the BOM (1.7.8) | Compose Material 3 does not bring the icon set; the baseline uses icons on every navigation and list row |
 | activity-compose | 1.13.0 | |
 | JUnit | 4.13.2 | Host unit tests |
 

@@ -107,6 +107,17 @@ fn handle(request: &str) -> Result<String, String> {
             store.delete_bookmark(number(&req, "id")?)?;
             json!({ "ok": true })
         }
+        "update_bookmark" => {
+            let note = req.get("note").and_then(Value::as_str);
+            store.update_bookmark(number(&req, "id")?, note)?;
+            json!({ "ok": true })
+        }
+        "clear_history" => {
+            json!({ "deleted": store.clear_history()? })
+        }
+        "storage_stats" => {
+            json!({ "stats": store.storage_stats()? })
+        }
         "set_saved" => {
             let work_id = text(&req, "workId")?;
             let saved = req

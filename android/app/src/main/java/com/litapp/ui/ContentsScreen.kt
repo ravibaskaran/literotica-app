@@ -1,0 +1,585 @@
+package com.litapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.litapp.data.Bookmark
+import com.litapp.data.ChapterProgress
+import com.litapp.data.ContentsState
+import kotlinx.coroutines.launch
+
+/**
+ * Route 14 Contents and route 15 Bookmarks: a Chapters tab and a Bookmarks tab
+ * over one work, with the work title as a kicker above a serif page title. The
+ * reference also shows a Series section; this build has no series data, so it
+ * is omitted rather than invented.
+ */
+@Composable
+fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
+    val contents = state.contents ?: return
+    val scope = rememberCoroutineScope()
+    val tab = state.contentsTab
+    var actionsFor by remember { mutableStateOf<Long?>(null) }
+    var noteTarget by remember { mutableStateOf<Bookmark?>(null) }
+    var noteDraft by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<Bookmark?>(null) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Text(
+            text = contents.work.title.uppercase(),
+            color = palette.acc,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        )
+        Text(
+            text = if (tab == 1) "Bookmarks" else "Contents",
+            color = palette.ink,
+            fontSize = 36.sp,
+            fontFamily = FontFamily.Serif,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        )
+        ContentsTabs(selected = tab, palette = palette) { state.contentsTab = it }
+
+        if (tab == 1) {
+            Text(
+                "Bookmarks and notes stay on this device.",
+                color = palette.mut,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+            BookmarkList(
+                modifier = Modifier.weight(1f),
+                contents = contents,
+                palette = palette,
+                canBookmark = state.reader?.selectedOrdinal != null,
+                actionsFor = actionsFor,
+                onOpen = { bookmark -> scope.launch { state.openBookmark(bookmark) } },
+                onToggleActions = { bookmark ->
+                    actionsFor = if (actionsFor == bookmark.id) null else bookmark.id
+                },
+                onEditNote = { bookmark ->
+                    actionsFor = null
+                    noteDraft = bookmark.note.orEmpty()
+                    noteTarget = bookmark
+                },
+                onDelete = { bookmark ->
+                    actionsFor = null
+                    deleteTarget = bookmark
+                },
+                onBookmarkPosition = {
+                    scope.launch {
+                        state.bookmark()
+                        // Re-reads stored bookmarks so the new one appears here.
+                        state.openContents(contents.work, 1)
+                    }
+                },
+            )
+        } else {
+            ChapterList(
+                modifier = Modifier.weight(1f),
+                contents = contents,
+                palette = palette,
+                onOpen = { chapter -> scope.launch { state.openChapter(contents.work, chapter.index) } },
+            )
+        }
+    }
+
+    noteTarget?.let { target ->
+        EditNoteDialog(
+            bookmark = target,
+            draft = noteDraft,
+            palette = palette,
+            onDraft = { noteDraft = it },
+            onSave = { note ->
+                noteTarget = null
+                scope.launch { state.setBookmarkNote(target, note) }
+            },
+            onDismiss = { noteTarget = null },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        DeleteBookmarkDialog(
+            bookmark = target,
+            palette = palette,
+            onConfirm = {
+                deleteTarget = null
+                scope.launch { state.deleteBookmark(target) }
+            },
+            onDismiss = { deleteTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun ContentsTabs(selected: Int, palette: Palette, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        TabChip("Chapters", isSelected = selected == 0, palette = palette) { onSelect(0) }
+        TabChip("Bookmarks", isSelected = selected == 1, palette = palette) { onSelect(1) }
+    }
+}
+
+/** A 48 dp touch target around the 36 dp pill drawn in the reference. */
+@Composable
+private fun TabChip(
+    label: String,
+    isSelected: Boolean,
+    palette: Palette,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics(mergeDescendants = true) { selected = isSelected },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (isSelected) palette.soft else palette.bg)
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) palette.ink else palette.rule,
+                    shape = RoundedCornerShape(18.dp),
+                )
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = palette.ink,
+                fontSize = 15.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChapterList(
+    modifier: Modifier,
+    contents: ContentsState,
+    palette: Palette,
+    onOpen: (ChapterProgress) -> Unit,
+) {
+    if (contents.chapters.isEmpty()) {
+        Box(modifier = modifier.fillMaxWidth().padding(16.dp)) {
+            Text("No chapters are bundled for this work.", color = palette.mut, fontSize = 14.sp)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        itemsIndexed(contents.chapters, key = { _, chapter -> chapter.index }) { position, chapter ->
+            if (position > 0) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+            }
+            ChapterRow(chapter = chapter, palette = palette, onOpen = { onOpen(chapter) })
+        }
+    }
+}
+
+@Composable
+private fun ChapterRow(chapter: ChapterProgress, palette: Palette, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = "Open chapter", onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = chapterSpoken(chapter) }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = chapterNumber(chapter.index),
+            color = palette.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(34.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = chapter.title,
+                color = palette.ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = chapterStatus(chapter),
+                color = palette.mut,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Icon(
+            imageVector = when (chapter.state) {
+                "finished" -> Icons.Filled.Check
+                "current" -> Icons.Filled.PlayArrow
+                else -> Icons.Filled.KeyboardArrowRight
+            },
+            contentDescription = null,
+            tint = palette.act,
+            modifier = Modifier.align(Alignment.CenterVertically).size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun BookmarkList(
+    modifier: Modifier,
+    contents: ContentsState,
+    palette: Palette,
+    canBookmark: Boolean,
+    actionsFor: Long?,
+    onOpen: (Bookmark) -> Unit,
+    onToggleActions: (Bookmark) -> Unit,
+    onEditNote: (Bookmark) -> Unit,
+    onDelete: (Bookmark) -> Unit,
+    onBookmarkPosition: () -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+    ) {
+        if (contents.bookmarks.isEmpty()) {
+            item {
+                Text(
+                    "No bookmarks yet. Save a passage in the reader and it will appear here.",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+
+        items(contents.bookmarks, key = { it.id }) { bookmark ->
+            BookmarkCard(
+                bookmark = bookmark,
+                palette = palette,
+                actionsOpen = actionsFor == bookmark.id,
+                onOpen = { onOpen(bookmark) },
+                onToggleActions = { onToggleActions(bookmark) },
+                onEditNote = { onEditNote(bookmark) },
+                onDelete = { onDelete(bookmark) },
+            )
+        }
+
+        item {
+            Column {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+                Spacer(Modifier.height(8.dp))
+                BookmarkPositionButton(
+                    enabled = canBookmark,
+                    palette = palette,
+                    onClick = onBookmarkPosition,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The whole card except the actions button is one merged accessibility node, so
+ * TalkBack reads the passage, its title and the chapter once.
+ */
+@Composable
+private fun BookmarkCard(
+    bookmark: Bookmark,
+    palette: Palette,
+    actionsOpen: Boolean,
+    onOpen: () -> Unit,
+    onToggleActions: () -> Unit,
+    onEditNote: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val note = bookmark.note?.takeIf { it.isNotBlank() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Open saved passage", onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = bookmarkSpoken(bookmark)
+                    },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.panel),
+                ) {
+                    Box(Modifier.width(4.dp).fillMaxHeight().background(palette.acc))
+                    Text(
+                        text = bookmark.snippet,
+                        color = palette.ink,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontStyle = FontStyle.Italic,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+                Text(
+                    text = note ?: "Saved passage",
+                    color = palette.ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 44.dp),
+                )
+                Text(
+                    text = if (note == null) {
+                        "Chapter ${bookmark.chapterIndex + 1}"
+                    } else {
+                        "My note · chapter ${bookmark.chapterIndex + 1}"
+                    },
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 2.dp, end = 44.dp),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onToggleActions)
+                    .semantics {
+                        contentDescription = if (actionsOpen) "Hide bookmark actions" else "Bookmark actions"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = null,
+                    tint = palette.ink,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        if (actionsOpen) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onEditNote) {
+                    Text("Edit note", color = palette.act, fontSize = 14.sp)
+                }
+                TextButton(onClick = onDelete) {
+                    Text("Delete", color = palette.acc, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkPositionButton(enabled: Boolean, palette: Palette, onClick: () -> Unit) {
+    val container = if (enabled) palette.act else palette.rule
+    val label = if (enabled) palette.on else palette.mut
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .background(container, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "Bookmark current position" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = null,
+            tint = label,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = "Bookmark current position",
+            color = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditNoteDialog(
+    bookmark: Bookmark,
+    draft: String,
+    palette: Palette,
+    onDraft: (String) -> Unit,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Edit note", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column {
+                Text(
+                    "Saved passage in chapter ${bookmark.chapterIndex + 1}.",
+                    color = palette.mut,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = onDraft,
+                    label = { Text("Note") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.ink,
+                        unfocusedTextColor = palette.ink,
+                        focusedBorderColor = palette.act,
+                        unfocusedBorderColor = palette.rule,
+                        cursorColor = palette.act,
+                        focusedLabelColor = palette.act,
+                        unfocusedLabelColor = palette.mut,
+                    )
+                )
+                Text(
+                    "Leave it empty to remove the note.",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draft.trim().ifEmpty { null }) }) {
+                Text("Save", color = palette.act, fontSize = 15.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = palette.mut, fontSize = 15.sp)
+            }
+        },
+        containerColor = palette.panel,
+    )
+}
+
+@Composable
+private fun DeleteBookmarkDialog(
+    bookmark: Bookmark,
+    palette: Palette,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val chapter = "chapter ${bookmark.chapterIndex + 1}"
+    val copy = if (bookmark.note.isNullOrBlank()) {
+        "Removes the saved passage in $chapter from this device. The story and the website are unchanged."
+    } else {
+        "Removes the saved passage in $chapter and its note from this device. The story and the website are unchanged."
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Delete this bookmark?", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        },
+        text = { Text(copy, color = palette.mut, fontSize = 14.sp) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Delete", color = palette.acc, fontSize = 15.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = palette.mut, fontSize = 15.sp)
+            }
+        },
+        containerColor = palette.panel,
+    )
+}
+
+private fun chapterNumber(index: Long): String = (index + 1).toString().padStart(2, '0')
+
+private fun chapterStatus(chapter: ChapterProgress): String = when (chapter.state) {
+    "finished" -> "Finished"
+    "current" -> "Current chapter · ${chapter.percent}%"
+    else -> "Unread"
+}
+
+/** The same facts as the row, written for speech rather than for the eye. */
+private fun chapterSpoken(chapter: ChapterProgress): String = when (chapter.state) {
+    "finished" -> "Chapter ${chapter.index + 1}, ${chapter.title}, finished"
+    "current" -> "Chapter ${chapter.index + 1}, ${chapter.title}, current chapter, ${chapter.percent} percent read"
+    else -> "Chapter ${chapter.index + 1}, ${chapter.title}, unread"
+}
+
+private fun bookmarkSpoken(bookmark: Bookmark): String {
+    val chapter = "chapter ${bookmark.chapterIndex + 1}"
+    val note = bookmark.note?.takeIf { it.isNotBlank() }
+    return if (note == null) {
+        "${bookmark.snippet} Saved passage, $chapter"
+    } else {
+        "${bookmark.snippet} Note: $note. $chapter"
+    }
+}

@@ -1207,21 +1207,21 @@ One story per live endpoint. Each records the exact endpoint, retrieval conditio
 - **Outcome:** the project can be built and published by F-Droid from source.
 - **Scope:** add the owner's chosen FOSS licence file, audit every dependency for a compatible licence, confirm that no Google Play Services, Firebase, Crashlytics or proprietary ad and tracking SDK is present, vendor the Rust dependencies with `cargo vendor` and prove an offline build with `Cargo.lock`, and write the F-Droid build recipe and metadata including the Rust and NDK steps so their infrastructure can reproduce the build.
 - **Exclusions:** any F-Droid submission itself, which is an owner action.
-- **Depends on:** E0-S12, E6-S09, and the owner's licence choice (plan section 13.2, item 4).
+- **Depends on:** E0-S12, E6-S09.
 - **Acceptance:** 1) `[auto]` a licence file exists and every dependency licence is compatible with it. 2) `[auto]` no proprietary tracking, advertising or analytics dependency is present. 3) `[auto]` `cargo build --offline` succeeds from the vendored sources with `Cargo.lock` committed. 4) `[manual]` the F-Droid recipe and metadata cover the Rust and NDK build steps. 5) `[manual]` the recipe is rehearsed once in a clean environment.
 - **Verification:** host plus manual.
 - **Evidence class:** host and doc.
-- **Status:** Blocked on the owner's licence choice.
+- **Status:** In progress. The owner chose a dual MIT and Apache 2.0 licence on 8 December 2026; `LICENSE-MIT`, `LICENSE-APACHE-2.0` and the Rust workspace field `MIT OR Apache-2.0` exist. The dependency audit, vendored crates, offline build proof and the F-Droid recipe are still outstanding.
 
 ### E6-S16 · Play Store policy review, age gate and store readiness
 - **Outcome:** the owner has a recorded decision on whether to attempt a Play Store listing, and the store-facing artefacts exist for whichever channels are used.
 - **Scope:** record the policy position from plan D-15, decide whether to attempt a submission, decide whether an age gate or content warning is required for sideload and F-Droid as well, record the three signing authorities (Play App Signing, the F-Droid key, the owner's sideload key) and the fact that installs are not cross-upgradable, and produce the privacy policy, data-safety answers and store metadata that a listing needs.
 - **Exclusions:** any submission, which is an owner action.
-- **Depends on:** the owner's decision (plan section 13.2, item 3).
+- **Depends on:** the recorded decision in plan D-15.
 - **Acceptance:** 1) `[manual]` the decision and its reasoning are recorded in the plan and in PROGRESS.md. 2) `[manual]` the fallback channel list is recorded. 3) `[auto]` no code path depends on a Play-specific service. 4) `[manual]` the age gate decision, privacy policy and data-safety answers exist.
 - **Verification:** doc.
 - **Evidence class:** doc.
-- **Status:** Blocked on the owner's decision.
+- **Status:** Partly decided. The owner decided on 8 December 2026 that no automated Play submission is needed now and that it can be done later, so F-Droid and sideload are the shipping path. The age gate, privacy policy, data-safety answers and store metadata are still outstanding.
 
 ### E6-S17 · Local data export, import and cross-channel switch
 - **Outcome:** a reader can move their device data to a build from another channel without losing it.
@@ -1316,33 +1316,37 @@ One story per live endpoint. Each records the exact endpoint, retrieval conditio
 | Logout | Account, Profile and options, Sign out of Literotica | E5-S06, E5-S09, E5-S13 | Device check that local downloads, lists, bookmarks and history survive `[device][auto]` |
 | Other member interactions | Story details, Reader feedback; Account, community destinations | E1-S10, E4-S08, E5-S01, E5-S13 | Device launch plus the public feedback fixture; every write opens the site `[device][auto]` |
 
-## Implementation status after the first build (8 December 2026)
+## Implementation status after the second build (8 December 2026)
 
-The owner authorised an autonomous build to the first device test. Catch-up, readiness and the M0 host baseline ran, and the first arm64 debug APK exists. Evidence is in `docs/delivery/PROGRESS.md`; the device checklist is `docs/delivery/DEVICE-TEST-CHECKLIST.md`.
+The owner authorised an autonomous build to the first device test, then answered the open decisions and asked for the work to continue. Catch-up, readiness, the M0 host baseline and the M1 screen set are done on the host. The phone was never used. Evidence is in `docs/delivery/PROGRESS.md`; the device checklist is `docs/delivery/DEVICE-TEST-CHECKLIST.md`.
 
 | Story | Status | Evidence |
 |---|---|---|
-| E0-S01, E0-S02, E0-S03, E0-S04 | Done | Manifest verification, layout record, git, private remote with matching SHAs |
+| E0-S01 to E0-S04 | Done | Manifest verification, layout record, git, private remote with matching SHAs |
 | E0-S05, E0-S15 | Done | JDK 21.0.13.1, Gradle 9.6.0 wrapper, SDK 36 and 37.2, Build Tools, platform-tools, NDK r30 |
 | E0-S16 | Done with a deviation | `cargo-ndk` not installed; the NDK clang wrappers are used directly. UniFFI dropped for hand-written JNI (D-3) |
-| E0-S06, E0-S07, E0-S08 | Done | 27 host tests; debug and minified release APKs build; packaged `.so` has 0x4000 LOAD alignment |
-| E0-S09 | Done with a deviation | No generated bindings; one JNI function with an R8 keep rule |
-| E0-S10, E0-S11 | Not started | The first build is offline only, by owner instruction |
+| E0-S06 to E0-S09 | Done | 30 host tests; debug and minified release APKs build; packaged `.so` has 0x4000 LOAD alignment |
+| E0-S10, E0-S11 | Not started | The build is offline only, by owner instruction |
 | E0-S12 | Not started | No CI workflow yet |
 | E0-S13, E0-S14, E0-S17 | Not started | The phone was not used in this phase |
 | E1-S01 | Done, owner review pending | 28,955 characters, 57 paragraphs, four chapters, non-erotic, authors from the baseline |
 | E1-S02, E1-S05, E1-S06, E1-S07, E1-S08, E1-S09, E1-S22, E1-S29 | Done on the host | Cover vectors 6 of 6; storage, blocks and anchors tested; theme unit tests 4 of 4 |
 | E1-S03 | Partial | Renderer and derived outline exist and pass contrast tests; no comparison with a render |
-| E1-S10 | Partial | Details, Read and Save on device exist; the browser launch and Share are omitted because seeded works have no site URL |
-| E1-S11 | Partial | Reader with mark, bookmark and restore; no progress line, chapter navigation or typography controls |
-| E1-S14 | Partial | Bookmarks exist in the core; no list screen |
-| E1-S15 | Partial | Local search exists in the core; no screen |
-| E1-S16, E1-S19, E1-S20 | Partial | Library shelves, history and ready-offline counts; no clear-history, no Downloads screen |
-| E1-S04, E1-S12, E1-S13, E1-S17, E1-S18, E1-S21, E1-S23 to E1-S25, E1-S28, E1-S30 | Not started | |
+| E1-S10 | Partial | Story details, Read and Save exist; the browser launch, Share, rating, series and feedback rows are omitted because seeded works have no site identity |
+| E1-S11 | Done on the host | Reader with kicker, chapter title, tap-to-mark, bookmark, restore, progress line and reading appearance |
+| E1-S12 | Done on the host, owner sign-off pending | Four palette chips, text size, line spacing and margins, with a live preview; the three named palettes are derived, not from the baseline |
+| E1-S13 | Done on the host | Contents with chapter numbers, status, percentage and a working chapter jump |
+| E1-S14 | Done on the host | Bookmarks tab with quote blocks, note editing, delete confirmation and "Bookmark current position" |
+| E1-S15 | Done on the host | Find in story with debounce, emphasised matches, next match and the three states |
+| E1-S16, E1-S20 | Partial | Library shelves and history counts exist; there is no Downloads screen and no device lists |
+| E1-S18 | Partial | The "Save this work" screen names both destinations and never enables a public action for a seeded work; local lists are absent |
+| E1-S19 | Done on the host | Reading history with day groups, local search, per-row progress and a clear-history confirmation |
+| E1-S23 | Done on the host | Privacy and storage with real counts, size and the no-credentials copy |
+| E1-S04, E1-S17, E1-S21, E1-S24, E1-S25, E1-S28, E1-S30 | Not started | |
 | E1-S26, E1-S27 | Not started | Device checks |
 | E2 to E6 | Not started | |
 
-**Next dependency-ready story: E1-S14, bookmarks and notes list.** It depends only on E1-S08 and E1-S11, both present. After it, E1-S13 (Contents) becomes ready, then E1-S12 (reader settings).
+**Next dependency-ready story: E1-S17, the illustrated fallback.** It depends on E1-S03 and E1-S11, both present. After it, E1-S21 (downloads screen) and E1-S25 (offline screen) become ready, then E1-S04 (jacket golden images) once a render host exists.
 
 ## Deferred items
 

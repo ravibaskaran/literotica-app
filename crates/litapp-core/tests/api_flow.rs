@@ -99,6 +99,26 @@ fn replies_use_the_keys_the_app_reads() {
     let empty = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
     assert!(empty["bookmarks"].as_array().unwrap().is_empty());
 
+    let second = call(
+        &db,
+        json!({"method": "add_bookmark", "workId": "work:21", "anchor": anchor["anchor"], "note": null}),
+    );
+    let second_id = second["id"].as_i64().expect("second bookmark id");
+    call(&db, json!({"method": "update_bookmark", "id": second_id, "note": "Keeper's lamp"}));
+    let noted = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    assert_eq!(noted["bookmarks"][0]["note"], json!("Keeper's lamp"));
+    call(&db, json!({"method": "update_bookmark", "id": second_id, "note": "   "}));
+    let cleared = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    assert!(cleared["bookmarks"][0]["note"].is_null());
+
+    let stats = call(&db, json!({"method": "storage_stats"}));
+    assert_eq!(stats["stats"]["works"], json!(1));
+    assert_eq!(stats["stats"]["bookmarks"], json!(1));
+    assert!(stats["stats"]["dbBytes"].as_i64().unwrap() > 0);
+
+    let removed = call(&db, json!({"method": "clear_history"}));
+    assert_eq!(removed["deleted"], json!(0), "history is empty at this point");
+
     let hits = call(
         &db,
         json!({"method": "search_local", "workId": "work:21", "query": "lighthouse", "limit": 10}),
@@ -118,6 +138,12 @@ fn replies_use_the_keys_the_app_reads() {
             .len(),
         1
     );
+    let cleared_history = call(&db, json!({"method": "clear_history"}));
+    assert_eq!(cleared_history["deleted"], json!(1));
+    assert!(call(&db, json!({"method": "list_works", "collection": "history"}))["works"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     call(
         &db,

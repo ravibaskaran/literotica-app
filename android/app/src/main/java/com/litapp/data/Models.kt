@@ -13,6 +13,13 @@ data class Work(
     val blockCount: Long,
     val chapterCount: Long,
     val revisionId: Long,
+    /** Epoch seconds of the last open, when the work is in the history collection. */
+    val lastAccess: Long? = null,
+    /** Chapter containing the saved reading position, when there is one. */
+    val chapterIndex: Long? = null,
+    val chapterTitle: String? = null,
+    /** Percentage of the current chapter read, 0 to 100, when there is a position. */
+    val progressPercent: Int? = null,
 ) {
     companion object {
         fun from(json: JSONObject) = Work(
@@ -26,6 +33,10 @@ data class Work(
             blockCount = json.getLong("blockCount"),
             chapterCount = json.getLong("chapterCount"),
             revisionId = json.getLong("revisionId"),
+            lastAccess = if (json.isNull("lastAccess")) null else json.getLong("lastAccess"),
+            chapterIndex = if (json.isNull("chapterIndex")) null else json.getLong("chapterIndex"),
+            chapterTitle = if (json.isNull("chapterTitle")) null else json.getString("chapterTitle"),
+            progressPercent = if (json.isNull("progressPercent")) null else json.getInt("progressPercent"),
         )
     }
 }
@@ -143,3 +154,51 @@ data class Bookmark(
         )
     }
 }
+
+data class StorageStats(
+    val works: Long,
+    val blocks: Long,
+    val bookmarks: Long,
+    val savedWorks: Long,
+    val historyEntries: Long,
+    val positions: Long,
+    val dbBytes: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = StorageStats(
+            works = json.getLong("works"),
+            blocks = json.getLong("blocks"),
+            bookmarks = json.getLong("bookmarks"),
+            savedWorks = json.getLong("savedWorks"),
+            historyEntries = json.getLong("historyEntries"),
+            positions = json.getLong("positions"),
+            dbBytes = json.getLong("dbBytes"),
+        )
+    }
+}
+
+/** A chapter with the reader's progress through it. */
+data class ChapterProgress(
+    val index: Long,
+    val title: String,
+    val firstOrdinal: Long,
+    val blockCount: Long,
+    /** One of `finished`, `current`, `unread`. */
+    val state: String,
+    /** Percentage of the chapter read, 0 to 100, meaningful only when current. */
+    val percent: Int,
+)
+
+/** Everything the Contents screen shows for one work. */
+data class ContentsState(
+    val work: Work,
+    val chapters: List<ChapterProgress>,
+    val bookmarks: List<Bookmark>,
+    val anchorOrdinal: Long?,
+)
+
+data class SearchHit(
+    val ordinal: Long,
+    val snippet: String,
+)
+

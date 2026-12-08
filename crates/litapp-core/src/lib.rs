@@ -13,4 +13,4 @@ pub mod store;
 
 pub use anchor::{Anchor, Located, Resolution};
 pub use cover::{cover_key_for, cover_params, CoverParams};
-pub use store::{BlockRow, ChapterRow, SeedPayload, Store, WorkRow};
+pub use store::{BlockRow, ChapterRow, SeedPayload, StorageStats, Store, WorkRow};

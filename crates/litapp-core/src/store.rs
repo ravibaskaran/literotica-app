@@ -99,6 +99,14 @@ pub struct WorkRow {
     pub chapter_count: i64,
     #[serde(rename = "revisionId")]
     pub revision_id: i64,
+    #[serde(rename = "lastAccess")]
+    pub last_access: Option<i64>,
+    #[serde(rename = "chapterIndex")]
+    pub chapter_index: Option<i64>,
+    #[serde(rename = "chapterTitle")]
+    pub chapter_title: Option<String>,
+    #[serde(rename = "progressPercent")]
+    pub progress_percent: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -184,8 +192,23 @@ pub struct SeedPayload {
     pub works: Vec<SeedWork>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct StorageStats {
+    pub works: i64,
+    pub blocks: i64,
+    pub bookmarks: i64,
+    #[serde(rename = "savedWorks")]
+    pub saved_works: i64,
+    #[serde(rename = "historyEntries")]
+    pub history_entries: i64,
+    pub positions: i64,
+    #[serde(rename = "dbBytes")]
+    pub db_bytes: i64,
+}
+
 pub struct Store {
     conn: Connection,
+    path: String,
 }
 
 fn now_seconds() -> i64 {
@@ -195,6 +218,36 @@ fn now_seconds() -> i64 {
         .unwrap_or(0)
 }
 
+/// Maps the shared work projection: identity, counts, last access and the
+/// reading position expressed as a chapter and a percentage of that chapter.
+fn work_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkRow> {
+    let position: Option<i64> = row.get(11)?;
+    let chapter_first: Option<i64> = row.get(14)?;
+    let chapter_blocks: Option<i64> = row.get(15)?;
+    let progress_percent = match (position, chapter_first, chapter_blocks) {
+        (Some(ordinal), Some(first), Some(blocks)) if blocks > 0 => {
+            Some((((ordinal - first + 1) * 100) / blocks).clamp(0, 100))
+        }
+        _ => None,
+    };
+    Ok(WorkRow {
+        id: row.get(0)?,
+        cover_key: row.get(1)?,
+        title: row.get(2)?,
+        author: row.get(3)?,
+        category: row.get(4)?,
+        content_type: row.get(5)?,
+        word_count: row.get(6)?,
+        block_count: row.get(7)?,
+        chapter_count: row.get(8)?,
+        revision_id: row.get(9)?,
+        last_access: row.get(10)?,
+        chapter_index: row.get(12)?,
+        chapter_title: row.get(13)?,
+        progress_percent,
+    })
+}
+
 impl Store {
     pub fn open(path: &str) -> Result<Store, String> {
         let conn = Connection::open(path).map_err(|e| format!("open database: {e}"))?;
@@ -202,7 +255,10 @@ impl Store {
             .map_err(|e| format!("enable wal: {e}"))?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| format!("enable foreign keys: {e}"))?;
-        let store = Store { conn };
+        let store = Store {
+            conn,
+            path: path.to_string(),
+        };
         store.migrate()?;
         Ok(store)
     }
@@ -404,18 +460,32 @@ impl Store {
             _ => "w.title COLLATE NOCASE ASC",
         };
         let join = match collection {
-            "history" => "JOIN history h ON h.work_id = w.id",
             "saved" => "JOIN saved s ON s.work_id = w.id",
+            _ => "",
+        };
+        let filter = match collection {
+            "history" => "WHERE h.last_access IS NOT NULL",
             _ => "",
         };
         let sql = format!(
             "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
                     (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
                     (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id),
-                    r.id
+                    r.id, h.last_access, p.ordinal,
+                    (SELECT c.idx FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+                     ORDER BY c.first_ordinal DESC LIMIT 1),
+                    (SELECT c.title FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+                     ORDER BY c.first_ordinal DESC LIMIT 1),
+                    (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+                     ORDER BY c.first_ordinal DESC LIMIT 1),
+                    (SELECT c.block_count FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+                     ORDER BY c.first_ordinal DESC LIMIT 1)
              FROM work w
              JOIN revision r ON r.work_id = w.id AND r.is_current = 1
+             LEFT JOIN history h ON h.work_id = w.id
+             LEFT JOIN reading_position p ON p.work_id = w.id
              {join}
+             {filter}
              ORDER BY {order}"
         );
         let mut stmt = self
@@ -423,20 +493,7 @@ impl Store {
             .prepare(&sql)
             .map_err(|e| format!("prepare list_works: {e}"))?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok(WorkRow {
-                    id: row.get(0)?,
-                    cover_key: row.get(1)?,
-                    title: row.get(2)?,
-                    author: row.get(3)?,
-                    category: row.get(4)?,
-                    content_type: row.get(5)?,
-                    word_count: row.get(6)?,
-                    block_count: row.get(7)?,
-                    chapter_count: row.get(8)?,
-                    revision_id: row.get(9)?,
-                })
-            })
+            .query_map([], |row| work_from_row(row))
             .map_err(|e| format!("query list_works: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("read list_works: {e}"))
@@ -451,23 +508,22 @@ impl Store {
             .query_row(
                 "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
                         (SELECT COUNT(*) FROM block b WHERE b.revision_id = ?2),
-                        (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = ?2)
-                 FROM work w WHERE w.id = ?1",
+                        (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = ?2),
+                        ?2, h.last_access, p.ordinal,
+                        (SELECT c.idx FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
+                         ORDER BY c.first_ordinal DESC LIMIT 1),
+                        (SELECT c.title FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
+                         ORDER BY c.first_ordinal DESC LIMIT 1),
+                        (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
+                         ORDER BY c.first_ordinal DESC LIMIT 1),
+                        (SELECT c.block_count FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
+                         ORDER BY c.first_ordinal DESC LIMIT 1)
+                 FROM work w
+                 LEFT JOIN history h ON h.work_id = w.id
+                 LEFT JOIN reading_position p ON p.work_id = w.id
+                 WHERE w.id = ?1",
                 params![work_id, revision_id],
-                |row| {
-                    Ok(WorkRow {
-                        id: row.get(0)?,
-                        cover_key: row.get(1)?,
-                        title: row.get(2)?,
-                        author: row.get(3)?,
-                        category: row.get(4)?,
-                        content_type: row.get(5)?,
-                        word_count: row.get(6)?,
-                        block_count: row.get(7)?,
-                        chapter_count: row.get(8)?,
-                        revision_id: revision_id,
-                    })
-                },
+                |row| work_from_row(row),
             )
             .optional()
             .map_err(|e| format!("open work: {e}"))
@@ -788,6 +844,50 @@ impl Store {
             .execute("DELETE FROM bookmark WHERE id = ?1", params![id])
             .map_err(|e| format!("delete bookmark: {e}"))?;
         Ok(())
+    }
+
+    /// Replaces a bookmark's note. An empty note clears it.
+    pub fn update_bookmark(&self, id: i64, note: Option<&str>) -> Result<(), String> {
+        let cleaned = note.map(str::trim).filter(|text| !text.is_empty());
+        self.conn
+            .execute(
+                "UPDATE bookmark SET note = ?2 WHERE id = ?1",
+                params![id, cleaned],
+            )
+            .map_err(|e| format!("update bookmark: {e}"))?;
+        Ok(())
+    }
+
+    /// Empties the reading history and returns how many entries were removed.
+    /// Saved works, bookmarks and reading positions are untouched.
+    pub fn clear_history(&self) -> Result<i64, String> {
+        let removed = self
+            .conn
+            .execute("DELETE FROM history", [])
+            .map_err(|e| format!("clear history: {e}"))?;
+        Ok(removed as i64)
+    }
+
+    /// Counts what is stored locally, for the privacy and storage screen.
+    pub fn storage_stats(&self) -> Result<StorageStats, String> {
+        let count = |sql: &str| -> Result<i64, String> {
+            self.conn
+                .query_row(sql, [], |row| row.get(0))
+                .map_err(|e| format!("count for storage stats: {e}"))
+        };
+        let db_bytes = std::fs::metadata(&self.path).map(|m| m.len() as i64).unwrap_or(0);
+        let wal_bytes = std::fs::metadata(format!("{}-wal", self.path))
+            .map(|m| m.len() as i64)
+            .unwrap_or(0);
+        Ok(StorageStats {
+            works: count("SELECT COUNT(*) FROM work")?,
+            blocks: count("SELECT COUNT(*) FROM block")?,
+            bookmarks: count("SELECT COUNT(*) FROM bookmark")?,
+            saved_works: count("SELECT COUNT(*) FROM saved")?,
+            history_entries: count("SELECT COUNT(*) FROM history")?,
+            positions: count("SELECT COUNT(*) FROM reading_position")?,
+            db_bytes: db_bytes + wal_bytes,
+        })
     }
 
     pub fn set_saved(&self, work_id: &str, saved: bool) -> Result<(), String> {

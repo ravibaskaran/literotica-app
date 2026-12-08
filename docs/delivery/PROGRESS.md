@@ -176,3 +176,71 @@ Demo: install the APK.
 - **E1-S10, the browser launch.** Seeded works have no Literotica URL, so the feedback entry and Share are omitted rather than dead controls (plan finding F10).
 - **E1-S12 to E1-S15, E1-S17, E1-S18, E1-S20 to E1-S21, E1-S23 to E1-S25, E1-S28 and E1-S30.** Not implemented.
 
+
+## Second build session, 8 December 2026
+
+The owner answered the open decisions (dual MIT and Apache 2.0 licence, no automated Play submission, no tablet work) and asked for the work to continue. Five screens were written by the `liteapp-deepseek` child in parallel, each in its own file, then integrated and built here.
+
+### Core additions
+Changed: `crates/litapp-core/src/store.rs`, `src/api.rs`, `tests/store_flow.rs`, `tests/api_flow.rs`
+Ran: `cargo test`.
+Observed: 30 host tests pass (15 unit, 2 cover vectors, 2 API contract, 11 storage flow). New core methods: `update_bookmark`, `clear_history`, `storage_stats`. `list_works` and `open_work` now also return the last access time, the chapter of the saved position and the percentage of that chapter, so a history row can read "09:18 · Chapter 2 · 38%".
+Outstanding: none on the host.
+Review: MiniMax.
+Demo: `cargo test --test store_flow`.
+
+### E1-S13 and E1-S14, Contents and Bookmarks
+Changed: `android/app/src/main/java/com/litapp/ui/ContentsScreen.kt`, `AppState.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: kicker and serif title, pill tabs, numbered chapter rows with Finished, Current chapter with a percentage or Unread and a trailing icon, quote blocks for bookmarks, note editing, a delete confirmation that names what is removed, and "Bookmark current position". Opening a chapter or a bookmark now lands on that paragraph, because `openReader` takes an explicit target that wins over the stored position.
+Outstanding: the visual comparison, and the series section, which has no data.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: open a work, then the contents icon in the reader.
+
+### E1-S15, Find in story
+Changed: `android/app/src/main/java/com/litapp/ui/FindScreen.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: 250 ms debounce, case-insensitive match emphasis, quote blocks, "N matches" with a next-match action and a bottom next-match button, and three explicit states including the 50-result cap line.
+Outstanding: the baseline groups two hits under one chapter heading and shows a quote only for the current match; this build repeats the chapter per row.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: reader, then the find entry point.
+
+### E1-S12, Reading appearance
+Changed: `android/app/src/main/java/com/litapp/ui/ReaderSettings.kt`, `ReaderPalettes.kt`, `ReaderSettingsScreen.kt`, `src/test/java/com/litapp/ui/ReaderPalettesTest.kt`
+Ran: `.\gradlew.bat testDebugUnitTest`.
+Observed: 3 of 3 palette tests pass. Four chips (Use app theme, Paper, Sepia, Night), text size from 15 to 28 sp with a 21 sp default, line spacing and margins, and a live preview. Measured ratios: Paper 14.54:1 text, Sepia 11.01:1, Night 14.53:1, all above the 7:1 threshold, with muted, accent and rule above their thresholds.
+Outstanding: the three named palettes are derived, not from the baseline, and need the owner's sign-off. The preview block uses the reader palette's own surface.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: reader, then the appearance icon.
+
+### E1-S18, E1-S19 and E1-S23, Save this work, Reading history and Privacy and storage
+Changed: `android/app/src/main/java/com/litapp/ui/SaveDestinationSheet.kt` (composable renamed to `SaveDestinationScreen`), `HistoryScreen.kt`, `PrivacyScreen.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: the save screen is a full screen with the device row, the public notice and, for a seeded work, an explanation instead of an enabled public action. History groups by Today, Yesterday and Earlier, filters locally, shows the time, chapter and percentage, and clears only after a confirmation that says what is kept. Privacy and storage shows real counts, a real size and the no-credentials copy.
+Outstanding: local reading lists, pause history and the Downloads screen do not exist.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: Story details, Save this work; Library, Reading history; Library, Privacy and storage.
+
+### Host screens brought to the baseline structure
+Changed: `android/app/src/main/java/com/litapp/ui/Screens.kt`
+Ran: `.\gradlew.bat assembleDebug assembleRelease`, `.\gradlew.bat testDebugUnitTest`.
+Observed: the wordmark bar with appearance and account entries for top-level routes, a back arrow for sub-screens, a bottom bar with icons and a selected pill, Explore with a continue-reading card and a two-column jacket grid, Story details with a hero card, chips and the save row, Library with shelves and hairlines, and a reader with its own five-control bar, a work and chapter kicker, the chapter title, a progress bar and a "Chapter N of M · P% · K min left" line. The reader body is 21 sp by default, matching the baseline.
+Outstanding: the overflow menu is omitted because this build has no overflow actions; a few icons differ from the baseline because only the Compose core icon set is used; Story details has no synopsis, rating, series, download, feedback or share rows.
+Review: MiniMax.
+Demo: install the APK.
+
+### Dependencies and licence
+Changed: `android/app/build.gradle.kts`, `LICENSE-MIT`, `LICENSE-APACHE-2.0`, `Cargo.toml`, `README.md`, `docs/delivery/TOOLCHAIN.md`
+Ran: `.\gradlew.bat :app:dependencies --configuration debugCompileClasspath`, `.\gradlew.bat assembleDebug assembleRelease`.
+Observed: `androidx.compose.material:material-icons-core:1.7.8` resolves, because Compose Material 3 does not bring the icon set. The workspace licence field is `MIT OR Apache-2.0` and both licence files are in the repository root.
+Outstanding: none.
+Review: MiniMax.
+Demo: `git show --stat HEAD`.
+
+### Build evidence after the session
+- `cargo test`: 30 tests pass.
+- `.\gradlew.bat testDebugUnitTest`: 7 tests pass (4 theme, 3 reader palettes).
+- `.\gradlew.bat assembleDebug`: 23,588,650 bytes, arm64-v8a, minSdk 26, targetSdk 36, compileSdk 37, `liblitapp_ffi.so` 3,002,400 bytes, `assets/seed.json` 31,548 bytes, no runtime permission beyond the AndroidX-generated receiver permission.
+- `.\gradlew.bat assembleRelease`: 4,730,340 bytes, R8 minified, debug-signed.
+- ELF alignment of the packaged library: every LOAD segment is 0x4000.
+- Nothing was run on the phone and no emulator was configured.

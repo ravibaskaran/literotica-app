@@ -1,0 +1,322 @@
+package com.litapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.litapp.data.Work
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Route 20. A Library-level screen: the host supplies the wordmark bar and the
+ * bottom navigation, so this composable starts at the page title.
+ */
+@Composable
+fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
+    var query by remember { mutableStateOf("") }
+    var confirming by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val zone = remember { ZoneId.systemDefault() }
+    val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val today = LocalDate.now(zone)
+    val yesterday = today.minusDays(1)
+    val matches = remember(state.history, query) { filterHistory(state.history, query) }
+    val sections = listOf(
+        "Today" to matches.filter { dayOf(it, zone) == today },
+        "Yesterday" to matches.filter { dayOf(it, zone) == yesterday },
+        "Earlier" to matches.filter {
+            val day = dayOf(it, zone)
+            day != today && day != yesterday
+        },
+    )
+
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Text(
+            "Reading history",
+            color = palette.ink,
+            fontSize = 36.sp,
+            fontFamily = FontFamily.Serif,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+
+        SearchField(
+            query = query,
+            onQueryChange = { query = it },
+            palette = palette,
+            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+        )
+
+        if (state.history.isEmpty()) {
+            EmptyHistory(palette = palette, modifier = Modifier.weight(1f))
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                if (matches.isEmpty()) {
+                    item(key = "no-matches") {
+                        Text(
+                            "No works match your search.",
+                            color = palette.mut,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                    }
+                }
+                sections.forEach { (label, works) ->
+                    if (works.isNotEmpty()) {
+                        item(key = "heading-$label") { SectionHeading(label, palette) }
+                        items(works, key = { it.id }) { work ->
+                            Column {
+                                HistoryRow(
+                                    work = work,
+                                    detail = detailFor(work, zone, timeFormat),
+                                    palette = palette,
+                                    onOpen = { state.openDetails(work) },
+                                )
+                                Hairline(palette)
+                            }
+                        }
+                    }
+                }
+                item(key = "history-settings") {
+                    Column {
+                        HistorySettingsRow(palette = palette, onClick = { confirming = true })
+                        Hairline(palette)
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = {
+                Text(
+                    "Clear reading history?",
+                    color = palette.ink,
+                    fontSize = 20.sp,
+                    fontFamily = FontFamily.Serif,
+                )
+            },
+            text = {
+                Text(
+                    "This removes your reading history only. Saved works, bookmarks and reading positions stay on this device.",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        state.clearHistory()
+                        confirming = false
+                    }
+                }) {
+                    Text("Clear history", color = palette.acc, fontSize = 14.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) {
+                    Text("Cancel", color = palette.act, fontSize = 14.sp)
+                }
+            },
+            containerColor = palette.panel,
+            titleContentColor = palette.ink,
+            textContentColor = palette.mut,
+        )
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(palette.panel, RoundedCornerShape(12.dp))
+            .border(1.dp, palette.rule, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = palette.mut)
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(color = palette.ink, fontSize = 15.sp),
+            cursorBrush = SolidColor(palette.act),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp)
+                .semantics { contentDescription = "Search history" },
+            decorationBox = { inner ->
+                Box {
+                    if (query.isEmpty()) {
+                        Text("Search history", color = palette.mut, fontSize = 15.sp)
+                    }
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeading(label: String, palette: Palette) {
+    Text(
+        label,
+        color = palette.ink,
+        fontSize = 26.sp,
+        fontFamily = FontFamily.Serif,
+        modifier = Modifier.padding(top = 20.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun HistoryRow(work: Work, detail: String, palette: Palette, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clickable(onClick = onOpen)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${work.title}. $detail. Open."
+            }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Jacket(
+            coverKey = work.coverKey,
+            title = work.title,
+            category = work.category,
+            surface = palette.bg,
+            modifier = Modifier.width(48.dp).height(64.dp),
+        )
+        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(
+                work.title,
+                color = palette.ink,
+                fontSize = 19.sp,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(detail, color = palette.mut, fontSize = 13.sp)
+        }
+        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+    }
+}
+
+@Composable
+private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "History settings. Pause or clear local history."
+            }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("History settings", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Pause or clear local history", color = palette.mut, fontSize = 13.sp)
+        }
+        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+    }
+}
+
+@Composable
+private fun EmptyHistory(palette: Palette, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "Your reading history is empty.",
+            color = palette.ink,
+            fontSize = 18.sp,
+            fontFamily = FontFamily.Serif,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "Works you open appear here, newest first.",
+            color = palette.mut,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun Hairline(palette: Palette) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+}
+
+/** An empty query shows everything; title and author match case-insensitively. */
+private fun filterHistory(works: List<Work>, query: String): List<Work> {
+    val term = query.trim()
+    if (term.isEmpty()) return works
+    return works.filter {
+        it.title.contains(term, ignoreCase = true) || it.author.contains(term, ignoreCase = true)
+    }
+}
+
+private fun dayOf(work: Work, zone: ZoneId): LocalDate? =
+    work.lastAccess?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }
+
+private fun detailFor(work: Work, zone: ZoneId, formatter: DateTimeFormatter): String {
+    if (work.progressPercent == 100) return "Finished · available offline"
+    val access = work.lastAccess ?: return "Opened"
+    val parts = mutableListOf(Instant.ofEpochSecond(access).atZone(zone).toLocalTime().format(formatter))
+    work.chapterIndex?.let { parts += "Chapter ${it + 1}" }
+    work.progressPercent?.let { parts += "$it%" }
+    return parts.joinToString(" · ")
+}

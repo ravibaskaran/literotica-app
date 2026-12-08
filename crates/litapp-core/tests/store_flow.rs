@@ -197,6 +197,16 @@ fn bookmarks_positions_saved_works_and_history_round_trip() {
     assert_eq!(bookmarks[0].chapter_index, 0);
     assert!(bookmarks[0].snippet.starts_with("By the time"));
 
+    store.update_bookmark(id, Some("  The keeper's lamp  ")).unwrap();
+    assert_eq!(
+        store.list_bookmarks("work:21").unwrap()[0].note.as_deref(),
+        Some("The keeper's lamp")
+    );
+    store.update_bookmark(id, Some("   ")).unwrap();
+    assert_eq!(store.list_bookmarks("work:21").unwrap()[0].note, None);
+    store.update_bookmark(id, None).unwrap();
+    assert_eq!(store.list_bookmarks("work:21").unwrap()[0].note, None);
+
     store.delete_bookmark(id).unwrap();
     assert!(store.list_bookmarks("work:21").unwrap().is_empty());
 
@@ -208,6 +218,94 @@ fn bookmarks_positions_saved_works_and_history_round_trip() {
 
     store.touch_history("work:21").unwrap();
     assert_eq!(store.list_works("history").unwrap().len(), 1);
+    let history_row = &store.list_works("history").unwrap()[0];
+    assert!(history_row.last_access.is_some());
+    assert_eq!(history_row.chapter_index, Some(0));
+    assert_eq!(history_row.chapter_title.as_deref(), Some("The ferry road"));
+
+    store.save_position("work:21", &anchor).unwrap();
+    let with_position = &store.list_works("history").unwrap()[0];
+    assert_eq!(with_position.chapter_index, Some(0));
+    assert_eq!(with_position.chapter_title.as_deref(), Some("The ferry road"));
+    // Chapter 0 holds three blocks, so the first block is a third of the chapter.
+    assert_eq!(with_position.progress_percent, Some(33));
+}
+
+#[test]
+fn history_rows_report_the_chapter_and_percentage_of_the_saved_position() {
+    let (store, _) = seeded("history-progress");
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    let second_chapter = manifest.chapters[1].first_ordinal;
+    let text = store
+        .read_blocks(manifest.revision_id, second_chapter, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let anchor = anchor_for(manifest.revision_id, second_chapter, &text, 0);
+    store.save_position("work:21", &anchor).unwrap();
+    store.touch_history("work:21").unwrap();
+
+    let row = &store.list_works("history").unwrap()[0];
+    assert_eq!(row.chapter_index, Some(1));
+    assert_eq!(row.chapter_title.as_deref(), Some("The keeper's window"));
+    let expected = ((second_chapter - manifest.chapters[1].first_ordinal + 1) * 100)
+        / manifest.chapters[1].block_count;
+    assert_eq!(row.progress_percent, Some(expected));
+
+    let opened = store.open_work("work:21").unwrap().unwrap();
+    assert_eq!(opened.chapter_index, Some(1));
+    assert_eq!(opened.progress_percent, Some(expected));
+}
+
+#[test]
+fn clearing_history_leaves_saved_works_bookmarks_and_positions_alone() {
+    let (store, _) = seeded("clear");
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    let text = store
+        .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let anchor = anchor_for(manifest.revision_id, 0, &text, 2);
+
+    store.save_position("work:21", &anchor).unwrap();
+    store.add_bookmark("work:21", &anchor, Some("note")).unwrap();
+    store.set_saved("work:21", true).unwrap();
+    store.touch_history("work:21").unwrap();
+    store.touch_history("work:6").unwrap();
+
+    let removed = store.clear_history().unwrap();
+    assert_eq!(removed, 2);
+    assert!(store.list_works("history").unwrap().is_empty());
+    assert_eq!(store.list_works("saved").unwrap().len(), 1);
+    assert_eq!(store.list_bookmarks("work:21").unwrap().len(), 1);
+    assert_eq!(store.get_position("work:21").unwrap(), Some(anchor));
+}
+
+#[test]
+fn storage_stats_count_what_is_stored_and_report_a_real_file_size() {
+    let (store, path) = seeded("stats");
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    let text = store
+        .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let anchor = anchor_for(manifest.revision_id, 0, &text, 1);
+    store.add_bookmark("work:21", &anchor, None).unwrap();
+    store.save_position("work:21", &anchor).unwrap();
+    store.set_saved("work:21", true).unwrap();
+    store.touch_history("work:21").unwrap();
+
+    let stats = store.storage_stats().unwrap();
+    assert_eq!(stats.works, 2);
+    assert!(stats.blocks >= 5);
+    assert_eq!(stats.bookmarks, 1);
+    assert_eq!(stats.saved_works, 1);
+    assert_eq!(stats.history_entries, 1);
+    assert_eq!(stats.positions, 1);
+    assert!(stats.db_bytes > 0);
+    assert!(std::path::Path::new(&path).exists());
 }
 
 #[test]
