@@ -82,21 +82,23 @@ There is **no application code, no Gradle or Cargo manifest, no Gradle wrapper, 
 | Cover palette contrast against native backgrounds | Palette 4 paper `#D5BD88` on light background is 1.71:1. Every paper on the dark background is between 1.33:1 and 2.51:1. Motif ink on paper is 3.18:1 at worst (palette 4). |
 | Indexed renders present | 82 of 82 files listed in `screen-index.json` exist. |
 | Live site reachability from this machine | `https://www.literotica.com/`, `/my/` and `https://search.literotica.com/` all return HTTP 403 with `Cf-Mitigated: challenge` and `Server: cloudflare`. |
-| Toolchain presence | Temurin JRE 25 only (no `javac`), no Gradle, no Android SDK, no NDK, no `adb`, no `sdkmanager`, no Android Studio, no AVD. |
-| Rust | rustc and cargo 1.99.1, rustup 1.29.3, only `x86_64-pc-windows-msvc` installed. Android targets (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`) are available to add. `cargo-ndk` is not installed. |
+| Toolchain presence (before the build) | Temurin JRE 25 only (no `javac`), no Gradle, no Android SDK, no NDK, no `adb`, no `sdkmanager`, no Android Studio, no AVD. |
+| Toolchain installed during the build | Temurin JDK 21.0.13.1+2, Gradle 9.6.0 with a committed wrapper, Android platform 36 and 37.2, Build Tools 36.0.0 and 37.0.0, platform-tools 37.0.3, NDK 30.0.16248370, and the `aarch64-linux-android` Rust target. |
+| Rust | rustc and cargo 1.99.1, rustup 1.29.3. `aarch64-linux-android` added; `x86_64-linux-android` not added, because no emulator is authorised. |
 | Other tools | Node 26.12.1, git 2.56.1, Python 3.15.2, ImageMagick, poppler (`pdftotext`), sqlite CLI, GitHub CLI 2.106.1. |
-| GitHub account and target | `gh auth status` reports account `ravibaskaran`, active, scopes `gist`, `read:org`, `repo`, `workflow`. `gh repo view ravibaskaran/literotica-app` reports the repository does not exist yet. Read-only check, no remote write. |
-| Virtualisation | Hyper-V present, firmware virtualisation enabled, so a WHPX emulator is plausible but unproven. |
+| GitHub account and target | `gh auth status` reports account `ravibaskaran`, active, scopes `gist`, `read:org`, `repo`, `workflow`. The private repository `ravibaskaran/literotica-app` was created and synced during Catch-up; local and remote HEAD match. |
+| Virtualisation | Hyper-V present, firmware virtualisation enabled, so a WHPX emulator is plausible but unproven. No emulator is authorised. |
 | Disk | 430 GB free on E, 560 GB on C. |
+| First build | `cargo test` passes 27 tests. `.\gradlew.bat assembleDebug` produces a 15.98 MB arm64 APK with `liblitapp_ffi.so` and `assets/seed.json`. `.\gradlew.bat assembleRelease` produces a 4.38 MB minified, debug-signed APK. `.\gradlew.bat testDebugUnitTest` passes 4 of 4 host unit tests. |
 
 ### 2.4 Genuine unknowns
 
 1. **No public page contract can be captured from this machine.** Every Literotica request from here is a Cloudflare challenge. Adapter contracts, pagination, sort parameters and the illustrated-attachment rules are unverified.
 2. **Device identified: Poco X6 Pro.** MediaTek Dimensity 8300-Ultra (ARMv9, 64-bit only), Android 14 at launch with HyperOS and up to three major OS updates, 8 or 12 GB RAM, 6.67 inch display at 1220 x 2712 and 120 Hz. The ABI is arm64-v8a only. The page size is unmeasured and expected to be 4096. The tier is mid-range, not lower-tier, so performance claims are scoped to this device. No emulator is authorised.
 3. **No 16 KiB target, and the owner accepts that.** The owner has accepted that the 16 KiB device claim stays unevidenced. Host-side ELF alignment is still checked; the device check is dropped. The Poco X6 Pro is expected to report 4096 and cannot serve as the 16 KiB target.
-4. **No JDK, SDK or NDK.** Nothing can be built or installed today.
-5. **No fixture prose, and the owner will supply it.** The handoff contains titles, authors, chapter names and a few visible paragraphs. The owner will supply the prose for The Last Light, so M1 cannot start until it lands.
-6. **UniFFI on Android from Windows** is unproven here: bindgen choice (JNA or JNI), R8 behaviour, ELF alignment and per-ABI packaging all need a spike.
+4. **No JDK, SDK or NDK.** Resolved during the build: see section 9 and `docs/delivery/TOOLCHAIN.md`.
+5. **No fixture prose.** Resolved: the agent authored original, non-erotic demo prose for The Last Light and the owner reviews the diff at handoff (D-11).
+6. **UniFFI on Android from Windows.** Resolved by dropping it: the bridge is a hand-written JNI function over a JSON dispatcher (D-3).
 7. **Cover band wording, constants and renders** disagree (section 5, D-9).
 8. **Cover typeface is unnamed.** The baseline says no external font downloads are needed, so the platform serif is the presumed intent, but the renders use a specific serif that is not identified.
 9. **Member routes** are documented by FAQ pages, not by a member session. Exact deep links, hash routes and per-member variation are unverified.
@@ -352,13 +354,14 @@ Each entry states the options, the recommendation, the status and what changes i
 *If blocked:* report the exact failure, the alternatives and the trade-off before any architecture change.
 *If wrong:* if a shared Rust core must also serve iOS or desktop later, transport returns to Rust and M0 grows by the TLS and NDK work in S1.
 
-**D-3 · Bridge technology.** Spike S2 decides between UniFFI with the experimental JNI Kotlin bindgen, UniFFI with the default JNA-based Kotlin bindings, and a hand-written JNI surface for the narrow function list in section 3.4.
-*Status:* open, decided by S2.
-*Recommendation:* prefer the JNI bindgen if it builds, survives R8 and passes alignment; otherwise hand-written JNI, because the surface is about a dozen functions; treat JNA on Android as the last choice, since it adds a third-party prebuilt library per ABI and a reflective load path that R8 must be taught.
-*If wrong:* a hand-written JNI surface costs more Kotlin glue but removes the bindgen and R8 unknowns entirely.
+**D-3 · Bridge technology.** A hand-written JNI surface: one static Kotlin method, `Native.call(String): String`, over a JSON dispatcher in the core. No UniFFI, no bindgen, no JNA.
+*Status:* decided during the M0 build on 8 December 2026, replacing the S2 spike.
+*Why:* the whole surface is a dozen storage and cover calls, so codegen buys nothing and adds a bindgen, a JNA reflective load path and an R8 keep-rule problem. The JNI symbol is protected by one R8 rule, and the minified release APK builds with it.
+*Cost:* JSON marshalling on both sides, and the reply keys are a contract that the host test `api_flow.rs` pins.
+*If wrong:* if the surface grows past about twenty methods, move to typed bindings; the dispatcher is the only place that changes.
 
 **D-4 · Anchor model.** An anchor is `(revisionId, ordinal, hash of normalised paragraph text, utf16Offset, first 48 characters)`. Offsets are UTF-16 code units, which is what Compose text layout uses. Resolution returns one of `exact`, `moved`, `clamped`, `not_found`, and the reader copy reflects a non-exact result ("resumed near your bookmark"). Block splitting is deterministic per revision at sentence or grapheme boundaries and is persisted, so ordinals never depend on layout. List keys are block IDs, never indices.
-*Status:* accepted as a working decision, validated by S3 and S5.
+*Status:* accepted and implemented; host tests pass, the device restore is E1-S26.
 *If wrong:* if a real source proves that paragraph identity is unstable across fetches, the hash and leading-text fields carry the anchor and the ordinal becomes a hint.
 
 **D-5 · Storage.** One Rust-owned SQLite database with WAL and FTS5, versioned forward-only migrations, plus a `reading_position` entity alongside bookmarks. Kotlin DataStore holds preferences only. No Room.
@@ -385,9 +388,9 @@ Each entry states the options, the recommendation, the status and what changes i
 *Open ambiguity:* whether `motifIndex` in the wave formula is the motif index 0 to 2 or a wave-family index 0 to 1. The renders favour the motif index. S4 settles it.
 *If the comparison differs:* the owner arbitrates between the renders and the constants before the baseline changes.
 
-**D-10 · Platform scope.** minSdk 26 provisionally. The only device ABI is `arm64-v8a`: the Dimensity 8300-Ultra has no 32-bit support, so `armeabi-v7a` is out of scope. `x86_64` is added only if an emulator is ever authorised. compileSdk and targetSdk 36 and Build Tools 36.0.0, which is what Google Play requires. 16 KiB page support is mandatory for Play and is verified on the host by ELF alignment; no 16 KiB device exists for the device check.
-*Status:* provisional for minSdk; the ABI set follows from the device.
-*Evidence:* Google Play requires new apps and updates to target API 36 from 31 August 2026, and requires 16 KiB page support for apps targeting Android 15 or higher since 1 November 2025.
+**D-10 · Platform scope.** minSdk 26. The only device ABI is `arm64-v8a`: the Dimensity 8300-Ultra has no 32-bit support, so `armeabi-v7a` is out of scope. `x86_64` is added only if an emulator is ever authorised. targetSdk 36, which is what Google Play requires. compileSdk 37 with minor version 2, because the Compose 1.13 libraries require compiling against API 37.1 or later. 16 KiB page support is verified on the host: every LOAD segment of the packaged `liblitapp_ffi.so` has alignment `0x4000`.
+*Status:* implemented and building.
+*Evidence:* the debug APK reports minSdk 26, targetSdk 36, compileSdk 37 and native code `arm64-v8a`.
 *If wrong:* a lower minSdk widens device coverage but adds desugaring and older-platform testing.
 
 **D-11 · Fixture prose.** The agent authors short, clearly fictional, non-erotic prose for The Last Light, matching its NON-EROTIC label in the baseline renders, with stable paragraph IDs, known offsets, enough text to reflow and scroll, recorded expected anchors, and a visible synthetic label. The owner reviews the diff before it is used. The other five seeded works need metadata and jackets, not prose. A generated 500-page fixture is added in M6.
@@ -508,26 +511,26 @@ Gating: S1, S2 and S8 host halves gate M0 host acceptance. S1, S2 and S8 device 
 
 ## 9. Windows developer setup and reproducible pins
 
-Nothing below is installed yet. Versions were checked on 8 December 2026 and must be re-confirmed at the start of M0. Tool installation happens only through an approved M0 story.
+Installed and verified on 8 December 2026 during the M0 build baseline. The authoritative record is `docs/delivery/TOOLCHAIN.md`; this table is the plan's copy.
 
-| Component | Pin or candidate | Source and note |
+| Component | Pin | Note |
 |---|---|---|
-| JDK | 17 minimum. Recommend Temurin JDK 21 LTS. | AGP 9.5 lists JDK 17 as minimum and default. The machine has JRE 25 only, and AGP has a recorded `generateReleaseRFile` warning with JDK 25. The reported JRE does not establish a compatible build JDK. |
-| Gradle | 9.6.0 via the wrapper | AGP 9.5 minimum and default. Bootstrap: install Gradle once under the approved M0 story, run `gradle wrapper`, commit the wrapper. |
-| Android Gradle Plugin | 9.5.x (9.5.0 released October 2026, 9.5.3 patch exists) | developer.android.com release notes. |
-| Kotlin | 2.4.10 in Google's AGP 9.5 example; 2.4.21 reported as latest stable | Confirm the pairing at M0 and pin one. |
-| Compose | BOM 2026.11.01 (Compose 1.13.1, Material 3 1.5.0) | developer.android.com. |
-| DataStore | 1.3.0 | AndroidX releases, 21 October 2026. |
-| compileSdk and targetSdk | 36 | Play requirement from 31 August 2026. |
-| Build Tools | 36.0.0 | AGP 9.5 default. |
-| NDK | AGP default 28.2.13676358, or LTS r30 (30.0.16248370) | Pin one explicitly and verify 16 KiB alignment in S1. |
-| Rust | 1.99.1 with `rust-toolchain.toml`, plus `aarch64-linux-android` and `x86_64-linux-android` | Installed toolchain is 1.99.1. |
-| UniFFI | 0.33.0 (crates.io, updated 25 November 2026), bindgen pinned to the same version | Generated bindings checked in, with a regeneration check in CI. |
-| cargo-ndk | Not installed | Installed in M0. |
-| AndroidX Browser | To confirm at M0 | Custom Tabs intent. |
+| JDK | Temurin 21.0.13.1+2 (LTS) | Installed under `%LOCALAPPDATA%\litapp-tools`. AGP 9.5 lists JDK 17 as minimum; the machine's JRE 25 is not used. |
+| Gradle | 9.6.0 via the committed wrapper | The distribution had to be placed in the wrapper cache by hand, because a JVM cannot reach `services.gradle.org` from this machine. |
+| Android Gradle Plugin | 9.5.3 | AGP 9 has built-in Kotlin, so no Kotlin Android plugin is applied. |
+| Kotlin | 2.2.10, brought in at runtime by AGP 9.5 | Compose compiler plugin pinned to the same version. |
+| Compose | BOM 2026.11.01 (Compose 1.13.x, Material 3 1.5.0) | Requires compileSdk 37.1 or later. |
+| DataStore | not used yet | Preferences arrive with E1-S22's store, which currently uses SharedPreferences for the synchronous cold-start read. |
+| compileSdk | 37, minor 2 | |
+| targetSdk | 36 | Play requirement from 31 August 2026. |
+| Build Tools | 36.0.0 and 37.0.0 | |
+| NDK | 30.0.16248370 (r30) | Used directly through its clang wrappers; `cargo-ndk` is not installed and not needed. |
+| Rust | 1.99.1 with `rust-toolchain.toml`, plus `aarch64-linux-android` | `x86_64-linux-android` is not installed, because no emulator is authorised. |
+| Bridge | hand-written JNI over a JSON dispatcher (D-3) | No UniFFI, no bindgen, no JNA. |
+| Rust crates | `rusqlite` 0.43.0 (bundled SQLite), `sha2` 0.11.3, `serde` and `serde_json` 1.x, `jni` 0.21.1 | |
 | Device | Poco X6 Pro: arm64-v8a, Android 14 with HyperOS, 120 Hz | Mid-range tier. Page size to be measured with `getconf PAGE_SIZE`, expected 4096. No emulator is authorised. |
-| 16 KiB target | None identified | Owner accepts the device claim as unevidenced; the Poco X6 Pro is expected to report 4096-byte pages. |
-| GitHub CLI | 2.106.1, authenticated as `ravibaskaran` | Remote `ravibaskaran/literotica-app` does not exist yet. |
+| 16 KiB target | None identified | Owner accepts the device claim as unevidenced; host ELF alignment is the evidence. |
+| GitHub CLI | 2.106.1, authenticated as `ravibaskaran` | Private remote `ravibaskaran/literotica-app` created and synced. |
 
 **Clean-build environment.** `local.properties` stays ignored; clean builds use `ANDROID_HOME` or `ANDROID_SDK_ROOT`. CI accepts licences with `yes | sdkmanager --licenses`. Record the exact `adb install` command per target in the story evidence.
 

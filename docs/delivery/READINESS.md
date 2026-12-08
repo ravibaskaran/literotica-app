@@ -1,5 +1,7 @@
 # litapp readiness report
 
+**Superseded on 8 December 2026.** The owner authorised an autonomous build to the first device test after this report was written. Catch-up ran, the host baseline was installed and verified, and the first arm64 debug APK exists. See `docs/delivery/PROGRESS.md` for what was built and `docs/delivery/DEVICE-TEST-CHECKLIST.md` for what still needs the phone. This report is kept as the record of the readiness state before that build.
+
 Date: 8 December 2026. Author: MiniMax M4 (orchestrator). Independent review: `liteapp-deepseek`, session `ses_daa900760ffcpfNrHCIQApjo6u`, ollama-cloud/deepseek-v4.1-flash variant max, outcome succeeded.
 Scope: the Readiness phase of `LITEAPP-OPENCODE.md`. Verification only. No code, no scaffolding, no package installation, no repository change.
 

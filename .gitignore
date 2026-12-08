@@ -42,6 +42,9 @@ keystore.properties
 **/.cxx/
 **/.externalNativeBuild/
 
+# Native library produced by tools/build_native.ps1
+android/app/src/main/jniLibs/**/*.so
+
 # OS and editor noise
 .DS_Store
 Thumbs.db

@@ -1,0 +1,48 @@
+param(
+  [string]$Abi = "arm64-v8a",
+  [string]$Api = "26"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$tools = "$env:LOCALAPPDATA\litapp-tools"
+$sdk = "$env:LOCALAPPDATA\Android\Sdk"
+$ndk = "$sdk\ndk\30.0.16248370"
+$bin = "$ndk\toolchains\llvm\prebuilt\windows-x86_64\bin"
+
+$triple = switch ($Abi) {
+  "arm64-v8a" { "aarch64-linux-android" }
+  "x86_64" { "x86_64-linux-android" }
+  default { throw "unsupported abi: $Abi" }
+}
+$clang = Join-Path $bin "$triple$Api-clang.cmd"
+if (-not (Test-Path $clang)) { throw "linker not found: $clang" }
+
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $null
+$env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $null
+Set-Item -Path "Env:CARGO_TARGET_$($triple.ToUpper().Replace('-','_'))_LINKER" -Value $clang
+Set-Item -Path "Env:CC_$($triple.Replace('-','_'))" -Value $clang
+Set-Item -Path "Env:AR_$($triple.Replace('-','_'))" -Value (Join-Path $bin "llvm-ar.exe")
+# 16 KiB page support: align every LOAD segment to 16 KiB.
+Set-Item -Path "Env:CARGO_TARGET_$($triple.ToUpper().Replace('-','_'))_RUSTFLAGS" -Value "-C link-arg=-Wl,-z,max-page-size=16384"
+
+Write-Output "building $triple with $clang"
+cargo build --release --target $triple -p litapp-ffi --manifest-path (Join-Path $root "Cargo.toml")
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+
+$so = Join-Path $root "target\$triple\release\liblitapp_ffi.so"
+if (-not (Test-Path $so)) { throw "missing $so" }
+
+$out = Join-Path $root "android\app\src\main\jniLibs\$Abi"
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+Copy-Item $so (Join-Path $out "liblitapp_ffi.so") -Force
+Write-Output "copied to $out\liblitapp_ffi.so"
+
+$readelf = Join-Path $bin "llvm-readelf.exe"
+$headers = & $readelf -l (Join-Path $out "liblitapp_ffi.so")
+$aligns = ($headers | Select-String "LOAD" | ForEach-Object { ($_ -split "\s+") | Where-Object { $_ -match "^0x[0-9a-f]+$" } | Select-Object -Last 1 }) | Sort-Object -Unique
+Write-Output "LOAD alignments: $($aligns -join ', ')"
+if ($Abi -eq "arm64-v8a" -and -not ($aligns -contains "0x4000")) {
+  throw "16 KiB alignment check failed: expected 0x4000, saw $($aligns -join ', ')"
+}
+Write-Output "native build ok"

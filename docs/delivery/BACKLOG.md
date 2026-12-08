@@ -1316,6 +1316,34 @@ One story per live endpoint. Each records the exact endpoint, retrieval conditio
 | Logout | Account, Profile and options, Sign out of Literotica | E5-S06, E5-S09, E5-S13 | Device check that local downloads, lists, bookmarks and history survive `[device][auto]` |
 | Other member interactions | Story details, Reader feedback; Account, community destinations | E1-S10, E4-S08, E5-S01, E5-S13 | Device launch plus the public feedback fixture; every write opens the site `[device][auto]` |
 
+## Implementation status after the first build (8 December 2026)
+
+The owner authorised an autonomous build to the first device test. Catch-up, readiness and the M0 host baseline ran, and the first arm64 debug APK exists. Evidence is in `docs/delivery/PROGRESS.md`; the device checklist is `docs/delivery/DEVICE-TEST-CHECKLIST.md`.
+
+| Story | Status | Evidence |
+|---|---|---|
+| E0-S01, E0-S02, E0-S03, E0-S04 | Done | Manifest verification, layout record, git, private remote with matching SHAs |
+| E0-S05, E0-S15 | Done | JDK 21.0.13.1, Gradle 9.6.0 wrapper, SDK 36 and 37.2, Build Tools, platform-tools, NDK r30 |
+| E0-S16 | Done with a deviation | `cargo-ndk` not installed; the NDK clang wrappers are used directly. UniFFI dropped for hand-written JNI (D-3) |
+| E0-S06, E0-S07, E0-S08 | Done | 27 host tests; debug and minified release APKs build; packaged `.so` has 0x4000 LOAD alignment |
+| E0-S09 | Done with a deviation | No generated bindings; one JNI function with an R8 keep rule |
+| E0-S10, E0-S11 | Not started | The first build is offline only, by owner instruction |
+| E0-S12 | Not started | No CI workflow yet |
+| E0-S13, E0-S14, E0-S17 | Not started | The phone was not used in this phase |
+| E1-S01 | Done, owner review pending | 28,955 characters, 57 paragraphs, four chapters, non-erotic, authors from the baseline |
+| E1-S02, E1-S05, E1-S06, E1-S07, E1-S08, E1-S09, E1-S22, E1-S29 | Done on the host | Cover vectors 6 of 6; storage, blocks and anchors tested; theme unit tests 4 of 4 |
+| E1-S03 | Partial | Renderer and derived outline exist and pass contrast tests; no comparison with a render |
+| E1-S10 | Partial | Details, Read and Save on device exist; the browser launch and Share are omitted because seeded works have no site URL |
+| E1-S11 | Partial | Reader with mark, bookmark and restore; no progress line, chapter navigation or typography controls |
+| E1-S14 | Partial | Bookmarks exist in the core; no list screen |
+| E1-S15 | Partial | Local search exists in the core; no screen |
+| E1-S16, E1-S19, E1-S20 | Partial | Library shelves, history and ready-offline counts; no clear-history, no Downloads screen |
+| E1-S04, E1-S12, E1-S13, E1-S17, E1-S18, E1-S21, E1-S23 to E1-S25, E1-S28, E1-S30 | Not started | |
+| E1-S26, E1-S27 | Not started | Device checks |
+| E2 to E6 | Not started | |
+
+**Next dependency-ready story: E1-S14, bookmarks and notes list.** It depends only on E1-S08 and E1-S11, both present. After it, E1-S13 (Contents) becomes ready, then E1-S12 (reader settings).
+
 ## Deferred items
 
 | Item | Reason | Target |

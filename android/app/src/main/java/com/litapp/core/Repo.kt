@@ -1,0 +1,141 @@
+package com.litapp.core
+
+import com.litapp.data.Anchor
+import com.litapp.data.Block
+import com.litapp.data.Bookmark
+import com.litapp.data.Located
+import com.litapp.data.ReaderManifest
+import com.litapp.data.Work
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Typed access to the Rust core. Every call carries the database path, and the
+ * core answers with JSON that either holds the result or an `error` string.
+ */
+class Repo(private val dbPath: String) {
+
+    private fun call(method: String, vararg pairs: Pair<String, Any?>): JSONObject {
+        val request = JSONObject().put("method", method).put("dbPath", dbPath)
+        for ((key, value) in pairs) {
+            request.put(key, value ?: JSONObject.NULL)
+        }
+        val reply = JSONObject(Native.call(request.toString()))
+        val error = reply.optString("error", "")
+        if (error.isNotEmpty()) error("core error in $method: $error")
+        return reply
+    }
+
+    private fun array(reply: JSONObject, key: String): JSONArray =
+        reply.optJSONArray(key) ?: JSONArray()
+
+    fun seed(payload: String): Boolean {        val reply = JSONObject(
+            Native.call(
+                JSONObject()
+                    .put("method", "seed")
+                    .put("dbPath", dbPath)
+                    .put("payload", JSONObject(payload))
+                    .toString(),
+            ),
+        )
+        val error = reply.optString("error", "")
+        if (error.isNotEmpty()) error("core error in seed: $error")
+        return !reply.getBoolean("skipped")
+    }
+
+    fun listWorks(collection: String): List<Work> {
+        val items = call("list_works", "collection" to collection).optJSONArray("works")
+            ?: JSONArray()
+        return (0 until items.length()).map { Work.from(items.getJSONObject(it)) }
+    }
+
+    fun openWork(workId: String): Work? {
+        val reply = call("open_work", "workId" to workId)
+        return if (reply.isNull("work")) null else Work.from(reply.getJSONObject("work"))
+    }
+
+    fun openReader(workId: String): ReaderManifest? {
+        val reply = call("open_reader", "workId" to workId)
+        return if (reply.isNull("manifest")) null else ReaderManifest.from(reply.getJSONObject("manifest"))
+    }
+
+    fun readBlocks(revisionId: Long, from: Long, limit: Long, byteBudget: Long): List<Block> {
+        val reply = call(
+            "read_blocks",
+            "revisionId" to revisionId,
+            "from" to from,
+            "limit" to limit,
+            "byteBudget" to byteBudget,
+        )
+        val items = reply.optJSONArray("blocks") ?: JSONArray()
+        return (0 until items.length()).map { Block.from(items.getJSONObject(it)) }
+    }
+
+    /** Reads every block of a revision through the bounded window API. */
+    fun loadAllBlocks(revisionId: Long): List<Block> {
+        val out = ArrayList<Block>()
+        var from = 0L
+        while (true) {
+            val page = readBlocks(revisionId, from, 32, 65_536)
+            if (page.isEmpty()) break
+            out.addAll(page)
+            from = page.last().ordinal + 1
+        }
+        return out
+    }
+
+    fun anchorForBlock(revisionId: Long, ordinal: Long, utf16Offset: Long): Anchor? {
+        val reply = call(
+            "anchor_for_block",
+            "revisionId" to revisionId,
+            "ordinal" to ordinal,
+            "utf16Offset" to utf16Offset,
+        )
+        return if (reply.isNull("anchor")) null else Anchor.from(reply.getJSONObject("anchor"))
+    }
+
+    fun locate(workId: String, anchor: Anchor): Located =
+        Located.from(call("locate", "workId" to workId, "anchor" to anchor.toJson()))
+
+    fun savePosition(workId: String, anchor: Anchor) {
+        call("save_position", "workId" to workId, "anchor" to anchor.toJson())
+    }
+
+    fun getPosition(workId: String): Anchor? {
+        val reply = call("get_position", "workId" to workId)
+        return if (reply.isNull("anchor")) null else Anchor.from(reply.getJSONObject("anchor"))
+    }
+
+    fun addBookmark(workId: String, anchor: Anchor, note: String?): Long =
+        call("add_bookmark", "workId" to workId, "anchor" to anchor.toJson(), "note" to note)
+            .getLong("id")
+
+    fun listBookmarks(workId: String): List<Bookmark> {
+        val items = call("list_bookmarks", "workId" to workId).optJSONArray("bookmarks") ?: JSONArray()
+        return (0 until items.length()).map { Bookmark.from(items.getJSONObject(it)) }
+    }
+
+    fun deleteBookmark(id: Long) {
+        call("delete_bookmark", "id" to id)
+    }
+
+    fun setSaved(workId: String, saved: Boolean) {
+        call("set_saved", "workId" to workId, "saved" to saved)
+    }
+
+    fun isSaved(workId: String): Boolean =
+        call("is_saved", "workId" to workId).getBoolean("saved")
+
+    fun touchHistory(workId: String) {
+        call("touch_history", "workId" to workId)
+    }
+
+    fun searchLocal(workId: String, query: String, limit: Long = 50): List<Pair<Long, String>> {
+        val items = call("search_local", "workId" to workId, "query" to query, "limit" to limit)
+            .optJSONArray("hits") ?: JSONArray()
+        return (0 until items.length()).map {
+            val item = items.getJSONObject(it)
+            item.getLong("ordinal") to item.getString("snippet")
+        }
+    }
+}

@@ -1,0 +1,874 @@
+//! Local storage: works, revisions, blocks, chapters, anchors, bookmarks and
+//! search. One SQLite database with WAL and FTS5, forward-only migrations.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::anchor::{anchor_for, text_hash, utf16_len, Anchor, Located, Resolution};
+use crate::blocks::split_long_paragraph;
+
+pub const SCHEMA_VERSION: i64 = 1;
+
+const MIGRATION_1: &str = r#"
+CREATE TABLE work(
+  id TEXT PRIMARY KEY,
+  cover_key TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  author TEXT NOT NULL,
+  category TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  source_id TEXT,
+  word_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE revision(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_id TEXT NOT NULL REFERENCES work(id),
+  ordinal INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  is_current INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE chapter(
+  revision_id INTEGER NOT NULL REFERENCES revision(id),
+  idx INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  first_ordinal INTEGER NOT NULL,
+  block_count INTEGER NOT NULL,
+  PRIMARY KEY(revision_id, idx)
+);
+CREATE TABLE block(
+  revision_id INTEGER NOT NULL REFERENCES revision(id),
+  ordinal INTEGER NOT NULL,
+  chapter_index INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  text_hash TEXT NOT NULL,
+  PRIMARY KEY(revision_id, ordinal)
+);
+CREATE INDEX block_by_revision ON block(revision_id, ordinal);
+CREATE TABLE reading_position(
+  work_id TEXT PRIMARY KEY REFERENCES work(id),
+  revision_id INTEGER NOT NULL,
+  ordinal INTEGER NOT NULL,
+  text_hash TEXT NOT NULL,
+  utf16_offset INTEGER NOT NULL,
+  lead TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE bookmark(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_id TEXT NOT NULL REFERENCES work(id),
+  revision_id INTEGER NOT NULL,
+  ordinal INTEGER NOT NULL,
+  text_hash TEXT NOT NULL,
+  utf16_offset INTEGER NOT NULL,
+  lead TEXT NOT NULL,
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE saved(
+  work_id TEXT PRIMARY KEY REFERENCES work(id),
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE history(
+  work_id TEXT PRIMARY KEY REFERENCES work(id),
+  last_access INTEGER NOT NULL
+);
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE VIRTUAL TABLE block_fts USING fts5(
+  text,
+  work_id UNINDEXED,
+  revision_id UNINDEXED,
+  ordinal UNINDEXED
+);
+"#;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkRow {
+    pub id: String,
+    #[serde(rename = "coverKey")]
+    pub cover_key: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    #[serde(rename = "contentType")]
+    pub content_type: String,
+    #[serde(rename = "wordCount")]
+    pub word_count: i64,
+    #[serde(rename = "blockCount")]
+    pub block_count: i64,
+    #[serde(rename = "chapterCount")]
+    pub chapter_count: i64,
+    #[serde(rename = "revisionId")]
+    pub revision_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChapterRow {
+    pub index: i64,
+    pub title: String,
+    #[serde(rename = "firstOrdinal")]
+    pub first_ordinal: i64,
+    #[serde(rename = "blockCount")]
+    pub block_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BlockRow {
+    pub ordinal: i64,
+    #[serde(rename = "chapterIndex")]
+    pub chapter_index: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BookmarkRow {
+    pub id: i64,
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    pub anchor: Anchor,
+    pub note: Option<String>,
+    pub snippet: String,
+    #[serde(rename = "chapterIndex")]
+    pub chapter_index: i64,
+    #[serde(rename = "chapterTitle")]
+    pub chapter_title: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchRow {
+    pub ordinal: i64,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReaderManifest {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    #[serde(rename = "revisionId")]
+    pub revision_id: i64,
+    #[serde(rename = "blockCount")]
+    pub block_count: i64,
+    pub chapters: Vec<ChapterRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SeedResult {
+    #[serde(rename = "insertedWorks")]
+    pub inserted_works: i64,
+    #[serde(rename = "insertedBlocks")]
+    pub inserted_blocks: i64,
+    pub skipped: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedChapter {
+    pub title: String,
+    pub paragraphs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedWork {
+    pub key: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    #[serde(rename = "contentType")]
+    pub content_type: String,
+    pub chapters: Vec<SeedChapter>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedPayload {
+    pub version: String,
+    pub works: Vec<SeedWork>,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+impl Store {
+    pub fn open(path: &str) -> Result<Store, String> {
+        let conn = Connection::open(path).map_err(|e| format!("open database: {e}"))?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|e| format!("enable wal: {e}"))?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|e| format!("enable foreign keys: {e}"))?;
+        let store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&self) -> Result<(), String> {
+        self.conn
+            .execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY);")
+            .map_err(|e| format!("create migrations table: {e}"))?;
+        let current: i64 = self
+            .conn
+            .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .map_err(|e| format!("read schema version: {e}"))?;
+        if current < 1 {
+            let tx = self
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| format!("begin migration: {e}"))?;
+            tx.execute_batch(MIGRATION_1)
+                .map_err(|e| format!("apply migration 1: {e}"))?;
+            tx.execute("INSERT INTO schema_migrations(version) VALUES (1)", [])
+                .map_err(|e| format!("record migration 1: {e}"))?;
+            tx.commit().map_err(|e| format!("commit migration: {e}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64, String> {
+        self.conn
+            .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
+            .map_err(|e| format!("read schema version: {e}"))
+    }
+
+    fn meta_get(&self, key: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("read meta {key}: {e}"))
+    }
+
+    fn meta_set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO meta(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(|e| format!("write meta {key}: {e}"))?;
+        Ok(())
+    }
+
+    pub fn current_revision(&self, work_id: &str) -> Result<Option<i64>, String> {
+        self.conn
+            .query_row(
+                "SELECT id FROM revision WHERE work_id = ?1 AND is_current = 1
+                 ORDER BY ordinal DESC LIMIT 1",
+                params![work_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("read current revision: {e}"))
+    }
+
+    /// Loads bundled seed data. Idempotent per seed version: a second call with
+    /// the same version is skipped, so a restart never duplicates a work.
+    pub fn seed(&mut self, payload: &SeedPayload) -> Result<SeedResult, String> {
+        if self.meta_get("seed_version")?.as_deref() == Some(payload.version.as_str()) {
+            return Ok(SeedResult {
+                inserted_works: 0,
+                inserted_blocks: 0,
+                skipped: true,
+            });
+        }
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin seed: {e}"))?;
+        let mut inserted_works = 0i64;
+        let mut inserted_blocks = 0i64;
+
+        for work in &payload.works {
+            let existing: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM revision WHERE work_id = ?1 LIMIT 1",
+                    params![work.key],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| format!("check existing work: {e}"))?;
+            if existing.is_some() {
+                continue;
+            }
+
+            let mut blocks: Vec<(i64, String)> = Vec::new();
+            let mut chapters: Vec<(i64, String, i64, i64)> = Vec::new();
+            let mut ordinal = 0i64;
+            for (chapter_index, chapter) in work.chapters.iter().enumerate() {
+                let first_ordinal = ordinal;
+                let mut chapter_blocks = 0i64;
+                for paragraph in &chapter.paragraphs {
+                    for piece in split_long_paragraph(paragraph) {
+                        blocks.push((chapter_index as i64, piece));
+                        ordinal += 1;
+                        chapter_blocks += 1;
+                    }
+                }
+                chapters.push((
+                    chapter_index as i64,
+                    chapter.title.clone(),
+                    first_ordinal,
+                    chapter_blocks,
+                ));
+            }
+
+            let words: i64 = blocks
+                .iter()
+                .map(|(_, text)| text.split_whitespace().count() as i64)
+                .sum();
+
+            tx.execute(
+                "INSERT INTO work(id, cover_key, title, author, category, content_type, word_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    work.key,
+                    work.key,
+                    work.title,
+                    work.author,
+                    work.category,
+                    work.content_type,
+                    words
+                ],
+            )
+            .map_err(|e| format!("insert work {}: {e}", work.key))?;
+
+            tx.execute(
+                "INSERT INTO revision(work_id, ordinal, created_at, is_current)
+                 VALUES (?1, 1, ?2, 1)",
+                params![work.key, now_seconds()],
+            )
+            .map_err(|e| format!("insert revision: {e}"))?;
+            let revision_id = tx.last_insert_rowid();
+
+            for (index, title, first_ordinal, block_count) in &chapters {
+                tx.execute(
+                    "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![revision_id, index, title, first_ordinal, block_count],
+                )
+                .map_err(|e| format!("insert chapter: {e}"))?;
+            }
+
+            for (block_ordinal, (chapter_index, text)) in blocks.iter().enumerate() {
+                let block_ordinal = block_ordinal as i64;
+                tx.execute(
+                    "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        revision_id,
+                        block_ordinal,
+                        chapter_index,
+                        text,
+                        text_hash(text)
+                    ],
+                )
+                .map_err(|e| format!("insert block: {e}"))?;
+                tx.execute(
+                    "INSERT INTO block_fts(text, work_id, revision_id, ordinal)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![text, work.key, revision_id, block_ordinal],
+                )
+                .map_err(|e| format!("index block: {e}"))?;
+                inserted_blocks += 1;
+            }
+            inserted_works += 1;
+        }
+
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('seed_version', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![payload.version],
+        )
+        .map_err(|e| format!("record seed version: {e}"))?;
+        tx.commit().map_err(|e| format!("commit seed: {e}"))?;
+
+        Ok(SeedResult {
+            inserted_works,
+            inserted_blocks,
+            skipped: false,
+        })
+    }
+
+    pub fn list_works(&self, collection: &str) -> Result<Vec<WorkRow>, String> {
+        let order = match collection {
+            "history" => "h.last_access DESC",
+            "saved" => "s.created_at DESC",
+            _ => "w.title COLLATE NOCASE ASC",
+        };
+        let join = match collection {
+            "history" => "JOIN history h ON h.work_id = w.id",
+            "saved" => "JOIN saved s ON s.work_id = w.id",
+            _ => "",
+        };
+        let sql = format!(
+            "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
+                    (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
+                    (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id),
+                    r.id
+             FROM work w
+             JOIN revision r ON r.work_id = w.id AND r.is_current = 1
+             {join}
+             ORDER BY {order}"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| format!("prepare list_works: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(WorkRow {
+                    id: row.get(0)?,
+                    cover_key: row.get(1)?,
+                    title: row.get(2)?,
+                    author: row.get(3)?,
+                    category: row.get(4)?,
+                    content_type: row.get(5)?,
+                    word_count: row.get(6)?,
+                    block_count: row.get(7)?,
+                    chapter_count: row.get(8)?,
+                    revision_id: row.get(9)?,
+                })
+            })
+            .map_err(|e| format!("query list_works: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read list_works: {e}"))
+    }
+
+    pub fn open_work(&self, work_id: &str) -> Result<Option<WorkRow>, String> {
+        let revision_id = match self.current_revision(work_id)? {
+            Some(id) => id,
+            None => return Ok(None),
+        };
+        self.conn
+            .query_row(
+                "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
+                        (SELECT COUNT(*) FROM block b WHERE b.revision_id = ?2),
+                        (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = ?2)
+                 FROM work w WHERE w.id = ?1",
+                params![work_id, revision_id],
+                |row| {
+                    Ok(WorkRow {
+                        id: row.get(0)?,
+                        cover_key: row.get(1)?,
+                        title: row.get(2)?,
+                        author: row.get(3)?,
+                        category: row.get(4)?,
+                        content_type: row.get(5)?,
+                        word_count: row.get(6)?,
+                        block_count: row.get(7)?,
+                        chapter_count: row.get(8)?,
+                        revision_id: revision_id,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("open work: {e}"))
+    }
+
+    pub fn chapters(&self, revision_id: i64) -> Result<Vec<ChapterRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT idx, title, first_ordinal, block_count FROM chapter
+                 WHERE revision_id = ?1 ORDER BY idx",
+            )
+            .map_err(|e| format!("prepare chapters: {e}"))?;
+        let rows = stmt
+            .query_map(params![revision_id], |row| {
+                Ok(ChapterRow {
+                    index: row.get(0)?,
+                    title: row.get(1)?,
+                    first_ordinal: row.get(2)?,
+                    block_count: row.get(3)?,
+                })
+            })
+            .map_err(|e| format!("query chapters: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read chapters: {e}"))
+    }
+
+    pub fn open_reader(&self, work_id: &str) -> Result<Option<ReaderManifest>, String> {
+        let revision_id = match self.current_revision(work_id)? {
+            Some(id) => id,
+            None => return Ok(None),
+        };
+        let block_count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM block WHERE revision_id = ?1",
+                params![revision_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("count blocks: {e}"))?;
+        Ok(Some(ReaderManifest {
+            work_id: work_id.to_string(),
+            revision_id,
+            block_count,
+            chapters: self.chapters(revision_id)?,
+        }))
+    }
+
+    /// Reads a window of blocks. The byte budget applies to whole blocks: a
+    /// block larger than the budget is returned whole exactly once, and no
+    /// block is ever truncated, so offsets stay stable between calls.
+    pub fn read_blocks(
+        &self,
+        revision_id: i64,
+        from: i64,
+        limit: i64,
+        byte_budget: i64,
+    ) -> Result<Vec<BlockRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT ordinal, chapter_index, text FROM block
+                 WHERE revision_id = ?1 AND ordinal >= ?2 ORDER BY ordinal LIMIT ?3",
+            )
+            .map_err(|e| format!("prepare read_blocks: {e}"))?;
+        let rows = stmt
+            .query_map(params![revision_id, from, limit], |row| {
+                Ok(BlockRow {
+                    ordinal: row.get(0)?,
+                    chapter_index: row.get(1)?,
+                    text: row.get(2)?,
+                })
+            })
+            .map_err(|e| format!("query read_blocks: {e}"))?;
+
+        let mut out = Vec::new();
+        let mut used = 0i64;
+        for row in rows {
+            let row = row.map_err(|e| format!("read block: {e}"))?;
+            let len = row.text.len() as i64;
+            if !out.is_empty() && used + len > byte_budget {
+                break;
+            }
+            used += len;
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    fn block_at(&self, revision_id: i64, ordinal: i64) -> Result<Option<(String, String)>, String> {
+        self.conn
+            .query_row(
+                "SELECT text, text_hash FROM block WHERE revision_id = ?1 AND ordinal = ?2",
+                params![revision_id, ordinal],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("read block at {ordinal}: {e}"))
+    }
+
+    /// Resolves an anchor against the current revision of a work.
+    pub fn locate(&self, work_id: &str, anchor: &Anchor) -> Result<Located, String> {
+        let revision_id = match self.current_revision(work_id)? {
+            Some(id) => id,
+            None => {
+                return Ok(Located {
+                    ordinal: 0,
+                    offset: 0,
+                    resolution: Resolution::NotFound,
+                    block_length: 0,
+                })
+            }
+        };
+
+        if let Some((text, hash)) = self.block_at(revision_id, anchor.ordinal)? {
+            let length = utf16_len(&text);
+            if hash == anchor.text_hash {
+                let offset = anchor.utf16_offset.clamp(0, length);
+                let resolution = if offset == anchor.utf16_offset {
+                    Resolution::Exact
+                } else {
+                    Resolution::Clamped
+                };
+                return Ok(Located {
+                    ordinal: anchor.ordinal,
+                    offset,
+                    resolution,
+                    block_length: length,
+                });
+            }
+        }
+
+        let by_hash: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text_hash = ?2
+                 ORDER BY ABS(ordinal - ?3) LIMIT 1",
+                params![revision_id, anchor.text_hash, anchor.ordinal],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("locate by hash: {e}"))?;
+        if let Some((ordinal, text)) = by_hash {
+            let length = utf16_len(&text);
+            return Ok(Located {
+                ordinal,
+                offset: anchor.utf16_offset.clamp(0, length),
+                resolution: Resolution::Moved,
+                block_length: length,
+            });
+        }
+
+        if !anchor.lead.is_empty() {
+            let by_lead: Option<(i64, String)> = self
+                .conn
+                .query_row(
+                    "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text LIKE ?2
+                     ORDER BY ABS(ordinal - ?3) LIMIT 1",
+                    params![revision_id, format!("{}%", anchor.lead), anchor.ordinal],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| format!("locate by lead: {e}"))?;
+            if let Some((ordinal, text)) = by_lead {
+                let length = utf16_len(&text);
+                return Ok(Located {
+                    ordinal,
+                    offset: anchor.utf16_offset.clamp(0, length),
+                    resolution: Resolution::Moved,
+                    block_length: length,
+                });
+            }
+        }
+
+        let nearest: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT ordinal, text FROM block WHERE revision_id = ?1
+                 ORDER BY ABS(ordinal - ?2) LIMIT 1",
+                params![revision_id, anchor.ordinal],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("locate nearest: {e}"))?;
+        match nearest {
+            Some((ordinal, text)) => {
+                let length = utf16_len(&text);
+                Ok(Located {
+                    ordinal,
+                    offset: anchor.utf16_offset.clamp(0, length),
+                    resolution: Resolution::Clamped,
+                    block_length: length,
+                })
+            }
+            None => Ok(Located {
+                ordinal: 0,
+                offset: 0,
+                resolution: Resolution::NotFound,
+                block_length: 0,
+            }),
+        }
+    }
+
+    pub fn save_position(&self, work_id: &str, anchor: &Anchor) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO reading_position(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(work_id) DO UPDATE SET
+                   revision_id = excluded.revision_id,
+                   ordinal = excluded.ordinal,
+                   text_hash = excluded.text_hash,
+                   utf16_offset = excluded.utf16_offset,
+                   lead = excluded.lead,
+                   updated_at = excluded.updated_at",
+                params![
+                    work_id,
+                    anchor.revision_id,
+                    anchor.ordinal,
+                    anchor.text_hash,
+                    anchor.utf16_offset,
+                    anchor.lead,
+                    now_seconds()
+                ],
+            )
+            .map_err(|e| format!("save position: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_position(&self, work_id: &str) -> Result<Option<Anchor>, String> {
+        self.conn
+            .query_row(
+                "SELECT revision_id, ordinal, text_hash, utf16_offset, lead
+                 FROM reading_position WHERE work_id = ?1",
+                params![work_id],
+                |r| {
+                    Ok(Anchor {
+                        revision_id: r.get(0)?,
+                        ordinal: r.get(1)?,
+                        text_hash: r.get(2)?,
+                        utf16_offset: r.get(3)?,
+                        lead: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("read position: {e}"))
+    }
+
+    pub fn add_bookmark(
+        &self,
+        work_id: &str,
+        anchor: &Anchor,
+        note: Option<&str>,
+    ) -> Result<i64, String> {
+        self.conn
+            .execute(
+                "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    work_id,
+                    anchor.revision_id,
+                    anchor.ordinal,
+                    anchor.text_hash,
+                    anchor.utf16_offset,
+                    anchor.lead,
+                    note,
+                    now_seconds()
+                ],
+            )
+            .map_err(|e| format!("add bookmark: {e}"))?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_bookmarks(&self, work_id: &str) -> Result<Vec<BookmarkRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT k.id, k.work_id, k.revision_id, k.ordinal, k.text_hash, k.utf16_offset,
+                        k.lead, k.note, k.created_at, b.text, b.chapter_index, c.title
+                 FROM bookmark k
+                 LEFT JOIN block b ON b.revision_id = k.revision_id AND b.ordinal = k.ordinal
+                 LEFT JOIN chapter c ON c.revision_id = k.revision_id AND c.idx = b.chapter_index
+                 WHERE k.work_id = ?1
+                 ORDER BY k.ordinal, k.id",
+            )
+            .map_err(|e| format!("prepare bookmarks: {e}"))?;
+        let rows = stmt
+            .query_map(params![work_id], |row| {
+                let text: Option<String> = row.get(9)?;
+                let snippet = text
+                    .map(|t| t.chars().take(120).collect::<String>())
+                    .unwrap_or_default();
+                Ok(BookmarkRow {
+                    id: row.get(0)?,
+                    work_id: row.get(1)?,
+                    anchor: Anchor {
+                        revision_id: row.get(2)?,
+                        ordinal: row.get(3)?,
+                        text_hash: row.get(4)?,
+                        utf16_offset: row.get(5)?,
+                        lead: row.get(6)?,
+                    },
+                    note: row.get(7)?,
+                    snippet,
+                    chapter_index: row.get::<_, Option<i64>>(10)?.unwrap_or(0),
+                    chapter_title: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                    created_at: row.get(8)?,
+                })
+            })
+            .map_err(|e| format!("query bookmarks: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read bookmarks: {e}"))
+    }
+
+    pub fn delete_bookmark(&self, id: i64) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM bookmark WHERE id = ?1", params![id])
+            .map_err(|e| format!("delete bookmark: {e}"))?;
+        Ok(())
+    }
+
+    pub fn set_saved(&self, work_id: &str, saved: bool) -> Result<(), String> {
+        if saved {
+            self.conn
+                .execute(
+                    "INSERT INTO saved(work_id, created_at) VALUES (?1, ?2)
+                     ON CONFLICT(work_id) DO NOTHING",
+                    params![work_id, now_seconds()],
+                )
+                .map_err(|e| format!("save work: {e}"))?;
+        } else {
+            self.conn
+                .execute("DELETE FROM saved WHERE work_id = ?1", params![work_id])
+                .map_err(|e| format!("unsave work: {e}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn is_saved(&self, work_id: &str) -> Result<bool, String> {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM saved WHERE work_id = ?1",
+                params![work_id],
+                |_| Ok(true),
+            )
+            .optional()
+            .map(|v| v.is_some())
+            .map_err(|e| format!("read saved: {e}"))
+    }
+
+    pub fn touch_history(&self, work_id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO history(work_id, last_access) VALUES (?1, ?2)
+                 ON CONFLICT(work_id) DO UPDATE SET last_access = excluded.last_access",
+                params![work_id, now_seconds()],
+            )
+            .map_err(|e| format!("touch history: {e}"))?;
+        Ok(())
+    }
+
+    pub fn search_local(
+        &self,
+        work_id: &str,
+        query: &str,
+        limit: i64,
+    ) -> Result<Vec<SearchRow>, String> {
+        let trimmed = query.trim().replace('"', "");
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT ordinal, snippet(block_fts, 0, '', '', '...', 14)
+                 FROM block_fts WHERE block_fts MATCH ?1 AND work_id = ?2 LIMIT ?3",
+            )
+            .map_err(|e| format!("prepare search: {e}"))?;
+        let rows = stmt
+            .query_map(params![format!("\"{trimmed}\""), work_id, limit], |row| {
+                Ok(SearchRow {
+                    ordinal: row.get(0)?,
+                    snippet: row.get(1)?,
+                })
+            })
+            .map_err(|e| format!("query search: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read search: {e}"))
+    }
+
+    /// Builds an anchor for a block, for callers that already hold its text.
+    pub fn anchor_for_block(
+        &self,
+        revision_id: i64,
+        ordinal: i64,
+        utf16_offset: i64,
+    ) -> Result<Option<Anchor>, String> {
+        match self.block_at(revision_id, ordinal)? {
+            Some((text, _)) => Ok(Some(anchor_for(revision_id, ordinal, &text, utf16_offset))),
+            None => Ok(None),
+        }
+    }
+}

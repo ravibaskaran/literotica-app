@@ -1,0 +1,182 @@
+//! JSON request dispatcher.
+//!
+//! One entry point keeps the FFI surface tiny: the Kotlin side sends a JSON
+//! request and receives a JSON reply. Every method that touches storage
+//! carries the database path, so the caller stays in control of where data
+//! lives and nothing else crosses the boundary.
+//!
+//! shortcut: stringly-typed dispatch, fine for a dozen methods; if the surface
+//! grows past about twenty, replace it with typed bindings.
+
+use serde_json::{json, Value};
+
+use crate::anchor::Anchor;
+use crate::cover::{cover_key_for, cover_params};
+use crate::store::{SeedPayload, Store};
+
+pub fn dispatch(request: &str) -> String {
+    match handle(request) {
+        Ok(value) => value,
+        Err(message) => json!({ "error": message }).to_string(),
+    }
+}
+
+fn handle(request: &str) -> Result<String, String> {
+    let req: Value = serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))?;
+    let method = req
+        .get("method")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing method".to_string())?;
+
+    match method {
+        "cover_params" => {
+            let key = text(&req, "coverKey")?;
+            return Ok(json!(cover_params(&key)).to_string());
+        }
+        "cover_key_for" => {
+            let identity = text(&req, "sourceIdentity")?;
+            return Ok(json!({ "coverKey": cover_key_for(&identity) }).to_string());
+        }
+        _ => {}
+    }
+
+    let db_path = text(&req, "dbPath")?;
+    let mut store = Store::open(&db_path)?;
+
+    let reply = match method {
+        "schema_version" => json!({ "schemaVersion": store.schema_version()? }),
+        "seed" => {
+            let payload: SeedPayload = serde_json::from_value(
+                req.get("payload").cloned().ok_or("missing payload")?,
+            )
+            .map_err(|e| format!("bad seed payload: {e}"))?;
+            json!(store.seed(&payload)?)
+        }
+        "list_works" => {
+            let collection = req
+                .get("collection")
+                .and_then(Value::as_str)
+                .unwrap_or("all");
+            json!({ "works": store.list_works(collection)? })
+        }
+        "open_work" => {
+            let work_id = text(&req, "workId")?;
+            json!({ "work": store.open_work(&work_id)? })
+        }
+        "open_reader" => {
+            let work_id = text(&req, "workId")?;
+            json!({ "manifest": store.open_reader(&work_id)? })
+        }
+        "read_blocks" => json!({ "blocks": store.read_blocks(
+            number(&req, "revisionId")?,
+            number(&req, "from")?,
+            number(&req, "limit")?,
+            number(&req, "byteBudget")?,
+        )? }),
+        "locate" => {
+            let work_id = text(&req, "workId")?;
+            let anchor = anchor(&req)?;
+            json!(store.locate(&work_id, &anchor)?)
+        }
+        "anchor_for_block" => json!({ "anchor": store.anchor_for_block(
+            number(&req, "revisionId")?,
+            number(&req, "ordinal")?,
+            number(&req, "utf16Offset")?,
+        )? }),
+        "save_position" => {
+            let work_id = text(&req, "workId")?;
+            let anchor = anchor(&req)?;
+            store.save_position(&work_id, &anchor)?;
+            json!({ "ok": true })
+        }
+        "get_position" => {
+            let work_id = text(&req, "workId")?;
+            json!({ "anchor": store.get_position(&work_id)? })
+        }
+        "add_bookmark" => {
+            let work_id = text(&req, "workId")?;
+            let anchor = anchor(&req)?;
+            let note = req.get("note").and_then(Value::as_str);
+            json!({ "id": store.add_bookmark(&work_id, &anchor, note)? })
+        }
+        "list_bookmarks" => {
+            let work_id = text(&req, "workId")?;
+            json!({ "bookmarks": store.list_bookmarks(&work_id)? })
+        }
+        "delete_bookmark" => {
+            store.delete_bookmark(number(&req, "id")?)?;
+            json!({ "ok": true })
+        }
+        "set_saved" => {
+            let work_id = text(&req, "workId")?;
+            let saved = req
+                .get("saved")
+                .and_then(Value::as_bool)
+                .ok_or("missing saved")?;
+            store.set_saved(&work_id, saved)?;
+            json!({ "ok": true })
+        }
+        "is_saved" => {
+            let work_id = text(&req, "workId")?;
+            json!({ "saved": store.is_saved(&work_id)? })
+        }
+        "touch_history" => {
+            let work_id = text(&req, "workId")?;
+            store.touch_history(&work_id)?;
+            json!({ "ok": true })
+        }
+        "search_local" => {
+            let work_id = text(&req, "workId")?;
+            let query = text(&req, "query")?;
+            let limit = req.get("limit").and_then(Value::as_i64).unwrap_or(50);
+            json!({ "hits": store.search_local(&work_id, &query, limit)? })
+        }
+        other => return Err(format!("unknown method: {other}")),
+    };
+
+    Ok(reply.to_string())
+}
+
+fn text(req: &Value, key: &str) -> Result<String, String> {
+    req.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("missing {key}"))
+}
+
+fn number(req: &Value, key: &str) -> Result<i64, String> {
+    req.get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| format!("missing {key}"))
+}
+
+fn anchor(req: &Value) -> Result<Anchor, String> {
+    let value = req.get("anchor").ok_or("missing anchor")?;
+    serde_json::from_value(value.clone()).map_err(|e| format!("bad anchor: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_method_is_an_error_not_a_panic() {
+        let reply = dispatch(r#"{"method":"nope"}"#);
+        assert!(reply.contains("\"error\""));
+    }
+
+    #[test]
+    fn cover_params_needs_no_database() {
+        let reply = dispatch(r#"{"method":"cover_params","coverKey":"work:21"}"#);
+        let value: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(value["palette"], 0);
+        assert_eq!(value["motif"], 0);
+        assert_eq!(value["phase"], 159);
+    }
+
+    #[test]
+    fn malformed_request_is_reported() {
+        assert!(dispatch("not json").contains("bad request"));
+        assert!(dispatch(r#"{"method":"list_works"}"#).contains("missing dbPath"));
+    }
+}
