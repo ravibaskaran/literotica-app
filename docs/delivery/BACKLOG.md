@@ -1346,8 +1346,12 @@ The owner authorised an autonomous build to the first device test, then answered
 | E1-S21 | Done on the host | Offline library with device-only search, content-type chips and the three states |
 | E1-S23 | Done on the host | Privacy and storage with real counts, size and the no-credentials copy |
 | E1-S24 | Done on the host | Illustrated fallback with the reserved frame, the callout and the image preference; 4 host tests pass |
-| E1-S04, E1-S25, E1-S28, E1-S30 | Not started | The first needs a host render tool that does not exist; the others are device checks |
-| E1-S26, E1-S27 | Not started | Device checks |
+| E0-S13 | Done on the device | Debug and release APKs install; cold start 1299 ms debug, 287 ms release; the native library loads and creates the database; R8 keeps the bridge |
+| E1-S25, E1-S30 | Done on the device, comparison partly open | 32 paired captures at 784 x 1632; five routes compared in both themes and six in light; five routes and the remaining dark captures still need a comparison |
+| E1-S26 | Mostly done on the device | Restore after a process kill and at 200 percent font is proven; rotation could not be forced on this phone |
+| E1-S27 | Mostly done on the device | The offline read, mark, kill and restore path is proven; airplane mode was not toggled because the app requests no INTERNET permission and wireless adb would drop |
+| E1-S28 | Partly done on the device | 200 percent captures and an accessibility dump on three routes; TalkBack itself was not run |
+| E1-S04 | Not started | Needs a host render tool and a font decision |
 | E2 to E6 | Not started | |
 
 **Next dependency-ready stories: E0-S10 and E0-S11, the transport boundary**, which everything in M2 and M3 depends on. They are host stories and can be built against fixtures without a network. After them, E0-S12 (host CI) becomes ready. E1-S04 needs a host render tool and a font decision before it can start.

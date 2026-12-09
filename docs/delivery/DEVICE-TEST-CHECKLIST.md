@@ -58,6 +58,21 @@ To restore afterwards: `adb shell wm size reset` and `adb shell wm density reset
 
 Mark each item with the observed result and the evidence path. A capture is `adb exec-out screencap -p > <file>.png`.
 
+### Results of the 9 December 2026 run
+
+The run used `tools/device_capture.ps1` and `tools/device_checks.ps1` on a Poco X6 Pro (Android 16, arm64-v8a). Captures are in `C:\Users\Ravi Baskaran\AppData\Local\Temp\opencode\captures` and `...\checks`.
+
+| Result | Evidence |
+|---|---|
+| Compared with the baseline by eye, light and dark | Explore, Story details, Reader, Library, Reading lists |
+| Compared with the baseline by eye, light only | Contents, Bookmarks, Find in story, Reading appearance, Offline library, Privacy and storage |
+| Captured but not compared yet | History, Downloads, App appearance, Save this work, the illustrated details route, and the dark captures of the six light-only routes |
+| Restore passed | The marked paragraph and character return after `am force-stop` and relaunch, and again at a 200 percent font scale |
+| Large text passed | Six routes captured at 200 percent with no clipping and no lost action; the bottom bar labels stay on one line |
+| Accessibility dump passed | No clickable node under 48 dp on Explore, Reader or Contents; one merged description per chapter row; named controls on the reader bar |
+| Could not run | Rotation (the display stayed at ROTATION_0); airplane mode (wireless adb would drop, and the app requests no INTERNET permission anyway); TalkBack (only the accessibility tree was dumped); the release build's screen (the display was locked) |
+| Defects found and fixed | The reader mark reflowed the paragraph; Contents marked later chapters finished; bar labels broke mid-word at 200 percent; the reading appearance control had no accessible name; the jacket drew a keyline the baseline does not have |
+
 | # | Check | How | Expected |
 |---|---|---|---|
 | 1 | The app launches offline | Launch from the launcher | Explore shows six works, each with a typeset jacket, no crash |

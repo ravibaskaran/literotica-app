@@ -294,3 +294,48 @@ Demo: Explore, A Map of Quiet Places.
 - `.\gradlew.bat testDebugUnitTest`: 11 tests pass (4 image frame, 3 reader palettes, 4 theme).
 - `.\gradlew.bat assembleDebug`: success; the packaged library keeps 0x4000 LOAD alignment.
 - Nothing was run on the phone and no emulator was configured.
+
+## Fourth session, 9 December 2026: first device run
+
+The owner connected the Poco X6 Pro over wireless debugging and authorised the device work. Device facts: Xiaomi 2311DRK48I, Android 16 (SDK 36), arm64-v8a only, 4096-byte pages, 1220 x 2712 at 480 dpi, 100 GB free.
+
+### E0-S13, install, launch and native load
+Ran: `adb install -r` (debug and release), `am start -W`, `dumpsys package`, `run-as com.litapp ls -l files`, `dexdump` on the release DEX.
+Observed: both APKs install. The debug build starts in 1299 ms and the minified release in 287 ms. The app database exists on the device at 208,896 bytes with an SQLite 3 header, which only the native core can create. The release DEX keeps `com/litapp/core/Native` with its `<clinit>` loading `litapp_ffi` and its `call` method, so R8 does not strip the bridge. The app requests no INTERNET permission.
+Outstanding: the release build's rendered screen was not viewed, because the display was locked during that check; the debug build was viewed. The 16 KiB device claim stays unevidenced: the phone reports 4096-byte pages.
+Review: MiniMax.
+Demo: `adb shell dumpsys package com.litapp`.
+
+### E1-S25 and E1-S30, capture harness and paired captures
+Changed: `tools/device_capture.ps1`, `ui/DebugRoutes.kt`, `MainActivity.kt`
+Ran: the harness against 16 routes in both themes, twice.
+Observed: 32 captures at 784 x 1632 and density 320, none blank. The harness wakes the display, clears the swipe keyguard before each launch and refuses a blank capture. Compared with the baseline by eye: Explore, Story details, Reader, Library and Reading lists in both themes; Contents, Bookmarks, Find in story, Reading appearance, Offline library and Privacy and storage in light only.
+Outstanding: History, Downloads, App appearance, Save this work and the illustrated details route were captured but not compared, and the dark captures of the six light-only routes were not compared either. The comparison is by eye, so no pixel diff is claimed.
+Review: MiniMax.
+
+### E1-S26, reflow and process-death restore
+Changed: `tools/device_checks.ps1`, `ui/Screens.kt`, `ui/ChapterState.kt`, `src/test/.../ChapterStateTest.kt`
+Ran: the check script; captures at 100 percent, 200 percent and after a kill.
+Observed: the marked paragraph and character are restored after `am force-stop` and relaunch, and again at a 200 percent system font scale. `am kill` did not kill the process on this device, so the reliable kill is `am force-stop`. The device did not rotate for the landscape check (`user_rotation` left the display at ROTATION_0), so rotation is unverified on this phone.
+Outstanding: the rotation check.
+Review: MiniMax.
+
+### E1-S28, accessibility and large text (partial)
+Ran: captures at 200 percent for six routes, and `uiautomator dump` on Explore, Reader and Contents.
+Observed: no route clipped or lost an action at 200 percent. No clickable node was under 48 dp on the three dumped routes (11, 4 and 6 clickable nodes). Contents announces each chapter once, for example "Chapter 1, The ferry road, current chapter, 20 percent read". The reading appearance control had no accessible name and now has one.
+Outstanding: TalkBack itself was not run; only the accessibility tree was inspected. The other routes were not dumped.
+Review: MiniMax.
+
+### Defects the device run found, all fixed in c734e09
+1. The reader drew a grey box and a rule around the restored position and split the paragraph, so the text reflowed around the mark. It now marks one character inside the paragraph.
+2. Contents marked every chapter after the current one as finished. The rule is now a tested pure function: 7 unit tests.
+3. The bottom bar labels broke mid-word at 200 percent ("Acco / unt"). They now use a dp-derived size.
+4. The reading appearance control had no accessible name.
+5. The jacket drew a black keyline the baseline does not have, and its title was smaller than the baseline. Both corrected.
+
+### Build evidence after the session
+- `cargo test`: 32 tests pass. `cargo fmt --all --check`: clean. `cargo clippy --all-targets`: one dead-code warning.
+- `.\gradlew.bat testDebugUnitTest`: 16 tests pass (7 chapter state, 4 image frame, 3 reader palettes, 2 theme).
+- `.\gradlew.bat assembleDebug`: success. `assembleRelease`: built and installed in the previous step.
+- Commits: 212ebf6 (harness), c734e09 (device fixes). Both pushed; local and remote SHA match.
+- The device settings changed for the run were restored: font scale, rotation, display size and density, and the screen timeout.
