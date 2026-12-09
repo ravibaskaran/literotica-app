@@ -46,6 +46,11 @@ class MainActivity : ComponentActivity() {
             val state = androidx.compose.runtime.remember {
                 AppState(repo, themeStore, ReaderSettingsStore(this), ImagesStore(this), seedJson)
             }
+            // The capture harness names a route through an intent extra. It is
+            // honoured only in debuggable builds.
+            val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+            val route = if (debuggable) intent?.getStringExtra("route") else null
+            com.litapp.ui.DebugRouteEffect(state, route)
             AppRoot(state)
         }
     }
