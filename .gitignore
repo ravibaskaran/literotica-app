@@ -34,6 +34,10 @@ local.properties
 secrets.properties
 keystore.properties
 
+# Local agent tooling caches, not part of the project
+.atl/
+.serena/
+
 # Android and Rust caches
 .android/
 .sdkman/

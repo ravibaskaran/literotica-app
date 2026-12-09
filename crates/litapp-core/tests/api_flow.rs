@@ -10,7 +10,10 @@ fn temp_db(name: &str) -> String {
         .unwrap()
         .as_nanos();
     std::env::temp_dir()
-        .join(format!("litapp-api-{name}-{}-{nanos}.db", std::process::id()))
+        .join(format!(
+            "litapp-api-{name}-{}-{nanos}.db",
+            std::process::id()
+        ))
         .to_string_lossy()
         .to_string()
 }
@@ -63,7 +66,10 @@ fn replies_use_the_keys_the_app_reads() {
 
     let manifest = call(&db, json!({"method": "open_reader", "workId": "work:21"}));
     assert_eq!(manifest["manifest"]["workId"], json!("work:21"));
-    assert_eq!(manifest["manifest"]["chapters"][0]["title"], json!("The ferry road"));
+    assert_eq!(
+        manifest["manifest"]["chapters"][0]["title"],
+        json!("The ferry road")
+    );
     let revision_id = manifest["manifest"]["revisionId"].as_i64().unwrap();
 
     let blocks = call(
@@ -91,12 +97,18 @@ fn replies_use_the_keys_the_app_reads() {
     );
     let bookmark_id = bookmark["id"].as_i64().expect("bookmark id");
 
-    let bookmarks = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    let bookmarks = call(
+        &db,
+        json!({"method": "list_bookmarks", "workId": "work:21"}),
+    );
     assert_eq!(bookmarks["bookmarks"].as_array().unwrap().len(), 1);
     assert_eq!(bookmarks["bookmarks"][0]["note"], json!("Keeper's lamp"));
 
     call(&db, json!({"method": "delete_bookmark", "id": bookmark_id}));
-    let empty = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    let empty = call(
+        &db,
+        json!({"method": "list_bookmarks", "workId": "work:21"}),
+    );
     assert!(empty["bookmarks"].as_array().unwrap().is_empty());
 
     let second = call(
@@ -104,11 +116,23 @@ fn replies_use_the_keys_the_app_reads() {
         json!({"method": "add_bookmark", "workId": "work:21", "anchor": anchor["anchor"], "note": null}),
     );
     let second_id = second["id"].as_i64().expect("second bookmark id");
-    call(&db, json!({"method": "update_bookmark", "id": second_id, "note": "Keeper's lamp"}));
-    let noted = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    call(
+        &db,
+        json!({"method": "update_bookmark", "id": second_id, "note": "Keeper's lamp"}),
+    );
+    let noted = call(
+        &db,
+        json!({"method": "list_bookmarks", "workId": "work:21"}),
+    );
     assert_eq!(noted["bookmarks"][0]["note"], json!("Keeper's lamp"));
-    call(&db, json!({"method": "update_bookmark", "id": second_id, "note": "   "}));
-    let cleared = call(&db, json!({"method": "list_bookmarks", "workId": "work:21"}));
+    call(
+        &db,
+        json!({"method": "update_bookmark", "id": second_id, "note": "   "}),
+    );
+    let cleared = call(
+        &db,
+        json!({"method": "list_bookmarks", "workId": "work:21"}),
+    );
     assert!(cleared["bookmarks"][0]["note"].is_null());
 
     let stats = call(&db, json!({"method": "storage_stats"}));
@@ -117,7 +141,11 @@ fn replies_use_the_keys_the_app_reads() {
     assert!(stats["stats"]["dbBytes"].as_i64().unwrap() > 0);
 
     let removed = call(&db, json!({"method": "clear_history"}));
-    assert_eq!(removed["deleted"], json!(0), "history is empty at this point");
+    assert_eq!(
+        removed["deleted"],
+        json!(0),
+        "history is empty at this point"
+    );
 
     let hits = call(
         &db,
@@ -125,14 +153,20 @@ fn replies_use_the_keys_the_app_reads() {
     );
     assert_eq!(hits["hits"].as_array().unwrap().len(), 1);
 
-    call(&db, json!({"method": "set_saved", "workId": "work:21", "saved": true}));
+    call(
+        &db,
+        json!({"method": "set_saved", "workId": "work:21", "saved": true}),
+    );
     assert_eq!(
         call(&db, json!({"method": "is_saved", "workId": "work:21"}))["saved"],
         json!(true)
     );
     call(&db, json!({"method": "touch_history", "workId": "work:21"}));
     assert_eq!(
-        call(&db, json!({"method": "list_works", "collection": "history"}))["works"]
+        call(
+            &db,
+            json!({"method": "list_works", "collection": "history"})
+        )["works"]
             .as_array()
             .unwrap()
             .len(),
@@ -140,7 +174,10 @@ fn replies_use_the_keys_the_app_reads() {
     );
     let cleared_history = call(&db, json!({"method": "clear_history"}));
     assert_eq!(cleared_history["deleted"], json!(1));
-    assert!(call(&db, json!({"method": "list_works", "collection": "history"}))["works"]
+    assert!(call(
+        &db,
+        json!({"method": "list_works", "collection": "history"})
+    )["works"]
         .as_array()
         .unwrap()
         .is_empty());
@@ -154,8 +191,38 @@ fn replies_use_the_keys_the_app_reads() {
 
     assert_eq!(
         call(&db, json!({"method": "schema_version"}))["schemaVersion"],
-        json!(1)
+        json!(2)
     );
+
+    // Local lists and the cross-work search share the same dispatcher.
+    let created = call(
+        &db,
+        json!({"method": "create_list", "name": "For a rainy day"}),
+    );
+    let list_id = created["id"].as_i64().expect("list id");
+    let added = call(
+        &db,
+        json!({"method": "add_to_list", "listId": list_id, "workId": "work:21"}),
+    );
+    assert_eq!(added["added"], json!(true));
+    let again = call(
+        &db,
+        json!({"method": "add_to_list", "listId": list_id, "workId": "work:21"}),
+    );
+    assert_eq!(again["added"], json!(false));
+    let lists = call(&db, json!({"method": "list_lists"}));
+    assert_eq!(lists["lists"][0]["name"], json!("For a rainy day"));
+    assert_eq!(lists["lists"][0]["itemCount"], json!(1));
+    let items = call(&db, json!({"method": "list_items", "listId": list_id}));
+    assert_eq!(items["works"][0]["id"], json!("work:21"));
+
+    let offline = call(
+        &db,
+        json!({"method": "list_works", "collection": "offline"}),
+    );
+    assert_eq!(offline["works"].as_array().unwrap().len(), 1);
+    let global = call(&db, json!({"method": "search_all", "query": "lighthouse"}));
+    assert_eq!(global["hits"][0]["workId"], json!("work:21"));
 }
 
 #[test]
@@ -165,7 +232,10 @@ fn errors_are_reported_as_json_not_panics() {
     assert!(missing_work["work"].is_null());
 
     let unknown = call(&db, json!({"method": "does_not_exist"}));
-    assert!(unknown["error"].as_str().unwrap().contains("unknown method"));
+    assert!(unknown["error"]
+        .as_str()
+        .unwrap()
+        .contains("unknown method"));
 
     let no_path = serde_json::from_str::<Value>(&dispatch(
         &json!({"method": "list_works", "collection": "all"}).to_string(),

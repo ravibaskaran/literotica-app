@@ -71,7 +71,9 @@ mod tests {
 
     #[test]
     fn params_are_in_range() {
-        for key in ["work:21", "work:6", "work:60", "work:3", "work:73", "work:55"] {
+        for key in [
+            "work:21", "work:6", "work:60", "work:3", "work:73", "work:55",
+        ] {
             let p = cover_params(key);
             assert!(p.palette < 6);
             assert!(p.motif < 3);

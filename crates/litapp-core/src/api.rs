@@ -46,10 +46,9 @@ fn handle(request: &str) -> Result<String, String> {
     let reply = match method {
         "schema_version" => json!({ "schemaVersion": store.schema_version()? }),
         "seed" => {
-            let payload: SeedPayload = serde_json::from_value(
-                req.get("payload").cloned().ok_or("missing payload")?,
-            )
-            .map_err(|e| format!("bad seed payload: {e}"))?;
+            let payload: SeedPayload =
+                serde_json::from_value(req.get("payload").cloned().ok_or("missing payload")?)
+                    .map_err(|e| format!("bad seed payload: {e}"))?;
             json!(store.seed(&payload)?)
         }
         "list_works" => {
@@ -141,6 +140,35 @@ fn handle(request: &str) -> Result<String, String> {
             let query = text(&req, "query")?;
             let limit = req.get("limit").and_then(Value::as_i64).unwrap_or(50);
             json!({ "hits": store.search_local(&work_id, &query, limit)? })
+        }
+        "search_all" => {
+            let query = text(&req, "query")?;
+            let limit = req.get("limit").and_then(Value::as_i64).unwrap_or(50);
+            json!({ "hits": store.search_all(&query, limit)? })
+        }
+        "list_lists" => json!({ "lists": store.list_lists()? }),
+        "create_list" => json!({ "id": store.create_list(&text(&req, "name")?)? }),
+        "rename_list" => {
+            store.rename_list(number(&req, "id")?, &text(&req, "name")?)?;
+            json!({ "ok": true })
+        }
+        "delete_list" => {
+            store.delete_list(number(&req, "id")?)?;
+            json!({ "ok": true })
+        }
+        "move_list" => {
+            store.move_list(number(&req, "id")?, number(&req, "position")?)?;
+            json!({ "ok": true })
+        }
+        "add_to_list" => {
+            json!({ "added": store.add_to_list(number(&req, "listId")?, &text(&req, "workId")?)? })
+        }
+        "remove_from_list" => {
+            store.remove_from_list(number(&req, "listId")?, &text(&req, "workId")?)?;
+            json!({ "ok": true })
+        }
+        "list_items" => {
+            json!({ "works": store.list_items(number(&req, "listId")?)? })
         }
         other => return Err(format!("unknown method: {other}")),
     };

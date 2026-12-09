@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,7 +65,15 @@ import com.litapp.data.Work
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 
-private val TOP_LEVEL = setOf(Route.Explore, Route.Search, Route.Library, Route.Account, Route.History)
+private val TOP_LEVEL = setOf(
+    Route.Explore, Route.Search, Route.Library, Route.Account,
+    Route.History, Route.DeviceLists, Route.Downloads, Route.Offline,
+)
+
+/** Screens reached from Library that keep the Library tab selected. */
+private val LIBRARY_CHILDREN = setOf(
+    Route.History, Route.DeviceLists, Route.Downloads, Route.Offline,
+)
 
 @Composable
 fun AppRoot(state: AppState) {
@@ -113,6 +122,9 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.Privacy -> PrivacyScreen(state, palette)
                 state.tab == Route.ReaderSettings -> ReaderSettingsScreen(state, palette)
                 state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
+                state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
+                state.tab == Route.Downloads -> DownloadsScreen(state, palette)
+                state.tab == Route.Offline -> OfflineScreen(state, palette)
             }
         }
 
@@ -178,7 +190,7 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
     ) {
         items.forEach { (route, label, icon) ->
             val selected = route == current ||
-                (route == Route.Library && current == Route.History)
+                (route == Route.Library && current in LIBRARY_CHILDREN)
             Column(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -381,7 +393,7 @@ private fun DetailsScreen(state: AppState, palette: Palette, scope: kotlinx.coro
                     title = work.title,
                     category = work.category,
                     surface = palette.soft,
-                    modifier = Modifier.width(88.dp).height(117.dp),
+                    modifier = Modifier.width(88.dp).height(88.dp / JACKET_ASPECT),
                 )
                 Column(modifier = Modifier.padding(start = 16.dp)) {
                     Kicker(work.category, palette.acc)
@@ -424,6 +436,55 @@ private fun DetailsScreen(state: AppState, palette: Palette, scope: kotlinx.coro
                     "This seeded work carries metadata and a jacket only. Its text is not bundled in this build.",
                     color = palette.mut,
                     fontSize = 15.sp,
+                )
+            }
+        }
+
+        if (work.contentType == "illustrated") {
+            item {
+                // No eligible attachment is stored in this build, so the frame
+                // always resolves to the jacket. The decision itself is tested in
+                // ImageFrameTest, and the frame keeps the reserved aspect either way.
+                val source: ImageSource? = null
+                val frame = frameAspect(source)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.soft, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        "Illustrated story · story artwork unavailable",
+                        color = palette.act,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    "The title jacket fills the reserved image frame, so nothing below it moves.",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                DetailRow(
+                    title = "Illustrations",
+                    detail = "No eligible image is stored for this work",
+                    icon = Icons.Filled.List,
+                    palette = palette,
+                )
+                DetailRow(
+                    title = "Image preferences",
+                    detail = if (state.imagesEnabled) "Images on" else "Images off, jackets only",
+                    icon = Icons.Filled.Settings,
+                    palette = palette,
+                    onClick = { state.chooseImages(!state.imagesEnabled) },
+                )
+                Text(
+                    "Reserved frame aspect ${String.format(java.util.Locale.US, "%.2f", frame)}",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
@@ -530,17 +591,28 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         item {
             DetailRow(
                 title = "Reading lists",
-                detail = "Local lists are not part of this build",
+                detail = if (state.lists.isEmpty()) "No local lists yet" else "${state.lists.size} local lists",
                 icon = Icons.Filled.List,
                 palette = palette,
+                onClick = { state.tab = Route.DeviceLists },
             )
         }
         item {
             DetailRow(
                 title = "Downloads",
-                detail = "${state.works.size} ready offline",
+                detail = "${state.offline.size} ready offline",
                 icon = Icons.Filled.KeyboardArrowDown,
                 palette = palette,
+                onClick = { state.tab = Route.Downloads },
+            )
+        }
+        item {
+            DetailRow(
+                title = "Offline library",
+                detail = "Search text stored on this device",
+                icon = Icons.Filled.Search,
+                palette = palette,
+                onClick = { state.tab = Route.Offline },
             )
         }
         item {

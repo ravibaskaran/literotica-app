@@ -202,3 +202,39 @@ data class SearchHit(
     val snippet: String,
 )
 
+/** A match found across every stored work, for the offline search. */
+data class GlobalHit(
+    val workId: String,
+    val workTitle: String,
+    val ordinal: Long,
+    val snippet: String,
+) {
+    companion object {
+        fun from(json: JSONObject) = GlobalHit(
+            workId = json.getString("workId"),
+            workTitle = json.getString("workTitle"),
+            ordinal = json.getLong("ordinal"),
+            snippet = json.getString("snippet"),
+        )
+    }
+}
+
+/** A private list that exists only on this device. */
+data class LocalList(
+    val id: Long,
+    val name: String,
+    val position: Long,
+    val itemCount: Long,
+    val createdAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = LocalList(
+            id = json.getLong("id"),
+            name = json.getString("name"),
+            position = json.getLong("position"),
+            itemCount = json.getLong("itemCount"),
+            createdAt = json.getLong("createdAt"),
+        )
+    }
+}
+

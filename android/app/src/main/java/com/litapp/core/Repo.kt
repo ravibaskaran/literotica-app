@@ -3,6 +3,8 @@ package com.litapp.core
 import com.litapp.data.Anchor
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
+import com.litapp.data.GlobalHit
+import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.SearchHit
@@ -148,5 +150,44 @@ class Repo(private val dbPath: String) {
             val item = items.getJSONObject(it)
             SearchHit(ordinal = item.getLong("ordinal"), snippet = item.getString("snippet"))
         }
+    }
+
+    /** Full-text search across every stored work. */
+    fun searchAll(query: String, limit: Long = 50): List<GlobalHit> {
+        val items = call("search_all", "query" to query, "limit" to limit)
+            .optJSONArray("hits") ?: JSONArray()
+        return (0 until items.length()).map { GlobalHit.from(items.getJSONObject(it)) }
+    }
+
+    fun lists(): List<LocalList> {
+        val items = call("list_lists").optJSONArray("lists") ?: JSONArray()
+        return (0 until items.length()).map { LocalList.from(items.getJSONObject(it)) }
+    }
+
+    fun createList(name: String): Long = call("create_list", "name" to name).getLong("id")
+
+    fun renameList(id: Long, name: String) {
+        call("rename_list", "id" to id, "name" to name)
+    }
+
+    fun deleteList(id: Long) {
+        call("delete_list", "id" to id)
+    }
+
+    fun moveList(id: Long, position: Long) {
+        call("move_list", "id" to id, "position" to position)
+    }
+
+    /** False when the work is already in the list. */
+    fun addToList(listId: Long, workId: String): Boolean =
+        call("add_to_list", "listId" to listId, "workId" to workId).getBoolean("added")
+
+    fun removeFromList(listId: Long, workId: String) {
+        call("remove_from_list", "listId" to listId, "workId" to workId)
+    }
+
+    fun listItems(listId: Long): List<Work> {
+        val items = call("list_items", "listId" to listId).optJSONArray("works") ?: JSONArray()
+        return (0 until items.length()).map { Work.from(items.getJSONObject(it)) }
     }
 }

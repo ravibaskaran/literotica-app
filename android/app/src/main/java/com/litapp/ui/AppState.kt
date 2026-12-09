@@ -9,6 +9,8 @@ import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
 import com.litapp.data.ContentsState
+import com.litapp.data.GlobalHit
+import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.SearchHit
@@ -18,6 +20,7 @@ import com.litapp.data.Work
 enum class Route {
     Explore, Search, Library, Account, Details, Reader, Appearance,
     Contents, Find, History, Privacy, ReaderSettings, SaveDestination,
+    DeviceLists, Downloads, Offline,
 }
 
 data class ReaderState(
@@ -41,6 +44,7 @@ class AppState(
     private val repo: Repo,
     private val themeStore: ThemeStore,
     private val readerSettingsStore: ReaderSettingsStore,
+    private val imagesStore: ImagesStore,
     private val seedJson: String?,
 ) {
     var ready by mutableStateOf(false)
@@ -56,6 +60,8 @@ class AppState(
 
     var tab by mutableStateOf(Route.Explore)
     var selected by mutableStateOf<Work?>(null)
+    /** Where Back returns to from a work's details, so a list keeps its place. */
+    private var detailsFrom by mutableStateOf(Route.Explore)
     var reader by mutableStateOf<ReaderState?>(null)
         private set
     var contents by mutableStateOf<ContentsState?>(null)
@@ -69,9 +75,24 @@ class AppState(
     var storageStats by mutableStateOf<StorageStats?>(null)
         private set
 
+    /** Private local lists, and the works in the one being viewed. */
+    var lists by mutableStateOf<List<LocalList>>(emptyList())
+        private set
+    var selectedList by mutableStateOf<LocalList?>(null)
+    var listItems by mutableStateOf<List<Work>>(emptyList())
+        private set
+    /** Works with stored text, which is what "ready offline" means here. */
+    var offline by mutableStateOf<List<Work>>(emptyList())
+        private set
+    var globalQuery by mutableStateOf("")
+    var globalHits by mutableStateOf<List<GlobalHit>>(emptyList())
+        private set
+
     var themeMode by mutableStateOf(themeStore.mode)
         private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
+        private set
+    var imagesEnabled by mutableStateOf(imagesStore.enabled)
         private set
 
     suspend fun load() {
@@ -80,10 +101,80 @@ class AppState(
             works = repo.listWorks("all")
             saved = repo.listWorks("saved")
             history = repo.listWorks("history")
+            offline = repo.listWorks("offline")
+            lists = repo.lists()
             ready = true
         } catch (error: Throwable) {
             failure = error.message ?: error::class.java.simpleName
         }
+    }
+
+    fun chooseImages(enabled: Boolean) {
+        imagesEnabled = enabled
+        imagesStore.enabled = enabled
+    }
+
+    suspend fun refreshLists() {
+        lists = repo.lists()
+    }
+
+    /** Returns false when the name is blank, because the core rejects it. */
+    suspend fun createList(name: String): Boolean {
+        if (name.isBlank()) return false
+        repo.createList(name)
+        refreshLists()
+        return true
+    }
+
+    suspend fun renameList(id: Long, name: String): Boolean {
+        if (name.isBlank()) return false
+        repo.renameList(id, name)
+        refreshLists()
+        selectedList = lists.firstOrNull { it.id == id } ?: selectedList
+        return true
+    }
+
+    suspend fun deleteList(id: Long) {
+        repo.deleteList(id)
+        if (selectedList?.id == id) {
+            selectedList = null
+            listItems = emptyList()
+        }
+        refreshLists()
+    }
+
+    suspend fun moveList(id: Long, position: Long) {
+        repo.moveList(id, position)
+        refreshLists()
+    }
+
+    suspend fun addToList(listId: Long, workId: String): Boolean {
+        val added = repo.addToList(listId, workId)
+        refreshLists()
+        if (selectedList?.id == listId) listItems = repo.listItems(listId)
+        return added
+    }
+
+    suspend fun removeFromList(listId: Long, workId: String) {
+        repo.removeFromList(listId, workId)
+        refreshLists()
+        if (selectedList?.id == listId) listItems = repo.listItems(listId)
+    }
+
+    suspend fun openList(list: LocalList) {
+        selectedList = list
+        listItems = repo.listItems(list.id)
+    }
+
+    /** Cross-work search over stored text only, for the offline screen. */
+    suspend fun searchEverywhere(query: String) {
+        globalQuery = query
+        globalHits = if (query.isBlank()) emptyList() else repo.searchAll(query)
+    }
+
+    suspend fun openGlobalHit(hit: GlobalHit) {
+        val work = works.firstOrNull { it.id == hit.workId } ?: return
+        openReader(work, hit.ordinal, 0L)
     }
 
     fun chooseTheme(mode: ThemeMode) {
@@ -97,6 +188,7 @@ class AppState(
     }
 
     fun openDetails(work: Work) {
+        detailsFrom = tab
         selected = work
         tab = Route.Details
     }
@@ -108,7 +200,8 @@ class AppState(
 
     fun backToTab() {
         tab = when (tab) {
-            Route.Details, Route.Reader, Route.Appearance, Route.Privacy -> Route.Explore
+            Route.Details -> detailsFrom.takeIf { it != Route.Details } ?: Route.Explore
+            Route.Reader, Route.Appearance, Route.Privacy -> Route.Explore
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
             Route.SaveDestination -> Route.Details
             else -> tab

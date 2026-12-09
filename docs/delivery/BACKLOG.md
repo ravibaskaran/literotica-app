@@ -1338,15 +1338,19 @@ The owner authorised an autonomous build to the first device test, then answered
 | E1-S13 | Done on the host | Contents with chapter numbers, status, percentage and a working chapter jump |
 | E1-S14 | Done on the host | Bookmarks tab with quote blocks, note editing, delete confirmation and "Bookmark current position" |
 | E1-S15 | Done on the host | Find in story with debounce, emphasised matches, next match and the three states |
-| E1-S16, E1-S20 | Partial | Library shelves and history counts exist; there is no Downloads screen and no device lists |
-| E1-S18 | Partial | The "Save this work" screen names both destinations and never enables a public action for a seeded work; local lists are absent |
+| E1-S16 | Partial | Library shelves exist and reach Reading lists, Downloads, Offline library, history and privacy; there is no audio shelf |
+| E1-S17 | Done on the host | Reading lists with create, rename, reorder, delete, add and remove, and a duplicate add refused |
+| E1-S18 | Partial | The "Save this work" screen names both destinations and never enables a public action for a seeded work; adding to a local list from that screen is not wired |
 | E1-S19 | Done on the host | Reading history with day groups, local search, per-row progress and a clear-history confirmation |
+| E1-S20 | Done on the host | Downloads lists every work with stored text, with a real size line and no fake progress |
+| E1-S21 | Done on the host | Offline library with device-only search, content-type chips and the three states |
 | E1-S23 | Done on the host | Privacy and storage with real counts, size and the no-credentials copy |
-| E1-S04, E1-S17, E1-S21, E1-S24, E1-S25, E1-S28, E1-S30 | Not started | |
+| E1-S24 | Done on the host | Illustrated fallback with the reserved frame, the callout and the image preference; 4 host tests pass |
+| E1-S04, E1-S25, E1-S28, E1-S30 | Not started | The first needs a host render tool that does not exist; the others are device checks |
 | E1-S26, E1-S27 | Not started | Device checks |
 | E2 to E6 | Not started | |
 
-**Next dependency-ready story: E1-S17, the illustrated fallback.** It depends on E1-S03 and E1-S11, both present. After it, E1-S21 (downloads screen) and E1-S25 (offline screen) become ready, then E1-S04 (jacket golden images) once a render host exists.
+**Next dependency-ready stories: E0-S10 and E0-S11, the transport boundary**, which everything in M2 and M3 depends on. They are host stories and can be built against fixtures without a network. After them, E0-S12 (host CI) becomes ready. E1-S04 needs a host render tool and a font decision before it can start.
 
 ## Deferred items
 

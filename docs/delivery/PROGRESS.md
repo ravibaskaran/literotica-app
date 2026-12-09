@@ -244,3 +244,53 @@ Demo: `git show --stat HEAD`.
 - `.\gradlew.bat assembleRelease`: 4,730,340 bytes, R8 minified, debug-signed.
 - ELF alignment of the packaged library: every LOAD segment is 0x4000.
 - Nothing was run on the phone and no emulator was configured.
+
+## Third build session, 9 December 2026
+
+The owner asked to continue with the next set of stories, using subagents in parallel. Three screens were written by the `liteapp-deepseek` child, each in its own file, and the core, state and host wiring were done here.
+
+### Core: local lists, offline collection and cross-work search
+Changed: `crates/litapp-core/src/store.rs`, `src/api.rs`, `src/lib.rs`, `tests/store_flow.rs`, `tests/api_flow.rs`
+Ran: `cargo test`, `cargo fmt --all`, `cargo clippy --all-targets`.
+Observed: 32 host tests pass (15 unit, 2 cover vectors, 2 API contract, 13 storage flow). Schema migration 2 adds `local_list` and `local_list_item`, device-only, with a primary key on the pair so a duplicate add is rejected. New methods: `list_lists`, `create_list`, `rename_list`, `delete_list`, `move_list`, `add_to_list`, `remove_from_list`, `list_items`, `search_all`. `list_works` gains an `offline` collection, meaning "has stored text". The work projection is now one shared query used by every list.
+Outstanding: clippy reports one dead private method (`meta_set`), which is kept for the next migration that needs it.
+Review: MiniMax.
+Demo: `cargo test --test store_flow`.
+
+### E1-S17, Reading lists
+Changed: `android/app/src/main/java/com/litapp/ui/DeviceListsScreen.kt`, `AppState.kt`, `Models.kt`, `Repo.kt`, `Screens.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: kicker, serif title, a create button with a name dialog that refuses a blank name, list rows with rename, move up, move down and a delete confirmation that says the works are kept, the selected list's works with a remove action, and an add-a-work picker that reports "Already in this list" for a duplicate. Opening a work from a list now returns to the list, because details remembers where it came from.
+Outstanding: counts read "N works" rather than "N recordings", because a list row carries no content type; the visual comparison.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: Library, Reading lists.
+
+### E1-S20, Downloads
+Changed: `android/app/src/main/java/com/litapp/ui/DownloadsScreen.kt`, `Screens.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: the ready-offline rows with jacket, title, author and a real size line ("4 chapters · 5,758 words · 38% read"). The baseline's "Wi-Fi only is enabled." callout and its in-progress rows with a progress bar are replaced by honest lines, because there is no download queue, no network permission and no progress data; drawing a bar would be fake.
+Outstanding: the visual comparison.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: Library, Downloads.
+
+### E1-S21, Offline library
+Changed: `android/app/src/main/java/com/litapp/ui/OfflineScreen.kt`, `AppState.kt`, `Models.kt`, `Repo.kt`
+Ran: `.\gradlew.bat assembleDebug`.
+Observed: debounced cross-work search over stored text, result rows that open the paragraph, the All, Stories, Poetry and Audio chips filtering by content type, and the three states including the 50-hit cap. The baseline's "You're offline." line is replaced by "This build reads from the device only.", because without a network permission the app cannot observe connectivity and must not claim to.
+Outstanding: the chip filter resets when the route is left; the visual comparison.
+Review: written by the `liteapp-deepseek` child, integrated by MiniMax.
+Demo: Library, Offline library.
+
+### E1-S24, Illustrated work fallback (journey 3a)
+Changed: `android/app/src/main/java/com/litapp/ui/ImageFrame.kt`, `ImagesStore.kt`, `Screens.kt`, `src/test/java/com/litapp/ui/ImageFrameTest.kt`
+Ran: `.\gradlew.bat testDebugUnitTest`.
+Observed: 4 of 4 tests pass. An illustrated work shows the callout "Illustrated story · story artwork unavailable", the title jacket in a reserved frame whose aspect comes from `frameAspect`, an Illustrations row that says no eligible image is stored, and an Image preferences row that toggles images on and off. `imageFrame` returns Attachment only when an eligible source exists, images are on and the dimensions are known; every other case keeps the jacket.
+Outstanding: no attachment renderer exists, because no eligible attachment is stored in this build; the eligible path is E6-S12.
+Review: MiniMax.
+Demo: Explore, A Map of Quiet Places.
+
+### Build evidence after the session
+- `cargo test`: 32 tests pass. `cargo fmt --all --check`: clean. `cargo clippy --all-targets`: one dead-code warning.
+- `.\gradlew.bat testDebugUnitTest`: 11 tests pass (4 image frame, 3 reader palettes, 4 theme).
+- `.\gradlew.bat assembleDebug`: success; the packaged library keeps 0x4000 LOAD alignment.
+- Nothing was run on the phone and no emulator was configured.

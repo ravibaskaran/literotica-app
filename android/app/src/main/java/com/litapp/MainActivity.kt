@@ -10,6 +10,7 @@ import com.litapp.core.Repo
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
+import com.litapp.ui.ImagesStore
 import com.litapp.ui.LightPalette
 import com.litapp.ui.Palette
 import com.litapp.ui.ReaderSettingsStore
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state = androidx.compose.runtime.remember {
-                AppState(repo, themeStore, ReaderSettingsStore(this), seedJson)
+                AppState(repo, themeStore, ReaderSettingsStore(this), ImagesStore(this), seedJson)
             }
             AppRoot(state)
         }

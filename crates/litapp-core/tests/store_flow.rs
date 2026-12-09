@@ -68,8 +68,9 @@ fn seeding_is_idempotent_and_migrations_reapply_cleanly() {
 
     drop(store);
     let reopened = Store::open(&path).expect("reopen");
-    assert_eq!(reopened.schema_version().unwrap(), 1);
+    assert_eq!(reopened.schema_version().unwrap(), 2);
     assert_eq!(reopened.list_works("all").unwrap().len(), 2);
+    assert!(reopened.list_lists().unwrap().is_empty());
 }
 
 #[test]
@@ -100,16 +101,18 @@ fn long_paragraphs_are_split_into_stable_blocks() {
 fn the_byte_budget_never_truncates_a_block() {
     let (store, _) = seeded("budget");
     let manifest = store.open_reader("work:21").unwrap().unwrap();
-    let first = store
-        .read_blocks(manifest.revision_id, 0, 32, 1)
-        .unwrap();
+    let first = store.read_blocks(manifest.revision_id, 0, 32, 1).unwrap();
     assert_eq!(first.len(), 1, "one whole block even under a tiny budget");
     assert!(!first[0].text.is_empty());
 
     let second = store
         .read_blocks(manifest.revision_id, first[0].ordinal + 1, 32, 1)
         .unwrap();
-    assert_eq!(second[0].ordinal, first[0].ordinal + 1, "the window advances");
+    assert_eq!(
+        second[0].ordinal,
+        first[0].ordinal + 1,
+        "the window advances"
+    );
 }
 
 #[test]
@@ -197,7 +200,9 @@ fn bookmarks_positions_saved_works_and_history_round_trip() {
     assert_eq!(bookmarks[0].chapter_index, 0);
     assert!(bookmarks[0].snippet.starts_with("By the time"));
 
-    store.update_bookmark(id, Some("  The keeper's lamp  ")).unwrap();
+    store
+        .update_bookmark(id, Some("  The keeper's lamp  "))
+        .unwrap();
     assert_eq!(
         store.list_bookmarks("work:21").unwrap()[0].note.as_deref(),
         Some("The keeper's lamp")
@@ -226,7 +231,10 @@ fn bookmarks_positions_saved_works_and_history_round_trip() {
     store.save_position("work:21", &anchor).unwrap();
     let with_position = &store.list_works("history").unwrap()[0];
     assert_eq!(with_position.chapter_index, Some(0));
-    assert_eq!(with_position.chapter_title.as_deref(), Some("The ferry road"));
+    assert_eq!(
+        with_position.chapter_title.as_deref(),
+        Some("The ferry road")
+    );
     // Chapter 0 holds three blocks, so the first block is a third of the chapter.
     assert_eq!(with_position.progress_percent, Some(33));
 }
@@ -269,7 +277,9 @@ fn clearing_history_leaves_saved_works_bookmarks_and_positions_alone() {
     let anchor = anchor_for(manifest.revision_id, 0, &text, 2);
 
     store.save_position("work:21", &anchor).unwrap();
-    store.add_bookmark("work:21", &anchor, Some("note")).unwrap();
+    store
+        .add_bookmark("work:21", &anchor, Some("note"))
+        .unwrap();
     store.set_saved("work:21", true).unwrap();
     store.touch_history("work:21").unwrap();
     store.touch_history("work:6").unwrap();
@@ -280,6 +290,74 @@ fn clearing_history_leaves_saved_works_bookmarks_and_positions_alone() {
     assert_eq!(store.list_works("saved").unwrap().len(), 1);
     assert_eq!(store.list_bookmarks("work:21").unwrap().len(), 1);
     assert_eq!(store.get_position("work:21").unwrap(), Some(anchor));
+}
+
+#[test]
+fn local_lists_are_private_ordered_and_reject_duplicates() {
+    let (store, _) = seeded("lists");
+    let first = store.create_list("For a rainy day").unwrap();
+    let second = store.create_list("Weekend reads").unwrap();
+
+    // A site list of the same name is a different thing entirely: nothing here
+    // reads or writes one, so the local list is independent.
+    let lists = store.list_lists().unwrap();
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[0].name, "For a rainy day");
+    assert_eq!(lists[0].item_count, 0);
+
+    assert!(store.add_to_list(first, "work:21").unwrap());
+    assert!(
+        !store.add_to_list(first, "work:21").unwrap(),
+        "duplicate pair rejected"
+    );
+    assert!(store.add_to_list(first, "work:6").unwrap());
+    assert_eq!(store.list_items(first).unwrap().len(), 2);
+    assert_eq!(store.list_items(first).unwrap()[0].id, "work:21");
+
+    store.rename_list(second, "  Long walks  ").unwrap();
+    assert_eq!(store.list_lists().unwrap()[1].name, "Long walks");
+    assert!(
+        store.rename_list(second, "   ").is_err(),
+        "a list needs a name"
+    );
+    assert!(store.create_list(" ").is_err());
+
+    // Reordering renumbers the rest, so positions stay dense.
+    store.move_list(second, 0).unwrap();
+    let reordered = store.list_lists().unwrap();
+    assert_eq!(reordered[0].id, second);
+    assert_eq!(reordered[1].id, first);
+    assert_eq!(reordered[1].position, 1);
+
+    store.remove_from_list(first, "work:21").unwrap();
+    assert_eq!(store.list_items(first).unwrap().len(), 1);
+
+    // Deleting a list takes its items with it and leaves the works alone.
+    store.delete_list(first).unwrap();
+    assert_eq!(store.list_lists().unwrap().len(), 1);
+    assert_eq!(store.list_works("all").unwrap().len(), 2);
+    assert!(store.list_items(first).unwrap().is_empty());
+}
+
+#[test]
+fn offline_collection_and_cross_work_search_stay_local() {
+    let (store, _) = seeded("offline");
+    let all = store.list_works("all").unwrap();
+    let ready = store.list_works("offline").unwrap();
+    let with_text = all.iter().filter(|work| work.block_count > 0).count();
+    assert_eq!(
+        ready.len(),
+        with_text,
+        "offline means stored text, nothing else"
+    );
+    assert!(ready.iter().all(|work| work.block_count > 0));
+    assert!(ready.iter().any(|work| work.id == "work:21"));
+
+    let hits = store.search_all("lighthouse", 50).unwrap();
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|hit| hit.work_id == "work:21"));
+    assert!(hits[0].work_title.contains("Last Light"));
+    assert!(store.search_all("   ", 50).unwrap().is_empty());
 }
 
 #[test]
@@ -315,5 +393,8 @@ fn local_search_finds_a_word_and_ignores_an_empty_query() {
     assert!(!hits.is_empty());
     assert!(hits[0].snippet.contains("lighthouse"));
     assert!(store.search_local("work:21", "   ", 10).unwrap().is_empty());
-    assert!(store.search_local("work:21", "zzzznotpresent", 10).unwrap().is_empty());
+    assert!(store
+        .search_local("work:21", "zzzznotpresent", 10)
+        .unwrap()
+        .is_empty());
 }

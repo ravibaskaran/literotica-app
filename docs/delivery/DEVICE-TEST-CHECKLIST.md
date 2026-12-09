@@ -50,7 +50,8 @@ To restore afterwards: `adb shell wm size reset` and `adb shell wm density reset
 - Icons come from the Compose core icon set, so a few glyphs differ from the baseline: a settings cog stands in for the sun, a home icon for the compass, a star for the open book and a down chevron for the download arrow.
 - Story details has no synopsis, rating, series row, download row, reader feedback row or share row, because none of that data exists for the seeded works and the site-facing rows need a real site identity.
 - Reader appearance shows minus and plus steppers instead of disclosure rows, and its preview block uses the reader palette's own surface.
-- Local reading lists, pause-history and the Downloads screen are not in this build.
+- Downloads says there is no download queue and Offline library says the build reads from the device only, because the app has no network permission and cannot observe connectivity.
+- Pause history, the clear-everything control and site lists are not in this build.
 - `targetSdk` is 36 and `compileSdk` is 37.2, because the Compose libraries require compiling against API 37.1 or later.
 
 ## Checks
@@ -86,6 +87,12 @@ Mark each item with the observed result and the evidence path. A capture is `adb
 | 25 | The save screen names the destination | Story details, Save this work | The device row says it is private and available offline; the public side shows the notice and an explanation, not an enabled action |
 | 26 | A chapter opens at its first paragraph from the reader | Reader, the contents icon, then chapter 03 | The reader opens at chapter 3's first paragraph, and the progress line reads "Chapter 3 of 4" |
 | 27 | The reader shows its chapter and progress | Open The Last Light and read | A kicker names the work and chapter, the chapter title is above the text, and the footer shows "Chapter N of 4 · P% · M min left" |
+| 28 | A local list can be created, filled and reordered | Library, Reading lists, Create local list, then add a work | The list appears with "1 work"; moving it up or down reorders the rows; the work itself is untouched |
+| 29 | A duplicate add is refused | Reading lists, add the same work twice | "Already in this list" appears and the count does not change |
+| 30 | Deleting a list keeps the works | Reading lists, delete a list after the confirmation | The list is gone, the confirmation said what was kept, and the works are still in Explore |
+| 31 | Downloads shows only stored text | Library, Downloads | The callout says there is no download queue, nothing is "in progress", and every row opens the reader |
+| 32 | Offline search stays on the device | Library, Offline library, search "lamp" | Hits show the work title and a snippet; tapping one opens that paragraph; the chips filter the list |
+| 33 | The illustrated fallback keeps its frame | Explore, A Map of Quiet Places | The callout says the artwork is unavailable, the jacket fills the frame, and Image preferences toggles between "Images on" and "Images off" |
 
 ## What is deliberately not covered yet
 

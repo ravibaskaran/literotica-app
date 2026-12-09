@@ -81,6 +81,40 @@ CREATE VIRTUAL TABLE block_fts USING fts5(
 );
 "#;
 
+/// Migration 2 adds private local lists. They are device-only: nothing here
+/// knows about a site list, so a list with the same name as a site list is an
+/// independent object.
+const MIGRATION_2: &str = r#"
+CREATE TABLE local_list(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE local_list_item(
+  list_id INTEGER NOT NULL REFERENCES local_list(id) ON DELETE CASCADE,
+  work_id TEXT NOT NULL REFERENCES work(id),
+  position INTEGER NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY(list_id, work_id)
+);
+"#;
+
+/// The work projection every list shares: identity, counts, last access and the
+/// saved reading position expressed as a chapter and a percentage of it.
+const WORK_PROJECTION: &str = "w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
+    (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
+    (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id),
+    r.id, h.last_access, p.ordinal,
+    (SELECT c.idx FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+     ORDER BY c.first_ordinal DESC LIMIT 1),
+    (SELECT c.title FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+     ORDER BY c.first_ordinal DESC LIMIT 1),
+    (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+     ORDER BY c.first_ordinal DESC LIMIT 1),
+    (SELECT c.block_count FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
+     ORDER BY c.first_ordinal DESC LIMIT 1)";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkRow {
     pub id: String,
@@ -206,6 +240,27 @@ pub struct StorageStats {
     pub db_bytes: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ListRow {
+    pub id: i64,
+    pub name: String,
+    pub position: i64,
+    #[serde(rename = "itemCount")]
+    pub item_count: i64,
+    #[serde(rename = "createdAt")]
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GlobalHit {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    #[serde(rename = "workTitle")]
+    pub work_title: String,
+    pub ordinal: i64,
+    pub snippet: String,
+}
+
 pub struct Store {
     conn: Connection,
     path: String,
@@ -265,13 +320,17 @@ impl Store {
 
     fn migrate(&self) -> Result<(), String> {
         self.conn
-            .execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY);")
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY);",
+            )
             .map_err(|e| format!("create migrations table: {e}"))?;
         let current: i64 = self
             .conn
-            .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |r| r.get(0),
+            )
             .map_err(|e| format!("read schema version: {e}"))?;
         if current < 1 {
             let tx = self
@@ -284,20 +343,35 @@ impl Store {
                 .map_err(|e| format!("record migration 1: {e}"))?;
             tx.commit().map_err(|e| format!("commit migration: {e}"))?;
         }
+        if current < 2 {
+            let tx = self
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| format!("begin migration: {e}"))?;
+            tx.execute_batch(MIGRATION_2)
+                .map_err(|e| format!("apply migration 2: {e}"))?;
+            tx.execute("INSERT INTO schema_migrations(version) VALUES (2)", [])
+                .map_err(|e| format!("record migration 2: {e}"))?;
+            tx.commit().map_err(|e| format!("commit migration: {e}"))?;
+        }
         Ok(())
     }
 
     pub fn schema_version(&self) -> Result<i64, String> {
         self.conn
-            .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |r| r.get(0),
+            )
             .map_err(|e| format!("read schema version: {e}"))
     }
 
     fn meta_get(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(|e| format!("read meta {key}: {e}"))
     }
@@ -454,79 +528,57 @@ impl Store {
     }
 
     pub fn list_works(&self, collection: &str) -> Result<Vec<WorkRow>, String> {
-        let order = match collection {
-            "history" => "h.last_access DESC",
-            "saved" => "s.created_at DESC",
-            _ => "w.title COLLATE NOCASE ASC",
-        };
-        let join = match collection {
-            "saved" => "JOIN saved s ON s.work_id = w.id",
-            _ => "",
-        };
-        let filter = match collection {
-            "history" => "WHERE h.last_access IS NOT NULL",
-            _ => "",
-        };
+        match collection {
+            "history" => {
+                self.works_where("WHERE h.last_access IS NOT NULL", "h.last_access DESC", &[])
+            }
+            "saved" => {
+                self.works_where("JOIN saved s ON s.work_id = w.id", "s.created_at DESC", &[])
+            }
+            // Ready offline: the work has a current revision with stored text.
+            "offline" => self.works_where(
+                "WHERE (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id) > 0",
+                "w.title COLLATE NOCASE ASC",
+                &[],
+            ),
+            _ => self.works_where("", "w.title COLLATE NOCASE ASC", &[]),
+        }
+    }
+
+    /// Runs the shared work projection with a caller-supplied join, filter and order.
+    fn works_where(
+        &self,
+        from: &str,
+        order: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<WorkRow>, String> {
         let sql = format!(
-            "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
-                    (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
-                    (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id),
-                    r.id, h.last_access, p.ordinal,
-                    (SELECT c.idx FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
-                     ORDER BY c.first_ordinal DESC LIMIT 1),
-                    (SELECT c.title FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
-                     ORDER BY c.first_ordinal DESC LIMIT 1),
-                    (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
-                     ORDER BY c.first_ordinal DESC LIMIT 1),
-                    (SELECT c.block_count FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
-                     ORDER BY c.first_ordinal DESC LIMIT 1)
+            "SELECT {WORK_PROJECTION}
              FROM work w
              JOIN revision r ON r.work_id = w.id AND r.is_current = 1
              LEFT JOIN history h ON h.work_id = w.id
              LEFT JOIN reading_position p ON p.work_id = w.id
-             {join}
-             {filter}
+             {from}
              ORDER BY {order}"
         );
         let mut stmt = self
             .conn
             .prepare(&sql)
-            .map_err(|e| format!("prepare list_works: {e}"))?;
+            .map_err(|e| format!("prepare works: {e}"))?;
         let rows = stmt
-            .query_map([], |row| work_from_row(row))
-            .map_err(|e| format!("query list_works: {e}"))?;
+            .query_map(params, work_from_row)
+            .map_err(|e| format!("query works: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("read list_works: {e}"))
+            .map_err(|e| format!("read works: {e}"))
     }
 
     pub fn open_work(&self, work_id: &str) -> Result<Option<WorkRow>, String> {
-        let revision_id = match self.current_revision(work_id)? {
-            Some(id) => id,
-            None => return Ok(None),
-        };
-        self.conn
-            .query_row(
-                "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type, w.word_count,
-                        (SELECT COUNT(*) FROM block b WHERE b.revision_id = ?2),
-                        (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = ?2),
-                        ?2, h.last_access, p.ordinal,
-                        (SELECT c.idx FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
-                         ORDER BY c.first_ordinal DESC LIMIT 1),
-                        (SELECT c.title FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
-                         ORDER BY c.first_ordinal DESC LIMIT 1),
-                        (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
-                         ORDER BY c.first_ordinal DESC LIMIT 1),
-                        (SELECT c.block_count FROM chapter c WHERE c.revision_id = ?2 AND c.first_ordinal <= p.ordinal
-                         ORDER BY c.first_ordinal DESC LIMIT 1)
-                 FROM work w
-                 LEFT JOIN history h ON h.work_id = w.id
-                 LEFT JOIN reading_position p ON p.work_id = w.id
-                 WHERE w.id = ?1",
-                params![work_id, revision_id],
-                |row| work_from_row(row),
-            )
-            .optional()
-            .map_err(|e| format!("open work: {e}"))
+        if self.current_revision(work_id)?.is_none() {
+            return Ok(None);
+        }
+        let rows =
+            self.works_where("WHERE w.id = ?1", "w.title COLLATE NOCASE ASC", &[&work_id])?;
+        Ok(rows.into_iter().next())
     }
 
     pub fn chapters(&self, revision_id: i64) -> Result<Vec<ChapterRow>, String> {
@@ -875,7 +927,9 @@ impl Store {
                 .query_row(sql, [], |row| row.get(0))
                 .map_err(|e| format!("count for storage stats: {e}"))
         };
-        let db_bytes = std::fs::metadata(&self.path).map(|m| m.len() as i64).unwrap_or(0);
+        let db_bytes = std::fs::metadata(&self.path)
+            .map(|m| m.len() as i64)
+            .unwrap_or(0);
         let wal_bytes = std::fs::metadata(format!("{}-wal", self.path))
             .map(|m| m.len() as i64)
             .unwrap_or(0);
@@ -957,6 +1011,177 @@ impl Store {
             .map_err(|e| format!("query search: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("read search: {e}"))
+    }
+
+    // ---- private local lists ----
+
+    pub fn list_lists(&self) -> Result<Vec<ListRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.id, l.name, l.position, l.created_at,
+                        (SELECT COUNT(*) FROM local_list_item i WHERE i.list_id = l.id)
+                 FROM local_list l ORDER BY l.position ASC, l.id ASC",
+            )
+            .map_err(|e| format!("prepare list_lists: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(ListRow {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    position: row.get(2)?,
+                    created_at: row.get(3)?,
+                    item_count: row.get(4)?,
+                })
+            })
+            .map_err(|e| format!("query list_lists: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read list_lists: {e}"))
+    }
+
+    pub fn create_list(&self, name: &str) -> Result<i64, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a list needs a name".to_string());
+        }
+        let next: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM local_list",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read list position: {e}"))?;
+        self.conn
+            .execute(
+                "INSERT INTO local_list(name, position, created_at) VALUES (?1, ?2, ?3)",
+                params![name, next, now_seconds()],
+            )
+            .map_err(|e| format!("create list: {e}"))?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_list(&self, id: i64, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a list needs a name".to_string());
+        }
+        self.conn
+            .execute(
+                "UPDATE local_list SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )
+            .map_err(|e| format!("rename list: {e}"))?;
+        Ok(())
+    }
+
+    pub fn delete_list(&self, id: i64) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM local_list WHERE id = ?1", params![id])
+            .map_err(|e| format!("delete list: {e}"))?;
+        Ok(())
+    }
+
+    /// Moves a list to a new index and renumbers the rest, so the order stays dense.
+    pub fn move_list(&self, id: i64, position: i64) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin move list: {e}"))?;
+        let mut ids: Vec<i64> = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT id FROM local_list ORDER BY position ASC, id ASC")
+                .map_err(|e| format!("prepare list order: {e}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get(0))
+                .map_err(|e| format!("query list order: {e}"))?;
+            for row in rows {
+                ids.push(row.map_err(|e| format!("read list order: {e}"))?);
+            }
+        }
+        ids.retain(|other| *other != id);
+        let target = (position.max(0) as usize).min(ids.len());
+        ids.insert(target, id);
+        for (index, list_id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE local_list SET position = ?2 WHERE id = ?1",
+                params![list_id, index as i64],
+            )
+            .map_err(|e| format!("renumber lists: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("commit move list: {e}"))?;
+        Ok(())
+    }
+
+    /// Adds a work to a list. Returns false when the pair already exists, so a
+    /// duplicate is rejected instead of being silently accepted.
+    pub fn add_to_list(&self, list_id: i64, work_id: &str) -> Result<bool, String> {
+        let next: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM local_list_item WHERE list_id = ?1",
+                params![list_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read item position: {e}"))?;
+        let inserted = self
+            .conn
+            .execute(
+                "INSERT INTO local_list_item(list_id, work_id, position, added_at)
+                 VALUES (?1, ?2, ?3, ?4) ON CONFLICT(list_id, work_id) DO NOTHING",
+                params![list_id, work_id, next, now_seconds()],
+            )
+            .map_err(|e| format!("add to list: {e}"))?;
+        Ok(inserted > 0)
+    }
+
+    pub fn remove_from_list(&self, list_id: i64, work_id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM local_list_item WHERE list_id = ?1 AND work_id = ?2",
+                params![list_id, work_id],
+            )
+            .map_err(|e| format!("remove from list: {e}"))?;
+        Ok(())
+    }
+
+    /// Works in one list, in the order they were added.
+    pub fn list_items(&self, list_id: i64) -> Result<Vec<WorkRow>, String> {
+        self.works_where(
+            "JOIN local_list_item i ON i.work_id = w.id WHERE i.list_id = ?1",
+            "i.position ASC",
+            &[&list_id],
+        )
+    }
+
+    /// Full-text search across every stored work, for the offline screen.
+    pub fn search_all(&self, query: &str, limit: i64) -> Result<Vec<GlobalHit>, String> {
+        let trimmed = query.trim().replace('"', "");
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT f.work_id, w.title, f.ordinal, snippet(block_fts, 0, '', '', '...', 14)
+                 FROM block_fts f JOIN work w ON w.id = f.work_id
+                 WHERE block_fts MATCH ?1
+                 ORDER BY w.title COLLATE NOCASE ASC, f.ordinal ASC LIMIT ?2",
+            )
+            .map_err(|e| format!("prepare search all: {e}"))?;
+        let rows = stmt
+            .query_map(params![format!("\"{trimmed}\""), limit], |row| {
+                Ok(GlobalHit {
+                    work_id: row.get(0)?,
+                    work_title: row.get(1)?,
+                    ordinal: row.get(2)?,
+                    snippet: row.get(3)?,
+                })
+            })
+            .map_err(|e| format!("query search all: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read search all: {e}"))
     }
 
     /// Builds an anchor for a block, for callers that already hold its text.
