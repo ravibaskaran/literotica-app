@@ -22,8 +22,14 @@ class AccountDirectoryFixtureTest {
         val screen = Files.readString(sources.resolve("java/com/litapp/ui/AccountDirectoryScreen.kt"))
         assertEquals(1, Regex("R\\.string\\.account_site_handling").findAll(screen).count())
         assertTrue(screen.contains("DestinationRegistry.destinations"))
-        assertFalse(Regex("WebView|CookieManager|CustomTabsCallback|ACTION_VIEW|startActivity|memberId|signedIn|lastVerified")
-            .containsMatchIn(screen))
+        // Local reading-list item IDs are not website account identifiers.
+        val banned = Regex("""\b(WebView|CookieManager|CustomTabsCallback|ACTION_VIEW|startActivity|memberId|signedIn|lastVerified)\b""")
+        Files.walk(sources.resolve("java")).use { files ->
+            files.filter { Files.isRegularFile(it) && it.toString().endsWith(".kt") }.forEach { path ->
+                assertFalse("Unexpected browser/session API in ${sources.relativize(path)}",
+                    banned.containsMatchIn(Files.readString(path)))
+            }
+        }
         assertFalse(resources.contains("android.permission.INTERNET"))
         val manifest = Files.readString(sources.resolve("AndroidManifest.xml"))
         assertFalse(manifest.contains("android.permission.INTERNET"))

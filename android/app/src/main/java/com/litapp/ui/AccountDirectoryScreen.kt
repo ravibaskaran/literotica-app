@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,11 +66,12 @@ internal fun AccountDirectoryScreen(palette: Palette) {
 
     @Composable
     fun Group(name: String, explanation: String, keys: List<DestinationKey>) {
-        AccountRow(name, explanation, palette, external = false) {
+        val expanded = group == name
+        AccountRow(name, explanation, palette, external = false, expanded = expanded) {
             group = name.takeUnless { it == group }
             selection = null
         }
-        if (group == name) {
+        if (expanded) {
             Column(Modifier.padding(start = 16.dp)) {
                 keys.forEach { Entry(it, entries.getValue(it).breadcrumb.orEmpty()) }
             }
@@ -77,6 +80,7 @@ internal fun AccountDirectoryScreen(palette: Palette) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp)) {
         item {
+            Text("LITEROTICA", color = palette.acc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             AccountHeading(stringResource(R.string.account_title), palette, 36)
             Spacer(Modifier.height(16.dp))
             val panel = entries.getValue(DestinationKey.CONTROL_PANEL)
@@ -121,10 +125,20 @@ private fun AccountHeading(label: String, palette: Palette, size: Int = 24) {
 }
 
 @Composable
-private fun AccountRow(label: String, explanation: String, palette: Palette, external: Boolean = true, onClick: () -> Unit) {
+private fun AccountRow(
+    label: String,
+    explanation: String,
+    palette: Palette,
+    external: Boolean = true,
+    expanded: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    val groupState = if (expanded == null) Modifier else Modifier.semantics {
+        stateDescription = if (expanded) "Expanded" else "Collapsed"
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
+            .then(groupState).padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -132,8 +146,12 @@ private fun AccountRow(label: String, explanation: String, palette: Palette, ext
             Text(label, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(explanation, color = palette.mut, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
         }
-        Icon(if (external) Icons.AutoMirrored.Filled.ExitToApp else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            null, Modifier.size(18.dp), palette.act)
+        val icon = when {
+            external -> Icons.AutoMirrored.Filled.ExitToApp
+            expanded == true -> Icons.Filled.KeyboardArrowDown
+            else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+        }
+        Icon(icon, null, Modifier.size(18.dp), palette.act)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
 }
