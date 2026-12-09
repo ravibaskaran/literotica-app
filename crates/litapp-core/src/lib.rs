@@ -10,6 +10,7 @@ pub mod api;
 pub mod blocks;
 pub mod cover;
 pub mod store;
+pub mod transport;
 
 pub use anchor::{Anchor, Located, Resolution};
 pub use cover::{cover_key_for, cover_params, CoverParams};

@@ -68,7 +68,10 @@ fn seeding_is_idempotent_and_migrations_reapply_cleanly() {
 
     drop(store);
     let reopened = Store::open(&path).expect("reopen");
-    assert_eq!(reopened.schema_version().unwrap(), 2);
+    assert_eq!(
+        reopened.schema_version().unwrap(),
+        litapp_core::store::SCHEMA_VERSION
+    );
     assert_eq!(reopened.list_works("all").unwrap().len(), 2);
     assert!(reopened.list_lists().unwrap().is_empty());
 }

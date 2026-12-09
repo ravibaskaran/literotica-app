@@ -51,7 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -91,7 +91,7 @@ fun AppRoot(state: AppState) {
         ThemeMode.Dark -> true
     }
     val palette = if (dark) DarkPalette else LightPalette
-    val activity = LocalContext.current as? android.app.Activity
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     val exploreList = rememberLazyListState()
     val libraryList = rememberLazyListState()

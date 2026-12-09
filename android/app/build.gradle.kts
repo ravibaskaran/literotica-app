@@ -63,5 +63,7 @@ dependencies {
     // WindowCompat for the status and navigation bar appearance.
     implementation("androidx.core:core-ktx:1.19.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
     testImplementation("junit:junit:4.13.2")
 }

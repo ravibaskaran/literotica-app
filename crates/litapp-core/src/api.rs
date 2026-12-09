@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 
 use crate::anchor::Anchor;
 use crate::cover::{cover_key_for, cover_params};
-use crate::store::{SeedPayload, Store};
+use crate::store::{DownloadSpec, SeedPayload, StagedPart, Store};
+use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
 pub fn dispatch(request: &str) -> String {
     match handle(request) {
@@ -29,6 +30,21 @@ fn handle(request: &str) -> Result<String, String> {
         .ok_or_else(|| "missing method".to_string())?;
 
     match method {
+        "response_byte_limit" => return Ok(json!({ "byteLimit": RESPONSE_BYTE_LIMIT }).to_string()),
+        "parse_fixture_response" => {
+            let record: ResponseRecord = match serde_json::from_value(req["response"].clone()) {
+                Ok(record) => record,
+                Err(_) => {
+                    return Ok(json!({ "coreError": CoreError::UnsupportedMarkup }).to_string())
+                }
+            };
+            return Ok(match record.fixture_part() {
+                Ok(part) => json!({ "part": part, "generation": record.generation,
+                    "identity": cover_key_for(&record.final_url) }),
+                Err(error) => json!({ "coreError": error }),
+            }
+            .to_string());
+        }
         "cover_params" => {
             let key = text(&req, "coverKey")?;
             return Ok(json!(cover_params(&key)).to_string());
@@ -44,6 +60,32 @@ fn handle(request: &str) -> Result<String, String> {
     let mut store = Store::open(&db_path)?;
 
     let reply = match method {
+        "begin_download" => {
+            let spec: DownloadSpec =
+                serde_json::from_value(req["download"].clone()).map_err(|_| "bad download")?;
+            download_result(store.begin_download(&spec), |_| json!({ "ok": true }))
+        }
+        "parse_download_response" => {
+            let id = text(&req, "downloadId")?;
+            let record: ResponseRecord =
+                serde_json::from_value(req["response"].clone()).map_err(|_| "bad response")?;
+            let generation = i64::try_from(record.generation).map_err(|_| "bad generation")?;
+            download_result(
+                store
+                    .check_download_generation(&id, generation)
+                    .and_then(|_| record.fixture_part()?.require_work(&id)),
+                |part| json!({ "part": part, "generation": record.generation, "identity": id }),
+            )
+        }
+        "stage_part" => {
+            let part: StagedPart =
+                serde_json::from_value(req["part"].clone()).map_err(|_| "bad part")?;
+            download_result(store.stage_part(&part), |_| json!({ "ok": true }))
+        }
+        "publish_download" => download_result(
+            store.publish_download(&text(&req, "downloadId")?, number(&req, "generation")?),
+            |revision_id| json!({ "revisionId": revision_id }),
+        ),
         "schema_version" => json!({ "schemaVersion": store.schema_version()? }),
         "seed" => {
             let payload: SeedPayload =
@@ -176,6 +218,13 @@ fn handle(request: &str) -> Result<String, String> {
     Ok(reply.to_string())
 }
 
+fn download_result<T>(result: Result<T, CoreError>, value: impl FnOnce(T) -> Value) -> Value {
+    match result {
+        Ok(result) => value(result),
+        Err(error) => json!({ "coreError": error }),
+    }
+}
+
 fn text(req: &Value, key: &str) -> Result<String, String> {
     req.get(key)
         .and_then(Value::as_str)
@@ -217,5 +266,28 @@ mod tests {
     fn malformed_request_is_reported() {
         assert!(dispatch("not json").contains("bad request"));
         assert!(dispatch(r#"{"method":"list_works"}"#).contains("missing dbPath"));
+    }
+
+    #[test]
+    fn fixture_response_requires_known_content_and_uses_final_identity() {
+        let final_url = "http://fixture.invalid/final";
+        let request = |body: &[u8]| {
+            json!({"method":"parse_fixture_response", "response": {
+                "bytes": body, "finalUrl": final_url, "status": 200,
+                "contentType": crate::transport::FIXTURE_CONTENT_TYPE,
+                "charset": "UTF-8", "generation": 9
+            }})
+            .to_string()
+        };
+        let valid: Value = serde_json::from_str(&dispatch(&request(
+            br#"{"title":"Fixture","paragraphs":["A test paragraph."],"next":"part-two"}"#,
+        )))
+        .unwrap();
+        assert_eq!(valid["identity"], cover_key_for(final_url));
+        assert_eq!(valid["generation"], 9);
+        assert_eq!(valid["part"]["next"], "part-two");
+        let invalid: Value =
+            serde_json::from_str(&dispatch(&request(b"<html>Unknown</html>"))).unwrap();
+        assert_eq!(invalid["coreError"], "UnsupportedMarkup");
     }
 }

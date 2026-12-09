@@ -191,7 +191,7 @@ fn replies_use_the_keys_the_app_reads() {
 
     assert_eq!(
         call(&db, json!({"method": "schema_version"}))["schemaVersion"],
-        json!(2)
+        json!(litapp_core::store::SCHEMA_VERSION)
     );
 
     // Local lists and the cross-work search share the same dispatcher.

@@ -1,13 +1,16 @@
 //! Local storage: works, revisions, blocks, chapters, anchors, bookmarks and
 //! search. One SQLite database with WAL and FTS5, forward-only migrations.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::anchor::{anchor_for, text_hash, utf16_len, Anchor, Located, Resolution};
 use crate::blocks::split_long_paragraph;
 
-pub const SCHEMA_VERSION: i64 = 1;
+mod download;
+pub use download::{DownloadSpec, StagedPart};
+
+pub const SCHEMA_VERSION: i64 = 3;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -310,7 +313,7 @@ impl Store {
             .map_err(|e| format!("enable wal: {e}"))?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| format!("enable foreign keys: {e}"))?;
-        let store = Store {
+        let mut store = Store {
             conn,
             path: path.to_string(),
         };
@@ -318,43 +321,43 @@ impl Store {
         Ok(store)
     }
 
-    fn migrate(&self) -> Result<(), String> {
+    fn migrate(&mut self) -> Result<(), String> {
         self.conn
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY);",
             )
             .map_err(|e| format!("create migrations table: {e}"))?;
-        let current: i64 = self
+        if self.schema_version()? >= SCHEMA_VERSION {
+            return Ok(());
+        }
+        // Another JNI call can open the same database during an upgrade.
+        let tx = self
             .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin migration: {e}"))?;
+        let current: i64 = tx
             .query_row(
                 "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
                 [],
                 |r| r.get(0),
             )
             .map_err(|e| format!("read schema version: {e}"))?;
-        if current < 1 {
-            let tx = self
-                .conn
-                .unchecked_transaction()
-                .map_err(|e| format!("begin migration: {e}"))?;
-            tx.execute_batch(MIGRATION_1)
-                .map_err(|e| format!("apply migration 1: {e}"))?;
-            tx.execute("INSERT INTO schema_migrations(version) VALUES (1)", [])
-                .map_err(|e| format!("record migration 1: {e}"))?;
-            tx.commit().map_err(|e| format!("commit migration: {e}"))?;
+        for (version, migration) in [
+            (1, MIGRATION_1),
+            (2, MIGRATION_2),
+            (3, download::MIGRATION_3),
+        ] {
+            if current < version {
+                tx.execute_batch(migration)
+                    .map_err(|e| format!("apply migration {version}: {e}"))?;
+                tx.execute(
+                    "INSERT INTO schema_migrations(version) VALUES (?1)",
+                    [version],
+                )
+                .map_err(|e| format!("record migration {version}: {e}"))?;
+            }
         }
-        if current < 2 {
-            let tx = self
-                .conn
-                .unchecked_transaction()
-                .map_err(|e| format!("begin migration: {e}"))?;
-            tx.execute_batch(MIGRATION_2)
-                .map_err(|e| format!("apply migration 2: {e}"))?;
-            tx.execute("INSERT INTO schema_migrations(version) VALUES (2)", [])
-                .map_err(|e| format!("record migration 2: {e}"))?;
-            tx.commit().map_err(|e| format!("commit migration: {e}"))?;
-        }
-        Ok(())
+        tx.commit().map_err(|e| format!("commit migration: {e}"))
     }
 
     pub fn schema_version(&self) -> Result<i64, String> {
