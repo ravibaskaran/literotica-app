@@ -1,0 +1,7 @@
+# SYNTHETIC FIXTURES ONLY. No captured site responses.
+# id<TAB>sourceUrl<TAB>status<TAB>contentType<TAB>headerName<TAB>headerValue<TAB>bodyFile<TAB>bodyBytes<TAB>transportState<TAB>parserState
+normal	https://normal.fixture.invalid/part-one	200	application/vnd.litapp.fixture+json; charset=UTF-8			synthetic-normal.json		Body	Parsed
+generic-denial	https://denial.fixture.invalid/story	403	text/plain; charset=UTF-8			synthetic-denial.txt		Restricted	-
+challenge	https://challenge.fixture.invalid/story	403	text/plain; charset=UTF-8	Cf-Mitigated	challenge	synthetic-challenge.txt		VerificationRequired	-
+unparseable-200	https://unparseable.fixture.invalid/story	200	application/vnd.litapp.fixture+json; charset=UTF-8			synthetic-unparseable.html		Body	UnsupportedMarkup
+over-cap	https://over-cap.fixture.invalid/story	200	application/vnd.litapp.fixture+json; charset=UTF-8				1048577	PayloadTooLarge	-
