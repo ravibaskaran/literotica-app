@@ -1,0 +1,59 @@
+name: Host checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NDK_VERSION: '30.0.16248370'
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check Rust
+        shell: bash
+        run: |
+          rustup show
+          cargo fmt --all --check
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+      - name: Build and inspect the arm64 JNI library
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --locked --release --target aarch64-linux-android -p litapp-ffi
+          library=target/aarch64-linux-android/release/liblitapp_ffi.so
+          "$bin/llvm-readelf" -lW "$library" | awk '$1 == "LOAD" { load++; if ($NF != "0x4000") bad++ } END { exit (!load || bad) }'
+          "$bin/llvm-nm" --dynamic --defined-only "$library" | grep -E ' Java_com_litapp_core_Native_call$'
+          install -D "$library" android/app/src/main/jniLibs/arm64-v8a/liblitapp_ffi.so
+      - name: Check Android and build both APKs
+        shell: bash
+        run: |
+          bash ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+          bash ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/litapp-dependencies.txt"
+          if grep -Ei 'com\.google\.(android\.(gms|play)|firebase)|com\.crashlytics|com\.facebook\.android:(facebook-android-sdk|audience-network-sdk)|com\.applovin|com\.adjust\.sdk|com\.appsflyer' "$RUNNER_TEMP/litapp-dependencies.txt"; then
+            echo "Unapproved proprietary runtime dependency"
+            exit 1
+          fi

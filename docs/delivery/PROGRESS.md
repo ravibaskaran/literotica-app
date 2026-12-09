@@ -339,3 +339,16 @@ Review: MiniMax.
 - `.\gradlew.bat assembleDebug`: success. `assembleRelease`: built and installed in the previous step.
 - Commits: 212ebf6 (harness), c734e09 (device fixes). Both pushed; local and remote SHA match.
 - The device settings changed for the run were restored: font scale, rotation, display size and density, and the screen timeout.
+
+## Codex fixture transport session, 9 December 2026
+
+- **E0-S10, host:** Added the anonymous OkHttp response boundary, loopback-only MockWebServer fixtures, and a synthetic Rust parser through the existing JNI dispatcher. Tests cover header-first challenge/restriction classification, no cookie replay or automatic 503 retry, redirects, truncated and oversized bodies, decompressed limits, cancellation and typed failures. The fixture parser derives identity in Rust; Kotlin resolves relative links against the final response URL. No app route starts the transport.
+- **E0-S11, host:** SQLite migration 3 adds generation-scoped staging. Rust checks file containment, length and SHA-256 before staging, then replaces text and full-text search in one transaction. A child process is killed at the pre-commit checkpoint; reopening shows the previous complete revision and index, and retry publishes the staged update. Stale and mixed generations, incomplete parts and out-of-order source revisions cannot replace current text.
+- **E0-S12, host only:** The owner-approved `.github/workflows/host-ci.yml` is present locally. Reviewed the read-only token permissions and checked the Bash steps with `bash -n`. No GitHub run, commit or push performed. Linux packaging and a green default-branch check remain open.
+- **Evidence:** 37 Rust and 21 Kotlin tests passed. Rust format and Clippy checks passed (the existing `meta_set` warning remains). The arm64 native library rebuilt, showed `0x4000` LOAD alignment and exported `Java_com_litapp_core_Native_call`. Android debug and minified release APKs built, both without `INTERNET` permission. `lintDebug` passed after replacing the pre-existing `LocalContext` cast in `Screens.kt` with `LocalActivity`. No phone changes, visual checks, real site requests, member sessions or outreach.
+
+### Pre-push review
+
+- The core now rejects synthetic parts carrying another work's canonical URL at parse, stage and publication. Each HTTP call has a total timeout in addition to the body-size limit.
+- Database migration rechecks the schema version under an immediate SQLite transaction, so concurrent opens do not race to apply the same migration. The version-2 upgrade test preserves a pre-existing local list.
+- The workflow review confirmed read-only repository access and no live-site, deployment or publication steps. Hosted execution is tracked separately from local checks.
