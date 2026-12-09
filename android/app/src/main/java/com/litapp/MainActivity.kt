@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import com.litapp.core.Repo
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
@@ -16,6 +17,7 @@ import com.litapp.ui.Palette
 import com.litapp.ui.ReaderSettingsStore
 import com.litapp.ui.ThemeMode
 import com.litapp.ui.ThemeStore
+import com.litapp.ui.luminance
 import java.io.File
 
 /**
@@ -60,4 +62,10 @@ fun applyWindowColors(activity: Activity, palette: Palette) {
     activity.window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
     activity.window.statusBarColor = palette.bg.toArgb()
     activity.window.navigationBarColor = palette.bg.toArgb()
+    // The baseline draws dark status icons on the light palette and light icons
+    // on the dark one, so the bars stay readable against the window colour.
+    val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+    val lightSurface = luminance(palette.bg) > 0.4
+    controller.isAppearanceLightStatusBars = lightSurface
+    controller.isAppearanceLightNavigationBars = lightSurface
 }

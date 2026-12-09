@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,9 +52,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -216,8 +221,13 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
                 Text(
                     label,
                     color = if (selected) palette.act else palette.mut,
-                    fontSize = 12.sp,
+                    // A dp-derived size keeps the bar labels from breaking
+                    // mid-word at a 200 percent system font scale; content
+                    // below still scales with the user's setting.
+                    fontSize = with(LocalDensity.current) { 12.dp.toSp() },
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -262,7 +272,7 @@ private fun ContinueCard(work: Work, palette: Palette, onResume: () -> Unit) {
             title = work.title,
             category = work.category,
             surface = palette.soft,
-            modifier = Modifier.width(88.dp).height(117.dp),
+            modifier = Modifier.width(100.dp).height(100.dp / JACKET_ASPECT),
         )
         Column(modifier = Modifier.padding(start = 16.dp).weight(1f)) {
             Kicker("Continue reading", palette.acc)
@@ -350,7 +360,7 @@ private fun ExploreScreen(state: AppState, palette: Palette, listState: LazyList
                             surface = palette.bg,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp)
+                                .aspectRatio(1f)
                                 .clickable { state.openDetails(work) },
                         )
                         Text(
@@ -395,8 +405,7 @@ private fun DetailsScreen(state: AppState, palette: Palette, scope: kotlinx.coro
                     surface = palette.soft,
                     modifier = Modifier.width(88.dp).height(88.dp / JACKET_ASPECT),
                 )
-                Column(modifier = Modifier.padding(start = 16.dp)) {
-                    Kicker(work.category, palette.acc)
+                Column(modifier = Modifier.padding(start = 16.dp)) {                    Kicker(work.category, palette.acc)
                     Text(
                         work.title,
                         color = palette.ink,
@@ -697,9 +706,17 @@ private fun ReaderScreen(
                 }
                 IconButton(
                     onClick = { state.tab = Route.ReaderSettings },
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clearAndSetSemantics { contentDescription = "Reading appearance" },
                 ) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Reading appearance", tint = readerPalette.text)
+                    // The baseline uses an "Aa" glyph for reading appearance.
+                    Text(
+                        "Aa",
+                        color = readerPalette.text,
+                        fontSize = 19.sp,
+                        fontFamily = FontFamily.Serif,
+                    )
                 }
                 IconButton(
                     onClick = { scope.launch { state.bookmark("Reader bookmark") } },
@@ -790,48 +807,45 @@ private fun BlockText(
         lineHeight = (size * settings.lineSpacing).sp,
         fontFamily = FontFamily.Serif,
     )
-    val (before, after) = remember(block.text, markerOffset) {
-        if (markerOffset == null) block.text to ""
-        else safeSplit(block.text, markerOffset)
+    // The baseline draws no box and no rule around the restored position, so the
+    // mark is one highlighted character inside the paragraph. That keeps the
+    // text flow intact, which splitting the paragraph into two Texts did not.
+    val content = remember(block.text, selected, markerOffset, readerPalette.accent) {
+        if (!selected || markerOffset == null) {
+            AnnotatedString(block.text)
+        } else {
+            val (start, end) = markedRange(block.text, markerOffset)
+            AnnotatedString.Builder(block.text).apply {
+                addStyle(SpanStyle(background = readerPalette.accent.copy(alpha = 0.35f)), start, end)
+            }.toAnnotatedString()
+        }
     }
 
-    Column(
+    Text(
+        text = content,
+        style = style,
+        onTextLayout = { layout = it },
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (selected) readerPalette.rule.copy(alpha = 0.35f) else Color.Transparent,
-                RoundedCornerShape(6.dp),
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
             .pointerInput(block.ordinal) {
                 detectTapGestures { position ->
                     onTap(layout?.getOffsetForPosition(position) ?: 0)
                 }
             },
-    ) {
-        Text(text = before, style = style, onTextLayout = { layout = it })
-        if (markerOffset != null && after.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(readerPalette.accent),
-            )
-            Text(text = after, style = style, onTextLayout = { layout = it })
-        }
-    }
+    )
 }
 
-/** Splits at a UTF-16 offset without breaking a surrogate pair. */
-fun safeSplit(text: String, offset: Int): Pair<String, String> {
-    var index = offset.coerceIn(0, text.length)
-    if (index > 0 && index < text.length &&
-        Character.isHighSurrogate(text[index - 1]) &&
-        Character.isLowSurrogate(text[index])
-    ) {
-        index -= 1
+/** The code point at a UTF-16 offset, without splitting a surrogate pair. */
+fun markedRange(text: String, offset: Int): Pair<Int, Int> {
+    if (text.isEmpty()) return 0 to 0
+    var start = offset.coerceIn(0, text.length - 1)
+    if (start > 0 && Character.isLowSurrogate(text[start]) && Character.isHighSurrogate(text[start - 1])) {
+        start -= 1
     }
-    return text.substring(0, index) to text.substring(index)
+    val pair = start + 1 < text.length &&
+        Character.isHighSurrogate(text[start]) &&
+        Character.isLowSurrogate(text[start + 1])
+    return start to if (pair) start + 2 else start + 1
 }
 
 @Composable

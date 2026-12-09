@@ -269,29 +269,21 @@ class AppState(
         val stored = repo.getPosition(work.id)
         val located = stored?.let { repo.locate(work.id, it) }
         val chapters = manifest.chapters.map { chapter ->
-            val state = when {
-                located == null -> "unread"
-                located.ordinal < chapter.firstOrdinal -> "finished"
-                located.ordinal >= chapter.firstOrdinal + chapter.blockCount -> "finished"
-                else -> "current"
-            }
-            val percent = if (state == "current" && located != null) {
-                val done = located.ordinal - chapter.firstOrdinal
-                val fraction = if (located.blockLength > 0) {
-                    located.offset.toDouble() / located.blockLength.toDouble()
-                } else {
-                    1.0
-                }
-                (((done + fraction) / chapter.blockCount.toDouble()) * 100).toInt().coerceIn(0, 100)
-            } else {
-                0
-            }
+            val state = chapterState(located?.ordinal, chapter.firstOrdinal, chapter.blockCount)
+            val percent = chapterPercent(
+                state = state,
+                positionOrdinal = located?.ordinal,
+                offset = located?.offset ?: 0L,
+                blockLength = located?.blockLength ?: 0L,
+                firstOrdinal = chapter.firstOrdinal,
+                blockCount = chapter.blockCount,
+            )
             ChapterProgress(
                 index = chapter.index,
                 title = chapter.title,
                 firstOrdinal = chapter.firstOrdinal,
                 blockCount = chapter.blockCount,
-                state = state,
+                state = state.name.lowercase(),
                 percent = percent,
             )
         }

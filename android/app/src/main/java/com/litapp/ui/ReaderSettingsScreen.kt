@@ -72,8 +72,8 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
         Text(
             "Reading appearance",
             color = palette.ink,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
+            fontSize = 36.sp,
+            lineHeight = 42.sp,
             fontFamily = FontFamily.Serif,
         )
 

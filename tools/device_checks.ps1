@@ -1,0 +1,107 @@
+# Functional device checks for the M1 stories.
+#
+# Runs the restore, reflow and large-text checks against the installed app and
+# writes captures plus a JSON report. It never changes connectivity: the app
+# requests no INTERNET permission, so it cannot reach a network in any state,
+# and toggling airplane mode would drop a wireless adb session.
+#
+#   powershell -File tools/device_checks.ps1
+#   powershell -File tools/device_checks.ps1 -OutDir C:\tmp\checks
+
+param(
+    [string]$Adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe",
+    [string]$Package = "com.litapp",
+    [string]$Activity = ".MainActivity",
+    [string]$OutDir = "C:\Users\Ravi Baskaran\AppData\Local\Temp\opencode\checks",
+    [int]$SettleMs = 2500
+)
+
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+function Adb { & $Adb @args }
+
+function Ensure-Awake {
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        Adb shell input keyevent 224 | Out-Null
+        Start-Sleep -Milliseconds 500
+        Adb shell wm dismiss-keyguard | Out-Null
+        Adb shell input swipe 400 1500 400 400 200 | Out-Null
+        Start-Sleep -Milliseconds 700
+        $locked = (Adb shell dumpsys window | Select-String "isKeyguardShowing=true")
+        $awake = (Adb shell dumpsys power | Select-String "mWakefulness=Awake")
+        if (-not $locked -and $awake) { return }
+    }
+    throw "the device is locked or asleep; unlock it and run again"
+}
+
+function Shot([string]$name) {
+    $file = Join-Path $OutDir "$name.png"
+    cmd /c "`"$Adb`" exec-out screencap -p > `"$file`""
+    $size = (Get-Item $file).Length
+    if ($size -lt 12000) { throw "capture $name is blank ($size bytes)" }
+    return $file
+}
+
+function Launch([string]$route) {
+    Adb shell am force-stop $Package | Out-Null
+    Ensure-Awake
+    Adb shell am start -n "$Package/$Activity" --es route $route | Out-Null
+    Start-Sleep -Milliseconds $SettleMs
+}
+
+$report = [ordered]@{}
+$originalFontScale = (Adb shell settings get system font_scale).Trim()
+$originalRotation = (Adb shell settings get system user_rotation).Trim()
+$originalAccelerometer = (Adb shell settings get system accelerometer_rotation).Trim()
+
+# Baseline geometry, so captures compare with the design renders.
+Adb shell wm size 784x1632 | Out-Null
+Adb shell wm density 320 | Out-Null
+
+# 1. Mark a position, then prove it survives a process kill.
+Launch "bookmark-now"
+Shot "01-marked" | Out-Null
+Launch "reader"
+$report["restore_after_kill"] = Shot "02-reader-after-kill"
+
+# 2. The same position after a background kill.
+Adb shell input keyevent KEYCODE_HOME | Out-Null
+Start-Sleep -Milliseconds 800
+Adb shell am kill $Package | Out-Null
+Start-Sleep -Milliseconds 800
+$alive = (Adb shell ps -A | Select-String $Package)
+$report["background_kill_left_a_process"] = [bool]$alive
+Ensure-Awake
+Adb shell am start -n "$Package/$Activity" --es route reader | Out-Null
+Start-Sleep -Milliseconds $SettleMs
+$report["restore_after_background_kill"] = Shot "03-reader-after-background-kill"
+
+# 3. Reflow at 200 percent font.
+Adb shell settings put system font_scale 2.0 | Out-Null
+Launch "reader"
+$report["reader_at_200_percent"] = Shot "04-reader-font200"
+foreach ($route in @("explore", "details", "contents", "library", "lists", "offline")) {
+    Launch $route
+    $report["font200_$route"] = Shot "05-font200-$route"
+}
+
+# 4. Rotation.
+Adb shell settings put system font_scale $originalFontScale | Out-Null
+Adb shell settings put system accelerometer_rotation 0 | Out-Null
+Adb shell settings put system user_rotation 1 | Out-Null
+Launch "reader"
+$report["reader_landscape"] = Shot "06-reader-landscape"
+
+# Restore the device.
+Adb shell settings put system user_rotation $originalRotation | Out-Null
+Adb shell settings put system accelerometer_rotation $originalAccelerometer | Out-Null
+Adb shell settings put system font_scale $originalFontScale | Out-Null
+Adb shell wm size reset | Out-Null
+Adb shell wm density reset | Out-Null
+
+# 5. The app cannot reach a network: it requests no INTERNET permission.
+$perms = (Adb shell dumpsys package $Package | Select-String "android.permission.INTERNET")
+$report["requests_internet_permission"] = [bool]$perms
+
+$report | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $OutDir "report.json")
+$report.GetEnumerator() | ForEach-Object { Write-Output "$($_.Key): $($_.Value)" }

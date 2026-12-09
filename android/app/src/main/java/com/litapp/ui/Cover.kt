@@ -1,9 +1,11 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -15,6 +17,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.Native
 import kotlin.math.PI
@@ -40,6 +44,8 @@ fun coverParams(coverKey: String): Triple<Int, Int, Int> {
  * The typeset jacket. Everything is derived from the cover key, so the same
  * work shows the same jacket on every route and in both themes. The band draws
  * 14 paths before clipping, which is what the baseline renders show.
+ *
+ * The baseline draws no keyline around a jacket, so none is drawn here either.
  */
 @Composable
 fun Jacket(
@@ -48,13 +54,13 @@ fun Jacket(
     category: String,
     surface: Color,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp,
 ) {
     val (paletteIndex, motifIndex, phase) = remember(coverKey) { coverParams(coverKey) }
     val cover = CoverPalettes[paletteIndex]
-    val outline = remember(coverKey, surface) { outlineFor(cover.paper, surface) }
     val measurer = rememberTextMeasurer()
 
-    Canvas(modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(cornerRadius))) {
         val w = size.width
         val h = size.height
         drawRect(cover.paper)
@@ -84,10 +90,10 @@ fun Jacket(
         val bandTop = h * 0.71f
         val titleStyle = TextStyle(
             color = cover.titleInk,
-            fontSize = (h * 0.11f).toSp(),
+            fontSize = (h * 0.125f).toSp(),
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.SemiBold,
-            lineHeight = (h * 0.125f).toSp(),
+            lineHeight = (h * 0.14f).toSp(),
         )
         val titleLayout = measurer.measure(
             title.ifBlank { "Untitled" },
@@ -117,15 +123,6 @@ fun Jacket(
                 }
                 drawPath(path, color = cover.motifInk, style = Stroke(width = stroke))
             }
-        }
-
-        if (outline != null) {
-            drawRect(
-                color = outline,
-                topLeft = Offset(0.5f, 0.5f),
-                size = androidx.compose.ui.geometry.Size(w - 1f, h - 1f),
-                style = Stroke(width = max(1f, h * 0.008f)),
-            )
         }
     }
 }

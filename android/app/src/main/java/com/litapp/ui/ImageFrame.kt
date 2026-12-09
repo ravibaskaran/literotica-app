@@ -17,8 +17,8 @@ data class ImageSource(
     val height: Int,
 )
 
-/** The jacket's aspect ratio, used when no image dimensions are known. */
-const val JACKET_ASPECT = 3f / 4f
+/** The baseline jacket aspect, measured from the renders at about 100 by 145 dp. */
+const val JACKET_ASPECT = 0.69f
 
 /**
  * An image is shown only when one is eligible, the reader has images on, and

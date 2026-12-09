@@ -73,14 +73,3 @@ fun contrast(a: Color, b: Color): Double {
     val second = luminance(b)
     return (max(first, second) + 0.05) / (min(first, second) + 0.05)
 }
-
-/**
- * The jacket outline, derived per palette rather than taken from a fixed role.
- * A fixed divider role fails on exactly the papers that sit closest to the
- * surface, so the outline is only drawn when the paper blends into the surface,
- * and then it must clear both thresholds.
- */
-fun outlineFor(paper: Color, surface: Color): Color? {
-    if (contrast(paper, surface) >= 3.0) return null
-    return if (luminance(paper) > 0.4) Color.Black else Color.White
-}
