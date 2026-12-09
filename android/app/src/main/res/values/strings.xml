@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">litapp</string>
+    <string name="account_title">Your account</string>
+    <string name="account_site_handling">Managed on literotica.com in your default browser</string>
+    <string name="account_fixture_mode">Fixture preview. No browser or website is opened.</string>
 </resources>

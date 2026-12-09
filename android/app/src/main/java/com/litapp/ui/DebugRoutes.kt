@@ -17,6 +17,7 @@ fun DebugRouteEffect(state: AppState, route: String?) {
         when (route) {
             "explore" -> state.tab = Route.Explore
             "library" -> state.tab = Route.Library
+            "account" -> state.tab = Route.Account
             "history" -> state.tab = Route.History
             "lists" -> state.tab = Route.DeviceLists
             "downloads" -> state.tab = Route.Downloads

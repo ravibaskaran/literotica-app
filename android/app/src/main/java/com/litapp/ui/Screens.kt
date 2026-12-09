@@ -117,7 +117,7 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.Explore -> ExploreScreen(state, palette, exploreList)
                 state.tab == Route.Search -> Message("Search is not part of this build.", palette)
                 state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
-                state.tab == Route.Account -> Message("Account is not part of this build.", palette)
+                state.tab == Route.Account -> AccountDirectoryScreen(palette)
                 state.tab == Route.Appearance -> AppearanceScreen(state, palette)
                 state.tab == Route.Details -> DetailsScreen(state, palette, scope)
                 state.tab == Route.Reader -> ReaderScreen(state, palette, scope)
