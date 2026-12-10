@@ -109,8 +109,7 @@ internal class PublicTransport(private val origin: HttpUrl, private val byteLimi
                 try {
                     call.execute().use { response ->
                         val status = response.code
-                        if (status !in 200..299 && response.header("Cf-Mitigated")
-                                ?.trim().equals("challenge", ignoreCase = true)) {
+                        if (response.header("Cf-Mitigated")?.trim().equals("challenge", ignoreCase = true)) {
                             return FetchResult.Failed(TransportError.ChallengeConfirmed)
                         }
                         if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {

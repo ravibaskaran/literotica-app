@@ -10,12 +10,42 @@ import org.junit.Test
 class DestinationRegistryTest {
     @Test
     fun every_account_destination_has_static_origin_and_target_or_breadcrumb() {
-        assertEquals(16, DestinationRegistry.destinations.size)
+        assertEquals(DestinationKey.entries.size, DestinationRegistry.destinations.size)
         assertTrue(DestinationRegistry.validationErrors().toString(),
             DestinationRegistry.validationErrors().isEmpty())
         assertTrue(DestinationRegistry.destinations.all { it.officialOrigin != null && it.label.isNotBlank() })
         assertTrue(DestinationRegistry.destinations.all { it.target != null || !it.breadcrumb.isNullOrBlank() })
     }
+
+    @Test
+    fun every_account_matrix_row_is_covered_by_a_complete_registry_entry() {
+        assertEquals(AccountMatrixRow.entries.toSet(), DestinationRegistry.accountMatrixCoverage.keys)
+        val records = DestinationRegistry.destinations.associateBy { it.key }
+        assertTrue(DestinationRegistry.accountMatrixCoverage.toString(),
+            DestinationRegistry.accountMatrixCoverage.values.flatten().all { key ->
+                records[key]?.let { it.label.isNotBlank() && it.officialOrigin != null &&
+                    (it.target != null || !it.breadcrumb.isNullOrBlank()) } == true
+            })
+        assertEquals(16, DestinationRegistry.accountMatrixCoverage.size)
+    }
+
+    @Test
+    fun directory_routes_resolve_each_row_and_keep_member_content_out_of_records() {
+        assertTrue(AccountDirectoryContent.validationErrors().toString(),
+            AccountDirectoryContent.validationErrors().isEmpty())
+        assertTrue(Destination::class.java.declaredFields.map { it.name }.none {
+            it.contains("item", ignoreCase = true) || it.contains("count", ignoreCase = true) ||
+                it.contains("memberName", ignoreCase = true)
+        })
+        val statuses = AccountDirectoryContent.pages.getValue(AccountDirectoryRoute.MANAGE_WORKS)
+            .sections.flatMap { it.rows }.map { it.key }
+        assertEquals(listOf(DestinationKey.DRAFTS, DestinationKey.PENDING, DestinationKey.PUBLISHED,
+            DestinationKey.SENT_BACK, DestinationKey.MANAGE_COMMENTS, DestinationKey.WORK_SETTINGS), statuses)
+        assertTrue(statuses.all { key -> recordsBreadcrumb(key) })
+    }
+
+    private fun recordsBreadcrumb(key: DestinationKey) = DestinationRegistry.destinations
+        .single { it.key == key }.let { it.target != null || !it.breadcrumb.isNullOrBlank() }
 
     @Test
     fun only_the_documented_control_panel_root_has_an_actionable_target() {
@@ -49,6 +79,8 @@ class DestinationRegistryTest {
         val panel = DestinationRegistry.destinations.single { it.key == DestinationKey.CONTROL_PANEL }
         assertTrue(DestinationRegistry.validationErrors(listOf(panel.copy(officialOrigin = null)))
             .any { it.contains("official HTTPS Literotica origin is required") })
+        assertTrue(DestinationRegistry.validationErrors(listOf(panel.copy(label = " ")))
+            .any { it.contains("label is required") })
         assertTrue(DestinationRegistry.validationErrors(listOf(panel.copy(signedOutTarget = null)))
             .any { it.contains("explicit signed-out target observation") })
     }
@@ -70,7 +102,7 @@ class DestinationRegistryTest {
         assertTrue(unverified.isNotEmpty())
         assertFalse(unverified.any { it.lastValidated != null })
         val lists = DestinationRegistry.destinations.single { it.key == DestinationKey.LISTS }
-        assertEquals("Account → My Favorites and Lists", lists.breadcrumb)
+        assertEquals("Account → My Favorites and Lists → Custom lists", lists.breadcrumb)
         assertTrue(lists.target == null)
     }
 }

@@ -18,11 +18,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -30,17 +38,90 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.Work
+import com.litapp.core.CoreError
+import com.litapp.core.DownloadCheckpoint
+import com.litapp.core.DownloadJobState
+import com.litapp.core.DownloadNetworkPolicy
+import com.litapp.core.DownloadNetworkPolicyCore
+import com.litapp.core.DownloadNetworkState
+import com.litapp.core.FixtureDownloadPreview
+import com.litapp.core.NativeDownloadPolicyJob
+import com.litapp.core.Repo
+import com.litapp.core.SharedPreferencesDownloadNetworkPolicyStorage
+import com.litapp.core.value
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/**
- * Route 21. The host supplies the wordmark bar and the bottom navigation, so
- * this composable starts at the page title. There is no download queue in this
- * build: "ready offline" means the work's text ships with the app.
- */
+/** Route 21, with a real local checkpoint and explicitly injected fixture conditions. */
 @Composable
 fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    val stored = state.offline.filter { it.blockCount > 0 }
+    val context = LocalContext.current.applicationContext
+    val db = remember(context) { File(context.filesDir, "litapp.db") }
+    val fixture = remember(db) { FixtureDownloadPreview(db) }
+    val policyCore = remember(context) {
+        DownloadNetworkPolicyCore(SharedPreferencesDownloadNetworkPolicyStorage(
+            context.getSharedPreferences("litapp_fixture_download_policy", 0),
+        ))
+    }
+    var stored by remember { mutableStateOf(state.offline) }
+    var checkpoint by remember { mutableStateOf<DownloadCheckpoint?>(null) }
+    var policy by remember { mutableStateOf(DownloadNetworkPolicy()) }
+    var policyPaused by remember { mutableStateOf(false) }
+    var simulatedWifi by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun network() = DownloadNetworkState(connected = true, wifi = simulatedWifi, metered = !simulatedWifi)
+
+    suspend fun refresh() {
+        val snapshot = withContext(Dispatchers.IO) {
+            val job = fixture.checkpoint()
+            val jobs = job?.let { listOf(NativeDownloadPolicyJob(fixture.native(it.generation))) }.orEmpty()
+            policyCore.reconcile(network(), jobs)
+            DownloadScreenSnapshot(
+                fixture.checkpoint(),
+                policyCore.policy(),
+                jobs.any(policyCore::isPolicyPaused),
+                Repo(db.absolutePath).listWorks("offline"),
+            )
+        }
+        checkpoint = snapshot.checkpoint
+        policy = snapshot.policy
+        policyPaused = snapshot.policyPaused
+        stored = snapshot.works
+    }
+
+    suspend fun perform(action: () -> Unit) {
+        try {
+            message = null
+            withContext(Dispatchers.IO) { action() }
+            refresh()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            message = "Could not update the fixture download. Try again."
+            try { refresh() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+        } finally {
+            busy = false
+        }
+    }
+
+    fun runAction(action: () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch { perform(action) }
+    }
+
+    fun setPolicy(newPolicy: DownloadNetworkPolicy) = runAction {
+        val jobs = checkpoint?.let { listOf(NativeDownloadPolicyJob(fixture.native(it.generation))) }.orEmpty()
+        policyCore.setPolicy(newPolicy, network(), jobs)
+    }
+
+    LaunchedEffect(fixture) { perform {} }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -58,7 +139,8 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
 
         item {
             Text(
-                "This build has no download queue. Everything here is bundled with the app.",
+                if (policy.wifiOnly) "Wi-Fi only is enabled for the fixture."
+                else "Fixture downloads use bundled text and never contact the site.",
                 color = palette.acc,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -80,12 +162,60 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
         }
 
         item {
-            Text(
-                "Nothing is downloading. There is no network in this build.",
-                color = palette.mut,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Simulated connection: ${if (simulatedWifi) "Wi-Fi" else "metered"}", color = palette.mut)
+                DownloadAction(if (simulatedWifi) "Simulate metered connection" else "Simulate Wi-Fi", !busy, palette) {
+                    simulatedWifi = !simulatedWifi
+                    runAction {}
+                }
+                DownloadAction(if (policy.wifiOnly) "Turn Wi-Fi only off" else "Use Wi-Fi only", !busy, palette) {
+                    setPolicy(policy.copy(wifiOnly = !policy.wifiOnly))
+                }
+                DownloadAction(if (policy.allowMetered) "Block metered connections" else "Allow metered connections", !busy, palette) {
+                    setPolicy(policy.copy(allowMetered = !policy.allowMetered))
+                }
+                message?.let { Text(it, color = palette.acc) }
+            }
+        }
+
+        item {
+            val job = checkpoint
+            if (job == null || job.state == DownloadJobState.Cancelled || job.state == DownloadJobState.Completed) {
+                DownloadAction(if (job?.state == DownloadJobState.Completed) "Refresh fixture copy" else "Start fixture download", !busy, palette) {
+                    runAction { fixture.start(job) }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(FixtureDownloadPreview.TITLE, color = palette.ink, fontSize = 21.sp, fontFamily = FontFamily.Serif)
+                    val done = job.completedPartIndices.size
+                    Text(
+                        when (job.state) {
+                            DownloadJobState.Running -> "Downloading · $done of ${job.partCount} parts saved"
+                            DownloadJobState.Paused -> if (policyPaused) "Paused · waiting for an allowed connection" else "Paused by you"
+                            DownloadJobState.Failed -> "Download error · ${job.lastError?.name ?: "Unknown"}"
+                            else -> ""
+                        },
+                        color = palette.mut,
+                    )
+                    val fraction = done.toFloat() / job.partCount
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
+                        color = palette.act, trackColor = palette.rule)
+                    if (job.state == DownloadJobState.Running) {
+                        DownloadAction(if (job.pendingPartIndices.isEmpty()) "Publish fixture copy" else "Save next fixture part", !busy, palette) {
+                            runAction { fixture.step(job) }
+                        }
+                        DownloadAction("Pause", !busy, palette) { runAction { fixture.native(job.generation).pause().value() } }
+                        DownloadAction("Simulate a fixture error", !busy, palette) {
+                            runAction { fixture.native(job.generation).fail(CoreError.UnsupportedMarkup).value() }
+                        }
+                    } else if (!policyPaused) {
+                        DownloadAction("Resume", !busy && policy.allows(network()), palette) {
+                            runAction { fixture.native(job.generation).resume().value() }
+                        }
+                    }
+                    DownloadAction("Cancel fixture download", !busy, palette) { runAction { fixture.native(job.generation).cancel().value() } }
+                }
+            }
         }
 
         item {
@@ -108,7 +238,10 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
                     StoredRow(
                         work = work,
                         palette = palette,
-                        onOpen = { scope.launch { state.openReader(work) } },
+                        onOpen = {
+                            if (work.id == FixtureDownloadPreview.workId) state.openDetails(work)
+                            else scope.launch { state.openReader(work) }
+                        },
                     )
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
                 }
@@ -117,8 +250,22 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
     }
 }
 
+private data class DownloadScreenSnapshot(
+    val checkpoint: DownloadCheckpoint?,
+    val policy: DownloadNetworkPolicy,
+    val policyPaused: Boolean,
+    val works: List<Work>,
+)
+
 @Composable
-private fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
+private fun DownloadAction(label: String, enabled: Boolean, palette: Palette, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(label, color = if (enabled) palette.act else palette.mut)
+    }
+}
+
+@Composable
+internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
     val detail = storedDetail(work)
     Row(
         modifier = Modifier

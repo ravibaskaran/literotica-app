@@ -8,9 +8,9 @@ use crate::anchor::{anchor_for, text_hash, utf16_len, Anchor, Located, Resolutio
 use crate::blocks::split_long_paragraph;
 
 mod download;
-pub use download::{DownloadSpec, StagedPart};
+pub use download::{DownloadJob, DownloadSpec, StagedPart};
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -346,6 +346,7 @@ impl Store {
             (1, MIGRATION_1),
             (2, MIGRATION_2),
             (3, download::MIGRATION_3),
+            (4, download::MIGRATION_4),
         ] {
             if current < version {
                 tx.execute_batch(migration)
@@ -420,17 +421,29 @@ impl Store {
         let mut inserted_blocks = 0i64;
 
         for work in &payload.works {
-            let existing: Option<i64> = tx
+            let existing: Option<(i64, String, String, String, String, String, i64, i64)> = tx
                 .query_row(
-                    "SELECT id FROM revision WHERE work_id = ?1 LIMIT 1",
+                    "SELECT r.id, w.title, w.author, w.category, w.content_type, w.cover_key,
+                            (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
+                            (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id)
+                     FROM revision r JOIN work w ON w.id = r.work_id
+                     WHERE r.work_id = ?1 AND r.is_current = 1 LIMIT 1",
                     params![work.key],
-                    |r| r.get(0),
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                        ))
+                    },
                 )
                 .optional()
                 .map_err(|e| format!("check existing work: {e}"))?;
-            if existing.is_some() {
-                continue;
-            }
 
             let mut blocks: Vec<(i64, String)> = Vec::new();
             let mut chapters: Vec<(i64, String, i64, i64)> = Vec::new();
@@ -458,28 +471,63 @@ impl Store {
                 .map(|(_, text)| text.split_whitespace().count() as i64)
                 .sum();
 
-            tx.execute(
-                "INSERT INTO work(id, cover_key, title, author, category, content_type, word_count)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    work.key,
-                    work.key,
-                    work.title,
-                    work.author,
-                    work.category,
-                    work.content_type,
-                    words
-                ],
-            )
-            .map_err(|e| format!("insert work {}: {e}", work.key))?;
-
-            tx.execute(
-                "INSERT INTO revision(work_id, ordinal, created_at, is_current)
-                 VALUES (?1, 1, ?2, 1)",
-                params![work.key, now_seconds()],
-            )
-            .map_err(|e| format!("insert revision: {e}"))?;
-            let revision_id = tx.last_insert_rowid();
+            let revision_id = match existing {
+                Some((
+                    revision_id,
+                    title,
+                    author,
+                    category,
+                    content_type,
+                    cover_key,
+                    block_count,
+                    chapter_count,
+                )) => {
+                    // Only hydrate these two bundled examples when their original metadata-only seed is untouched.
+                    let refreshable_fixture = matches!(work.key.as_str(), "work:60" | "work:55");
+                    if !refreshable_fixture
+                        || block_count != 0
+                        || chapter_count != 0
+                        || blocks.is_empty()
+                        || title != work.title
+                        || author != work.author
+                        || category != work.category
+                        || content_type != work.content_type
+                        || cover_key != work.key
+                    {
+                        continue;
+                    }
+                    tx.execute(
+                        "UPDATE work SET word_count = ?1 WHERE id = ?2",
+                        params![words, work.key],
+                    )
+                    .map_err(|e| format!("hydrate fixture word count {}: {e}", work.key))?;
+                    revision_id
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO work(id, cover_key, title, author, category, content_type, word_count)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![
+                            work.key,
+                            work.key,
+                            work.title,
+                            work.author,
+                            work.category,
+                            work.content_type,
+                            words
+                        ],
+                    )
+                    .map_err(|e| format!("insert work {}: {e}", work.key))?;
+                    tx.execute(
+                        "INSERT INTO revision(work_id, ordinal, created_at, is_current)
+                         VALUES (?1, 1, ?2, 1)",
+                        params![work.key, now_seconds()],
+                    )
+                    .map_err(|e| format!("insert revision: {e}"))?;
+                    inserted_works += 1;
+                    tx.last_insert_rowid()
+                }
+            };
 
             for (index, title, first_ordinal, block_count) in &chapters {
                 tx.execute(
@@ -512,7 +560,6 @@ impl Store {
                 .map_err(|e| format!("index block: {e}"))?;
                 inserted_blocks += 1;
             }
-            inserted_works += 1;
         }
 
         tx.execute(

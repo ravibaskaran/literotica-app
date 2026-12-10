@@ -18,11 +18,61 @@ internal sealed interface DownloadResult<out T> {
     data class Failed(val error: CoreError) : DownloadResult<Nothing>
 }
 
+internal enum class DownloadJobState { Running, Paused, Failed, Cancelled, Completed }
+
+internal data class DownloadCheckpoint(
+    val generation: Long,
+    val sourceRevision: Long,
+    val state: DownloadJobState,
+    val partCount: Int,
+    val completedPartIndices: Set<Int>,
+    val lastError: CoreError?,
+) {
+    val pendingPartIndices: List<Int>
+        get() = if (state == DownloadJobState.Running) {
+            (0 until partCount).filterNot(completedPartIndices::contains)
+        } else {
+            emptyList()
+        }
+}
+
 /** One synthetic download, not a production job or account session. */
 internal class NativeDownload(private val database: File, val id: String, val generation: Long) {
     fun begin(sourceRevision: Long, partCount: Int): DownloadResult<Unit> = result(call("begin_download") {
         put("download", JSONObject().put("downloadId", id).put("generation", generation)
             .put("sourceRevision", sourceRevision).put("partCount", partCount))
+    }) { Unit }
+
+    /** Returns the latest durable generation for this work, if one exists. */
+    fun checkpoint(): DownloadResult<DownloadCheckpoint?> = result(call("get_download_job")) { reply ->
+        if (reply.isNull("job")) return@result null
+        val job = reply.getJSONObject("job")
+        val indices = job.getJSONArray("completedPartIndices")
+        DownloadCheckpoint(
+            generation = job.getLong("generation"),
+            sourceRevision = job.getLong("sourceRevision"),
+            state = when (job.getString("state")) {
+                "running" -> DownloadJobState.Running
+                "paused" -> DownloadJobState.Paused
+                "failed" -> DownloadJobState.Failed
+                "cancelled" -> DownloadJobState.Cancelled
+                "completed" -> DownloadJobState.Completed
+                else -> error("Invalid native download job state")
+            },
+            partCount = job.getInt("partCount"),
+            completedPartIndices = (0 until indices.length()).map(indices::getInt).toSet(),
+            lastError = if (job.isNull("lastError")) null else CoreError.valueOf(job.getString("lastError")),
+        )
+    }
+
+    fun pause(): DownloadResult<Unit> = result(call("pause_download")) { Unit }
+
+    fun resume(): DownloadResult<Unit> = result(call("resume_download")) { Unit }
+
+    fun cancel(): DownloadResult<Unit> = result(call("cancel_download")) { Unit }
+
+    fun fail(error: CoreError): DownloadResult<Unit> = result(call("fail_download") {
+        put("lastError", error.name)
     }) { Unit }
 
     fun parse(record: ResponseRecord): FixtureParse {

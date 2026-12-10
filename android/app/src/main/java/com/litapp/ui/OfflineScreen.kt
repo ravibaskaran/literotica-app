@@ -3,7 +3,6 @@ package com.litapp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -54,16 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.GlobalHit
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** The baseline's four chips, mapped to the work's stored content type. */
-private enum class OfflineFilter(val label: String, val contentType: String?) {
-    All("All", null),
-    Stories("Stories", "story"),
-    Poetry("Poetry", "poetry"),
-    Audio("Audio", "audio"),
-}
 
 // shortcut: mirrors the 50-hit cap in Repo.searchAll, raise both together if the core limit changes.
 private const val OFFLINE_CAP = 50
@@ -72,21 +61,21 @@ private const val OFFLINE_CAP = 50
  * Route 22, Offline library. The host supplies the wordmark bar and the bottom
  * navigation, so this composable starts at the page title.
  *
- * The app has no network permission, so it cannot observe connectivity. The
- * baseline's "You're offline" line is replaced with what this build can know.
+ * Uses only on-device material, regardless of connectivity.
  */
 @Composable
 fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val query = state.globalQuery
-    var filter by remember { mutableStateOf(OfflineFilter.All) }
     // The query that has actually produced globalHits, so a half-typed word
     // never flashes the no-results line during the debounce.
     var searched by remember { mutableStateOf(state.globalQuery) }
-    val works = remember(state.offline, filter) {
-        state.offline.filter {
-            filter.contentType == null || it.contentType.equals(filter.contentType, ignoreCase = true)
-        }
+    val works = remember(state.offline) { state.offline.filterNot(Work::isDeferredMedia) }
+    val visibleIds = remember(state.works) {
+        state.works.filterNot(Work::isDeferredMedia).mapTo(mutableSetOf()) { it.id }
+    }
+    val visibleHits = remember(state.globalHits, visibleIds) {
+        state.globalHits.filter { it.workId in visibleIds }
     }
 
     LaunchedEffect(query) {
@@ -136,30 +125,13 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             modifier = Modifier.padding(top = 8.dp),
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OfflineFilter.entries.forEach { option ->
-                OfflineChip(
-                    label = option.label,
-                    selected = option == filter,
-                    palette = palette,
-                    onClick = { filter = option },
-                )
-            }
-        }
-
         when {
             query.isBlank() -> OfflineWorks(
                 works = works,
                 empty = if (state.offline.isEmpty()) {
-                    "No work is stored on this device yet."
+                    "No story work is stored on this device yet."
                 } else {
-                    "No works match this filter."
+                    "No matching stories are stored on this device."
                 },
                 palette = palette,
                 onOpen = { state.openDetails(it) },
@@ -170,7 +142,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             // search has not run yet.
             searched != query -> Unit
 
-            state.globalHits.isEmpty() -> Text(
+            visibleHits.isEmpty() -> Text(
                 "No matches for \"$query\" in stored text.",
                 color = palette.mut,
                 fontSize = 15.sp,
@@ -178,7 +150,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             )
 
             else -> OfflineHits(
-                hits = state.globalHits,
+                hits = visibleHits,
                 query = query,
                 palette = palette,
                 onOpen = { hit -> scope.launch { state.openGlobalHit(hit) } },
@@ -236,30 +208,6 @@ private fun OfflineSearchField(
                 Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = palette.mut)
             }
         }
-    }
-}
-
-/** A 48 dp touch target around the baseline's 36 dp pill. */
-@Composable
-private fun OfflineChip(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = palette.ink,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) palette.ink else palette.rule,
-                    shape = CircleShape,
-                )
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-        )
     }
 }
 

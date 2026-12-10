@@ -4,23 +4,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.litapp.core.Repo
+import com.litapp.core.FixtureDownloadPreview
 import com.litapp.data.Anchor
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
 import com.litapp.data.ContentsState
+import com.litapp.data.FixtureSearch
+import com.litapp.data.FixtureSearchRequests
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
+import com.litapp.data.ReaderWindowModel
 import com.litapp.data.SearchHit
+import com.litapp.data.SearchCursor
+import com.litapp.data.SearchFilters
+import com.litapp.data.SearchListPosition
+import com.litapp.data.SearchSort
+import com.litapp.data.SearchSpec
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
+import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class Route {
-    Explore, Search, Library, Account, Details, Reader, Appearance,
+    Browse, LiveAccount,
+    Explore, Search, AdvancedFilters, Library, Account, Details, Reader, Appearance,
     Contents, Find, History, Privacy, ReaderSettings, SaveDestination,
-    DeviceLists, Downloads, Offline,
+    DeviceLists, Downloads, Offline, Categories, CategoryFeed, Tags, TagResults,
+    FixtureSeries, FixtureAuthor, Awards, FixtureFeedback,
+    MemberActivity, MemberLists, AuthorWorkspace, ManageWorks, MemberSettings, Audio,
+}
+
+internal fun readerReturnRoute(origin: Route, previous: Route): Route = when (origin) {
+    Route.Reader, Route.Contents, Route.Find, Route.ReaderSettings -> previous
+    else -> origin
 }
 
 data class ReaderState(
@@ -34,6 +55,7 @@ data class ReaderState(
     val message: String?,
     /** The paragraph the reader must scroll to, which may differ from the stored position. */
     val focusOrdinal: Long? = null,
+    val window: ReaderWindowModel? = null,
 )
 
 /**
@@ -58,7 +80,7 @@ class AppState(
     var history by mutableStateOf<List<Work>>(emptyList())
         private set
 
-    var tab by mutableStateOf(Route.Explore)
+    var tab by mutableStateOf(Route.Browse)
     var selected by mutableStateOf<Work?>(null)
     /** Where Back returns to from a work's details, so a list keeps its place. */
     private var detailsFrom by mutableStateOf(Route.Explore)
@@ -72,6 +94,11 @@ class AppState(
     var findHits by mutableStateOf<List<SearchHit>>(emptyList())
         private set
     var saveSheetWork by mutableStateOf<Work?>(null)
+    private var saveFrom = Route.Details
+    private var audioFrom = Route.Details
+    private var readerFrom = Route.Browse
+    var audioWork by mutableStateOf<Work?>(null)
+        private set
     var storageStats by mutableStateOf<StorageStats?>(null)
         private set
 
@@ -88,6 +115,43 @@ class AppState(
     var globalHits by mutableStateOf<List<GlobalHit>>(emptyList())
         private set
 
+    var searchSpec by mutableStateOf(SearchSpec())
+        private set
+    var searchDraftQuery by mutableStateOf("")
+        private set
+    var searchAdvancedQuery by mutableStateOf("")
+        private set
+    var searchHasSubmitted by mutableStateOf(false)
+        private set
+    private var searchOrigin by mutableStateOf<Route?>(null)
+    val searchFromBrowse: Boolean get() = searchOrigin != null
+    var searchEntryFocusRequested by mutableStateOf(false)
+        private set
+    var searchCorpus by mutableStateOf<List<Work>>(emptyList())
+        private set
+    var searchableStories by mutableStateOf<List<Work>>(emptyList())
+        private set
+    var searchPage by mutableStateOf(FixtureSearch.page(emptyList(), searchSpec))
+        private set
+    var searchPending by mutableStateOf(false)
+        private set
+    var searchCancelled by mutableStateOf(false)
+        private set
+    var searchFailure by mutableStateOf<String?>(null)
+        private set
+    var searchGeneration by mutableStateOf(0L)
+        private set
+    var searchListPosition by mutableStateOf(SearchListPosition())
+        private set
+    val searchListFirstVisibleIndex: Int get() = searchListPosition.index
+    val searchListFirstVisibleOffset: Int get() = searchListPosition.offset
+    private val searchRequests = FixtureSearchRequests()
+    private var requestedSearchCursor: SearchCursor? = null
+    var searchDraftFilters by mutableStateOf(SearchFilters())
+        private set
+    var searchDraftSort by mutableStateOf(SearchSort.Title)
+        private set
+
     var themeMode by mutableStateOf(themeStore.mode)
         private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
@@ -96,17 +160,33 @@ class AppState(
         private set
 
     suspend fun load() {
+        failure = null
         try {
             seedJson?.let { repo.seed(it) }
             works = repo.listWorks("all")
+            val seededKeys = seedJson?.let { payload ->
+                val seedWorks = JSONObject(payload).optJSONArray("works")
+                if (seedWorks == null) emptySet() else (0 until seedWorks.length()).mapNotNull { index ->
+                    seedWorks.optJSONObject(index)?.optString("key")?.takeIf(String::isNotBlank)
+                }.toSet()
+            }.orEmpty()
+            searchCorpus = FixtureSearch.bundledWorks(works, seededKeys).filterNot(Work::isDeferredMedia)
+            searchableStories = FixtureSearch.readableStories(searchCorpus)
             saved = repo.listWorks("saved")
             history = repo.listWorks("history")
             offline = repo.listWorks("offline")
             lists = repo.lists()
+            if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
-        } catch (error: Throwable) {
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             failure = error.message ?: error::class.java.simpleName
         }
+    }
+
+    suspend fun refreshDownloads() {
+        offline = repo.listWorks("offline")
     }
 
     fun chooseImages(enabled: Boolean) {
@@ -193,24 +273,147 @@ class AppState(
         tab = Route.Details
     }
 
+    fun searchQuery(query: String) {
+        searchDraftQuery = query
+    }
+
+    fun openSearch(fromBrowse: Boolean) {
+        searchOrigin = if (fromBrowse) tab else null
+        searchEntryFocusRequested = fromBrowse
+        tab = Route.Search
+    }
+
+    fun consumeSearchEntryFocus() {
+        searchEntryFocusRequested = false
+    }
+
+    fun submitSearch() {
+        searchSpec = searchSpec.copy(query = searchDraftQuery)
+        searchHasSubmitted = true
+        searchListPosition = SearchListPosition()
+        requestSearch()
+    }
+
+    fun openSearchFilters() {
+        searchAdvancedQuery = searchDraftQuery
+        searchDraftFilters = searchSpec.filters
+        searchDraftSort = searchSpec.sort
+        tab = Route.AdvancedFilters
+    }
+
+    fun editSearchFilters(filters: SearchFilters) {
+        searchDraftFilters = filters
+    }
+
+    fun editSearchAdvancedQuery(query: String) {
+        searchAdvancedQuery = query
+    }
+
+    fun applySearchFilters() {
+        searchDraftQuery = searchAdvancedQuery
+        searchSpec = searchSpec.copy(filters = searchDraftFilters, sort = searchDraftSort)
+        submitSearch()
+        tab = Route.Search
+    }
+
+    fun resetSearchFilters() {
+        searchDraftFilters = SearchFilters()
+        searchDraftSort = SearchSort.Title
+    }
+
+    fun clearSearchFilters() {
+        searchAdvancedQuery = searchDraftQuery
+        resetSearchFilters()
+        applySearchFilters()
+    }
+
+    fun editSearchSort(sort: SearchSort) {
+        searchDraftSort = sort
+    }
+
+    fun searchPage(cursor: SearchCursor) {
+        searchListPosition = SearchListPosition()
+        requestSearch(cursor)
+    }
+
+    private fun requestSearch(cursor: SearchCursor? = null) {
+        requestedSearchCursor = cursor
+        searchPending = true
+        searchCancelled = false
+        searchFailure = null
+        val spec = searchSpec
+        val stories = searchableStories
+        val request = searchRequests.submit(
+            spec = spec,
+            search = { FixtureSearch.page(stories, spec, cursor) },
+            onResult = { page ->
+                searchPage = page
+                searchPending = false
+            },
+            onFailure = { error ->
+                searchFailure = error.message ?: error::class.java.simpleName
+                searchPending = false
+            },
+        )
+        searchGeneration = request.generation
+    }
+
+    fun cancelSearch() {
+        if (!searchPending) return
+        searchGeneration = searchRequests.cancel()
+        searchPending = false
+        searchCancelled = true
+    }
+
+    fun searchAgain() {
+        requestSearch(requestedSearchCursor)
+    }
+
+    fun closeSearch() = searchRequests.close()
+
+    fun saveSearchListPosition(index: Int, offset: Int) {
+        searchListPosition = searchListPosition.save(index, offset)
+    }
+
     fun openSaveDestination(work: Work) {
         saveSheetWork = work
+        saveFrom = if (tab == Route.Reader) Route.Reader else Route.Details
         tab = Route.SaveDestination
     }
 
     fun backToTab() {
         tab = when (tab) {
             Route.Details -> detailsFrom.takeIf { it != Route.Details } ?: Route.Explore
-            Route.Reader, Route.Appearance, Route.Privacy -> Route.Explore
+            Route.Search -> searchOrigin?.also { searchOrigin = null } ?: Route.Search
+            Route.AdvancedFilters -> Route.Search
+            Route.Reader -> readerFrom
+            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Downloads -> Route.Library
+            Route.Appearance -> Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
-            Route.SaveDestination -> Route.Details
+            Route.SaveDestination -> saveFrom
+            Route.Audio -> audioFrom
+            Route.ManageWorks -> Route.AuthorWorkspace
+            Route.MemberActivity, Route.MemberLists, Route.AuthorWorkspace, Route.MemberSettings -> Route.Account
             else -> tab
         }
     }
 
     suspend fun openReader(work: Work, startOrdinal: Long? = null, startOffset: Long = 0L) {
-        val manifest = repo.openReader(work.id) ?: return
-        val blocks = repo.loadAllBlocks(manifest.revisionId)
+        val origin = tab
+        if (work.contentType == "audio") {
+            audioWork = work
+            audioFrom = tab
+            tab = Route.Audio
+            return
+        }
+        val manifest = repo.openReader(work.id) ?: run {
+            if (tab == origin) openDetails(work)
+            return
+        }
+        val window = if (work.contentType != "poetry" && manifest.blockCount in 257L..Int.MAX_VALUE.toLong() - 1) {
+            ReaderWindowModel(manifest)
+        } else null
+        val blocks = if (window == null) repo.loadAllBlocks(manifest.revisionId) else emptyList()
         val stored = repo.getPosition(work.id)
         val located = stored?.let { repo.locate(work.id, it) }
         repo.touchHistory(work.id)
@@ -218,6 +421,8 @@ class AppState(
         // An explicit target wins over the stored position: opening a chapter or a
         // bookmark must land there, not on the last place the reader stopped.
         val focus = startOrdinal ?: located?.ordinal
+        if (tab != origin) return
+        readerFrom = readerReturnRoute(origin, readerFrom)
         reader = ReaderState(
             work = work,
             manifest = manifest,
@@ -228,9 +433,17 @@ class AppState(
             selectedOffset = if (startOrdinal != null) startOffset else located?.offset ?: 0L,
             message = if (startOrdinal != null) null else restoredCopy(located),
             focusOrdinal = focus,
+            window = window,
         )
         tab = Route.Reader
     }
+
+    internal suspend fun loadReaderBlock(window: ReaderWindowModel, ordinal: Long): Block? =
+        withContext(Dispatchers.IO) {
+            window.blockAt(ordinal) { from, limit, budget ->
+                repo.readBlocks(window.manifest.revisionId, from, limit, budget)
+            }
+        }
 
     private fun restoredCopy(located: Located?): String? = when (located?.resolution) {
         null -> null
@@ -243,6 +456,17 @@ class AppState(
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return
         reader = current.copy(selectedOrdinal = ordinal, selectedOffset = offset)
+    }
+
+    /** Save a position inside a stanza without creating an additional bookmark. */
+    suspend fun savePoetryPosition(ordinal: Long, offset: Long) {
+        val current = reader ?: return
+        if (current.work.contentType != "poetry") return
+        val anchor = repo.anchorForBlock(current.manifest.revisionId, ordinal, offset) ?: return
+        repo.savePosition(current.work.id, anchor)
+        if (reader?.work?.id == current.work.id) {
+            reader = reader?.copy(selectedOrdinal = ordinal, selectedOffset = anchor.utf16Offset, focusOrdinal = ordinal)
+        }
     }
 
     suspend fun bookmark(note: String? = null) {
@@ -261,7 +485,7 @@ class AppState(
 
     fun closeReader() {
         reader = null
-        tab = Route.Details
+        tab = readerFrom
     }
     /** Loads chapters, progress and bookmarks for the Contents screen. */
     suspend fun openContents(work: Work, startTab: Int = 0) {
@@ -294,6 +518,7 @@ class AppState(
             anchorOrdinal = located?.ordinal,
         )
         contentsTab = startTab
+        readerFrom = readerReturnRoute(tab, readerFrom)
         tab = Route.Contents
     }
 
@@ -303,11 +528,15 @@ class AppState(
     }
 
     suspend fun openBookmark(bookmark: Bookmark) {
-        openReader(
-            workFor(bookmark.workId) ?: return,
-            bookmark.anchor.ordinal,
-            bookmark.anchor.utf16Offset,
-        )
+        val work = repo.openWork(bookmark.workId) ?: return
+        val target = repo.locate(work.id, bookmark.anchor)
+        openReader(work, target.ordinal, target.offset)
+        reader = reader?.copy(message = when (target.resolution) {
+            "exact" -> "Opened your bookmark."
+            "moved" -> "Opened your bookmark in its new position."
+            "clamped" -> "Opened the closest surviving position."
+            else -> "Your bookmark is no longer in this revision."
+        })
     }
 
     suspend fun deleteBookmark(bookmark: Bookmark) {
@@ -324,6 +553,7 @@ class AppState(
         findWork = work
         findQuery = ""
         findHits = emptyList()
+        readerFrom = readerReturnRoute(tab, readerFrom)
         tab = Route.Find
     }
 
@@ -358,7 +588,8 @@ class AppState(
      * True only when the work has a real site identity. Seeded demo works never
      * do, so a public action is never offered for them.
      */
-    fun hasSiteIdentity(work: Work): Boolean = !work.coverKey.startsWith("work:")
+    fun hasSiteIdentity(work: Work): Boolean =
+        work.id != FixtureDownloadPreview.workId && !work.coverKey.startsWith("work:")
 
     private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }

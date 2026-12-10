@@ -1,5 +1,5 @@
 {
-  "version": "seed-1",
+  "version": "seed-2",
   "works": [
     {
       "key": "work:21",
@@ -101,7 +101,15 @@
       "author": "Ada North",
       "category": "NON-EROTIC",
       "contentType": "poetry",
-      "chapters": []
+      "chapters": [
+        {
+          "title": "Birds of Passage",
+          "paragraphs": [
+            "At the gate, one feather\ncaught in the hinge.",
+            "Across the empty yard\nthe last of summer lifts,\na small dark comma\nin the open sky."
+          ]
+        }
+      ]
     },
     {
       "key": "work:3",
@@ -125,7 +133,15 @@
       "author": "Nora Field",
       "category": "ILLUSTRATED",
       "contentType": "story",
-      "chapters": []
+      "chapters": [
+        {
+          "title": "The Map Room",
+          "paragraphs": [
+            "Mira found the map folded inside the atlas, though she had searched that shelf every winter since she was twelve. Its paper was soft at the creases and smelled faintly of cedar. The coast on it was not the coast she knew, but the names were familiar: the old ferry steps, the orchard wall, the path where rain gathered in shallow silver pools.",
+            "She traced the quiet places with one finger and remembered how her father had drawn them, not to show the shortest road home, but the gentlest one."
+          ]
+        }
+      ]
     }
   ]
 }

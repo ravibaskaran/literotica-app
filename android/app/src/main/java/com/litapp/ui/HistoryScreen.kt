@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -61,7 +62,8 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val today = LocalDate.now(zone)
     val yesterday = today.minusDays(1)
-    val matches = remember(state.history, query) { filterHistory(state.history, query) }
+    val visibleHistory = remember(state.history) { state.history.filterNot(Work::isDeferredMedia) }
+    val matches = remember(visibleHistory, query) { filterHistory(visibleHistory, query) }
     val sections = listOf(
         "Today" to matches.filter { dayOf(it, zone) == today },
         "Yesterday" to matches.filter { dayOf(it, zone) == yesterday },
@@ -87,7 +89,7 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
         )
 
-        if (state.history.isEmpty()) {
+        if (visibleHistory.isEmpty()) {
             EmptyHistory(palette = palette, modifier = Modifier.weight(1f))
         } else {
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -279,14 +281,14 @@ private fun EmptyHistory(palette: Palette, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Your reading history is empty.",
+            "Your story reading history is empty.",
             color = palette.ink,
             fontSize = 18.sp,
             fontFamily = FontFamily.Serif,
             textAlign = TextAlign.Center,
         )
         Text(
-            "Works you open appear here, newest first.",
+            "Stories you open appear here, newest first.",
             color = palette.mut,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,

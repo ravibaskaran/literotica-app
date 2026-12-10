@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.LocalList
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 import kotlinx.coroutines.launch
 
 /**
@@ -73,6 +74,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     // Set by a tap so its works are brought into view once the list loads.
     var reveal by remember { mutableStateOf<Long?>(null) }
     val selected = state.selectedList
+    val visibleListItems = remember(state.listItems) { state.listItems.filterNot(Work::isDeferredMedia) }
 
     LaunchedEffect(Unit) { state.refreshLists() }
 
@@ -157,17 +159,21 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 SectionHeading(selected.name, palette, top = 12)
             }
 
-            if (state.listItems.isEmpty()) {
+            if (visibleListItems.isEmpty()) {
                 item(key = "empty-list") {
                     Text(
-                        "This list has no works yet. Add one below to keep it here on this device.",
+                        if (state.listItems.isEmpty()) {
+                            "This list has no works yet. Add one below to keep it here on this device."
+                        } else {
+                            "This list has no story entries in this release view. Its other saved works remain on this device."
+                        },
                         color = palette.mut,
                         fontSize = 15.sp,
                     )
                 }
             }
 
-            items(state.listItems, key = { it.id }) { work ->
+            items(visibleListItems, key = { it.id }) { work ->
                 ListWorkRow(
                     work = work,
                     listName = selected.name,
@@ -222,7 +228,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     addingTo?.let { list ->
         AddWorkDialog(
             list = list,
-            works = state.works,
+            works = state.works.filterNot(Work::isDeferredMedia),
             memberIds = state.listItems.map { it.id }.toSet(),
             palette = palette,
             onAdd = { workId -> state.addToList(list.id, workId) },

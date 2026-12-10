@@ -20,6 +20,7 @@ class PublicTransportTest {
     @Test fun classifiesHeadersWithoutHandingOffBodyOrRetrying() {
         val client = transport(8)
         val cases = listOf(
+            Triple(200, "challenge", TransportError.ChallengeConfirmed),
             Triple(403, "ChAlLeNgE", TransportError.ChallengeConfirmed),
             Triple(503, "challenge", TransportError.ChallengeConfirmed),
             Triple(401, null, TransportError.Restricted),

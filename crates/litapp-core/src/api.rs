@@ -45,6 +45,19 @@ fn handle(request: &str) -> Result<String, String> {
             }
             .to_string());
         }
+        "parse_work_fixture" => {
+            let record: ResponseRecord = match serde_json::from_value(req["response"].clone()) {
+                Ok(record) => record,
+                Err(_) => {
+                    return Ok(json!({ "coreError": CoreError::UnsupportedMarkup }).to_string())
+                }
+            };
+            return Ok(match crate::work::parse_work_fixture(&record) {
+                Ok(work) => json!({ "work": work, "generation": record.generation }),
+                Err(error) => json!({ "coreError": error }),
+            }
+            .to_string());
+        }
         "cover_params" => {
             let key = text(&req, "coverKey")?;
             return Ok(json!(cover_params(&key)).to_string());
@@ -85,6 +98,31 @@ fn handle(request: &str) -> Result<String, String> {
         "publish_download" => download_result(
             store.publish_download(&text(&req, "downloadId")?, number(&req, "generation")?),
             |revision_id| json!({ "revisionId": revision_id }),
+        ),
+        "get_download_job" => download_result(
+            store.download_job(&text(&req, "downloadId")?),
+            |job| json!({ "job": job }),
+        ),
+        "pause_download" => download_result(
+            store.pause_download(&text(&req, "downloadId")?, number(&req, "generation")?),
+            |_| json!({ "ok": true }),
+        ),
+        "resume_download" => download_result(
+            store.resume_download(&text(&req, "downloadId")?, number(&req, "generation")?),
+            |_| json!({ "ok": true }),
+        ),
+        "cancel_download" => download_result(
+            store.cancel_download(&text(&req, "downloadId")?, number(&req, "generation")?),
+            |_| json!({ "ok": true }),
+        ),
+        "fail_download" => download_result(
+            store.fail_download(
+                &text(&req, "downloadId")?,
+                number(&req, "generation")?,
+                serde_json::from_value(req.get("lastError").cloned().ok_or("missing lastError")?)
+                    .map_err(|_| "bad lastError")?,
+            ),
+            |_| json!({ "ok": true }),
         ),
         "schema_version" => json!({ "schemaVersion": store.schema_version()? }),
         "seed" => {
@@ -143,6 +181,18 @@ fn handle(request: &str) -> Result<String, String> {
         "list_bookmarks" => {
             let work_id = text(&req, "workId")?;
             json!({ "bookmarks": store.list_bookmarks(&work_id)? })
+        }
+        "resolve_bookmarks" => {
+            let work_id = text(&req, "workId")?;
+            let bookmarks = store
+                .list_bookmarks(&work_id)?
+                .into_iter()
+                .map(|bookmark| {
+                    let located = store.locate(&work_id, &bookmark.anchor)?;
+                    Ok(json!({ "bookmark": bookmark, "located": located }))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            json!({ "bookmarks": bookmarks })
         }
         "delete_bookmark" => {
             store.delete_bookmark(number(&req, "id")?)?;
@@ -289,5 +339,66 @@ mod tests {
         let invalid: Value =
             serde_json::from_str(&dispatch(&request(b"<html>Unknown</html>"))).unwrap();
         assert_eq!(invalid["coreError"], "UnsupportedMarkup");
+    }
+
+    #[test]
+    fn download_job_lifecycle_is_exposed_by_json_dispatch() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db = std::env::temp_dir()
+            .join(format!("litapp-api-job-{}-{nonce}.db", std::process::id()))
+            .to_string_lossy()
+            .to_string();
+        let id = format!("url:{}", "a".repeat(64));
+        let call = |method: &str, extra: Value| {
+            let mut request = json!({"method":method,"dbPath":db});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_str::<Value>(&dispatch(&request.to_string())).unwrap()
+        };
+        assert_eq!(
+            call(
+                "begin_download",
+                json!({"download": {
+                    "downloadId":id,"generation":7,"sourceRevision":1,"partCount":2
+                }})
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            call("get_download_job", json!({"downloadId":id}))["job"]["state"],
+            "running"
+        );
+        assert_eq!(
+            call("pause_download", json!({"downloadId":id,"generation":7}))["ok"],
+            true
+        );
+        assert_eq!(
+            call("resume_download", json!({"downloadId":id,"generation":7}))["ok"],
+            true
+        );
+        assert_eq!(
+            call(
+                "fail_download",
+                json!({"downloadId":id,"generation":7,"lastError":"StorageFailure"})
+            )["ok"],
+            true
+        );
+        let job = call("get_download_job", json!({"downloadId":id}));
+        assert_eq!(job["job"]["state"], "failed");
+        assert_eq!(job["job"]["lastError"], "StorageFailure");
+        assert!(call(
+            "fail_download",
+            json!({"downloadId":id,"generation":7,"lastError":"arbitrary text"})
+        )["error"]
+            .is_string());
+        assert_eq!(
+            call("cancel_download", json!({"downloadId":id,"generation":7}))["ok"],
+            true
+        );
     }
 }

@@ -3,5 +3,6 @@
     <string name="app_name">litapp</string>
     <string name="account_title">Your account</string>
     <string name="account_site_handling">Managed on literotica.com in your default browser</string>
+    <string name="account_favorites_public">My Favorites is public. Other members can see the works you add.</string>
     <string name="account_fixture_mode">Fixture preview. No browser or website is opened.</string>
 </resources>
