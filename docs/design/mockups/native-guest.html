@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>LitApp native guest and Library reference</title>
+<style>
+:root{color-scheme:light;--bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--panel:#efeee4}
+:root.dark{color-scheme:dark;--bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--panel:#20322a}
+*{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:16px Arial,sans-serif}
+main{display:grid;grid-template-columns:repeat(3,392px);gap:18px;padding:18px;width:max-content}
+article{width:392px;height:816px;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--rule);overflow:hidden}
+header,footer{min-height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--rule)}
+header{font:25px Georgia,serif}header svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2}header.reader{font:15px Arial,sans-serif}
+section{flex:1;padding:16px 22px;overflow:hidden}h2{font:36px Georgia,serif;margin:0 0 16px}h3{font:25px Georgia,serif;margin:18px 0 6px}
+p{color:var(--mut);margin:6px 0 16px;line-height:1.55}small{color:var(--mut);font-size:14px}
+.field,.chip,.action{display:inline-block;color:var(--act);border:1px solid var(--rule);border-radius:9px;padding:11px 12px;margin:0 4px 0 0}
+.field{display:block;background:var(--panel);margin:0;color:var(--mut)}.action{display:block;text-align:center;background:var(--act);color:var(--on);margin:8px 0}
+.row{min-height:49px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--rule)}
+.work{min-height:82px;justify-content:flex-start}.work span:first-child{width:34px;height:48px;background:#384b58;border-radius:3px;border-left:3px solid #bdccd1}
+.work b{display:block;font:20px Georgia,serif;margin-bottom:5px}.prose{font:21px/1.55 Georgia,serif;color:var(--ink)}
+footer{margin-top:auto;background:var(--panel);border-top:1px solid var(--rule);border-bottom:0;padding:0 14px}
+footer span{font-size:13px;padding:8px}footer b{border-radius:12px;background:var(--soft);color:var(--act);padding:9px;font-size:13px}
+</style>
+<script>if(location.search==='?dark')document.documentElement.classList.add('dark')</script>
+<main>
+<article><header>LitApp</header><section><h2>Categories</h2><p>Sample stories</p><div class="field">Find a category</div><h3>Pinned</h3><span class="chip">Romance</span><span class="chip">Non-Erotic</span><span class="chip">Illustrated</span><h3>Browse A–Z</h3><div class="row">Anal</div><div class="row">Audio</div><div class="row">BDSM</div><div class="row">Chain Stories</div><div class="row">Crossdressing</div><div class="row">Erotic Couplings</div><div class="row">Erotic Horror</div></section><footer><b>Browse</b><span>Search</span><span>Library</span><span>Account</span></footer></article>
+<article><header><svg viewBox="0 0 24 24" role="img" aria-label="Back"><path d="M20 12H5m6-6-6 6 6 6"/></svg></header><section><h2>Non-Erotic</h2><span class="chip">New</span><span class="chip">Popular</span><span class="chip">Award winners</span><div class="row work"><span></span><div><b>The Last Light</b><small>Mara Vale</small></div></div><div class="row work"><span></span><div><b>The Inland Line</b><small>Elias Reed</small></div></div><div class="field" style="margin-top:16px;text-align:center">More stories</div></section></article>
+<article><header class="reader"><svg viewBox="0 0 24 24" role="img" aria-label="Back"><path d="M20 12H5m6-6-6 6 6 6"/></svg><span>Contents</span><span>Find</span><span>Text size</span></header><section><h2>The Last Light</h2><p>Mara Vale</p><p class="prose">The fog rolled in before sunset. From the path, the lighthouse was nothing more than a pale streak against the sky.</p><p class="prose">Mara stopped at the gate and listened for the tide.</p></section></article>
+<article><header>LitApp</header><section><h2>Search</h2><div class="field">Search sample stories</div><h3>Results</h3><span class="chip">Filters · 0</span><div class="row work"><span></span><div><b>The Last Light</b><small>Mara Vale</small></div></div></section><footer><span>Browse</span><b>Search</b><span>Library</span><span>Account</span></footer></article>
+<article><header>LitApp</header><section><h2>Downloads</h2><div class="row work"><span></span><div><b>The Last Light</b><small>Mara Vale</small></div></div><div class="row work"><span></span><div><b>The Inland Line</b><small>Elias Reed</small></div></div><div class="row">Reading lists</div><div class="row">Reading history</div><div class="row">Search downloaded text</div><div class="row">Privacy and storage</div></section><footer><span>Browse</span><span>Search</span><b>Library</b><span>Account</span></footer></article>
+<article><header>LitApp</header><section><h2>Account</h2><div class="action">Open control panel in browser</div></section><footer><span>Browse</span><span>Search</span><span>Library</span><b>Account</b></footer></article>
+</main>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LitApp · Browser entry screens</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#e7e7dc;color:#182e2c;font:15px "Segoe UI",sans-serif}
+.dark{background:#0d1b17;color:#f0ecde}header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}header h1{font:28px Georgia,serif;margin:0}
+header span{font-size:13px}.board{display:grid;grid-template-columns:repeat(3,392px);gap:14px;width:max-content}
+@media(max-width:1260px){.board{grid-template-columns:repeat(2,392px)}}@media(max-width:840px){body{padding:8px}.board{width:100%;grid-template-columns:minmax(0,392px);justify-content:center}header{display:block}.phone{width:100%!important}}
+figure{margin:0}figcaption{display:flex;justify-content:space-between;height:30px;align-items:center;font-weight:650}figcaption small{font-size:11px;text-transform:uppercase;letter-spacing:.8px}
+.phone{--bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--panel:#efeee4;width:392px;height:816px;position:relative;overflow:hidden;border-radius:20px;outline:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+.dark .phone{--bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--panel:#20322a}
+.status{height:31px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;font-weight:700}
+.mark{margin:8px 8px 0 20px;height:48px;display:flex;align-items:center;color:var(--act)}.mark b{font:600 28px Georgia,serif;flex:1}
+.target{width:48px;height:48px;display:grid;place-items:center}.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+article{padding:24px 22px}h2{font:normal 36px/1.1 Georgia,serif;margin:0 0 10px}p{margin:0;color:var(--mut);font-size:16px;line-height:1.5}
+.action{margin-top:22px;min-height:48px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:var(--act);color:var(--on);font-weight:650;text-align:center;padding:7px 14px}
+.note{font-size:13px;margin-top:14px}
+.action{margin-top:16px}.secondary{background:transparent;color:var(--act);border:1px solid var(--rule)}.muted-action{background:var(--panel);color:var(--ink)}.offline-note{color:var(--acc,#913e2c);margin-top:12px}
+.dark .phone{--acc:#f4af91}
+.nav{position:absolute;bottom:16px;left:0;right:0;height:65px;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(4,1fr);align-items:center;background:var(--bg)}
+.tab{display:grid;justify-items:center;color:var(--mut);gap:3px;font-size:11px;font-weight:650}.tab span{width:54px;height:28px;display:grid;place-items:center;border-radius:17px}.tab.active{color:var(--act)}.tab.active span{background:var(--soft)}
+.handle{position:absolute;bottom:7px;left:calc(50% - 51px);width:102px;height:3px;border-radius:3px;background:var(--ink);opacity:.75}
+footer{font-size:13px;margin-top:13px}
+</style>
+<header><h1>LitApp · Live browser entry</h1><span>App-owned screens · 392 × 816 dp</span></header>
+<main id="board" class="board"></main>
+<footer>Tap the button to leave LitApp for the default browser. Website UI is not part of this reference.</footer>
+<script>
+if(new URLSearchParams(location.search).has('dark'))document.body.className='dark';
+const paths={Browse:'<path d="m3 11 9-7 9 7v9h-6v-6H9v6H3z"/>',Search:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',Library:'<path d="M4 5h4v14H4zm7 0h4v14h-4zm6 1 3-1 3 13-3 1z"/>',Account:'<circle cx="12" cy="8.5" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/>',Settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/>'};
+const icon=k=>'<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">'+paths[k]+'</svg>';
+const tabs=active=>'<div class="nav">'+['Browse','Search','Library','Account'].map(k=>'<div class="tab '+(k===active?'active':'')+'"><span>'+icon(k)+'</span>'+k+'</div>').join('')+'</div>';
+const model=[
+ ['01','Browse','Browse live stories, categories and series on Literotica.','Open Browse in browser'],
+ ['02','Search','Find stories on Literotica and use the site’s advanced filters and sorting.','Open Search in browser'],
+ ['03','Account','Sign in or manage your Literotica account on the official website.','Open control panel in browser']
+];
+const offline=new URLSearchParams(location.search).has('offline');
+const actions=button=>offline
+ ? '<p class="offline-note">No verified internet connection. You can still open saved items.</p><div class="action">Open offline Library</div><div class="action muted-action">'+button+'</div>'
+ : '<div class="action">'+button+'</div><div class="action secondary">Open offline Library</div>';
+document.querySelector('#board').innerHTML=model.map(([id,title,copy,button])=>'<figure><figcaption>'+id+' · '+title+'<small>'+(offline?'Offline fallback':'Browser handoff')+'</small></figcaption><div class="phone"><div class="status"><span>9:41</span><span>● ▰</span></div><div class="mark"><b>litapp.</b><span class="target">'+icon('Settings')+'</span><span class="target">'+icon('Account')+'</span></div><article><h2>'+title+'</h2><p>'+copy+'</p>'+actions(button)+'<p class="note">Reader and Library stay in LitApp.</p></article>'+tabs(title)+'<div class="handle"></div></div></figure>').join('');
+</script>
+</html>

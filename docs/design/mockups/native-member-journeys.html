@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>LitApp member journeys, review mockup</title>
+<style>
+:root{color-scheme:light;--bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--panel:#efeee4}
+:root.dark{color-scheme:dark;--bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--panel:#20322a}
+*{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:16px Arial,sans-serif}
+main{display:grid;grid-template-columns:repeat(4,392px);gap:14px;padding:14px;width:max-content}article{height:816px;border:1px solid var(--rule);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+header,footer{display:flex;min-height:58px;align-items:center;padding:0 20px;border-bottom:1px solid var(--rule)}header{font:24px Georgia,serif}
+footer{margin-top:auto;justify-content:space-between;background:var(--panel);font-size:14px;border-top:1px solid var(--rule);border-bottom:0}footer strong{background:var(--soft);border-radius:12px;padding:9px}
+section{padding:20px 22px}h1{font:34px Georgia,serif;margin:0 0 14px}p{margin:0 0 18px;line-height:1.5;color:var(--mut)}small{display:block;font-size:14px;color:var(--mut);margin-top:4px}
+button{font:inherit;border:1px solid var(--rule);border-radius:9px;background:var(--panel);color:var(--ink);min-height:48px;padding:6px 12px}
+.primary{background:var(--act);color:var(--on);border-color:var(--act);width:100%}.row{padding:16px 0;border-bottom:1px solid var(--rule);min-height:55px}.row b{font:20px Georgia,serif}
+.tabs{display:flex;gap:6px;margin:0 0 10px}.tabs button{font-size:13px}.active{background:var(--soft);border-color:var(--act)}
+.sheet{border-top:1px solid var(--rule);background:var(--panel);border-radius:18px 18px 0 0;margin-top:auto;padding:24px 22px}
+.choice{display:flex;gap:12px;align-items:center;padding:11px 0;min-height:48px;border-bottom:1px solid var(--rule)}.choice span:first-child{display:inline-block;height:17px;width:17px;border:1px solid var(--act);border-radius:50%}.choice .chosen{box-shadow:inset 0 0 0 4px var(--panel);background:var(--act)}
+.actions{display:flex;gap:8px;margin-top:20px}.actions button:last-child{flex:1}
+</style>
+<script>if(location.search==='?dark')document.documentElement.classList.add('dark')</script>
+<main aria-label="Gated native member flow design">
+<article><header>LitApp</header><section><h1>Account</h1><p>Sign in to see your activity and reading lists.</p><button class="primary">Continue to Literotica</button><small>Opens official sign-in in your browser.</small></section><footer><span>Browse</span><span>Search</span><span>Library</span><strong>Account</strong></footer></article>
+<article><header>Account</header><section><h1>Activity</h1><div class="tabs"><button class="active">All activity</button><button>Works activity</button><button>My activity</button></div><div class="row"><b>The Last Light</b><small>New story by Mara Vale</small></div><div class="row"><b>The Inland Line</b><small>New chapter by Elias Reed</small></div><div class="row">Reading lists</div></section><footer><span>Browse</span><span>Search</span><span>Library</span><strong>Account</strong></footer></article>
+<article><header>Reading lists</header><section><h1>Weekend reads</h1><p>Private</p><div class="row"><b>The Last Light</b><small>Mara Vale</small></div><div class="row"><b>A Map of Quiet Places</b><small>Nora Field</small></div></section></article>
+<article><header>Reader</header><section><h1>The Last Light</h1><p>Mara Vale</p></section><div class="sheet"><h1>Save to a list</h1><div class="choice"><span></span><span>Favorites<small>Public</small></span></div><div class="choice"><span></span><span>Read Later</span></div><div class="choice"><span class="chosen"></span><span>Weekend reads<small>Private</small></span></div><div class="actions"><button>Cancel</button><button class="primary">Save to list</button></div></div></article>
+</main>
+</html>

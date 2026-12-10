@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>LitApp Story Search, target design</title>
+<style>
+:root{--bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--panel:#efeee4}
+:root.dark{--bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--panel:#20322a}
+*{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:16px Arial,sans-serif}
+main{display:grid;grid-template-columns:repeat(3,392px);gap:14px;padding:14px;width:max-content}
+article{height:816px;border:1px solid var(--rule);background:var(--bg);display:flex;flex-direction:column}
+header,footer{display:flex;min-height:56px;align-items:center;padding:0 20px;border-bottom:1px solid var(--rule)}
+header{font:24px Georgia,serif}footer{margin-top:auto;justify-content:space-between;background:var(--panel);font-size:14px;border-top:1px solid var(--rule);border-bottom:0}
+footer strong{background:var(--soft);border-radius:12px;padding:9px}section{padding:20px 22px}h1{font:34px Georgia,serif;margin:0 0 17px}h2{font:23px Georgia,serif;margin:24px 0 4px}
+p{line-height:1.45;margin:8px 0;color:var(--mut)}small{color:var(--mut);font-size:13px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:47px;border-bottom:1px solid var(--rule)}
+.row b{font:20px Georgia,serif}.row small{display:block;margin-top:4px}.story{min-height:70px}
+.field,.primary,.secondary{border:1px solid var(--rule);border-radius:9px;min-height:48px;padding:12px;color:var(--ink);background:var(--panel);font:inherit}
+.field{flex:1}.primary{background:var(--act);color:var(--on);border-color:var(--act)}.wide{width:100%}.bar{display:flex;gap:8px}
+.link{min-height:48px;padding:8px 0;color:var(--act);font:inherit;border:0;background:none}.actions{margin-top:22px}
+</style>
+<script>if(location.search==='?dark')document.documentElement.classList.add('dark')</script>
+<main>
+<article><header>litapp.</header><section><h1>Categories</h1><button class="secondary wide">Search stories</button><h2>Browse A–Z</h2><div class="row">Chain Stories</div><div class="row">Erotic Couplings</div><div class="row">Erotic Horror</div><div class="row">First Time</div><div class="row">Humor &amp; Satire</div><div class="row">Illustrated</div><div class="row">Non-Erotic</div><div class="row">Romance</div></section><footer><strong>Browse</strong><span>Search</span><span>Library</span><span>Account</span></footer></article>
+<article><header>litapp.</header><section><h1>Story Search</h1><div class="bar"><div class="field">Light</div><button class="primary">Search</button></div><button class="link">Advanced search</button><h2>Results</h2><div class="row story"><div><b>The Last Light</b><small>Mara Vale · Non-Erotic</small></div></div></section><footer><span>Browse</span><strong>Search</strong><span>Library</span><span>Account</span></footer></article>
+<article><header>Story Search</header><section><h1>Advanced Search</h1><div class="field">Light</div><div class="row"><span>Search in</span><small>Title and text</small></div><div class="row"><span>Categories</span><small>Any category</small></div><div class="row"><span>Author</span><small>Any author</small></div><div class="row"><span>Publication date</span><small>Any date</small></div><div class="row"><span>Sort order</span><small>Default</small></div><h2>Limit results</h2><div class="row">Contest winners</div><div class="row">Editor’s Choice</div><div class="row">Popular stories</div><div class="bar actions"><button class="secondary">Reset filters</button><button class="primary">Search stories</button></div></section></article>
+</main>
+</html>

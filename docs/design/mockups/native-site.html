@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LitApp · Native site design</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:22px 24px;background:#e7e7dc;color:#182e2c;font:15px "Segoe UI",sans-serif}
+body.dark{background:#0d1b17;color:#f0ecde}header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:13px}
+header h1{font:30px Georgia,serif;margin:0}header p{margin:0}.grid{display:grid;grid-template-columns:repeat(4,392px);gap:14px;width:max-content}
+figure{margin:0}figcaption{display:flex;justify-content:space-between;align-items:center;font-weight:650;height:30px;margin:0 2px 4px}figcaption small{font-size:11px;letter-spacing:.8px;text-transform:uppercase}
+@media(max-width:1660px){.grid{grid-template-columns:repeat(2,392px)}header{max-width:798px}}
+@media(max-width:850px){body{padding:12px 6px}header{display:block}.grid{grid-template-columns:minmax(0,392px);width:auto;justify-content:center}.phone{width:100%!important}}
+.phone{--bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--acc:#913e2c;--panel:#efeee4;
+ width:392px;height:816px;position:relative;overflow:hidden;border-radius:20px;outline:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+.dark .phone{--bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--acc:#f4af91;--panel:#20322a}
+.status{height:31px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;font-weight:700}
+.status aside,.actions{display:flex;align-items:center;gap:8px}.i{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.status .i{width:15px;height:15px}.bar{display:flex;align-items:center;height:48px;padding:0 10px 0 7px;border-bottom:1px solid var(--rule);color:var(--act);font-weight:650}
+.bar .target{width:48px;height:48px;display:grid;place-items:center}.bar b{flex:1}.content{padding:20px 22px 90px}.center{padding-top:39px}
+h2,h3,p{margin:0}h2{font:normal 34px/1.08 Georgia,serif;letter-spacing:-.55px;margin-bottom:10px}h3{font:normal 22px/1.15 Georgia,serif;margin:20px 0 7px}.mut{color:var(--mut);font-size:13px;line-height:1.45}.lead{font-size:15px}
+.line{border-top:1px solid var(--rule);margin:18px 0 5px}.badge{display:inline-flex;align-items:center;gap:6px;background:var(--soft);color:var(--act);border-radius:6px;padding:8px 10px;font-size:12px;font-weight:650;margin:8px 0 12px}.badge .i{width:15px;height:15px}
+.row{border-bottom:1px solid var(--rule);min-height:51px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:650;font-size:14px;padding:8px 0}.row .mut{font-weight:400}.row .i{width:16px;flex:none;color:var(--act)}
+.primary,.secondary{display:flex;align-items:center;justify-content:center;gap:7px;color:var(--on);background:var(--act);min-height:48px;border-radius:8px;font-weight:650;margin-top:18px;padding:0 13px}
+.secondary{color:var(--act);background:var(--bg);border:1px solid var(--rule);margin-top:9px}.actions>*{flex:1}.note{margin-top:13px}
+.pills{display:flex;gap:6px;margin:16px 0 10px;flex-wrap:wrap}.pill{border:1px solid var(--rule);border-radius:18px;padding:7px 10px;font-size:12px;font-weight:650}.pill.sel{background:var(--soft);border-color:var(--act);color:var(--act)}
+.banner{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:11px 12px;margin-top:14px}.banner b{display:block;margin-bottom:3px}
+.field{background:var(--panel);border:1px solid var(--rule);border-radius:7px;padding:11px 12px;margin:6px 0 13px;font-size:14px;min-height:45px}.field.big{height:102px}
+.label{display:block;font-size:13px;font-weight:650}.tag{color:var(--acc);font-size:12px;font-weight:650}.nav{position:absolute;bottom:16px;left:0;right:0;height:64px;display:grid;grid-template-columns:repeat(4,1fr);align-items:center;border-top:1px solid var(--rule);background:var(--bg);color:var(--mut)}
+.tab{display:grid;justify-items:center;gap:3px;font-size:11px;font-weight:650}.tab span{width:54px;height:28px;border-radius:16px;display:grid;place-items:center}.tab.active{color:var(--act)}.tab.active span{background:var(--soft)}
+.gesture{position:absolute;bottom:7px;height:3px;width:102px;border-radius:3px;left:calc(50% - 51px);background:var(--ink);opacity:.75}
+footer{font-size:13px;margin-top:13px}
+</style>
+<header><h1 id="sheetTitle">LitApp · Native account</h1><p>Design target · 392 × 816 dp per screen</p></header>
+<main id="grid" class="grid"></main>
+<footer>Concept screens using fictional data. Native account data and writes require supported site integration. No credentials are entered in LitApp.</footer>
+<script>
+const params=new URLSearchParams(location.search);
+if(params.has('dark'))document.body.className='dark';
+const paths={
+ back:'<path d="M19 12H5m6-6-6 6 6 6"/>',next:'<path d="m9 5 7 7-7 7"/>',more:'<path d="M5 12h.1m7 0h.1m7 0h.1" stroke-width="3"/>',
+ browse:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6z"/>',search:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
+ library:'<path d="M4 5h4v14H4zm7 0h4v14h-4zm6 1 3-1 3 13-3 1z"/>',account:'<circle cx="12" cy="8.5" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+ lock:'<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3"/>',
+ external:'<path d="M13 5h6v6m0-6-8 8m6 1v5H5V7h5"/>',wifi:'<path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 3h.1"/>',
+ battery:'<rect x="2" y="6.5" width="18" height="11" rx="2"/><path d="M22 10v4M5 10h12m-12 4h12"/>'
+};
+const icon=k=>'<svg viewBox="0 0 24 24" class="i" aria-hidden="true">'+paths[k]+'</svg>';
+const bar=label=>'<div class="status"><span>9:41</span><aside>'+icon('wifi')+icon('battery')+'</aside></div><div class="bar"><span class="target">'+icon('back')+'</span><b>'+label+'</b><span class="target">'+icon('more')+'</span></div>';
+const nav=(active)=>'<div class="nav">'+['Browse','Search','Library','Account'].map(x=>'<div class="tab '+(x===active?'active':'')+'"><span>'+icon(x.toLowerCase())+'</span>'+x+'</div>').join('')+'</div>';
+const page=(number,title,note,content,active='Account')=>'<figure><figcaption>'+number+' · '+title+'<small>'+note+'</small></figcaption><div class="phone">'+bar(title)+content+nav(active)+'<div class="gesture"></div></div></figure>';
+const section=(body,cls='')=>'<div class="content '+cls+'">'+body+'</div>';
+const row=(title,sub='',i='next')=>'<div class="row"><div>'+title+(sub?'<p class="mut">'+sub+'</p>':'')+'</div>'+icon(i)+'</div>';
+const pills=(labels,selected)=>'<div class="pills">'+labels.map(l=>'<span class="pill '+(l===selected?'sel':'')+'">'+l+'</span>').join('')+'</div>';
+const lead=(title,summary)=>'<h2>'+title+'</h2><p class="mut lead">'+summary+'</p>';
+const badge=text=>'<div class="badge">'+icon('lock')+text+'</div>';
+const action=(txt,cls='primary',i='')=>'<div class="'+cls+'">'+txt+(i?icon(i):'')+'</div>';
+const banner=(title,desc)=>'<div class="banner"><b>'+title+'</b><p class="mut">'+desc+'</p></div>';
+const field=(label,value,large=false)=>'<span class="label">'+label+'</span><div class="field '+(large?'big':'')+'">'+value+'</div>';
+const signIn=section(lead('Sign in to Literotica','Connect your account to see your website lists, activity and author tools in LitApp.')+
+ badge('Credentials stay with Literotica')+action('Continue to Literotica','primary','external')+action('Keep browsing as a guest','secondary')+
+ '<p class="mut note">You’ll sign in in your browser and return here. LitApp never sees your password or verification codes.</p><div class="line"></div>'+
+ row('Create an account','','external')+row('Password or activation help','','external'),'center');
+const panel=section(lead('Control panel','Your Literotica account')+badge('Connected as RiverQuill')+
+ row('Activity & notifications','New works and updates')+row('Website reading lists','Favorites, Read Later and custom lists')+
+ row('Following','Authors and members')+row('Author workspace','Works, series, editors and contests')+row('Profile & options','Public profile and preferences')+
+ row('Help & security','Account recovery and official help')+row('Disconnect LitApp','Keep your local Library'));
+const lists=section(lead('Reading lists','Website lists are separate from your device Library.')+
+ pills(['My lists','Saved works'],'My lists')+row('Favorites','Public · visibility set by Literotica')+row('Read Later','Website list')+row('Quiet reads','Private · example list')+row('Coastal stories','Public · example list')+
+ action('Create website list')+'<p class="mut note">Choose visibility before saving. Changes are confirmed by Literotica.</p>');
+const works=section(lead('My Works','Manage work published or drafted on Literotica.')+
+ pills(['Published','Drafts','Pending','Sent back'],'Drafts')+row('The Glass Harbor','Draft · Story')+row('Letter from the Jetty','Draft · Poetry')+action('New work')+
+ '<h3>Author tools</h3>'+row('My Series','Parts and artwork')+row('Editors','Find or volunteer')+row('Contests','Rules and entries'));
+const activity=section(lead('Activity','Updates from people and works you follow.')+pills(['All','Following','Notifications'],'All')+
+ row('The Lantern Room','New story by an author you follow')+row('The Glass Harbor','A reader left feedback')+row('List update','A followed member added a work')+
+ '<h3>Manage</h3>'+row('Following and followers')+row('Notification settings'));
+const options=section(lead('Profile & options','Edit what readers see and how the site contacts you.')+
+ field('Display name','RiverQuill')+field('Public bio','Short fiction and coastal towns.',true)+row('Notifications','Email and feedback preferences')+action('Save website changes')+
+ '<div class="line"></div>'+row('Password, email & verification','Opens official security settings','external')+row('Disconnect LitApp','Keep device reading history'));
+const draft=section(lead('Edit draft','Website draft · Story')+field('Title','The Glass Harbor')+field('Synopsis','A letter arrives on the morning tide.',true)+row('Category','Select an available category')+row('Preview','Review formatting and visibility')+
+ '<div class="actions">'+action('Save draft','secondary')+action('Review submission')+'</div>'+banner('Nothing is published yet','Submit only from the final review step.'));
+const feedback=section(lead('Reader feedback','The Glass Harbor')+pills(['Comments','Rating','Report'],'Comments')+
+ row('Good pacing','A reader comment · example')+row('The ending worked','A reader comment · example')+'<h3>Leave feedback</h3>'+field('Comment','Write a comment…',true)+action('Review comment')+
+ '<p class="mut note">Check what will be public before posting.</p>');
+let screens=[page('01','Sign in','Native entry',signIn),page('02','Account','Native control panel',panel),page('03','Reading lists','Server-owned',lists),page('04','Author workspace','Native draft list',works)];
+if(params.has('tools')){
+ document.querySelector('#sheetTitle').textContent='LitApp · Native tools and settings';
+ screens=[page('05','Activity','Member view',activity),page('06','Settings','Profile and preferences',options),page('07','Draft editor','Server confirmation',draft),page('08','Feedback','Public action',feedback,'Browse')];
+}
+document.querySelector('#grid').innerHTML=screens.join('');
+</script>
+</html>

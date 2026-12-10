@@ -8,15 +8,15 @@ These instructions apply to every session working in `E:\tmp\literotica-app`. Th
 2. `docs/delivery/BACKLOG.md` for the stories, their acceptance criteria and the current status.
 3. `docs/delivery/PROGRESS.md` for what has actually been built and verified.
 4. `docs/design/UI-GOALS.md`, `docs/design/ARCHITECTURE.md` and `docs/design/ACCOUNT-COVERAGE.md` for the product rules.
-5. `docs/design/exports/screen-index.json` and `docs/design/exports/design-tokens.json` for routes and tokens.
+5. `docs/design/UI-BASELINE.md` for the binding visual reference, target renders, and check rules for every route.
 
 ## UI baseline
 
-- The binding baseline is `docs/design/UI-Reference.pdf`, the indexed renders under `docs/design/screens/`, `docs/design/UI-GOALS.md`, and the token and cover-vector files.
-- Every user-visible story names its screen index ID and its paired light and dark PNGs before implementation, and records the comparison result and evidence paths afterwards.
-- Check at 392 x 816 dp where practical. On a device that means `adb shell wm size 784x1632` and `adb shell wm density 320`.
-- A text description cannot pass a visual check. If no one can inspect the images or the screen, leave the visual check open and say so.
-- An intentional redesign needs the owner's sign-off before it becomes the baseline.
+- Use `docs/design/UI-BASELINE.md` as the sole visual reference selector across all development harnesses. It identifies the applicable light/dark source by route and separates current baseline, gated target, and site-owned examples.
+- Before implementing a user-visible story, name its route ID or registry row and its paired light/dark reference. Record visual comparison and evidence paths afterwards. Do not use the PDF or raw screen index to override the registry.
+- Check at 392 x 816 dp where practical. On a device that means `adb shell wm size 784x1632` and `adb shell wm density 320` when the owner permits a temporary override.
+- A mock, a text description, or site-owned page is not evidence of an app visual pass. If the relevant screen cannot be inspected, leave the check open.
+- A redesign needs the owner's sign-off before promoting its references to the binding baseline. The visual registry does not grant implementation or account access.
 
 ## Evidence
 
@@ -26,9 +26,10 @@ These instructions apply to every session working in `E:\tmp\literotica-app`. Th
 
 ## Boundaries
 
-- The app never captures post-login state: no cookies, no DOM reads, no member name, no signed-in flag. Sign-in, account management and every mutation stay in the browser that holds the site session.
-- No WebView for `literotica.com`, no local credential form, no rendered private list or count.
-- Local device saves never write to the site, and a site sign-out never deletes local data.
+- LitApp has no embedded WebView. Browse, Search, Reader and Library are native. Guest screens use fixtures until a permitted live source is verified and separately approved. Only explicit account or verified challenge actions may open the default browser.
+- Require pinned, verified HTTPS destinations for outgoing site actions. The browser owns all credentials, cookies, private pages, redirects, verification and session state. A browser return is not proof of sign-in.
+- Do not capture or transfer credentials, cookies, challenge clearance, DOM content or other post-login state. Do not inject scripts, mirror private data, bypass site checks, or log private content or URLs. Do not use a native login form, native JavaScript bridge or direct app Internet access for this browser-handoff build.
+- Local saves never write to the site. Website sign-out never deletes local data. Native live public access, account integration or member downloads require a separately verified source and separately approved rules.
 
 ## Build and tools
 
