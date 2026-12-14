@@ -1,14 +1,13 @@
 # Account coverage
 
-**Account → Open control panel** opens Literotica in the default browser. The website can prompt for sign-in, recovery or verification. The app does not know if the browser is signed in, and the user may need to sign in once in their chosen phone browser.
+**Today:** Account explicitly opens the official control panel in the default browser. Its profile may reuse its own session; LitApp does not see or copy it, and Android Back proves nothing about sign-in.
 
-| Website features | LitApp behavior |
+| Capability | Launch V1 target |
 |---|---|
-| Sign-in, registration, recovery, verification and logout | Browser-only, entered directly with the official site. |
-| Control panel, Activity, My Stories, Lists, Favorites, Following, Profile, Options and Notifications | Reach them through the live browser control panel. LitApp does not mirror member data. |
-| Works, drafts, series, profile edits, public feedback and publishing | Site-owned. No account mutations are performed from LitApp. |
-| Local Reader and Library | No account is needed. Local lists, reading state and saved items remain separate from website lists. |
+| Credentials, sign-in prompt, verification, recovery, site logout | Website/browser owns the process. Verify an independently supported native identity/return contract before enabling any native member data. No native credential form. |
+| Activity | Authorized reads only: current and archived published-story events, with pagination and refresh. Not the website's full activity surface. |
+| Website Lists | Authorized read-only index and searchable, paginated entries. A read scope never enables membership or list writes. |
+| Creator, Following, profile, notifications and mutations | Website-only, including publishing, feedback and list edits. No first-release native coverage. |
+| Local Library | Device lists, bookmarks, positions and retained eligible copies are separate from site data. Sign-out or expiry never erases them. Backups do not contain account feed/list responses. |
 
-Actual account capabilities depend on the site and user. Verify read-only navigation on Android without recording private data. [Architecture](ARCHITECTURE.md) defines the boundary. [Canonical UI baseline](UI-BASELINE.md) identifies the current Browser entry and gates native account designs.
-
-The [native member screen map](NATIVE-READER-ACCOUNT-FLOWS.md) covers the proposed Activity landing, list-to-Reader path and Favorite destination picker. It does not authorize access or change the current APK.
+RR-08 and RR-11 in the [backlog](../delivery/BACKLOG.md) define evidence and acceptance. If authorization is cancelled, expired, switched or unavailable, suppress native private content and keep the browser and local Library usable. The [member flows](NATIVE-READER-ACCOUNT-FLOWS.md) are gated, not a feature claim.

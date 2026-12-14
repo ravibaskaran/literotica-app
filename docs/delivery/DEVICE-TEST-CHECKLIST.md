@@ -1,15 +1,14 @@
 # Android device acceptance
 
-Use [Live phone test checklist](LIVE-PHONE-TEST-CHECKLIST.md) for the current run. Confirm device availability and a deadline with the owner. Do not clear application data, capture private pages or test site mutations without explicit approval.
+This checklist covers the app and device. Use [live checks](LIVE-PHONE-TEST-CHECKLIST.md) separately for source and member behavior. Get owner approval and a phone before starting. Do not uninstall, clear data, change settings, or capture private content without approval.
 
-## Device-only checks
-
-| Area | Acceptance |
+| Area | Acceptance on the intended signed candidate |
 |---|---|
-| Installation | Debug APK installs over the compatible prior package; app launches without losing the Library. Check actual version/signature if uncertain. |
-| App frame | Verify native Browse, both Search entry points, Advanced, results and Reader navigation, theme, TalkBack and 200% text. Use STORY-SEARCH and LOCAL-READ in the [canonical reference](../design/UI-BASELINE.md) at 392 × 816 dp when practical. Account alone uses BROWSER-ENTRY. |
-| Local Library | Reading position, bookmarks, lists, notes and preferences survive relaunch or upgrade. Offline checks use eligible real content if available; do not substitute fixtures during the live run. |
-| Recoverability | Unavailable network, reload, interruption and fallback are distinct. Don't reset data or change settings without owner approval. |
-| Release | Repeat required checks on the intended signed artifact. A debug pass does not validate release builds or recovery. |
+| Install and upgrade (RR-13) | Install in place over a compatible signer. Verify package/version and preserved Library, history, lists, bookmarks/notes and preferences. |
+| Navigation and visuals (RR-03–05, RR-13) | Browse, both Search entries, advanced filters and results, Reader, details/discovery, Library, Account and backup. Compare approved light/dark pairs at 392 × 816 dp where practical, large text (including 200%) and TalkBack. Preserve Reader/Back state. |
+| Resume (RR-01) | Scroll without bookmarking, background/restart and restore the same passage. Change font, rotate, open explicit Contents/Bookmark targets, and cover a long work. |
+| Downloads (RR-02, RR-12) | Verify complete copy, retained last-good copy, force-stop/reopen offline and explicit removal. Distinguish fixture results from live acquisition and restore any network setting the owner allowed changing. |
+| Backup (RR-06, RR-13) | Export, preview and restore a synthetic dataset; notes, anchor offsets and local relations round-trip. Cancel, bad version, interruption or corruption leave current storage intact. Verify signed upgrade/recovery and document exclusions. |
+| Browser boundary (RR-11, RR-13) | Only explicit approved routes open the browser. Missing browser, cancel and Android Back remain honest; Back alone does not verify identity. |
 
-Record device and live results separately in [Progress](PROGRESS.md). Check [local data recovery](LOCAL-DATA-RECOVERY.md) first if an update fails.
+Record build identity, reference pairs, observed results and remaining checks in [Progress](PROGRESS.md). If an update fails, follow [local data recovery](LOCAL-DATA-RECOVERY.md). Debug acceptance cannot validate signing or release recovery.

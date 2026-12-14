@@ -4,7 +4,7 @@ Work from `E:\tmp\literotica-app`. Follow [project rules](AGENTS.md). This playb
 
 ## Start
 
-1. Read [product intent](docs/design/INTENT.md), [architecture](docs/design/ARCHITECTURE.md), [UI goals](docs/design/UI-GOALS.md), the [canonical UI baseline](docs/design/UI-BASELINE.md), and [account coverage](docs/design/ACCOUNT-COVERAGE.md).
+1. Read the [reset product intent](docs/design/intent.reset.md) and [canonical functional requirements](docs/design/REQUIREMENTS-RESET.md). Keep [architecture](docs/design/ARCHITECTURE.md), [UI goals](docs/design/UI-GOALS.md), the [canonical UI baseline](docs/design/UI-BASELINE.md), and [account coverage](docs/design/ACCOUNT-COVERAGE.md) authoritative for their own boundaries. The reset does not authorize live access, a visual redesign, or distribution.
 2. Read [implementation plan](docs/delivery/IMPLEMENTATION-PLAN.md), [backlog](docs/delivery/BACKLOG.md), [readiness](docs/delivery/READINESS.md) and [verified progress](docs/delivery/PROGRESS.md).
 3. Check the working tree and installed toolchain. Pick the first authorized and unblocked story. Preserve existing local changes.
 

@@ -1,14 +1,14 @@
 # Implementation readiness
 
-**Current scope:** Native guest fixture flow and Downloads-first Library, with an explicit browser launch for Account. No WebView or direct site networking.
+**Local coding can start. Launch V1 is blocked.** The recorded build has native fixtures, a Downloads-first Library and explicit browser Account handoff. It has no approved direct site networking.
 
-| Gate | State |
+| Area | State and exit evidence |
 |---|---|
-| Host | Browser routes, source boundary, packaged permission, Android and Rust tests, lint and debug APK verification passed. See [Progress](PROGRESS.md). |
-| Android | Fixture discovery and reading, offline reopen, dark Search/Advanced and the browser handoff/return passed. TalkBack, large text, and the read-only signed-in browser session checks remain open. Live guest filters and sorts remain source-gated. |
-| Native public content | E8-S06/S07 blocked by [source verification](PUBLIC-FOCUS-SOURCE.md). |
-| Native Story Search | E8-S10 fixture flow implemented and handset-tested. The [live browser form inventory](../design/NATIVE-STORY-SEARCH.md) is recorded. Native live access and behavioral parity remain source-gated. |
-| Native account and offline | Await [verified contracts](NATIVE-INTEGRATION-EVIDENCE.md) and separate authorization and retention decisions. |
-| Distribution | [Release readiness](RELEASE-READINESS.md) records outstanding package, device and signing checks. |
+| Start now | RR-01 passive prose resume. RR-03 fixture contract and RR-06 core can proceed independently. See [Backlog](BACKLOG.md) for dependencies and visual approvals. |
+| Host and Android | [Progress](PROGRESS.md) records prior checks; none closes a new RR story. TalkBack, large text, signed upgrade/recovery and live journeys remain open. |
+| Public content | RR-07 needs permitted public catalogue, Search, Reader and discovery contracts before RR-10. [Current evidence](PUBLIC-FOCUS-SOURCE.md) does not satisfy it. |
+| Member identity and reads | RR-08 needs supported scoped identity and isolation before RR-11; browser return doesn't authorize reads. See [current evidence](NATIVE-INTEGRATION-EVIDENCE.md). |
+| Downloads and backup | RR-09 needs eligible acquisition, retention and export boundaries before RR-12. Local RR-06 can start. Real offline reopen and backup/restore must pass on the candidate. |
+| Distribution | RR-13 follows [release readiness](RELEASE-READINESS.md) and separate owner approval. No fixture-only launch substitute. |
 
-Use [Backlog](BACKLOG.md) and the [canonical UI baseline](../design/UI-BASELINE.md). Do not use the phone without the owner making it available.
+Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [UI baseline](../design/UI-BASELINE.md). Do not use the phone without the owner making it available.

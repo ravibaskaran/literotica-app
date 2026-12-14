@@ -1,9 +1,12 @@
 # Member reading and offline access
 
-Live member reading belongs to the phone browser. Opening a website link does not download a story to LitApp, grant an app session or authorize retention. Native member reading and refresh stay gated on a permitted source and separate scope approval.
+Launch V1 requires eligible live offline downloads, but eligibility is **not authorized by this document**. The current build only has bundled/fixture content and browser-only live member access. Opening a website link does not download a story, grant a native session, or authorize retention.
 
-Reader and Library remain native for local content. A future download must verify eligibility, canonical source URL, attribution and part order, publish complete checked generations atomically, and keep failed refreshes from replacing valid copies. A future reconnect refresh uses the canonical original URL only where permitted and approved.
+Before acquisition, independently verify permitted content and identity, source attribution, ordered complete parts, durable retention and any export permission. The accepted contracts must support the local reopen guarantees below. If they don't, keep acquisition disabled and launch blocked; do not import authenticated browser data or relax the boundary.
 
-**Completed downloads do not expire.** Once an eligible copy is fully saved, Reader opens it from local storage without checking the source URL or requiring a site session. A missing or inaccessible source, including HTTP 404 or 410, only stops refresh; it does not hide, expire, or replace the last valid copy. A reader can remove a copy explicitly. This local behavior does not grant permission to acquire or retain site content.
+- **Save explicitly.** Stage and validate a complete generation before publication. Don't show partial data as downloaded. Preserve the last valid local copy on refresh failure, cancellation, or unavailable source.
+- **Reopen entirely offline.** An eligible completed copy has no app-imposed expiry. Opening it does not require live validation or sign-in. A missing source stops refresh, not local reading. Keep acquired-copy access in accordance with the separately approved policy; account changes cannot authorize new acquisition or expose another account's private responses.
+- **Export only what is permitted.** Include bundled sample copies and real copies with explicit export permission. If retention is allowed but export isn't, report exclusion and restore the permitted local records without fabricating a copy.
+- **Remove only on explicit device action.** Don't erase local positions, history, bookmarks, notes or lists when removing a copy or signing out.
 
-Keep local bookmarks, notes, reading history, app settings and device lists independent. Account switch and sign-out do not erase them. See [backlog](../delivery/BACKLOG.md) and [local data recovery](../delivery/LOCAL-DATA-RECOVERY.md).
+See RR-09/RR-12 in the [backlog](../delivery/BACKLOG.md) and [backup recovery](../delivery/LOCAL-DATA-RECOVERY.md).

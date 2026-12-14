@@ -1,15 +1,17 @@
-# Local data upgrade and recovery
+# Local data backup, upgrade and recovery
 
-**Install over the existing compatible package. Do not uninstall or clear storage unless a verified export exists and the owner approves.** Changing signing authority can make an ordinary upgrade impossible and may strand the only copy of local data.
+**Install over a compatible package. Do not uninstall or clear storage without a verified export and explicit owner approval.** The existing build has no user-facing backup proof. RR-06 and RR-13 must pass before Launch V1.
 
-## Normal upgrade
+## Backup and restore
 
-1. Verify package, source channel and signer. Confirm the visible Library, local lists, reading position, bookmarks/notes, history and preferences.
-2. Install the new compatible package without clearing app data. Open the app, verify local data, and test offline reading where eligible. Check pending transfers remain resumable without editing app-private files.
-3. Record observed results. A host migration test does not establish Android recovery.
+- Privacy and storage uses an explicit Android document selection for manual export and import. The approved versioned format includes local history, positions, bookmarks/notes and local lists/saved flags. Include bundled samples and live download bytes only as allowed by the acquisition/retention/export terms.
+- Preview counts and exclusions before export or replacement. Do not include credentials, browser state, member activity/lists, private responses or machine-local paths. A backup can contain reading data; don't share it as a fixture or attach it to a report.
+- Validate schema version, sizes, identities, offsets, references and content before any write. Confirm replacement and apply as one transaction; on cancellation, corruption or interruption leave the current database intact. Report unavailable works and excluded bytes rather than inventing copies.
 
-## Failure
+## Upgrade and failure
 
-Stop after a failed launch, incompatible signer or apparent data loss. Keep the package and app data in place. Report the build, device, time and visible failure without private content. Don't downgrade, clear data, switch channel, bypass migration or repeatedly retry. Ask before changing recovery state.
+1. Verify package, channel and signer; capture only nonprivate metadata. Check Library, progress, notes, lists and preferences before installation.
+2. Upgrade in place without clearing data. Verify stored stories, reopen offline and test pending transfer recovery where applicable. Verify export/import on the intended signed build before a signing-channel switch.
+3. Stop on failed launch, signer mismatch or apparent data loss. Keep the existing data in place, report sanitized evidence and ask before changing recovery state. Don't repeatedly retry migrations or downgrade.
 
-For a synthetic host rehearsal use `cargo test -p litapp-core --test upgrade_migration`. A verified export/import and Android restore are still required for signing-channel migration (E6-S17). Website sign-out or disconnect must not erase the local Library.
+For a synthetic host rehearsal, run the core `upgrade_migration` test using [Toolchain](TOOLCHAIN.md). A host migration pass does not prove Android recovery.

@@ -1,8 +1,14 @@
 # Release readiness
 
-**Not yet a distribution release.** Use [Progress](PROGRESS.md) for the current fixture debug APK, checksum and verification. Android and eligible live integration are separate gates.
+**Launch V1 is not cleared for distribution.** [Progress](PROGRESS.md) records a fixture debug build, not a live or signed-release pass.
 
-- The debug candidate passed fixture native navigation, dark Search/Advanced, offline reopen and explicit account browser handoff/return. TalkBack, large text, and signed-in read-only browser/session checks remain open.
-- Verify upgrade and recovery on the intended signed release, including preservation of local data. Before a signing-channel switch verify export, import and restore.
-- Verify a permitted live source before enabling guest fetch or media playback. Account data and member retention have their own gates.
-- Verify a clean build, native packaging and alignment, signing and licensing before distribution. Separate owner decisions apply to publication and signing.
+| Required before launch | Evidence |
+|---|---|
+| Permitted real Browse, Search, Reader, discovery and Similar/series/author works | RR-07, RR-10: permitted source and live handset journeys |
+| Verified identity, narrow published-story Activity and read-only website Lists | RR-08, RR-11: supported authorization and isolated live account tests |
+| Eligible live downloads, cold offline reopen and failed refresh preserving the last valid copy | RR-09, RR-12: acquisition/retention approval and live/device checks |
+| User-facing backup/restore and correct content export exclusions | RR-06, RR-09, RR-12: valid round-trip, fail/cancel rollback and signed-channel recovery |
+| Automatic resume, accessibility, theme and upgrade | RR-01, RR-13: [device acceptance](DEVICE-TEST-CHECKLIST.md) on signed candidate |
+| Clean build, package alignment, licensing, verified signature and intended distribution | RR-13: measured build results and explicit signing/publication approval |
+
+Do not ship while a required gate remains open. A fixture APK, a successful browser session and static visual comparison cannot pass live acceptance.

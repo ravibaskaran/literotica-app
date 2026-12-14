@@ -1,7 +1,8 @@
 # LitApp
 
-LitApp is an unofficial, WebView-free Android reader. Browse opens on Categories, Search and Reader stay native, and Library opens on Downloads. Guest content is bundled sample data until a live source is verified. Account opens in the phone browser; returning never shares the site's session with LitApp.
+LitApp is an unofficial, WebView-free Android reader. Browse opens on Categories, Search and Reader stay native, and Library opens on Downloads. The current build uses bundled samples and opens Account in the phone browser without sharing its session. Launch V1 requires verified live public and member journeys, eligible offline downloads, and working backup and restore.
 
+- [Product intent](docs/design/intent.reset.md) and [functional requirements](docs/design/REQUIREMENTS-RESET.md)
 - [Project guide](docs/design/START-HERE.md) and [canonical UI baseline](docs/design/UI-BASELINE.md)
 - [Implementation plan](docs/delivery/IMPLEMENTATION-PLAN.md), [backlog](docs/delivery/BACKLOG.md) and [readiness](docs/delivery/READINESS.md)
 - [Current evidence](docs/delivery/PROGRESS.md), [live phone checklist](docs/delivery/LIVE-PHONE-TEST-CHECKLIST.md) and [toolchain](docs/delivery/TOOLCHAIN.md)

@@ -4,11 +4,13 @@ These instructions apply to every session working in `E:\tmp\literotica-app`. Th
 
 ## Read first
 
-1. `docs/delivery/IMPLEMENTATION-PLAN.md` for the architecture, decisions, milestones and evidence gates.
-2. `docs/delivery/BACKLOG.md` for the stories, their acceptance criteria and the current status.
-3. `docs/delivery/PROGRESS.md` for what has actually been built and verified.
-4. `docs/design/UI-GOALS.md`, `docs/design/ARCHITECTURE.md` and `docs/design/ACCOUNT-COVERAGE.md` for the product rules.
-5. `docs/design/UI-BASELINE.md` for the binding visual reference, target renders, and check rules for every route.
+1. `docs/design/intent.reset.md` for the product intent and `docs/design/REQUIREMENTS-RESET.md` for the canonical functional contract and first-release scope.
+2. `docs/design/ARCHITECTURE.md`, `docs/design/UI-GOALS.md` and `docs/design/ACCOUNT-COVERAGE.md` for architecture, UI and access boundaries.
+3. `docs/design/UI-BASELINE.md` for the binding visual reference, target renders, and check rules for every route.
+4. `docs/delivery/IMPLEMENTATION-PLAN.md`, `docs/delivery/BACKLOG.md` and `docs/delivery/READINESS.md` to select the next eligible story.
+5. `docs/delivery/PROGRESS.md` for what has actually been built and verified.
+
+Functional requirements, visual references and implementation evidence have different owners. The reset does not approve a live source, authorize website access or writes, change the visual baseline, or declare release readiness.
 
 ## UI baseline
 

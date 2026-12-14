@@ -1,11 +1,11 @@
-# Android fixture and live account checklist
+# Android live integration acceptance
 
-Use the latest checked APK. Record device, build, host, and live evidence separately.
+**Do not run against the fixture build or an unauthorized source.** Confirm the intended signed build, owner/device availability, verified source contracts, scoped test identities and required approvals. Run [device-only checks](DEVICE-TEST-CHECKLIST.md) separately. Use no private content, identifiers, cookies or tokens in evidence.
 
-1. Upgrade in place with the owner's phone available. Do not clear storage, uninstall, sign out, or capture private content.
-2. Launch LitApp. Verify **Categories → Non-Erotic → The Last Light → Reader**. Back returns to the same feed and position. Check an empty category, pagination, native Search and filters. Audio and Poetry remain out of the normal release UI. No guest action opens a browser.
-3. Open **Library** from the bottom bar. Verify **Downloads** appears first and its available local story opens. With permission, disable connectivity, reopen a download, restore the original network settings, and verify the app stays on its native screen on reconnect.
-4. Open Account and explicitly tap **Open control panel in browser**. Verify official destination and Android Back without logging account data or changing the session. If the user needs to sign in or verify, let them do it.
-5. Compare the [canonical light and dark renders](../design/UI-BASELINE.md), large text and TalkBack on the handset. Host renders are not device evidence.
-6. After E8-S10, verify Browse has one unpinned category list, its **Search stories** shortcut opens native Story Search, and the bottom Search tab opens the same flow. Exercise advanced Apply/Reset and result → Reader → preserved results with fixtures.
-7. After verifying a permitted live source, test the complete [official Stories field inventory](../design/NATIVE-STORY-SEARCH.md), result ordering and paging, result → native Reader, and verification recovery. Never use fixture runs as evidence of live access.
+1. **Public journeys (RR-10):** From Browse and bottom Search, test real categories, Top/New/Random, Popular tags, word/tag/category combinations and approved sort/filter semantics across pages. Opening a result reads complete attributed text natively; Back restores context. Similar, series and author lists resolve to usable story identities.
+2. **Public failures (RR-10):** Distinguish valid zero results, offline, denial, rate limits and malformed/unavailable data. A confirmed supported challenge alone may offer explicit browser verification; Back carries no session and retry is manual. Do not induce a denial or challenge without approval; document unavailable evidence.
+3. **Member scope (RR-11):** Use supported authorization and verify identity independently of Android Back. Verify cancelled and expired authorization, account switch, published stories only in current/archive Activity, refresh/cursor boundaries and read-only list search/pagination. Reader/Back preserves source state. Nothing writes to the site; device data remains intact.
+4. **Eligible download (RR-12):** Explicitly save only approved work. Verify full ordered content, force-stop, offline reopen and failed refresh preserving the previous version. Use controlled data for missing-source or changed-entitlement tests; do not modify real website content for evidence.
+5. **Backup policy (RR-06/RR-12/RR-13):** Verify allowed download export using approved evidence and visible exclusions for unapproved bytes. Verify restore on the intended signed build. Never export private member response payloads or put real backup files in logs, fixtures or shared artifacts.
+
+Record live, host and device results separately in [Progress](PROGRESS.md). No fixture or website-only success closes a native live launch requirement.

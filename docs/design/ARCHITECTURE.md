@@ -1,22 +1,14 @@
 # Android architecture
 
-Compose owns Categories, feeds, Search, Reader, Downloads and the Account entry. The Rust core and SQLite own local reading data. Browser rendering and sessions stay outside LitApp.
+Compose owns UI and navigation; Rust owns domain logic and local persistence; SQLite owns durable reading data. [Requirements Reset](REQUIREMENTS-RESET.md) defines Launch V1; [Readiness](../delivery/READINESS.md) distinguishes build behavior from unapproved integration targets.
 
 | Component | Responsibility | Boundary |
 |---|---|---|
-| Native Browse and Search | Browse’s story-search shortcut and bottom Search share one query, advanced-filter, results and paging flow. Category navigation is independent. | Current build uses bundled samples only. Only separately approved live data may replace the fixture source. See [Story Search](NATIVE-STORY-SEARCH.md). |
-| Phone browser | Sign-in, control panel and any future confirmed verification | Explicit tap only. Returning preserves local navigation but does not verify sign-in or authorize a native request. |
-| Deferred media | Keep existing Audio and Poetry data and developer fixtures without exposing their routes in normal navigation. | No embedded website player; media access and offline retention are separate gates |
-| Native Reader and Library | Local works, covers, reading position, bookmarks, notes, device lists, search and preferences | No website mutations, cookie copying, or site logout side effects |
-| Rust, JNI and SQLite | Identity, local storage, migrations, staged file integrity and reader anchors | No implicit network or browser authority |
-| Future native public/member integration | Only if source, permission and acceptance gates are established | Separate rule and manifest approval before direct Internet access or approved account scopes |
+| Native Browse, Search and Reader | Shared story Search, category feeds, public discovery, Reader, local resume and native Back state | Today's build is fixture-only. Live public paths require verified source permission and explicit network/rule review. |
+| Phone browser | Official Account UI, credentials, recovery and future confirmed verification | Explicit tap only to pinned destinations. Back is not authentication. Do not reuse browser sessions, copy post-login content, inject scripts or embed a browser. An existing browser profile remains browser-owned. |
+| Future member adapter | Independently verified native identity plus the approved read scopes for narrow Activity and Lists | Scope reads by account, ignore stale responses on expiry or switch, and keep raw private payloads out of device data, diagnostics and backup. No current native member session and no launch site writes. |
+| Rust, JNI and SQLite | Stable work identities, text anchors, history/local lists, verified download revisions, validation and restore transaction | Kotlin sends typed JSON through JNI. Store only allowed device data. App-private local storage does not confer network, retention or export authority. |
+| Backup and offline | Compose document-picker flow; validated Rust format and atomic SQLite restore | Ready for local fixture development. Export only permitted copies; preserve the last valid generation on refresh failure. Backup and browser sign-out are unrelated. |
+| Media | Existing audio/poetry data and fixtures retained | No production media routes or live retention commitment in Launch V1. |
 
-## Browser boundary
-
-The only browser destination exposed by this build is the pinned control panel. App navigation does not resolve user-supplied redirects. If no handler exists, keep the user in the app with an actionable message. Do not inspect browser cookies, infer signed-in flags, record private paths, or inject scripts. Internet and network-state permissions remain declared but unused for guest fetching. A confirmed challenge and browser return policy must be verified with any future source; see [guest recovery](LIVE-FIRST-OFFLINE-FLOW.md).
-
-## Local data
-
-Preserve app storage across upgrades. Save and resume only verified local generations without mixing story versions. Website sign-out does not remove local reads or preferences. Follow [Member reading and offline access](MEMBER-READING-V1.md) before implementing source-bound download, retention or reconnect refresh. Use [Canonical UI baseline](UI-BASELINE.md) for visual work.
-
-Completed eligible copies have no app-imposed expiry and open without source validation. A failed or permanently missing source cannot invalidate the current local generation.
+A supported native authorization return is a future verified contract, not an inferred browser redirect. Do not intercept website links or treat browser UI behavior as proof of support. Authenticated acquisition, retention and export are separately approved even when reading is allowed. [Recovery](LIVE-FIRST-OFFLINE-FLOW.md) defines failure behavior; [Member reading](MEMBER-READING-V1.md) defines offline copy rules.
