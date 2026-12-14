@@ -7,6 +7,7 @@
 
 pub mod anchor;
 pub mod api;
+pub mod backup;
 pub mod blocks;
 pub mod cover;
 pub mod store;

@@ -1,0 +1,385 @@
+//! Versioned, metadata-only local backup envelope.
+//!
+//! This module is deliberately independent of SQLite and transport. It can
+//! validate and preview bounded metadata without reading or changing a store.
+//! Story bodies, account data, and anchor excerpts are not representable.
+
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fmt;
+use std::io::{self, Write};
+
+pub const BACKUP_FORMAT: &str = "litapp-local-metadata";
+pub const BACKUP_VERSION: u32 = 1;
+pub const MAX_BACKUP_BYTES: usize = 4 * 1024 * 1024;
+
+pub(crate) const MAX_HISTORY: usize = 10_000;
+pub(crate) const MAX_POSITIONS: usize = 10_000;
+pub(crate) const MAX_BOOKMARKS: usize = 10_000;
+pub(crate) const MAX_SAVED: usize = 10_000;
+pub(crate) const MAX_LISTS: usize = 256;
+pub(crate) const MAX_LIST_ITEMS: usize = 10_000;
+pub(crate) const MAX_WORK_ID_BYTES: usize = 512;
+pub(crate) const MAX_NAME_BYTES: usize = 256;
+pub(crate) const MAX_NOTE_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_TEXT_HASH_BYTES: usize = 16;
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalMetadataBackup {
+    pub format: String,
+    pub version: u32,
+    #[serde(rename = "exportedAtMillis")]
+    pub exported_at_millis: i64,
+    #[serde(deserialize_with = "deserialize_history")]
+    pub history: Vec<HistoryEntry>,
+    #[serde(deserialize_with = "deserialize_positions")]
+    pub positions: Vec<PositionEntry>,
+    #[serde(deserialize_with = "deserialize_bookmarks")]
+    pub bookmarks: Vec<BookmarkEntry>,
+    #[serde(deserialize_with = "deserialize_saved")]
+    pub saved: Vec<SavedEntry>,
+    #[serde(deserialize_with = "deserialize_lists")]
+    pub lists: Vec<LocalList>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryEntry {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    #[serde(rename = "lastAccessSeconds")]
+    pub last_access_seconds: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PositionEntry {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    pub ordinal: i64,
+    #[serde(rename = "textHash")]
+    pub text_hash: String,
+    #[serde(rename = "utf16Offset")]
+    pub utf16_offset: i64,
+    #[serde(rename = "updatedAtSeconds")]
+    pub updated_at_seconds: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BookmarkEntry {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    pub ordinal: i64,
+    #[serde(rename = "textHash")]
+    pub text_hash: String,
+    #[serde(rename = "utf16Offset")]
+    pub utf16_offset: i64,
+    #[serde(rename = "createdAtSeconds")]
+    pub created_at_seconds: i64,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedEntry {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    #[serde(rename = "savedAtSeconds")]
+    pub saved_at_seconds: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalList {
+    pub name: String,
+    pub position: i64,
+    #[serde(rename = "createdAtSeconds")]
+    pub created_at_seconds: i64,
+    #[serde(deserialize_with = "deserialize_list_items")]
+    pub items: Vec<LocalListItem>,
+}
+
+struct BoundedVec<T, const LIMIT: usize>(Vec<T>);
+
+impl<'de, T, const LIMIT: usize> Deserialize<'de> for BoundedVec<T, LIMIT>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct BoundedVisitor<T, const LIMIT: usize>(std::marker::PhantomData<T>);
+
+        impl<'de, T, const LIMIT: usize> Visitor<'de> for BoundedVisitor<T, LIMIT>
+        where
+            T: Deserialize<'de>,
+        {
+            type Value = BoundedVec<T, LIMIT>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(formatter, "an array with at most {LIMIT} entries")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                let mut values = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(LIMIT));
+                loop {
+                    if values.len() == LIMIT {
+                        if seq.next_element::<IgnoredAny>()?.is_some() {
+                            return Err(serde::de::Error::custom("array exceeds entry limit"));
+                        }
+                        break;
+                    }
+                    match seq.next_element()? {
+                        Some(value) => values.push(value),
+                        None => break,
+                    }
+                }
+                Ok(BoundedVec(values))
+            }
+        }
+
+        deserializer.deserialize_seq(BoundedVisitor::<T, LIMIT>(std::marker::PhantomData))
+    }
+}
+
+macro_rules! bounded_field_deserializer {
+    ($name:ident, $item:ty, $limit:expr) => {
+        fn $name<'de, D>(deserializer: D) -> Result<Vec<$item>, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            BoundedVec::<$item, $limit>::deserialize(deserializer).map(|items| items.0)
+        }
+    };
+}
+
+bounded_field_deserializer!(deserialize_history, HistoryEntry, MAX_HISTORY);
+bounded_field_deserializer!(deserialize_positions, PositionEntry, MAX_POSITIONS);
+bounded_field_deserializer!(deserialize_bookmarks, BookmarkEntry, MAX_BOOKMARKS);
+bounded_field_deserializer!(deserialize_saved, SavedEntry, MAX_SAVED);
+bounded_field_deserializer!(deserialize_lists, LocalList, MAX_LISTS);
+bounded_field_deserializer!(deserialize_list_items, LocalListItem, MAX_LIST_ITEMS);
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalListItem {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    pub position: i64,
+    #[serde(rename = "addedAtSeconds")]
+    pub added_at_seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupPreview {
+    pub version: u32,
+    #[serde(rename = "historyCount")]
+    pub history_count: usize,
+    #[serde(rename = "positionCount")]
+    pub position_count: usize,
+    #[serde(rename = "bookmarkCount")]
+    pub bookmark_count: usize,
+    #[serde(rename = "savedCount")]
+    pub saved_count: usize,
+    #[serde(rename = "listCount")]
+    pub list_count: usize,
+    #[serde(rename = "listItemCount")]
+    pub list_item_count: usize,
+    #[serde(rename = "storyTextIncluded")]
+    pub story_text_included: bool,
+    #[serde(rename = "accountDataIncluded")]
+    pub account_data_included: bool,
+    #[serde(rename = "anchorExcerptIncluded")]
+    pub anchor_excerpt_included: bool,
+}
+
+/// Parse and validate an envelope after enforcing its byte limit, before JSON
+/// parsing allocates nested records. Returns only a metadata-count preview.
+pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, BackupPreview), String> {
+    if bytes.len() > MAX_BACKUP_BYTES {
+        return Err("backup exceeds maximum size".into());
+    }
+    let backup: LocalMetadataBackup =
+        serde_json::from_slice(bytes).map_err(|_| "invalid backup format".to_string())?;
+    validate_metadata(&backup)?;
+    let preview = BackupPreview {
+        version: backup.version,
+        history_count: backup.history.len(),
+        position_count: backup.positions.len(),
+        bookmark_count: backup.bookmarks.len(),
+        saved_count: backup.saved.len(),
+        list_count: backup.lists.len(),
+        list_item_count: backup.lists.iter().map(|list| list.items.len()).sum(),
+        story_text_included: false,
+        account_data_included: false,
+        anchor_excerpt_included: false,
+    };
+    Ok((backup, preview))
+}
+
+/// Serialize only the allowlisted metadata schema and enforce the same size
+/// ceiling used by validation. This does not write a file or touch the store.
+pub fn encode(backup: &LocalMetadataBackup) -> Result<Vec<u8>, String> {
+    validate_metadata(backup)?;
+    let mut writer = BoundedWriter::default();
+    serde_json::to_writer(&mut writer, backup).map_err(|error| {
+        if error.io_error_kind() == Some(io::ErrorKind::InvalidData) {
+            "backup exceeds maximum size".to_string()
+        } else {
+            "could not encode backup".to_string()
+        }
+    })?;
+    Ok(writer.bytes)
+}
+
+#[derive(Default)]
+struct BoundedWriter {
+    bytes: Vec<u8>,
+}
+
+impl Write for BoundedWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let remaining = MAX_BACKUP_BYTES.saturating_sub(self.bytes.len());
+        if bytes.len() > remaining {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "backup exceeds maximum size",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), String> {
+    if backup.format != BACKUP_FORMAT || backup.version != BACKUP_VERSION {
+        return Err("unsupported backup format or version".into());
+    }
+    nonnegative(backup.exported_at_millis, "export timestamp")?;
+    bounded_len(&backup.history, MAX_HISTORY, "history")?;
+    bounded_len(&backup.positions, MAX_POSITIONS, "positions")?;
+    bounded_len(&backup.bookmarks, MAX_BOOKMARKS, "bookmarks")?;
+    bounded_len(&backup.saved, MAX_SAVED, "saved items")?;
+    bounded_len(&backup.lists, MAX_LISTS, "lists")?;
+
+    let mut unique = HashSet::with_capacity(backup.history.len());
+    for entry in &backup.history {
+        work_id(&entry.work_id)?;
+        if !unique.insert(entry.work_id.as_str()) {
+            return Err("duplicate history work identity".into());
+        }
+        nonnegative(entry.last_access_seconds, "history timestamp")?;
+    }
+    unique.clear();
+    for entry in &backup.positions {
+        validate_anchor(
+            &entry.work_id,
+            entry.ordinal,
+            &entry.text_hash,
+            entry.utf16_offset,
+        )?;
+        if !unique.insert(entry.work_id.as_str()) {
+            return Err("duplicate position work identity".into());
+        }
+        nonnegative(entry.updated_at_seconds, "position timestamp")?;
+    }
+    unique.clear();
+    for entry in &backup.bookmarks {
+        validate_anchor(
+            &entry.work_id,
+            entry.ordinal,
+            &entry.text_hash,
+            entry.utf16_offset,
+        )?;
+        nonnegative(entry.created_at_seconds, "bookmark timestamp")?;
+        if let Some(note) = &entry.note {
+            bounded_string(note, MAX_NOTE_BYTES, "note")?;
+        }
+    }
+    unique.clear();
+    for entry in &backup.saved {
+        work_id(&entry.work_id)?;
+        if !unique.insert(entry.work_id.as_str()) {
+            return Err("duplicate saved work identity".into());
+        }
+        nonnegative(entry.saved_at_seconds, "saved timestamp")?;
+    }
+    let mut total_items = 0usize;
+    for list in &backup.lists {
+        bounded_string(&list.name, MAX_NAME_BYTES, "list name")?;
+        nonnegative(list.position, "list position")?;
+        nonnegative(list.created_at_seconds, "list timestamp")?;
+        bounded_len(&list.items, MAX_LIST_ITEMS, "list items")?;
+        total_items = total_items
+            .checked_add(list.items.len())
+            .ok_or_else(|| "too many list items".to_string())?;
+        if total_items > MAX_LIST_ITEMS {
+            return Err("too many list items".into());
+        }
+        unique.clear();
+        for item in &list.items {
+            work_id(&item.work_id)?;
+            if !unique.insert(item.work_id.as_str()) {
+                return Err("duplicate work identity in list".into());
+            }
+            nonnegative(item.position, "list item position")?;
+            nonnegative(item.added_at_seconds, "list item timestamp")?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_anchor(work: &str, ordinal: i64, hash: &str, offset: i64) -> Result<(), String> {
+    work_id(work)?;
+    if ordinal < 0 || offset < 0 {
+        return Err("invalid anchor coordinates".into());
+    }
+    if hash.len() != 16
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err("invalid anchor hash".into());
+    }
+    Ok(())
+}
+
+fn work_id(value: &str) -> Result<(), String> {
+    bounded_string(value, MAX_WORK_ID_BYTES, "work identity")?;
+    if value.trim().is_empty() {
+        return Err("empty work identity".into());
+    }
+    Ok(())
+}
+
+fn bounded_string(value: &str, max: usize, name: &str) -> Result<(), String> {
+    if value.len() > max {
+        return Err(format!("{name} exceeds maximum size"));
+    }
+    Ok(())
+}
+
+fn bounded_len<T>(values: &[T], max: usize, name: &str) -> Result<(), String> {
+    if values.len() > max {
+        return Err(format!("too many {name}"));
+    }
+    Ok(())
+}
+
+fn nonnegative(value: i64, name: &str) -> Result<(), String> {
+    if value < 0 {
+        return Err(format!("invalid {name}"));
+    }
+    Ok(())
+}

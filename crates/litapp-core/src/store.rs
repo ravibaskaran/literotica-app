@@ -5,6 +5,12 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::anchor::{anchor_for, text_hash, utf16_len, Anchor, Located, Resolution};
+use crate::backup::{
+    self, BookmarkEntry, HistoryEntry, LocalList, LocalListItem, LocalMetadataBackup,
+    PositionEntry, SavedEntry, BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_BYTES, MAX_BOOKMARKS,
+    MAX_HISTORY, MAX_LISTS, MAX_LIST_ITEMS, MAX_NAME_BYTES, MAX_NOTE_BYTES, MAX_POSITIONS,
+    MAX_SAVED, MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES,
+};
 use crate::blocks::split_long_paragraph;
 
 mod download;
@@ -276,6 +282,68 @@ fn now_seconds() -> i64 {
         .unwrap_or(0)
 }
 
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
+        .unwrap_or(0)
+}
+
+fn backup_row_count(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    maximum: usize,
+) -> Result<usize, String> {
+    let sql = format!("SELECT COUNT(*) FROM {table}");
+    let count: i64 = tx
+        .query_row(&sql, [], |row| row.get(0))
+        .map_err(|_| "could not read local backup metadata".to_string())?;
+    if count < 0 || count as u128 > maximum as u128 {
+        return Err("local backup metadata exceeds row limit".into());
+    }
+    Ok(count as usize)
+}
+
+fn backup_column_size(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    column: &str,
+    maximum: usize,
+) -> Result<(), String> {
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM {table}
+         WHERE {column} IS NOT NULL AND length(CAST({column} AS BLOB)) > ?1)"
+    );
+    let oversized: bool = tx
+        .query_row(&sql, [maximum as i64], |row| row.get(0))
+        .map_err(|_| "could not read local backup metadata".to_string())?;
+    if oversized {
+        return Err("local backup metadata field exceeds size limit".into());
+    }
+    Ok(())
+}
+
+fn backup_text_bytes(tx: &rusqlite::Transaction<'_>) -> Result<i64, String> {
+    let bytes: i64 = tx
+        .query_row(
+            "SELECT
+                COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM history), 0) +
+                COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM reading_position), 0) +
+                COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM bookmark), 0) +
+                COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM saved), 0) +
+                COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM local_list_item), 0) +
+                COALESCE((SELECT SUM(length(CAST(name AS BLOB))) FROM local_list), 0) +
+                COALESCE((SELECT SUM(length(CAST(note AS BLOB))) FROM bookmark), 0)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| "could not read local backup metadata".to_string())?;
+    if bytes < 0 {
+        return Err("local backup metadata exceeds size limit".into());
+    }
+    Ok(bytes)
+}
+
 /// Maps the shared work projection: identity, counts, last access and the
 /// reading position expressed as a chapter and a percentage of that chapter.
 fn work_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkRow> {
@@ -319,6 +387,200 @@ impl Store {
         };
         store.migrate()?;
         Ok(store)
+    }
+
+    /// Captures only bounded, device-local metadata from one SQLite read
+    /// snapshot. It never selects story text, anchor leads, source paths, or
+    /// member-owned data. The returned value still needs encoding by the
+    /// metadata codec before it can be exported.
+    pub fn local_metadata_snapshot(&mut self) -> Result<LocalMetadataBackup, String> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|_| "could not read local backup metadata".to_string())?;
+
+        let history_count = backup_row_count(&tx, "history", MAX_HISTORY)?;
+        let position_count = backup_row_count(&tx, "reading_position", MAX_POSITIONS)?;
+        let bookmark_count = backup_row_count(&tx, "bookmark", MAX_BOOKMARKS)?;
+        let saved_count = backup_row_count(&tx, "saved", MAX_SAVED)?;
+        let list_count = backup_row_count(&tx, "local_list", MAX_LISTS)?;
+        backup_row_count(&tx, "local_list_item", MAX_LIST_ITEMS)?;
+
+        for (table, column, max_bytes) in [
+            ("history", "work_id", MAX_WORK_ID_BYTES),
+            ("reading_position", "work_id", MAX_WORK_ID_BYTES),
+            ("reading_position", "text_hash", MAX_TEXT_HASH_BYTES),
+            ("bookmark", "work_id", MAX_WORK_ID_BYTES),
+            ("bookmark", "text_hash", MAX_TEXT_HASH_BYTES),
+            ("saved", "work_id", MAX_WORK_ID_BYTES),
+            ("local_list_item", "work_id", MAX_WORK_ID_BYTES),
+            ("local_list", "name", MAX_NAME_BYTES),
+            ("bookmark", "note", MAX_NOTE_BYTES),
+        ] {
+            backup_column_size(&tx, table, column, max_bytes)?;
+        }
+        let text_bytes = backup_text_bytes(&tx)?;
+        // Reserve a conservative expansion budget for JSON escaping and record
+        // structure before retrieving any strings into Rust allocations.
+        if text_bytes > (MAX_BACKUP_BYTES / 8) as i64 {
+            return Err("local backup metadata exceeds size limit".into());
+        }
+
+        let mut history = Vec::with_capacity(history_count);
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT work_id, last_access FROM history
+                     ORDER BY last_access DESC, work_id ASC",
+                )
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(HistoryEntry {
+                        work_id: row.get(0)?,
+                        last_access_seconds: row.get(1)?,
+                    })
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                history.push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+            }
+        }
+
+        let mut positions = Vec::with_capacity(position_count);
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT work_id, ordinal, text_hash, utf16_offset, updated_at
+                     FROM reading_position ORDER BY work_id ASC",
+                )
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(PositionEntry {
+                        work_id: row.get(0)?,
+                        ordinal: row.get(1)?,
+                        text_hash: row.get(2)?,
+                        utf16_offset: row.get(3)?,
+                        updated_at_seconds: row.get(4)?,
+                    })
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                positions
+                    .push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+            }
+        }
+
+        let mut bookmarks = Vec::with_capacity(bookmark_count);
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT work_id, ordinal, text_hash, utf16_offset, created_at, note
+                     FROM bookmark
+                     ORDER BY work_id ASC, created_at ASC, ordinal ASC,
+                              text_hash ASC, utf16_offset ASC, note ASC, id ASC",
+                )
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(BookmarkEntry {
+                        work_id: row.get(0)?,
+                        ordinal: row.get(1)?,
+                        text_hash: row.get(2)?,
+                        utf16_offset: row.get(3)?,
+                        created_at_seconds: row.get(4)?,
+                        note: row.get(5)?,
+                    })
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                bookmarks
+                    .push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+            }
+        }
+
+        let mut saved = Vec::with_capacity(saved_count);
+        {
+            let mut stmt = tx
+                .prepare("SELECT work_id, created_at FROM saved ORDER BY work_id ASC")
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(SavedEntry {
+                        work_id: row.get(0)?,
+                        saved_at_seconds: row.get(1)?,
+                    })
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                saved.push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+            }
+        }
+
+        let mut lists = Vec::with_capacity(list_count);
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, name, position, created_at FROM local_list
+                     ORDER BY position ASC, name COLLATE BINARY ASC, created_at ASC, id ASC",
+                )
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        LocalList {
+                            name: row.get(1)?,
+                            position: row.get(2)?,
+                            created_at_seconds: row.get(3)?,
+                            items: Vec::new(),
+                        },
+                    ))
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                let (list_id, mut list) =
+                    row.map_err(|_| "could not read local backup metadata".to_string())?;
+                let mut item_stmt = tx
+                    .prepare(
+                        "SELECT work_id, position, added_at FROM local_list_item
+                         WHERE list_id = ?1 ORDER BY position ASC, work_id ASC",
+                    )
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                let items = item_stmt
+                    .query_map([list_id], |item| {
+                        Ok(LocalListItem {
+                            work_id: item.get(0)?,
+                            position: item.get(1)?,
+                            added_at_seconds: item.get(2)?,
+                        })
+                    })
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                for item in items {
+                    list.items.push(
+                        item.map_err(|_| "could not read local backup metadata".to_string())?,
+                    );
+                }
+                lists.push(list);
+            }
+        }
+
+        let snapshot = LocalMetadataBackup {
+            format: BACKUP_FORMAT.to_string(),
+            version: BACKUP_VERSION,
+            exported_at_millis: now_millis(),
+            history,
+            positions,
+            bookmarks,
+            saved,
+            lists,
+        };
+        backup::validate_metadata(&snapshot)
+            .map_err(|_| "local backup metadata is invalid".to_string())?;
+        tx.commit()
+            .map_err(|_| "could not read local backup metadata".to_string())?;
+        Ok(snapshot)
     }
 
     fn migrate(&mut self) -> Result<(), String> {
