@@ -27,12 +27,11 @@
 
 The guest browser returned story results for a sample query and again with Non-Erotic and date sort selected. The browser check inspected controls and choices, not the behavior of every option or combination. Date cutoffs, category combination semantics, author matching, sort order across pages, and special-criteria interactions still need parity tests against a permitted source. Browser access does not validate an app data source.
 
-The existing fixture implementation includes keyword matching on bundled story metadata, multi-category and author filters, and title or word-count ordering. Only fixtures with local text appear as results. The approved extension adds a visible tag mode with defined fixture semantics; it does not simulate unsupported website fields. Website-only fields above are not independently a launch parity requirement. Source evidence must verify implemented field behavior before exposing it.
+The codebase preserves the offline fixture search implementation for deterministic host tests, while `SearchScreens.kt`, `CatalogueScreens.kt`, `AppState.kt`, and `LiteroticaApiClient.kt` wire live `api/3/search/stories` (words, `where=tags`, multi-category IDs, author, `Relevance`/`Date`/`Votes`/`Comments` sorts, and `Popular`/`Winner`/`Editor's Choice` flags) and live Popular tags (`api/3/tagsportal/top` seeding Search with `vote desc`). Field semantics, multi-page live behavior, and Cloudflare handling still require live handset verification under RR-10.
 
-## Implementation handoff
+## Implementation status
 
-1. RR-03/RR-04: Extend the shared fixture flow with word/tag modes, supported category constraints and visible tag seeds. Prove both entry points, Apply/Reset, paging and Reader/Back; keep the Browse category list unpinned and separate.
-2. RR-07: Verify a permitted source and document field semantics, supported combinations and limits. Preserve query identity, stable ordering and cursor bounds; reject stale responses.
-3. RR-10: Prove real results and native Reader on the handset for enabled controls, valid zero results and denial/verification recovery. Fail launch if the required live search is unverified. No fixture or screenshot passes the live gate.
+1. RR-03/RR-04/RR-07: Word/tag search modes, category/sort/flag controls, Popular tags, and configurable `EndpointConfig` (`assets/literotica_endpoints.json` + `filesDir/literotica_endpoints.json` override) are implemented and compile-verified.
+2. RR-10: Open on phone. Prove real results, category/tag filters, sorting/paging, Cloudflare recovery states, and direct Reader/Back preservation on a connected Android device (`LIVE-PHONE-TEST-CHECKLIST.md`).
 
-See the [canonical UI registry](UI-BASELINE.md) and [Backlog](../delivery/BACKLOG.md). No native fetch or source approval is implied by this design.
+See the [canonical UI registry](UI-BASELINE.md) and [Backlog](../delivery/BACKLOG.md).

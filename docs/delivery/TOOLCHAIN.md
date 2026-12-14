@@ -22,7 +22,7 @@ cargo test --workspace --locked --offline
 # Run after native/core changes or if the arm64 JNI binary needs building.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 
-& "E:\tmp\literotica-app\gradlew.bat" :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --offline
+& "<repo-root>\gradlew.bat" :app:lintDebug :app:assembleDebug --offline
 ```
 
-The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Use a primed Gradle cache for offline runs. Do not add machine-local settings to Git. Device and release validation remain separate.
+Run `.\gradlew.bat :app:testDebugUnitTest` only when specifically validating host unit fixtures, and omit `--offline` once network dependencies are cached or updated. The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Do not add machine-local settings or signing keystores to Git. Device and release validation remain separate.

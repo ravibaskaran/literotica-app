@@ -99,7 +99,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         )
 
         Text(
-            "This build reads from the device only. These works are ready to read.",
+            "Works downloaded to this device are stored offline and ready to read.",
             color = palette.act,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,

@@ -1,6 +1,6 @@
 # Release readiness
 
-**Launch V1 is not cleared for distribution.** [Progress](PROGRESS.md) records a fixture debug build, not a live or signed-release pass.
+**Launch V1 is not cleared for distribution.** RR-01 through RR-12 code and SAF backup/restore are implemented and offline-compiled ([Progress](PROGRESS.md)), but live-phone verification, device/accessibility checks, and release signing (`RR-13`) remain open.
 
 | Required before launch | Evidence |
 |---|---|

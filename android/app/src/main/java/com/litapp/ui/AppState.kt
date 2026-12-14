@@ -132,7 +132,7 @@ class AppState(
     var tab by mutableStateOf(Route.Browse)
     var selected by mutableStateOf<Work?>(null)
     /** Where Back returns to from a work's details, so a list keeps its place. */
-    private var detailsFrom by mutableStateOf(Route.Explore)
+    private var detailsFrom by mutableStateOf(Route.Browse)
     var reader by mutableStateOf<ReaderState?>(null)
         private set
     var contents by mutableStateOf<ContentsState?>(null)
@@ -436,6 +436,12 @@ class AppState(
     suspend fun openList(list: LocalList) {
         selectedList = list
         listItems = repo.listItems(list.id)
+    }
+
+    suspend fun listIdsContaining(workId: String): Set<Long> = withContext(Dispatchers.IO) {
+        lists.filter { list -> repo.listItems(list.id).any { it.id == workId } }
+            .map { it.id }
+            .toSet()
     }
 
     /** Cross-work search over stored text only, for the offline screen. */
@@ -1265,7 +1271,7 @@ class AppState(
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
                 } else {
-                    detailsFrom.takeIf { it != Route.Details } ?: Route.Explore
+                    detailsFrom.takeIf { it != Route.Details } ?: Route.Browse
                 }
             }
             Route.Search -> searchOrigin?.also { searchOrigin = null } ?: Route.Search

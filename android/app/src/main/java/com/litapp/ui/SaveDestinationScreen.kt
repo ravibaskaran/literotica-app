@@ -14,15 +14,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.R
+import com.litapp.account.BrowserDestination
+import com.litapp.data.LocalList
 import com.litapp.data.Work
 import kotlinx.coroutines.launch
 
@@ -43,7 +52,14 @@ import kotlinx.coroutines.launch
 fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val work = state.saveSheetWork ?: return
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val saved = state.isSaved(work)
+    var memberListIds by remember(work.id) { mutableStateOf<Set<Long>>(emptySet()) }
+    var browserNotice by remember(work.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(work.id, state.lists) {
+        memberListIds = state.listIdsContaining(work.id)
+    }
 
     Column(
         modifier = modifier
@@ -77,8 +93,27 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
             scope.launch { state.toggleSaved(work) }
         })
         Hairline(palette)
-        LocalListRow(palette)
-        Hairline(palette)
+        if (state.lists.isEmpty()) {
+            LocalListsEmptyRow(palette = palette, onOpenLists = { state.tab = Route.DeviceLists })
+            Hairline(palette)
+        } else {
+            state.lists.forEach { list ->
+                val inList = list.id in memberListIds
+                LocalListRow(
+                    list = list,
+                    inList = inList,
+                    palette = palette,
+                    onToggle = {
+                        scope.launch {
+                            if (inList) state.removeFromList(list.id, work.id)
+                            else state.addToList(list.id, work.id)
+                            memberListIds = state.listIdsContaining(work.id)
+                        }
+                    },
+                )
+                Hairline(palette)
+            }
+        }
 
         Text(
             "On Literotica",
@@ -101,16 +136,31 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
         }
 
         if (state.hasSiteIdentity(work)) {
-            PublicRow("My Favorites", "Public · open on website", palette)
+            val openAccountInBrowser = {
+                browserNotice = if (openPinnedSiteBrowser(context, BrowserDestination.Account.url)) {
+                    null
+                } else {
+                    "Could not open a browser for literotica.com."
+                }
+            }
+            PublicRow("My Favorites", "Public · open on website", palette, openAccountInBrowser)
             Hairline(palette)
-            PublicRow("Read Later or custom list", "Review list privacy on website", palette)
+            PublicRow("Read Later or custom list", "Review list privacy on website", palette, openAccountInBrowser)
             Hairline(palette)
             Text(
-                "This build does not open site pages from here.",
+                "Opens your Literotica account in your default browser. LitApp never writes to site lists.",
                 color = palette.mut,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp),
             )
+            browserNotice?.let {
+                Text(
+                    it,
+                    color = palette.acc,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         } else {
             Text(
                 "This work is not on Literotica, so there is no site list to add it to. My Favorites is managed in the browser.",
@@ -149,31 +199,64 @@ private fun SavedWorksRow(palette: Palette, saved: Boolean, onToggle: () -> Unit
 }
 
 @Composable
-private fun LocalListRow(palette: Palette) {
+private fun LocalListRow(
+    list: LocalList,
+    inList: Boolean,
+    palette: Palette,
+    onToggle: () -> Unit,
+) {
+    val detail = if (inList) "In this device list · tap to remove" else "Private on this device · tap to add"
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Choose a local list. Local lists are not part of this build."
+                contentDescription = "${list.name}. $detail"
+            }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(list.name, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = palette.mut, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+        Icon(
+            if (inList) Icons.Filled.Check else Icons.Filled.List,
+            contentDescription = null,
+            tint = if (inList) palette.act else palette.mut,
+        )
+    }
+}
+
+@Composable
+private fun LocalListsEmptyRow(palette: Palette, onOpenLists: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onOpenLists)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Choose a local list. No device lists yet. Open Device lists."
             }
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Choose a local list", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Local lists are not part of this build", color = palette.mut, fontSize = 13.sp)
+            Text("No device lists yet · tap to create one", color = palette.mut, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
         }
         Icon(Icons.Filled.List, contentDescription = null, tint = palette.mut)
     }
 }
 
 @Composable
-private fun PublicRow(title: String, detail: String, palette: Palette) {
+private fun PublicRow(title: String, detail: String, palette: Palette, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title. $detail."
             }
@@ -184,7 +267,7 @@ private fun PublicRow(title: String, detail: String, palette: Palette) {
             Text(title, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(detail, color = palette.mut, fontSize = 13.sp)
         }
-        Icon(Icons.Filled.ExitToApp, contentDescription = null, tint = palette.mut)
+        Icon(Icons.Filled.ExitToApp, contentDescription = null, tint = palette.act)
     }
 }
 

@@ -1,9 +1,8 @@
-# Functional device checks for the M1 stories.
+# Functional device checks for Launch V1.
 #
-# Runs the restore, reflow and large-text checks against the installed app and
-# writes captures plus a JSON report. It never changes connectivity: the app
-# requests no INTERNET permission, so it cannot reach a network in any state,
-# and toggling airplane mode would drop a wireless adb session.
+# Runs the restore, reflow, large-text, and permission checks against the
+# installed app and writes captures plus a JSON report. It never toggles
+# airplane mode, which would drop a wireless adb session.
 #
 #   powershell -File tools/device_checks.ps1
 #   powershell -File tools/device_checks.ps1 -OutDir C:\tmp\checks
@@ -80,7 +79,7 @@ $report["restore_after_background_kill"] = Shot "03-reader-after-background-kill
 Adb shell settings put system font_scale 2.0 | Out-Null
 Launch "reader"
 $report["reader_at_200_percent"] = Shot "04-reader-font200"
-foreach ($route in @("explore", "details", "contents", "library", "lists", "offline")) {
+foreach ($route in @("browse", "search", "live-account", "details", "contents", "library", "lists", "offline", "privacy")) {
     Launch $route
     $report["font200_$route"] = Shot "05-font200-$route"
 }
@@ -99,9 +98,10 @@ Adb shell settings put system font_scale $originalFontScale | Out-Null
 Adb shell wm size reset | Out-Null
 Adb shell wm density reset | Out-Null
 
-# 5. The app cannot reach a network: it requests no INTERNET permission.
+# 5. Confirm INTERNET permission is granted for live Literotica requests.
 $perms = (Adb shell dumpsys package $Package | Select-String "android.permission.INTERNET")
 $report["requests_internet_permission"] = [bool]$perms
+if (-not $perms) { throw "expected android.permission.INTERNET permission on package $Package" }
 
 $report | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $OutDir "report.json")
 $report.GetEnumerator() | ForEach-Object { Write-Output "$($_.Key): $($_.Value)" }

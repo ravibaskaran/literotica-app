@@ -17,9 +17,9 @@ param(
     [string]$Activity = ".MainActivity",
     [string]$OutDir = "C:\Users\Ravi Baskaran\AppData\Local\Temp\opencode\captures",
     [string[]]$Routes = @(
-        "explore", "details", "details-illustrated", "reader", "contents",
+        "browse", "search", "live-account", "details", "reader", "contents",
         "bookmarks", "find", "reader-settings", "library", "lists",
-        "downloads", "offline", "history", "privacy", "appearance", "save"
+        "offline", "history", "privacy", "appearance", "save"
     ),
     [double]$FontScale = 1.0,
     [int]$SettleMs = 2200

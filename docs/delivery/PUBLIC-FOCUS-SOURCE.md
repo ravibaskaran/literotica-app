@@ -1,6 +1,6 @@
 # Public source gate
 
-**Owner permission granted for Literotica; endpoint pattern documented from `ManMike512/lit_app_flutter` (inspected via GitHub API on 2026-12-14).** Direct app Internet access and Cloudflare challenge handling still require updating `AGENTS.md` and confirming the `api/1` credential policy and Cloudflare user-approval flow before live implementation.
+**Approved by owner (2026-12-14) and wired in code; live handset verification open under RR-10.** Endpoint defaults live in `android/app/src/main/assets/literotica_endpoints.json` and can be overridden at runtime via `filesDir/literotica_endpoints.json`.
 
 ## Documented public endpoint pattern (from Flutter `lib/classes/api.dart` and `lib/env/consts.dart`)
 
@@ -19,6 +19,5 @@ Flutter uses Literotica's JSON endpoints rather than scraping HTML pages, with p
 
 ## Cloudflare and open gates
 
-- Previous anonymous checks returned `HTTP 403`, and browser visits encountered an automatic Cloudflare security check. `PublicTransport.kt` already detects `Cf-Mitigated: challenge` and maps it to `VerificationRequired`.
-- LitApp will not automatically bypass CAPTCHA or Cloudflare anti-bot checks. When a live request encounters a Cloudflare challenge or `403`, the app must pause and ask the user for explicit approval / browser verification.
-- **Still open before RR-10 coding:** owner confirmation of the proposed `AGENTS.md` update enabling live network access, decision on how `appid`/`apikey` for `/api/1/submissions` are supplied without committing third-party secrets, and confirmation of Cloudflare fallback behavior.
+- Current `AGENTS.md` permits pinned HTTPS requests (`https://literotica.com` and `https://auth.literotica.com`) and requires pausing/asking the user rather than solving or bypassing any `403` / `Cf-Mitigated: challenge`. `LiteroticaApiClient.kt` detects challenges and surfaces `LiveStatusBanner` with manual Retry and an explicit browser link (`openPinnedSiteBrowser`). Any visible Cloudflare-challenge `WebView` flow awaits explicit `AGENTS.md` confirmation.
+- **Next gate:** Execute live public story, search, discovery, and challenge checks on a connected phone (`LIVE-PHONE-TEST-CHECKLIST.md`, RR-10).

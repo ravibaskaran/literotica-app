@@ -1,6 +1,6 @@
 # Native integration gate (RR-08 / E9-S01)
 
-**Owner permission granted for Literotica; member pattern documented from `ManMike512/lit_app_flutter` (inspected via GitHub API on 2026-12-14).** Live member integration remains gated until the `AGENTS.md` boundary and sign-in/Cloudflare approach are confirmed.
+**Approved by owner (2026-12-14) and wired in code; live handset verification open under RR-11.** Implemented in `TokenVault.kt`, `LiteroticaApiClient.kt`, `AppState.kt`, and `LiveAccountScreen.kt` per `AGENTS.md`.
 
 ## Documented member pattern (from Flutter `lib/classes/api.dart` and `lib/controllers/login_controller.dart`)
 
@@ -18,8 +18,8 @@ Flutter authenticates via `https://auth.literotica.com/` and calls `https://lite
    - Index: `GET https://literotica.com/api/3/users/<userid>/lists` with `Authorization: <jwt>`, excluding `submission_type` in `['poem', 'audio', 'illustra', 'sg']`.
    - Entries (paged & searchable): `GET https://literotica.com/api/3/users/<userid>/lists/<listUrl>?params={"s":"<searchTerm>","page":"<page>","sort":"dateadd"}` with `Authorization: <jwt>`, returning `{ list: Lists, works: { data: Submission[], links, meta } }`.
 
-## Boundary conflicts requiring owner decision before RR-11
+## Implementation boundaries (enforced in code)
 
-- **Native login vs browser-only rule:** Flutter collects username/password in a native form (`LoginScreen`) and stores credentials/JWT in `SharedPreferences`. Current `AGENTS.md` forbids a native login form, credential/cookie capture, and direct app Internet access.
-- **Cloudflare challenges:** `auth.literotica.com` and `literotica.com/api/3` can trigger Cloudflare `403` / `Cf-Mitigated: challenge` gates; no automated bypass is allowed, so user confirmation is needed on how to handle auth when Cloudflare challenges a native client.
-- **Scope preservation:** Even after RR-08 opens, LitApp keeps Launch V1 member scope read-only (published-story Activity and read-only Lists), stores no credentials/private feeds in backups or fixtures, and never deletes local device Library data on sign-out.
+- **Encrypted JWT only:** `LiveAccountScreen` accepts username/password in memory for the `auth.literotica.com/login` + `/check` call and stores only the resulting JWT encrypted via `AndroidKeyStore` AES-GCM in `TokenVault.kt` (never saving plaintext passwords or cookies to disk).
+- **Cloudflare challenges:** `LiteroticaApiClient.kt` surfaces `403` / `Cf-Mitigated: challenge` to `LiveAccountScreen` with manual Retry and an explicit browser link (`literotica.com/my/`) rather than any automated bypass; any visible interactive Cloudflare `WebView` awaits explicit `AGENTS.md` approval.
+- **Scope preservation:** Member views in Launch V1 remain strictly read-only (`published-story` Activity and searchable/paginated Website Lists), store no credentials or private feeds in backups or fixtures, clear member lists/activity on sign-out or expiry, and never delete local device Library data. Live phone verification under RR-11 remains open.

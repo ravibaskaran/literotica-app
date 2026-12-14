@@ -1,6 +1,8 @@
 # LitApp
 
-LitApp is an unofficial, WebView-free Android reader. Browse opens on Categories, Search and Reader stay native, and Library opens on Downloads. The current build uses bundled samples and opens Account in the phone browser without sharing its session. Launch V1 requires verified live public and member journeys, eligible offline downloads, and working backup and restore.
+LitApp is an unofficial native Android story reader for Literotica aligned with [Product intent](docs/design/intent.reset.md). Browse opens on A–Z Categories with Popular tags and Top/New/Random feeds, Search and Reader stay native with automatic resume, Library opens on Downloads with offline storage and SAF Backup & restore, and Account supports native `auth.literotica.com` sign-in (`AndroidKeyStore` encrypted JWT) for read-only published-story Activity and Website Lists while keeping site writes in the default phone browser.
+
+RR-01 through RR-12 are implemented in code and offline-compiled. Live-phone checks, 392 x 816 dp device/accessibility checks, optional manual Cloudflare challenge UX, and release signing (`RR-13`) remain open before Launch V1.
 
 - [Product intent](docs/design/intent.reset.md) and [functional requirements](docs/design/REQUIREMENTS-RESET.md)
 - [Project guide](docs/design/START-HERE.md) and [canonical UI baseline](docs/design/UI-BASELINE.md)

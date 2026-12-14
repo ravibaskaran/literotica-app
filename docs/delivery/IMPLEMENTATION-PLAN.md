@@ -1,6 +1,6 @@
 # Implementation plan
 
-**Launch V1 requires real live public and authorized member journeys plus verified device backup/restore.** Today's verified baseline is a fixture debug build, not a release. The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance, and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
+**Launch V1 requires real live public and authorized member journeys plus verified device backup/restore.** Code for RR-01 through RR-12 is implemented and offline-compiled, awaiting release signing and handset/live-phone verification under RR-13. The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance, and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
 
 | Work unit | Entry and implementation | Exit gate |
 |---|---|---|
@@ -11,4 +11,4 @@
 | 5. Wire approved live adapters | RR-10 public first; RR-11 scoped identity, Activity and Lists next; RR-12 eligible live acquisition after its policy gate. Reuse native UI and local Rust storage. | Real data proves public/member reading, query/paging, isolated account state, offline acquisition and safe recovery. No website writes. |
 | 6. Verify and sign | RR-13 on intended signed artifact; host, device and live evidence separate. Complete accessibility, backup recovery and publication review. | Every required launch story has observed evidence. Missing source, permissions or device evidence holds launch; owner approval is required to change scope. |
 
-**Current gate: RR-07 and RR-09 before live verification of RR-02.** RR-01 is implemented and its historical host checks are recorded. For the continuing run, fixture-only checks do not close any story; the owner requested live-site testing only. This plan does not approve dependencies, network permissions or promotion of visual references. Follow [Readiness](READINESS.md) and record completed checks in [Progress](PROGRESS.md).
+**Current gate: RR-13 (release signing, 392 x 816 dp / accessibility device checks, and live-phone E2E verification).** Code and host compilation/lint for RR-01 through RR-12 are complete. Any optional visible Cloudflare-challenge WebView flow or signing/config change still requires explicit owner confirmation first. Follow [Readiness](READINESS.md) and record observed device/live results in [Progress](PROGRESS.md).

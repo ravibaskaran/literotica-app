@@ -1,10 +1,10 @@
 # Account coverage
 
-**Today:** Account explicitly opens the official control panel in the default browser. Its profile may reuse its own session; LitApp does not see or copy it, and Android Back proves nothing about sign-in.
+**Today:** `LiveAccountScreen.kt` supports native `auth.literotica.com` sign-in (`TokenVault` AES-GCM encrypted JWT in `AndroidKeyStore`, with passwords kept strictly in-memory for the sign-in request), read-only published-story Activity (`Current` / `Archive`), and searchable/paginated read-only Website Lists, alongside an explicit pinned browser link (`https://www.literotica.com/my/`) for site writes, registration, recovery, and account changes.
 
-| Capability | Launch V1 target |
+| Capability | Launch V1 contract & current implementation |
 |---|---|
-| Credentials, sign-in prompt, verification, recovery, site logout | Website/browser owns the process. Verify an independently supported native identity/return contract before enabling any native member data. No native credential form. |
+| Credentials, sign-in prompt, verification, recovery, site logout | Native sign-in (`auth.literotica.com`) obtains a JWT without saving passwords to disk; registration, password recovery, and control-panel mutations stay on `literotica.com` in the browser. |
 | Activity | Authorized reads only: current and archived published-story events, with pagination and refresh. Not the website's full activity surface. |
 | Website Lists | Authorized read-only index and searchable, paginated entries. A read scope never enables membership or list writes. |
 | Creator, Following, profile, notifications and mutations | Website-only, including publishing, feedback and list edits. No first-release native coverage. |
