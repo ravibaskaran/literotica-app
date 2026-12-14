@@ -25,6 +25,7 @@ import com.litapp.data.SearchListPosition
 import com.litapp.data.SearchOutcome
 import com.litapp.data.SearchSort
 import com.litapp.data.SearchSpec
+import com.litapp.data.normalizeSearchTags
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
@@ -150,6 +151,8 @@ class AppState(
     var searchDraftQuery by mutableStateOf("")
         private set
     var searchAdvancedQuery by mutableStateOf("")
+        private set
+    var searchAdvancedTagsText by mutableStateOf("")
         private set
     var searchHasSubmitted by mutableStateOf(false)
         private set
@@ -322,13 +325,13 @@ class AppState(
     fun submitSearch() {
         searchSpec = searchSpec.copy(query = searchDraftQuery)
         searchHasSubmitted = true
-        searchListPosition = SearchListPosition()
-        requestSearch()
+        requestSearch(resetPosition = true)
     }
 
     fun openSearchFilters() {
         searchAdvancedQuery = searchDraftQuery
         searchDraftFilters = searchSpec.filters
+        searchAdvancedTagsText = searchDraftFilters.tags.sorted().joinToString(", ")
         searchDraftSort = searchSpec.sort
         tab = Route.AdvancedFilters
     }
@@ -341,15 +344,22 @@ class AppState(
         searchAdvancedQuery = query
     }
 
+    fun editSearchTags(input: String) {
+        searchAdvancedTagsText = input
+        searchDraftFilters = searchDraftFilters.copy(tags = normalizeSearchTags(input))
+    }
+
     fun applySearchFilters() {
         searchDraftQuery = searchAdvancedQuery
-        searchSpec = searchSpec.copy(filters = searchDraftFilters, sort = searchDraftSort)
-        submitSearch()
+        searchSpec = searchSpec.copy(query = searchDraftQuery, filters = searchDraftFilters, sort = searchDraftSort)
+        searchHasSubmitted = true
+        requestSearch(resetPosition = true)
         tab = Route.Search
     }
 
     fun resetSearchFilters() {
         searchDraftFilters = SearchFilters()
+        searchAdvancedTagsText = ""
         searchDraftSort = SearchSort.Title
     }
 
@@ -364,17 +374,38 @@ class AppState(
     }
 
     fun searchPage(cursor: SearchCursor) {
-        searchListPosition = SearchListPosition()
-        requestSearch(cursor)
+        requestSearch(cursor, resetPosition = true)
     }
 
-    private fun requestSearch(cursor: SearchCursor? = null) {
+    private fun requestSearch(cursor: SearchCursor? = null, resetPosition: Boolean = false) {
+        val spec = searchSpec
+        val unsupported = spec.unsupportedConstraint(FixtureSearch.capabilities)
+        if (unsupported != null) {
+            searchGeneration = searchRequests.cancel()
+            requestedSearchCursor = null
+            searchHasSubmitted = true
+            searchPending = false
+            searchCancelled = false
+            searchFailure = null
+            searchUnsupportedConstraint = unsupported
+            return
+        }
+        if (cursor != null && cursor.spec != spec) {
+            searchGeneration = searchRequests.cancel()
+            requestedSearchCursor = null
+            searchPending = false
+            searchCancelled = false
+            searchFailure = "Search changed. Apply the current filters before paging."
+            searchUnsupportedConstraint = null
+            return
+        }
+
         requestedSearchCursor = cursor
+        if (resetPosition) searchListPosition = SearchListPosition()
         searchPending = true
         searchCancelled = false
         searchFailure = null
         searchUnsupportedConstraint = null
-        val spec = searchSpec
         val stories = searchableStories
         val request = searchRequests.submit(
             spec = spec,

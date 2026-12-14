@@ -44,8 +44,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -154,6 +156,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
             val active = state.searchSpec.filters
             val labels = listOfNotNull(
                 active.categories.takeIf { it.isNotEmpty() }?.let { "Categories: ${it.sorted().joinToString()}" },
+                active.tags.takeIf { it.isNotEmpty() }?.let { "Tags: ${it.sorted().joinToString()}" },
                 active.author?.let { "Fixture author: $it" },
             )
             if (labels.isNotEmpty()) {
@@ -177,6 +180,25 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 Text("Couldn’t load results.", color = palette.acc, modifier = Modifier.padding(vertical = 16.dp))
                 androidx.compose.material3.TextButton(onClick = state::searchAgain) { Text("Retry") }
             }
+        } else if (state.searchUnsupportedConstraint != null) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Tag search isn’t available here.", color = palette.ink, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (state.searchPage.works.isEmpty())
+                            "No search was run. No previous results are available to show."
+                        else "No search was run. Your previous results are shown unchanged.",
+                        color = palette.mut,
+                    )
+                }
+            }
+            if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
+                SearchResultRow(work, palette) { scope.launch { state.openReader(work) } }
+            }
         } else if (!state.searchHasSubmitted) {
             item {
                 Text("Search sample stories", color = palette.ink, fontSize = 23.sp, fontFamily = FontFamily.Serif, modifier = Modifier.padding(top = 14.dp))
@@ -195,7 +217,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 SearchResultRow(work, palette) { scope.launch { state.openReader(work) } }
             }
         }
-        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchPage.works.isNotEmpty()) item {
+        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchUnsupportedConstraint == null && state.searchPage.works.isNotEmpty()) item {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -300,6 +322,36 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
                     state.editSearchFilters(draft.copy(categories = selected))
                 }
+            }
+        }
+        item {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                Text("Tags", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Enter comma-separated tags. The current local source does not support tag search, so applying tags will not run a search.",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                BasicTextField(
+                    value = state.searchAdvancedTagsText,
+                    onValueChange = state::editSearchTags,
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.ink, fontSize = 16.sp),
+                    cursorBrush = SolidColor(palette.act),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .background(palette.panel, RoundedCornerShape(12.dp))
+                        .border(1.dp, palette.rule, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .semantics { contentDescription = "Tags, comma-separated. Unsupported by the current local source." },
+                    decorationBox = { inner ->
+                        Box {
+                            if (state.searchAdvancedTagsText.isEmpty()) Text("Enter tags separated by commas", color = palette.mut)
+                            inner()
+                        }
+                    },
+                )
             }
         }
         item {

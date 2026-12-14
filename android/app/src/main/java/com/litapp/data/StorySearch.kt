@@ -10,6 +10,15 @@ data class SearchFilters(
     val tags: Set<String> = emptySet(),
 )
 
+/** Trim, drop blank, and sort tag input without case-folding or inventing source semantics. */
+fun normalizeSearchTags(input: String): Set<String> = input
+    .split(',')
+    .map(String::trim)
+    .filter(String::isNotEmpty)
+    .distinct()
+    .sorted()
+    .toCollection(LinkedHashSet())
+
 data class SearchSpec(
     val query: String = "",
     val scope: SearchScope = SearchScope.Stories,
