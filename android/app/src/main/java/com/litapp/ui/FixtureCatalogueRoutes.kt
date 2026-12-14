@@ -45,6 +45,7 @@ internal class FixtureCatalogueNavigation(private val preferences: SharedPrefere
     var tagDraft by mutableStateOf<List<String>>(emptyList())
     var committedTags by mutableStateOf<List<String>>(emptyList())
     var author by mutableStateOf<CatalogueDirectoryFixtures.Author?>(null)
+    var selectedSeries by mutableStateOf<CatalogueDirectoryFixtures.Series?>(null)
     var seriesFrom = Route.Explore
     var authorFrom = Route.Explore
     var notice by mutableStateOf<String?>(null)
@@ -77,7 +78,13 @@ internal class FixtureCatalogueNavigation(private val preferences: SharedPrefere
 
     fun series(state: AppState) = CatalogueDirectoryFixtures.series(state.searchCorpus)
 
-    fun openSeries(state: AppState) {
+    fun openSeries(state: AppState, selected: CatalogueDirectoryFixtures.Series) {
+        val current = CatalogueDirectoryFixtures.series(state.searchCorpus)
+            ?.takeIf { it.id == selected.id } ?: return
+        val currentAuthor = author
+        if (state.tab == Route.FixtureAuthor && currentAuthor?.id != current.authorId) return
+        if (state.tab == Route.Details && state.selected?.id !in current.entries.mapNotNull { it.bundledWork?.id }) return
+        selectedSeries = current
         seriesFrom = state.tab
         state.tab = Route.FixtureSeries
     }
@@ -164,14 +171,14 @@ internal fun FixtureCatalogueScreen(state: AppState, nav: FixtureCatalogueNaviga
                 }
             }
         }
-        Route.FixtureSeries -> nav.series(state)?.let { series ->
+        Route.FixtureSeries -> nav.selectedSeries?.let { series ->
             SeriesScreen(series, palette, nav.seriesSaved, { nav.openWork(state, it) }, nav::toggleSeries)
         }
         Route.FixtureAuthor -> nav.author?.let { author ->
             AuthorScreen(
-                author, listOfNotNull(nav.series(state)), palette, nav.isAuthorSaved(author.id),
+                author, listOfNotNull(nav.series(state)?.takeIf { it.authorId == author.id }), palette, nav.isAuthorSaved(author.id),
                 { nav.notice = "Follow on website" }, { nav.toggleAuthor(author.id) },
-                { nav.openWork(state, it) }, { nav.openSeries(state) },
+                { nav.openWork(state, it) }, { nav.openSeries(state, it) },
             )
         }
         Route.Awards -> AwardsScreen(

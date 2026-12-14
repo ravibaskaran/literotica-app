@@ -77,6 +77,7 @@ import com.litapp.account.BrowserDestination
 import com.litapp.core.FixtureDownloadPreview
 import com.litapp.core.FixtureWorkLink
 import com.litapp.data.Block
+import com.litapp.data.CatalogueDirectoryFixtures
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import android.app.Activity
@@ -607,9 +608,10 @@ private fun DetailsScreen(
                 DetailRow("Author", work.author, Icons.Filled.Person, palette,
                     onClick = { catalogue.openAuthor(state, work) })
             }
-            if (catalogue.series(state)?.currentWorkId == work.id) {
-                DetailRow("Harbour Notes", "Fixture series", Icons.Filled.List, palette,
-                    onClick = { catalogue.openSeries(state) })
+            val relatedSeries = CatalogueDirectoryFixtures.seriesForWork(state.searchCorpus, work.id)
+            if (relatedSeries != null) {
+                DetailRow(relatedSeries.title, "Fixture series", Icons.Filled.List, palette,
+                    onClick = { catalogue.openSeries(state, relatedSeries) })
                 DetailRow("Reader feedback", "Read-only fixture preview", Icons.Filled.Star, palette,
                     onClick = { state.tab = Route.FixtureFeedback })
             }

@@ -43,6 +43,28 @@ class CatalogueDirectoryFixturesTest {
         assertEquals(listOf("work:21"), mara.works.map { it.id })
         assertSame(lastLight, mara.works.single())
         assertTrue(mara.id.startsWith("fixture:author:"))
+        assertEquals(mara.id, CatalogueDirectoryFixtures.series(works)?.authorId)
+    }
+
+    @Test
+    fun directoryIdentitiesDeduplicateWorksAndSeriesResolutionRequiresMembership() {
+        val repeated = works + lastLight
+
+        assertEquals(listOf("work:21"), CatalogueDirectoryFixtures.authors(repeated)
+            .single { it.id == "fixture:author:mara-vale" }.works.map { it.id })
+        assertEquals("Harbour Notes", CatalogueDirectoryFixtures.seriesForWork(repeated, "work:21")?.title)
+        assertNull(CatalogueDirectoryFixtures.seriesForWork(repeated, "work:6"))
+        assertNull(CatalogueDirectoryFixtures.seriesForWork(repeated, "missing-work"))
+    }
+
+    @Test
+    fun authorFixtureKeyPreservesExistingPunctuationForSavedPreferences() {
+        val linden = work("work:linden", "River Glass", "R. Linden")
+        val distinctPunctuation = work("work:linden-alt", "River Light", "R Linden")
+        val authors = CatalogueDirectoryFixtures.authors(listOf(linden, distinctPunctuation))
+
+        assertEquals("fixture:author:r.-linden", authors.single { it.name == "R. Linden" }.id)
+        assertEquals("fixture:author:r-linden", authors.single { it.name == "R Linden" }.id)
     }
 
     @Test

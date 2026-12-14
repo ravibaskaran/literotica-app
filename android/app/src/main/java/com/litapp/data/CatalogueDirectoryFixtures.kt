@@ -28,6 +28,7 @@ object CatalogueDirectoryFixtures {
         val id: String,
         val title: String,
         val author: String,
+        val authorId: String,
         val description: String,
         val entries: List<SeriesEntry>,
         val currentWorkId: String?,
@@ -50,6 +51,7 @@ object CatalogueDirectoryFixtures {
             id = seriesId,
             title = "Harbour Notes",
             author = work.author,
+            authorId = fixtureAuthorId(work.author),
             description = "Three stories from the same island.",
             entries = listOf(
                 SeriesEntry(1, "First Soundings", null, "Finished"),
@@ -67,11 +69,12 @@ object CatalogueDirectoryFixtures {
     }
 
     fun authors(bundledWorks: List<Work>): List<Author> =
-        bundledWorks.groupBy { it.author }
-            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        bundledWorks.distinctBy { it.id }.groupBy { it.author }
+            .entries
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
             .map { (name, works) ->
                 Author(
-                    id = "fixture:author:${name.lowercase().replace(' ', '-')}",
+                    id = fixtureAuthorId(name),
                     name = name,
                     description = if (name == "Mara Vale") {
                         "Island stories, crossings, and the people who stay behind."
@@ -81,6 +84,16 @@ object CatalogueDirectoryFixtures {
                     works = works.sortedBy { it.title.lowercase() },
                 )
             }
+
+    /** Resolve only a series that actually contains the selected bundled work. */
+    fun seriesForWork(bundledWorks: List<Work>, workId: String): Series? =
+        series(bundledWorks)?.takeIf { series ->
+            series.entries.any { entry -> entry.bundledWork?.id == workId }
+        }
+
+    /** Preserve the established preference key format; this is not a live author identity. */
+    private fun fixtureAuthorId(name: String): String =
+        "fixture:author:${name.lowercase().replace(' ', '-')}"
 
     /** Rejects media not explicitly owned by this series so the caller can draw its jacket. */
     fun usableSeriesCover(series: Series): SeriesCover? = series.cover?.takeIf {
