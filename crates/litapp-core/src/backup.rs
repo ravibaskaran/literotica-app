@@ -1,8 +1,8 @@
-//! Versioned, metadata-only local backup envelope.
+//! Versioned local backup envelope.
 //!
-//! This module is deliberately independent of SQLite and transport. It can
-//! validate and preview bounded metadata without reading or changing a store.
-//! Story bodies, account data, and anchor excerpts are not representable.
+//! Version 1 carries metadata only; version 2 adds bounded eligible
+//! downloaded works (`downloadedWorks`) when permitted by retention/export
+//! policy. Account data and anchor excerpts are never representable.
 
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -11,8 +11,9 @@ use std::fmt;
 use std::io::{self, Write};
 
 pub const BACKUP_FORMAT: &str = "litapp-local-metadata";
-pub const BACKUP_VERSION: u32 = 1;
-pub const MAX_BACKUP_BYTES: usize = 4 * 1024 * 1024;
+pub const BACKUP_VERSION_V1: u32 = 1;
+pub const BACKUP_VERSION: u32 = 2;
+pub const MAX_BACKUP_BYTES: usize = 16 * 1024 * 1024;
 
 pub(crate) const MAX_HISTORY: usize = 10_000;
 pub(crate) const MAX_POSITIONS: usize = 10_000;
@@ -20,9 +21,13 @@ pub(crate) const MAX_BOOKMARKS: usize = 10_000;
 pub(crate) const MAX_SAVED: usize = 10_000;
 pub(crate) const MAX_LISTS: usize = 256;
 pub(crate) const MAX_LIST_ITEMS: usize = 10_000;
+pub(crate) const MAX_DOWNLOADED_WORKS: usize = 512;
+pub(crate) const MAX_WORK_CHAPTERS: usize = 2_000;
+pub(crate) const MAX_WORK_BLOCKS: usize = 50_000;
 pub(crate) const MAX_WORK_ID_BYTES: usize = 512;
 pub(crate) const MAX_NAME_BYTES: usize = 256;
 pub(crate) const MAX_NOTE_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_BLOCK_TEXT_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_TEXT_HASH_BYTES: usize = 16;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +47,60 @@ pub struct LocalMetadataBackup {
     pub saved: Vec<SavedEntry>,
     #[serde(deserialize_with = "deserialize_lists")]
     pub lists: Vec<LocalList>,
+    #[serde(
+        default,
+        rename = "downloadedWorks",
+        deserialize_with = "deserialize_downloaded_works"
+    )]
+    pub downloaded_works: Vec<DownloadedWorkBackup>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadedWorkBackup {
+    #[serde(rename = "workId")]
+    pub work_id: String,
+    #[serde(rename = "coverKey")]
+    pub cover_key: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    #[serde(rename = "contentType")]
+    pub content_type: String,
+    #[serde(rename = "sourceId")]
+    pub source_id: Option<String>,
+    #[serde(rename = "wordCount")]
+    pub word_count: i64,
+    #[serde(rename = "revisionOrdinal")]
+    pub revision_ordinal: i64,
+    #[serde(rename = "createdAtSeconds")]
+    pub created_at_seconds: i64,
+    #[serde(deserialize_with = "deserialize_work_chapters")]
+    pub chapters: Vec<DownloadedChapterBackup>,
+    #[serde(deserialize_with = "deserialize_work_blocks")]
+    pub blocks: Vec<DownloadedBlockBackup>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadedChapterBackup {
+    pub index: i64,
+    pub title: String,
+    #[serde(rename = "firstOrdinal")]
+    pub first_ordinal: i64,
+    #[serde(rename = "blockCount")]
+    pub block_count: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadedBlockBackup {
+    pub ordinal: i64,
+    #[serde(rename = "chapterIndex")]
+    pub chapter_index: i64,
+    pub text: String,
+    #[serde(rename = "textHash")]
+    pub text_hash: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +225,21 @@ bounded_field_deserializer!(deserialize_bookmarks, BookmarkEntry, MAX_BOOKMARKS)
 bounded_field_deserializer!(deserialize_saved, SavedEntry, MAX_SAVED);
 bounded_field_deserializer!(deserialize_lists, LocalList, MAX_LISTS);
 bounded_field_deserializer!(deserialize_list_items, LocalListItem, MAX_LIST_ITEMS);
+bounded_field_deserializer!(
+    deserialize_downloaded_works,
+    DownloadedWorkBackup,
+    MAX_DOWNLOADED_WORKS
+);
+bounded_field_deserializer!(
+    deserialize_work_chapters,
+    DownloadedChapterBackup,
+    MAX_WORK_CHAPTERS
+);
+bounded_field_deserializer!(
+    deserialize_work_blocks,
+    DownloadedBlockBackup,
+    MAX_WORK_BLOCKS
+);
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,6 +266,8 @@ pub struct BackupPreview {
     pub list_count: usize,
     #[serde(rename = "listItemCount")]
     pub list_item_count: usize,
+    #[serde(rename = "downloadedWorkCount")]
+    pub downloaded_work_count: usize,
     #[serde(rename = "storyTextIncluded")]
     pub story_text_included: bool,
     #[serde(rename = "accountDataIncluded")]
@@ -243,6 +319,8 @@ pub struct RestoreSummary {
     pub restored_list_count: usize,
     #[serde(rename = "restoredListItemCount")]
     pub restored_list_item_count: usize,
+    #[serde(rename = "restoredDownloadedWorkCount")]
+    pub restored_downloaded_work_count: usize,
     #[serde(rename = "unavailableWorks")]
     pub unavailable_works: usize,
     #[serde(rename = "skippedHistoryCount")]
@@ -272,14 +350,15 @@ pub(crate) fn preview_for(backup: &LocalMetadataBackup) -> BackupPreview {
         saved_count: backup.saved.len(),
         list_count: backup.lists.len(),
         list_item_count: backup.lists.iter().map(|list| list.items.len()).sum(),
-        story_text_included: false,
+        downloaded_work_count: backup.downloaded_works.len(),
+        story_text_included: !backup.downloaded_works.is_empty(),
         account_data_included: false,
         anchor_excerpt_included: false,
     }
 }
 
 /// Parse and validate an envelope after enforcing its byte limit, before JSON
-/// parsing allocates nested records. Returns only a metadata-count preview.
+/// parsing allocates nested records. Returns only a count preview.
 pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, BackupPreview), String> {
     if bytes.len() > MAX_BACKUP_BYTES {
         return Err("backup exceeds maximum size".into());
@@ -291,8 +370,8 @@ pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, Backup
     Ok((backup, preview))
 }
 
-/// Serialize only the allowlisted metadata schema and enforce the same size
-/// ceiling used by validation. This does not write a file or touch the store.
+/// Serialize the allowlisted schema and enforce the same size ceiling used by
+/// validation. This does not write a file or touch the store.
 pub fn encode(backup: &LocalMetadataBackup) -> Result<Vec<u8>, String> {
     validate_metadata(backup)?;
     let mut writer = BoundedWriter::default();
@@ -330,8 +409,13 @@ impl Write for BoundedWriter {
 }
 
 pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), String> {
-    if backup.format != BACKUP_FORMAT || backup.version != BACKUP_VERSION {
+    if backup.format != BACKUP_FORMAT
+        || (backup.version != BACKUP_VERSION_V1 && backup.version != BACKUP_VERSION)
+    {
         return Err("unsupported backup format or version".into());
+    }
+    if backup.version == BACKUP_VERSION_V1 && !backup.downloaded_works.is_empty() {
+        return Err("v1 backup cannot carry story text".into());
     }
     nonnegative(backup.exported_at_millis, "export timestamp")?;
     bounded_len(&backup.history, MAX_HISTORY, "history")?;
@@ -339,6 +423,11 @@ pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), Stri
     bounded_len(&backup.bookmarks, MAX_BOOKMARKS, "bookmarks")?;
     bounded_len(&backup.saved, MAX_SAVED, "saved items")?;
     bounded_len(&backup.lists, MAX_LISTS, "lists")?;
+    bounded_len(
+        &backup.downloaded_works,
+        MAX_DOWNLOADED_WORKS,
+        "downloaded works",
+    )?;
 
     let mut unique = HashSet::with_capacity(backup.history.len());
     for entry in &backup.history {
@@ -404,6 +493,43 @@ pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), Stri
             nonnegative(item.added_at_seconds, "list item timestamp")?;
         }
     }
+    unique.clear();
+    for work in &backup.downloaded_works {
+        work_id(&work.work_id)?;
+        if !unique.insert(work.work_id.as_str()) {
+            return Err("duplicate downloaded work identity".into());
+        }
+        work_id(&work.cover_key)?;
+        bounded_string(&work.title, MAX_WORK_ID_BYTES, "work title")?;
+        bounded_string(&work.author, MAX_WORK_ID_BYTES, "work author")?;
+        bounded_string(&work.category, MAX_NAME_BYTES, "work category")?;
+        bounded_string(&work.content_type, MAX_NAME_BYTES, "work content type")?;
+        if let Some(source_id) = &work.source_id {
+            bounded_string(source_id, MAX_WORK_ID_BYTES, "work source id")?;
+        }
+        nonnegative(work.word_count, "work word count")?;
+        if work.revision_ordinal < 1 {
+            return Err("invalid revision ordinal".into());
+        }
+        nonnegative(work.created_at_seconds, "work timestamp")?;
+        bounded_len(&work.chapters, MAX_WORK_CHAPTERS, "work chapters")?;
+        bounded_len(&work.blocks, MAX_WORK_BLOCKS, "work blocks")?;
+        if work.blocks.is_empty() {
+            return Err("downloaded work must contain blocks".into());
+        }
+        for chapter in &work.chapters {
+            nonnegative(chapter.index, "chapter index")?;
+            bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
+            nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
+            nonnegative(chapter.block_count, "chapter block count")?;
+        }
+        for block in &work.blocks {
+            nonnegative(block.ordinal, "block ordinal")?;
+            nonnegative(block.chapter_index, "block chapter index")?;
+            bounded_string(&block.text, MAX_BLOCK_TEXT_BYTES, "block text")?;
+            validate_hash(&block.text_hash)?;
+        }
+    }
     Ok(())
 }
 
@@ -412,6 +538,10 @@ fn validate_anchor(work: &str, ordinal: i64, hash: &str, offset: i64) -> Result<
     if ordinal < 0 || offset < 0 {
         return Err("invalid anchor coordinates".into());
     }
+    validate_hash(hash)
+}
+
+fn validate_hash(hash: &str) -> Result<(), String> {
     if hash.len() != 16
         || !hash
             .bytes()

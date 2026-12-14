@@ -215,4 +215,44 @@ class Repo(private val dbPath: String) {
             call("restore_local_metadata_backup", "backupJson" to backupJson).getJSONObject("summary"),
         )
     }
+
+    fun upsertLiveWork(
+        workId: String,
+        coverKey: String,
+        title: String,
+        author: String,
+        category: String,
+        contentType: String,
+        sourceId: String,
+        chapters: List<Pair<String, List<String>>>,
+        markDownloaded: Boolean,
+    ): Work {
+        val chapterArray = JSONArray()
+        for ((chapterTitle, paragraphs) in chapters) {
+            val paragraphArray = JSONArray()
+            paragraphs.forEach(paragraphArray::put)
+            chapterArray.put(JSONObject().put("title", chapterTitle).put("paragraphs", paragraphArray))
+        }
+        val payload = JSONObject()
+            .put("workId", workId)
+            .put("coverKey", coverKey)
+            .put("title", title)
+            .put("author", author)
+            .put("category", category)
+            .put("contentType", contentType)
+            .put("sourceId", sourceId)
+            .put("chapters", chapterArray)
+            .put("markDownloaded", markDownloaded)
+        return Work.from(call("upsert_live_work", "payload" to payload).getJSONObject("work"))
+    }
+
+    fun hasDownloadedCopy(workId: String): Boolean {
+        val reply = call("download_status", "downloadId" to workId)
+        return !reply.has("coreError") && reply.optBoolean("downloaded", false)
+    }
+
+    fun removeDownload(workId: String): Boolean {
+        val reply = call("remove_download", "downloadId" to workId)
+        return !reply.has("coreError") && reply.optBoolean("removed", false)
+    }
 }

@@ -449,6 +449,18 @@ impl Store {
             storage(tx.execute("DELETE FROM block_fts WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM chapter WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM block WHERE revision_id=?1", [revision_id]))?;
+            storage(tx.execute(
+                "DELETE FROM block_fts WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
+                [id],
+            ))?;
+            storage(tx.execute(
+                "DELETE FROM chapter WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
+                [id],
+            ))?;
+            storage(tx.execute(
+                "DELETE FROM block WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
+                [id],
+            ))?;
             storage(tx.execute("DELETE FROM downloaded_revision WHERE work_id=?1", [id]))?;
             // Keep the empty current-revision shell so history, saved work,
             // local lists, and anchors can still resolve to work metadata.

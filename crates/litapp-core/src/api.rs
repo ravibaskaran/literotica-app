@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::anchor::Anchor;
 use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
-use crate::store::{DownloadSpec, SeedPayload, StagedPart, Store};
+use crate::store::{DownloadSpec, LiveWorkPayload, SeedPayload, StagedPart, Store};
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
 pub fn dispatch(request: &str) -> String {
@@ -139,6 +139,12 @@ fn handle(request: &str) -> Result<String, String> {
                 serde_json::from_value(req.get("payload").cloned().ok_or("missing payload")?)
                     .map_err(|e| format!("bad seed payload: {e}"))?;
             json!(store.seed(&payload)?)
+        }
+        "upsert_live_work" => {
+            let payload: LiveWorkPayload =
+                serde_json::from_value(req.get("payload").cloned().ok_or("missing payload")?)
+                    .map_err(|e| format!("bad live work payload: {e}"))?;
+            json!({ "work": store.upsert_live_work(&payload)? })
         }
         "list_works" => {
             let collection = req

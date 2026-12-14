@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::anchor::{anchor_for, lead, text_hash, utf16_len, Anchor, Located, Resolution};
 use crate::backup::{
-    self, BackupExport, BookmarkEntry, HistoryEntry, LocalList, LocalListItem, LocalMetadataBackup,
+    self, BackupExport, BookmarkEntry, DownloadedBlockBackup, DownloadedChapterBackup,
+    DownloadedWorkBackup, HistoryEntry, LocalList, LocalListItem, LocalMetadataBackup,
     PositionEntry, RestorePreview, RestoreSummary, SavedEntry, BACKUP_FORMAT, BACKUP_VERSION,
-    MAX_BACKUP_BYTES, MAX_BOOKMARKS, MAX_HISTORY, MAX_LISTS, MAX_LIST_ITEMS, MAX_NAME_BYTES,
-    MAX_NOTE_BYTES, MAX_POSITIONS, MAX_SAVED, MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES,
+    BACKUP_VERSION_V1, MAX_BACKUP_BYTES, MAX_BOOKMARKS, MAX_DOWNLOADED_WORKS, MAX_HISTORY,
+    MAX_LISTS, MAX_LIST_ITEMS, MAX_NAME_BYTES, MAX_NOTE_BYTES, MAX_POSITIONS, MAX_SAVED,
+    MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES,
 };
 use crate::blocks::split_long_paragraph;
 
@@ -235,6 +237,20 @@ pub struct SeedWork {
 pub struct SeedPayload {
     pub version: String,
     pub works: Vec<SeedWork>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveWorkPayload {
+    pub work_id: String,
+    pub cover_key: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    pub content_type: String,
+    pub source_id: String,
+    pub chapters: Vec<SeedChapter>,
+    pub mark_downloaded: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -570,13 +586,14 @@ impl Store {
 
         let snapshot = LocalMetadataBackup {
             format: BACKUP_FORMAT.to_string(),
-            version: BACKUP_VERSION,
+            version: BACKUP_VERSION_V1,
             exported_at_millis: now_millis(),
             history,
             positions,
             bookmarks,
             saved,
             lists,
+            downloaded_works: Vec::new(),
         };
         backup::validate_metadata(&snapshot)
             .map_err(|_| "local backup metadata is invalid".to_string())?;
@@ -585,20 +602,154 @@ impl Store {
         Ok(snapshot)
     }
 
-    /// Exports bounded, metadata-only local reading state as UTF-8 JSON and
-    /// reports the count of any separately downloaded works whose story text is
-    /// excluded.
+    /// Exports bounded local reading metadata plus eligible downloaded works
+    /// (`downloaded_revision`) as UTF-8 JSON within `MAX_BACKUP_BYTES`. Any
+    /// downloaded work that does not fit the export ceiling is excluded and
+    /// reported in `excluded_downloaded_works`.
     pub fn export_local_metadata_backup(&mut self) -> Result<BackupExport, String> {
-        let snapshot = self.local_metadata_snapshot()?;
-        let preview = backup::preview_for(&snapshot);
-        let excluded_count: i64 = self
+        let mut snapshot = self.local_metadata_snapshot()?;
+        snapshot.version = BACKUP_VERSION;
+        let metadata_bytes = backup::encode(&snapshot)?;
+        let mut remaining_budget = MAX_BACKUP_BYTES.saturating_sub(metadata_bytes.len() + 4096);
+
+        let tx = self
             .conn
-            .query_row("SELECT COUNT(*) FROM downloaded_revision", [], |row| {
-                row.get(0)
-            })
+            .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(|_| "could not read local backup metadata".to_string())?;
-        let excluded_downloaded_works = usize::try_from(excluded_count)
+
+        let mut downloaded_rows = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT w.id, w.cover_key, w.title, w.author, w.category, w.content_type,
+                            w.source_id, w.word_count, r.id, r.ordinal, r.created_at
+                     FROM downloaded_revision d
+                     JOIN work w ON w.id = d.work_id
+                     JOIN revision r ON r.id = d.revision_id
+                     ORDER BY w.id ASC",
+                )
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<String>>(6)?,
+                        row.get::<_, i64>(7)?,
+                        row.get::<_, i64>(8)?,
+                        row.get::<_, i64>(9)?,
+                        row.get::<_, i64>(10)?,
+                    ))
+                })
+                .map_err(|_| "could not read local backup metadata".to_string())?;
+            for row in rows {
+                downloaded_rows
+                    .push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+            }
+        }
+
+        let mut excluded_downloaded_works = 0usize;
+        for (
+            work_id,
+            cover_key,
+            title,
+            author,
+            category,
+            content_type,
+            source_id,
+            word_count,
+            revision_id,
+            revision_ordinal,
+            created_at_seconds,
+        ) in downloaded_rows
+        {
+            if snapshot.downloaded_works.len() >= MAX_DOWNLOADED_WORKS {
+                excluded_downloaded_works += 1;
+                continue;
+            }
+            let mut chapters = Vec::new();
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT idx, title, first_ordinal, block_count
+                         FROM chapter WHERE revision_id = ?1 ORDER BY idx ASC",
+                    )
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                let rows = stmt
+                    .query_map([revision_id], |row| {
+                        Ok(DownloadedChapterBackup {
+                            index: row.get(0)?,
+                            title: row.get(1)?,
+                            first_ordinal: row.get(2)?,
+                            block_count: row.get(3)?,
+                        })
+                    })
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                for row in rows {
+                    chapters
+                        .push(row.map_err(|_| "could not read local backup metadata".to_string())?);
+                }
+            }
+            let mut blocks = Vec::new();
+            let mut body_bytes = 0usize;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT ordinal, chapter_index, text, text_hash
+                         FROM block WHERE revision_id = ?1 ORDER BY ordinal ASC",
+                    )
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                let rows = stmt
+                    .query_map([revision_id], |row| {
+                        Ok(DownloadedBlockBackup {
+                            ordinal: row.get(0)?,
+                            chapter_index: row.get(1)?,
+                            text: row.get(2)?,
+                            text_hash: row.get(3)?,
+                        })
+                    })
+                    .map_err(|_| "could not read local backup metadata".to_string())?;
+                for row in rows {
+                    let block =
+                        row.map_err(|_| "could not read local backup metadata".to_string())?;
+                    body_bytes += block.text.len() + 128;
+                    blocks.push(block);
+                }
+            }
+            if blocks.is_empty() || body_bytes.saturating_mul(2) > remaining_budget {
+                excluded_downloaded_works += 1;
+                continue;
+            }
+            let candidate = DownloadedWorkBackup {
+                work_id,
+                cover_key,
+                title,
+                author,
+                category,
+                content_type,
+                source_id,
+                word_count,
+                revision_ordinal,
+                created_at_seconds,
+                chapters,
+                blocks,
+            };
+            snapshot.downloaded_works.push(candidate);
+            if backup::encode(&snapshot).is_err() {
+                snapshot.downloaded_works.pop();
+                excluded_downloaded_works += 1;
+            } else {
+                remaining_budget = remaining_budget.saturating_sub(body_bytes);
+            }
+        }
+        tx.commit()
             .map_err(|_| "could not read local backup metadata".to_string())?;
+
+        let preview = backup::preview_for(&snapshot);
         let bytes = backup::encode(&snapshot)?;
         let backup_json =
             String::from_utf8(bytes).map_err(|_| "could not encode backup".to_string())?;
@@ -621,7 +772,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(|_| "could not preview backup".to_string())?;
         let (revisions, available_works, unavailable_works) =
-            resolve_backup_work_revisions(&tx, &backup)?;
+            resolve_backup_work_revisions(&tx, &backup, true)?;
         let (
             skipped_history_count,
             skipped_position_count,
@@ -643,10 +794,10 @@ impl Store {
         })
     }
 
-    /// Validates and atomically replaces local reading metadata (history,
-    /// positions, bookmarks, saved flags, and local lists). Entries for works
-    /// not present in the local store are skipped without dangling rows, and
-    /// any failure rolls back without altering current storage.
+    /// Validates and atomically replaces local reading metadata (plus any
+    /// included downloaded works in v2 backups). Entries for works unavailable
+    /// locally and absent from the backup are skipped without dangling rows,
+    /// and any failure rolls back without altering current storage.
     pub fn restore_local_metadata_backup(
         &mut self,
         bytes: &[u8],
@@ -657,7 +808,89 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "could not restore local backup".to_string())?;
 
-        let (revisions, _, unavailable_works) = resolve_backup_work_revisions(&tx, &backup)
+        let mut restored_downloaded_work_count = 0usize;
+        for work in &backup.downloaded_works {
+            tx.execute(
+                "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(id) DO UPDATE SET
+                   title = excluded.title,
+                   author = excluded.author,
+                   category = excluded.category,
+                   content_type = excluded.content_type,
+                   source_id = excluded.source_id,
+                   word_count = excluded.word_count",
+                params![
+                    work.work_id,
+                    work.cover_key,
+                    work.title,
+                    work.author,
+                    work.category,
+                    work.content_type,
+                    work.source_id,
+                    work.word_count
+                ],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+            tx.execute(
+                "UPDATE revision SET is_current = 0 WHERE work_id = ?1",
+                params![work.work_id],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+            tx.execute(
+                "INSERT INTO revision(work_id, ordinal, created_at, is_current)
+                 VALUES (?1, ?2, ?3, 1)",
+                params![work.work_id, work.revision_ordinal, work.created_at_seconds],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+            let revision_id = tx.last_insert_rowid();
+            for chapter in &work.chapters {
+                tx.execute(
+                    "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        revision_id,
+                        chapter.index,
+                        chapter.title,
+                        chapter.first_ordinal,
+                        chapter.block_count
+                    ],
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+            }
+            for block in &work.blocks {
+                tx.execute(
+                    "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        revision_id,
+                        block.ordinal,
+                        block.chapter_index,
+                        block.text,
+                        block.text_hash
+                    ],
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+                tx.execute(
+                    "INSERT INTO block_fts(text, work_id, revision_id, ordinal)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![block.text, work.work_id, revision_id, block.ordinal],
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+            }
+            tx.execute(
+                "INSERT INTO downloaded_revision(work_id, revision_id)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(work_id) DO UPDATE SET revision_id = excluded.revision_id",
+                params![work.work_id, revision_id],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+            cleanup_inactive_work_bodies(&tx, &work.work_id)
+                .map_err(|_| "could not restore local backup".to_string())?;
+            restored_downloaded_work_count += 1;
+        }
+
+        let (revisions, _, unavailable_works) = resolve_backup_work_revisions(&tx, &backup, false)
             .map_err(|_| "could not restore local backup".to_string())?;
         let (
             skipped_history_count,
@@ -832,13 +1065,14 @@ impl Store {
             restored_saved_count,
             restored_list_count,
             restored_list_item_count,
+            restored_downloaded_work_count,
             unavailable_works,
             skipped_history_count,
             skipped_position_count,
             skipped_bookmark_count,
             skipped_saved_count,
             skipped_list_item_count,
-            story_text_included: false,
+            story_text_included: restored_downloaded_work_count > 0,
             account_data_included: false,
             anchor_excerpt_included: false,
         })
@@ -1101,6 +1335,139 @@ impl Store {
         })
     }
 
+    /// Inserts or updates a live story revision in SQLite so Reader, resume,
+    /// bookmarks, Contents, and Find work natively. Only `mark_downloaded`
+    /// registers the revision in `downloaded_revision` for offline Library listing.
+    pub fn upsert_live_work(&mut self, payload: &LiveWorkPayload) -> Result<WorkRow, String> {
+        let mut blocks: Vec<(i64, String)> = Vec::new();
+        let mut chapters: Vec<(i64, String, i64, i64)> = Vec::new();
+        let mut ordinal = 0i64;
+        for (chapter_index, chapter) in payload.chapters.iter().enumerate() {
+            let first_ordinal = ordinal;
+            let mut chapter_blocks = 0i64;
+            for paragraph in &chapter.paragraphs {
+                for piece in split_long_paragraph(paragraph) {
+                    blocks.push((chapter_index as i64, piece));
+                    ordinal += 1;
+                    chapter_blocks += 1;
+                }
+            }
+            chapters.push((
+                chapter_index as i64,
+                chapter.title.clone(),
+                first_ordinal,
+                chapter_blocks,
+            ));
+        }
+        let words: i64 = blocks
+            .iter()
+            .map(|(_, text)| text.split_whitespace().count() as i64)
+            .sum();
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin live work save: {e}"))?;
+
+        let existing_downloaded: Option<i64> = tx
+            .query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                params![payload.work_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("check downloaded revision: {e}"))?;
+
+        tx.execute(
+            "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               author = excluded.author,
+               category = excluded.category,
+               content_type = excluded.content_type,
+               source_id = excluded.source_id,
+               word_count = excluded.word_count",
+            params![
+                payload.work_id,
+                payload.cover_key,
+                payload.title,
+                payload.author,
+                payload.category,
+                payload.content_type,
+                payload.source_id,
+                words
+            ],
+        )
+        .map_err(|e| format!("upsert live work: {e}"))?;
+
+        let next_ordinal: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM revision WHERE work_id = ?1",
+                params![payload.work_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read live work ordinal: {e}"))?;
+
+        tx.execute(
+            "UPDATE revision SET is_current = 0 WHERE work_id = ?1",
+            params![payload.work_id],
+        )
+        .map_err(|e| format!("clear current live revision: {e}"))?;
+
+        tx.execute(
+            "INSERT INTO revision(work_id, ordinal, created_at, is_current)
+             VALUES (?1, ?2, ?3, 1)",
+            params![payload.work_id, next_ordinal, now_seconds()],
+        )
+        .map_err(|e| format!("insert live revision: {e}"))?;
+        let revision_id = tx.last_insert_rowid();
+
+        for (index, title, first_ordinal, block_count) in &chapters {
+            tx.execute(
+                "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![revision_id, index, title, first_ordinal, block_count],
+            )
+            .map_err(|e| format!("insert live chapter: {e}"))?;
+        }
+        for (block_ordinal, (chapter_index, text)) in blocks.iter().enumerate() {
+            let block_ordinal = block_ordinal as i64;
+            tx.execute(
+                "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    revision_id,
+                    block_ordinal,
+                    chapter_index,
+                    text,
+                    text_hash(text)
+                ],
+            )
+            .map_err(|e| format!("insert live block: {e}"))?;
+            tx.execute(
+                "INSERT INTO block_fts(text, work_id, revision_id, ordinal)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![text, payload.work_id, revision_id, block_ordinal],
+            )
+            .map_err(|e| format!("index live block: {e}"))?;
+        }
+
+        if payload.mark_downloaded || existing_downloaded.is_some() {
+            tx.execute(
+                "INSERT INTO downloaded_revision(work_id, revision_id)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(work_id) DO UPDATE SET revision_id = excluded.revision_id",
+                params![payload.work_id, revision_id],
+            )
+            .map_err(|e| format!("mark live downloaded revision: {e}"))?;
+        }
+        cleanup_inactive_work_bodies(&tx, &payload.work_id)?;
+        tx.commit().map_err(|e| format!("commit live work: {e}"))?;
+        self.open_work(&payload.work_id)?
+            .ok_or_else(|| "live work disappeared after save".to_string())
+    }
+
     pub fn list_works(&self, collection: &str) -> Result<Vec<WorkRow>, String> {
         match collection {
             "history" => {
@@ -1109,9 +1476,11 @@ impl Store {
             "saved" => {
                 self.works_where("JOIN saved s ON s.work_id = w.id", "s.created_at DESC", &[])
             }
-            // Ready offline: the work has a current revision with stored text.
+            // Ready offline: bundled works (source_id IS NULL) or explicitly
+            // published downloads with stored text.
             "offline" => self.works_where(
-                "WHERE (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id) > 0",
+                "WHERE (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id) > 0
+                 AND (w.source_id IS NULL OR EXISTS(SELECT 1 FROM downloaded_revision d WHERE d.work_id = w.id AND d.revision_id = r.id))",
                 "w.title COLLATE NOCASE ASC",
                 &[],
             ),
@@ -1647,6 +2016,7 @@ impl Store {
                 "SELECT f.work_id, w.title, f.ordinal, snippet(block_fts, 0, '', '', '...', 14)
                  FROM block_fts f JOIN work w ON w.id = f.work_id
                  WHERE block_fts MATCH ?1
+                   AND (w.source_id IS NULL OR EXISTS(SELECT 1 FROM downloaded_revision d WHERE d.work_id = w.id AND d.revision_id = f.revision_id))
                  ORDER BY w.title COLLATE NOCASE ASC, f.ordinal ASC LIMIT ?2",
             )
             .map_err(|e| format!("prepare search all: {e}"))?;
@@ -1782,13 +2152,45 @@ fn locate_on_conn(conn: &Connection, revision_id: i64, anchor: &Anchor) -> Resul
     }
 }
 
+fn cleanup_inactive_work_bodies(conn: &Connection, work_id: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM block_fts
+         WHERE revision_id IN (SELECT id FROM revision WHERE work_id = ?1 AND is_current = 0)",
+        params![work_id],
+    )
+    .map_err(|e| format!("cleanup inactive fts: {e}"))?;
+    conn.execute(
+        "DELETE FROM chapter
+         WHERE revision_id IN (SELECT id FROM revision WHERE work_id = ?1 AND is_current = 0)",
+        params![work_id],
+    )
+    .map_err(|e| format!("cleanup inactive chapters: {e}"))?;
+    conn.execute(
+        "DELETE FROM block
+         WHERE revision_id IN (SELECT id FROM revision WHERE work_id = ?1 AND is_current = 0)",
+        params![work_id],
+    )
+    .map_err(|e| format!("cleanup inactive blocks: {e}"))?;
+    Ok(())
+}
+
 fn resolve_backup_work_revisions(
     conn: &Connection,
     backup: &LocalMetadataBackup,
+    include_backup_downloads: bool,
 ) -> Result<(HashMap<String, Option<i64>>, usize, usize), String> {
     let mut revisions: HashMap<String, Option<i64>> = HashMap::new();
     let mut available_works = 0usize;
     let mut unavailable_works = 0usize;
+    let backup_downloaded_ids: std::collections::HashSet<&str> = if include_backup_downloads {
+        backup
+            .downloaded_works
+            .iter()
+            .map(|work| work.work_id.as_str())
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
     let work_ids = backup
         .history
         .iter()
@@ -1817,12 +2219,13 @@ fn resolve_backup_work_revisions(
             )
             .optional()
             .map_err(|_| "could not read local work state".to_string())?;
-        if rev.is_some() {
+        if rev.is_some() || backup_downloaded_ids.contains(work_id) {
             available_works += 1;
+            revisions.insert(work_id.to_string(), rev.or(Some(0)));
         } else {
             unavailable_works += 1;
+            revisions.insert(work_id.to_string(), None);
         }
-        revisions.insert(work_id.to_string(), rev);
     }
     Ok((revisions, available_works, unavailable_works))
 }

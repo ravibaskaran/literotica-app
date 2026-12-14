@@ -2,7 +2,7 @@ package com.litapp.data
 
 import org.json.JSONObject
 
-const val MAX_LOCAL_BACKUP_BYTES = 4 * 1024 * 1024
+const val MAX_LOCAL_BACKUP_BYTES = 16 * 1024 * 1024
 
 data class BackupPreview(
     val version: Int,
@@ -12,6 +12,7 @@ data class BackupPreview(
     val savedCount: Int,
     val listCount: Int,
     val listItemCount: Int,
+    val downloadedWorkCount: Int,
     val storyTextIncluded: Boolean,
     val accountDataIncluded: Boolean,
     val anchorExcerptIncluded: Boolean,
@@ -25,6 +26,7 @@ data class BackupPreview(
             savedCount = json.getInt("savedCount"),
             listCount = json.getInt("listCount"),
             listItemCount = json.getInt("listItemCount"),
+            downloadedWorkCount = json.optInt("downloadedWorkCount", 0),
             storyTextIncluded = json.getBoolean("storyTextIncluded"),
             accountDataIncluded = json.getBoolean("accountDataIncluded"),
             anchorExcerptIncluded = json.getBoolean("anchorExcerptIncluded"),
@@ -78,6 +80,7 @@ data class RestoreSummary(
     val restoredSavedCount: Int,
     val restoredListCount: Int,
     val restoredListItemCount: Int,
+    val restoredDownloadedWorkCount: Int,
     val unavailableWorks: Int,
     val skippedHistoryCount: Int,
     val skippedPositionCount: Int,
@@ -97,6 +100,7 @@ data class RestoreSummary(
             restoredSavedCount = json.getInt("restoredSavedCount"),
             restoredListCount = json.getInt("restoredListCount"),
             restoredListItemCount = json.getInt("restoredListItemCount"),
+            restoredDownloadedWorkCount = json.optInt("restoredDownloadedWorkCount", 0),
             unavailableWorks = json.getInt("unavailableWorks"),
             skippedHistoryCount = json.getInt("skippedHistoryCount"),
             skippedPositionCount = json.getInt("skippedPositionCount"),

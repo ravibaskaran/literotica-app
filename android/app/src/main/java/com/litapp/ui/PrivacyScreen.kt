@@ -1,44 +1,132 @@
 package com.litapp.ui
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.data.BackupExportResult
+import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
+import com.litapp.data.RestorePreview
+import com.litapp.data.RestoreSummary
 import com.litapp.data.StorageStats
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Route 28, Privacy and storage. Reports what this device keeps and how much
- * space it uses. Clearing history belongs to the History screen, so this screen
- * carries no destructive control.
+ * space it uses, and provides explicit file-picker Backup & restore (RR-06).
  */
 @Composable
 fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<BackupExportResult?>(null) }
+    var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
+    var pendingRestorePreview by remember { mutableStateOf<RestorePreview?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) {
         failed = runCatching { state.refreshStorageStats() }.isFailure
     }
     val stats = state.storageStats
+
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        val export = pendingExport
+        pendingExport = null
+        if (uri == null || export == null) {
+            statusMessage = "Export cancelled."
+            return@rememberLauncherForActivityResult
+        }
+        busy = true
+        errorMessage = null
+        statusMessage = null
+        scope.launch {
+            try {
+                writeTextToUri(context, uri, export.backupJson)
+                statusMessage = buildExportDoneMessage(export)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errorMessage = "Could not write the backup file. Existing data is unchanged."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) {
+            statusMessage = "Restore cancelled."
+            return@rememberLauncherForActivityResult
+        }
+        busy = true
+        errorMessage = null
+        statusMessage = null
+        scope.launch {
+            try {
+                val json = readBoundedBackupText(context, uri)
+                val preview = state.previewLocalMetadataRestore(json)
+                pendingRestoreJson = json
+                pendingRestorePreview = preview
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pendingRestoreJson = null
+                pendingRestorePreview = null
+                errorMessage = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Invalid or unsupported backup file. Current data is unchanged."
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -46,10 +134,8 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        // The route title comes from the app header, so the screen starts with
-        // the baseline's explanatory line rather than a second heading.
         Text(
-            "Changing a local preference never edits the member profile. Clearing history has a separate confirmation.",
+            "Changing a local preference never edits your site profile. Backup files stay where you save them.",
             color = palette.mut,
             fontSize = 14.sp,
         )
@@ -62,8 +148,6 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         SectionTitle("On this device", palette)
         InfoRow("Reading history", "Enabled", palette)
         Hairline(palette)
-        InfoRow("Download on Wi-Fi", "Not part of this build", palette)
-        Hairline(palette)
         InfoRow("Storage", "Usage on this device", palette)
         when {
             failed -> Note("The storage figures could not be read.", palette)
@@ -73,11 +157,226 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         Hairline(palette)
         InfoRow("Clear history", "Review before removing history, on the History screen", palette)
 
+        SectionTitle("Backup & restore", palette)
+        Note(
+            "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and eligible downloaded stories. Account passwords, tokens, and private feeds are never exported.",
+            palette,
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                if (busy) return@Button
+                busy = true
+                errorMessage = null
+                statusMessage = null
+                scope.launch {
+                    try {
+                        pendingExport = state.exportLocalMetadataBackup()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        errorMessage = "Could not prepare backup preview."
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+        ) {
+            Text(if (busy) "Working…" else "Export backup", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                if (busy) return@OutlinedButton
+                errorMessage = null
+                statusMessage = null
+                openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text("Restore from file", color = palette.act, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
+        statusMessage?.let { msg ->
+            Text(
+                msg,
+                color = palette.act,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        errorMessage?.let { msg ->
+            Text(
+                msg,
+                color = palette.acc,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+
         SectionTitle("Privacy", palette)
         Note("Works, reading positions, bookmarks, saved works and history stay in this app's own database on this device.", palette)
-        Note("The app stores no credentials, cookies or account data.", palette)
-        Note("Sign-in and account management happen on Literotica in your browser.", palette)
+        Note("Passwords are never written to disk. Session tokens use OS-encrypted storage when signed in.", palette)
+        Note("Signing out never erases your local Library, history, bookmarks, or backups.", palette)
     }
+
+    pendingExport?.let { export ->
+        val preview = export.preview
+        AlertDialog(
+            onDismissRequest = { pendingExport = null },
+            title = { Text("Export backup preview", color = palette.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Included: ${preview.historyCount} history, ${preview.positionCount} positions, ${preview.bookmarkCount} bookmarks, ${preview.savedCount} saved, ${preview.listCount} lists (${preview.listItemCount} items), ${preview.downloadedWorkCount} downloaded stories.",
+                        color = palette.ink,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        "Excluded: account credentials, tokens, private member feeds, anchor excerpts${if (export.excludedDownloadedWorks > 0) ", and ${export.excludedDownloadedWorks} downloaded stories over the size limit" else ""}.",
+                        color = palette.mut,
+                        fontSize = 13.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { exportDocumentLauncher.launch("litapp-backup.json") }) {
+                    Text("Choose file", color = palette.act)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExport = null }) {
+                    Text("Cancel", color = palette.mut)
+                }
+            },
+            containerColor = palette.panel,
+        )
+    }
+
+    val restorePreview = pendingRestorePreview
+    val restoreJson = pendingRestoreJson
+    if (restorePreview != null && restoreJson != null) {
+        val p = restorePreview.preview
+        AlertDialog(
+            onDismissRequest = {
+                pendingRestorePreview = null
+                pendingRestoreJson = null
+            },
+            title = { Text("Confirm restore", color = palette.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists. If restore fails, existing data stays intact.",
+                        color = palette.ink,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        "Backup contains: ${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.savedCount} saved, ${p.listCount} lists, ${p.downloadedWorkCount} downloaded stories.",
+                        color = palette.mut,
+                        fontSize = 13.sp,
+                    )
+                    if (restorePreview.unavailableWorks > 0) {
+                        Text(
+                            "${restorePreview.unavailableWorks} referenced stories are not stored locally and their metadata entries will be skipped.",
+                            color = palette.acc,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    if (!p.storyTextIncluded) {
+                        Text(
+                            "This backup contains metadata only (no downloaded story text).",
+                            color = palette.mut,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestorePreview = null
+                    pendingRestoreJson = null
+                    busy = true
+                    errorMessage = null
+                    statusMessage = null
+                    scope.launch {
+                        try {
+                            val summary = state.restoreLocalMetadataBackup(restoreJson)
+                            statusMessage = buildRestoreDoneMessage(summary)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            errorMessage = error.message?.takeIf { it.isNotBlank() }
+                                ?: "Restore failed. Existing local data was preserved."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) {
+                    Text("Replace & restore", color = palette.acc)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingRestorePreview = null
+                    pendingRestoreJson = null
+                }) {
+                    Text("Cancel", color = palette.mut)
+                }
+            },
+            containerColor = palette.panel,
+        )
+    }
+}
+
+private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) = withContext(Dispatchers.IO) {
+    val stream = context.contentResolver.openOutputStream(uri, "wt")
+        ?: error("could not open destination file")
+    stream.use { out ->
+        out.write(text.toByteArray(Charsets.UTF_8))
+        out.flush()
+    }
+}
+
+private suspend fun readBoundedBackupText(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: error("Could not read selected file.")
+    stream.use { input ->
+        val buffer = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            if (out.size() + read > MAX_LOCAL_BACKUP_BYTES) {
+                error("Backup file exceeds maximum size.")
+            }
+            out.write(buffer, 0, read)
+        }
+        out.toString(Charsets.UTF_8.name())
+    }
+}
+
+private fun buildExportDoneMessage(export: BackupExportResult): String {
+    val p = export.preview
+    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists, ${p.downloadedWorkCount} downloaded stories)."
+    return if (export.excludedDownloadedWorks > 0) {
+        "$base ${export.excludedDownloadedWorks} downloaded stories were excluded due to size limits."
+    } else base
+}
+
+private fun buildRestoreDoneMessage(summary: RestoreSummary): String {
+    val base = "Restored ${summary.restoredHistoryCount} history, ${summary.restoredPositionCount} positions, ${summary.restoredBookmarkCount} bookmarks, ${summary.restoredListCount} lists, ${summary.restoredDownloadedWorkCount} downloaded stories."
+    return if (summary.unavailableWorks > 0) {
+        "$base Skipped entries for ${summary.unavailableWorks} unavailable stories."
+    } else base
 }
 
 private fun themeName(mode: ThemeMode): String = when (mode) {
