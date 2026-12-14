@@ -1,7 +1,25 @@
-# Native integration gate (E9-S01)
+# Native integration gate (RR-08 / E9-S01)
 
-Discovery did not verify a supported public feed, native sign-in flow, account API or member retention contract. Guest screens use synthetic works; the app does not use a direct network path. The official [control panel](https://www.literotica.com/faq/control-panel/member-control-panel) opens only after an explicit Account action.
+**Owner permission granted for Literotica; member pattern documented from `ManMike512/lit_app_flutter` (inspected via GitHub API on 2026-12-14).** Live member integration remains gated until the `AGENTS.md` boundary and sign-in/Cloudflare approach are confirmed.
 
-[Public source checks](PUBLIC-FOCUS-SOURCE.md) reached denial. A third-party library, successful website login or browser session is not authorization for a separate native client. Do not reuse cookies, scrape private content or bypass a denial. Reopen gated native work only with verified scope, account isolation and explicit project-rule changes.
+## Documented member pattern (from Flutter `lib/classes/api.dart` and `lib/controllers/login_controller.dart`)
 
-Follow-up: [My Home](https://www.literotica.com/faq/control-panel/my-home), [Reading Lists](https://www.literotica.com/faq/control-panel/my-reading-lists) and [My Favorites](https://www.literotica.com/faq/control-panel/my-favorites) document website behavior. The specified All Activity route was not accessible in the public check. These sources document no verified native authorization, list reads, or writes. No private account inspection or mutation was performed.
+Flutter authenticates via `https://auth.literotica.com/` and calls `https://literotica.com/api/3/` with an `Authorization` header carrying a raw JWT:
+
+1. **Sign-in & JWT fetch:**
+   - `POST https://auth.literotica.com/login` with JSON `{ "login": "<username>", "password": "<password>" }` and a `CookieJar`.
+   - On `200`, `GET https://auth.literotica.com/check?timestamp=<epochSeconds>` using the session cookies; returns a JWT string whose claims include `sub` (`userid`) and `exp` (expiration timestamp).
+   - Sign-out: `POST https://auth.literotica.com/session/logout` with `Authorization: <jwt>`.
+2. **Published-story Activity (F1):**
+   - Current: `GET https://literotica.com/api/3/activity/wall?params={"chunked":1,"limit":25,"last_id":<id>}` with `Authorization: <jwt>`.
+   - Archived: `GET https://literotica.com/api/3/activity/old/wall?params={"chunked":1,"limit":25,"last_id":<id>}` with `Authorization: <jwt>`.
+   - Client filters items to `action == "published-story"` where `what` is a story submission object (`ActivityWall.fromJson`).
+3. **Read-only Website Lists (F4):**
+   - Index: `GET https://literotica.com/api/3/users/<userid>/lists` with `Authorization: <jwt>`, excluding `submission_type` in `['poem', 'audio', 'illustra', 'sg']`.
+   - Entries (paged & searchable): `GET https://literotica.com/api/3/users/<userid>/lists/<listUrl>?params={"s":"<searchTerm>","page":"<page>","sort":"dateadd"}` with `Authorization: <jwt>`, returning `{ list: Lists, works: { data: Submission[], links, meta } }`.
+
+## Boundary conflicts requiring owner decision before RR-11
+
+- **Native login vs browser-only rule:** Flutter collects username/password in a native form (`LoginScreen`) and stores credentials/JWT in `SharedPreferences`. Current `AGENTS.md` forbids a native login form, credential/cookie capture, and direct app Internet access.
+- **Cloudflare challenges:** `auth.literotica.com` and `literotica.com/api/3` can trigger Cloudflare `403` / `Cf-Mitigated: challenge` gates; no automated bypass is allowed, so user confirmation is needed on how to handle auth when Cloudflare challenges a native client.
+- **Scope preservation:** Even after RR-08 opens, LitApp keeps Launch V1 member scope read-only (published-story Activity and read-only Lists), stores no credentials/private feeds in backups or fixtures, and never deletes local device Library data on sign-out.
