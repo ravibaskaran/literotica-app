@@ -39,6 +39,7 @@ data class TagQuery(val tagIds: List<String>, val works: List<Work>)
 /** Public story category labels; all feed contents and category memberships are synthetic. */
 object FixtureBrowse {
     const val CATEGORY_PAGE_SIZE = 2
+    const val MAX_CATEGORY_PAGE_SIZE = 50
     val INITIAL_SELECTED_TAG_IDS = listOf("coastal", "mystery")
 
     private val categoryList = listOf(
@@ -98,12 +99,14 @@ object FixtureBrowse {
         cursor: CategoryFeedCursor? = null,
         pageSize: Int = CATEGORY_PAGE_SIZE,
     ): CategoryFeedPage {
-        require(pageSize > 0)
+        require(pageSize in 1..MAX_CATEGORY_PAGE_SIZE) { "Category page size must be between 1 and $MAX_CATEGORY_PAGE_SIZE." }
         // The category membership is an explicit synthetic fixture mapping, not inferred metadata.
-        val matching = if (order == CategoryFeedOrder.New) corpus.filter { it.id in category.workIds } else emptyList()
+        val matching = if (order == CategoryFeedOrder.New) {
+            corpus.filter { it.id in category.workIds }.distinctBy { it.id }
+        } else emptyList()
         val sorted = matching
         val requestedOffset = cursor?.takeIf {
-            it.categoryId == category.id && it.order == order && it.pageSize == pageSize
+            it.categoryId == category.id && it.order == order && it.pageSize == pageSize && it.offset >= 0
         }?.offset ?: 0
         val offset = requestedOffset.coerceIn(0, sorted.size)
         val end = (offset + pageSize).coerceAtMost(sorted.size)

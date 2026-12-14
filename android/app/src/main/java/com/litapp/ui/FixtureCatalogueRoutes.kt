@@ -68,8 +68,11 @@ internal class FixtureCatalogueNavigation(private val preferences: SharedPrefere
     fun more(state: AppState) {
         val page = feed ?: return
         val next = page.next ?: return
+        if (next.categoryId != page.category.id || next.order != page.order ||
+            next.pageSize !in 1..FixtureBrowse.MAX_CATEGORY_PAGE_SIZE || next.offset < 0
+        ) return
         val later = FixtureBrowse.categoryPage(state.searchCorpus, page.category, page.order, next, next.pageSize)
-        feed = page.copy(works = page.works + later.works, next = later.next)
+        feed = page.copy(works = (page.works + later.works).distinctBy { it.id }, next = later.next)
     }
 
     fun series(state: AppState) = CatalogueDirectoryFixtures.series(state.searchCorpus)
