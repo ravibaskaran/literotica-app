@@ -1,6 +1,6 @@
 # Project instructions for coding and review agents
 
-These instructions apply to every session working in `E:\tmp\literotica-app`. They add to the global rules; they do not replace them.
+These instructions apply to every session working in `E:\tmp\literotica-app` or its linked Launch V1 worktree (`C:\Users\Ravi Baskaran\.codex\worktrees\litapp-launch-v1\literotica-app`). They add to the global rules; they do not replace them.
 
 ## Read first
 
@@ -10,7 +10,7 @@ These instructions apply to every session working in `E:\tmp\literotica-app`. Th
 4. `docs/delivery/IMPLEMENTATION-PLAN.md`, `docs/delivery/BACKLOG.md` and `docs/delivery/READINESS.md` to select the next eligible story.
 5. `docs/delivery/PROGRESS.md` for what has actually been built and verified.
 
-Functional requirements, visual references and implementation evidence have different owners. The reset does not approve a live source, authorize website access or writes, change the visual baseline, or declare release readiness.
+Functional requirements, visual references and implementation evidence have different owners. The reset does not authorize website writes, change the visual baseline without sign-off, or declare release readiness.
 
 ## UI baseline
 
@@ -18,23 +18,26 @@ Functional requirements, visual references and implementation evidence have diff
 - Before implementing a user-visible story, name its route ID or registry row and its paired light/dark reference. Record visual comparison and evidence paths afterwards. Do not use the PDF or raw screen index to override the registry.
 - Check at 392 x 816 dp where practical. On a device that means `adb shell wm size 784x1632` and `adb shell wm density 320` when the owner permits a temporary override.
 - A mock, a text description, or site-owned page is not evidence of an app visual pass. If the relevant screen cannot be inspected, leave the check open.
-- A redesign needs the owner's sign-off before promoting its references to the binding baseline. The visual registry does not grant implementation or account access.
+- A redesign needs the owner's sign-off before promoting its references to the binding baseline.
 
 ## Evidence
 
 - Keep host, device and live evidence separate. Host checks run on the machine and in CI; device checks need the phone; live checks need the real site.
 - Never describe an uninspected file, render or test result as reviewed or passed.
-- Keep account information, cookies, clearance, private reading history and submission content out of fixtures and logs.
+- Keep account information, passwords, JWTs, cookies, clearance, private reading history and submission content out of fixtures and logs.
 
 ## Boundaries
 
-- LitApp has no embedded WebView. Browse, Search, Reader and Library are native. Guest screens use fixtures until a permitted live source is verified and separately approved. Only explicit account or verified challenge actions may open the default browser.
-- Require pinned, verified HTTPS destinations for outgoing site actions. The browser owns all credentials, cookies, private pages, redirects, verification and session state. A browser return is not proof of sign-in.
-- Do not capture or transfer credentials, cookies, challenge clearance, DOM content or other post-login state. Do not inject scripts, mirror private data, bypass site checks, or log private content or URLs. Do not use a native login form, native JavaScript bridge or direct app Internet access for this browser-handoff build.
-- Local saves never write to the site. Website sign-out never deletes local data. Native live public access, account integration or member downloads require a separately verified source and separately approved rules.
+- LitApp has no embedded WebView. Browse, Search, Reader, Library, and supported read-only Account views are native.
+- Direct HTTPS requests are permitted only to pinned official Literotica origins (`https://literotica.com` and `https://auth.literotica.com`) using bounded requests, following the documented endpoint pattern without HTML scraping.
+- Public client endpoint configuration and query parameters (`appid`, `apikey`, base URLs) may carry defaults in code/assets, provided they can also be overridden from a local file (`filesDir/literotica_endpoints.json`) if they change later. Never log them.
+- Never solve, wait out, or bypass a CAPTCHA or Cloudflare anti-bot challenge (`403` or `Cf-Mitigated: challenge`). When a challenge blocks a request, pause and ask the user for explicit approval or browser verification.
+- Keep site writes out of Launch V1. Website edits, comments, ratings, following, and list mutations stay in the default browser on pinned HTTPS destinations.
+- Native `auth.literotica.com` sign-in is permitted to obtain a session JWT, provided passwords are never saved to disk, JWTs are stored only in memory or OS-encrypted (`AndroidKeyStore`) storage, browser cookies/DOM are never scraped, and sign-out or expiry never deletes local Library data.
+- Local saves never write to the site. Website sign-out never deletes local data.
 
 ## Build and tools
 
 - The JDK, Gradle, Android SDK, NDK and platform-tools locations for this machine are recorded in `docs/delivery/TOOLCHAIN.md`. Use those paths; they are not on the default PATH.
 - The home path contains a space, so quote every path.
-- No secrets, tokens or machine-local settings in tracked files.
+- No user secrets, account passwords, personal tokens, or machine-local settings in tracked files.
