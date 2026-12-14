@@ -132,6 +132,20 @@ fn an_anchor_resolves_exactly_after_the_same_revision_is_reopened() {
     assert_eq!(located.resolution, Resolution::Exact);
     assert_eq!(located.ordinal, 2);
     assert_eq!(located.offset, 5);
+
+    assert!(store
+        .anchor_for_block(manifest.revision_id, 2, -1)
+        .unwrap()
+        .is_none());
+    assert!(store
+        .anchor_for_block(
+            manifest.revision_id,
+            2,
+            text.encode_utf16().count() as i64 + 1
+        )
+        .unwrap()
+        .is_none());
+    assert!(store.anchor_for_block(i64::MAX, 2, 0).unwrap().is_none());
 }
 
 #[test]
@@ -194,9 +208,11 @@ fn bookmarks_positions_saved_works_and_history_round_trip() {
     store.save_position("work:21", &anchor).unwrap();
     assert_eq!(store.get_position("work:21").unwrap(), Some(anchor.clone()));
 
+    let bookmark_anchor = anchor_for(manifest.revision_id, 0, &text, 10);
     let id = store
-        .add_bookmark("work:21", &anchor, Some("Keeper's lamp"))
+        .add_bookmark("work:21", &bookmark_anchor, Some("Keeper's lamp"))
         .unwrap();
+    assert_eq!(store.get_position("work:21").unwrap(), Some(anchor.clone()));
     let bookmarks = store.list_bookmarks("work:21").unwrap();
     assert_eq!(bookmarks.len(), 1);
     assert_eq!(bookmarks[0].note.as_deref(), Some("Keeper's lamp"));

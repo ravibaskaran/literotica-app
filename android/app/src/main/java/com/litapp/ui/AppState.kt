@@ -39,12 +39,37 @@ enum class Route {
     MemberActivity, MemberLists, AuthorWorkspace, ManageWorks, MemberSettings, Audio,
 }
 
+internal fun maySaveProsePosition(
+    sampledWorkId: String,
+    sampledRevisionId: Long,
+    sampledEpoch: Long,
+    currentWorkId: String,
+    currentRevisionId: Long,
+    currentEpoch: Long,
+    contentType: String,
+): Boolean = sampledWorkId == currentWorkId &&
+    sampledRevisionId > 0L && sampledRevisionId == currentRevisionId &&
+    sampledEpoch == currentEpoch &&
+    contentType != "poetry" && contentType != "audio"
+
+data class ReaderPositionTarget(val ordinal: Long, val utf16Offset: Long)
+
+internal fun readerResumeOrdinal(
+    passivePosition: ReaderPositionTarget?,
+    explicitOrdinal: Long?,
+    restoredOrdinal: Long?,
+): Long? = passivePosition?.ordinal ?: explicitOrdinal ?: restoredOrdinal
+
+internal fun readerResumeOffset(passivePosition: ReaderPositionTarget?, explicitOffset: Long): Long =
+    passivePosition?.utf16Offset ?: explicitOffset
+
 internal fun readerReturnRoute(origin: Route, previous: Route): Route = when (origin) {
     Route.Reader, Route.Contents, Route.Find, Route.ReaderSettings -> previous
     else -> origin
 }
 
 data class ReaderState(
+    val epoch: Long,
     val work: Work,
     val manifest: ReaderManifest,
     val blocks: List<Block>,
@@ -56,6 +81,8 @@ data class ReaderState(
     /** The paragraph the reader must scroll to, which may differ from the stored position. */
     val focusOrdinal: Long? = null,
     val window: ReaderWindowModel? = null,
+    /** Latest passive progress, distinct from the explicit selected/bookmark marker. */
+    val passivePosition: ReaderPositionTarget? = null,
 )
 
 /**
@@ -97,6 +124,7 @@ class AppState(
     private var saveFrom = Route.Details
     private var audioFrom = Route.Details
     private var readerFrom = Route.Browse
+    private var readerEpoch = 0L
     var audioWork by mutableStateOf<Work?>(null)
         private set
     var storageStats by mutableStateOf<StorageStats?>(null)
@@ -399,6 +427,7 @@ class AppState(
     }
 
     suspend fun openReader(work: Work, startOrdinal: Long? = null, startOffset: Long = 0L) {
+        val epoch = ++readerEpoch
         val origin = tab
         if (work.contentType == "audio") {
             audioWork = work
@@ -421,9 +450,10 @@ class AppState(
         // An explicit target wins over the stored position: opening a chapter or a
         // bookmark must land there, not on the last place the reader stopped.
         val focus = startOrdinal ?: located?.ordinal
-        if (tab != origin) return
+        if (tab != origin || readerEpoch != epoch) return
         readerFrom = readerReturnRoute(origin, readerFrom)
         reader = ReaderState(
+            epoch = epoch,
             work = work,
             manifest = manifest,
             blocks = blocks,
@@ -469,13 +499,41 @@ class AppState(
         }
     }
 
+    /**
+     * Persist passive prose progress only for the reader/revision that produced
+     * the viewport sample. The Rust anchor API rejects missing revisions and
+     * out-of-range ordinals/offsets; keep those failures from replacing a valid
+     * last position.
+     */
+    fun saveProsePosition(workId: String, revisionId: Long, epoch: Long, ordinal: Long, offset: Long): Boolean {
+        if (!maySaveProsePosition(workId, revisionId, epoch, reader?.work?.id ?: workId,
+                reader?.manifest?.revisionId ?: revisionId, reader?.epoch ?: readerEpoch,
+                reader?.work?.contentType ?: "prose") || readerEpoch != epoch) return false
+        return try {
+            val anchor = repo.anchorForBlock(revisionId, ordinal, offset) ?: return false
+            if (anchor.revisionId != revisionId || anchor.ordinal != ordinal) return false
+            val latest = reader
+            if (readerEpoch != epoch || latest?.let {
+                    !maySaveProsePosition(workId, revisionId, epoch, it.work.id, it.manifest.revisionId, it.epoch, it.work.contentType)
+                } == true) return false
+            repo.savePosition(workId, anchor)
+            if (readerEpoch == epoch) {
+                reader = reader?.takeIf { it.epoch == epoch }?.copy(
+                    passivePosition = ReaderPositionTarget(ordinal, anchor.utf16Offset),
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun bookmark(note: String? = null) {
         val current = reader ?: return
         val ordinal = current.selectedOrdinal ?: return
         val anchor = repo.anchorForBlock(current.manifest.revisionId, ordinal, current.selectedOffset)
             ?: return
         repo.addBookmark(current.work.id, anchor, note)
-        repo.savePosition(current.work.id, anchor)
         reader = current.copy(
             restored = repo.locate(current.work.id, anchor),
             restoredAnchor = anchor,

@@ -40,10 +40,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -76,9 +79,21 @@ import com.litapp.core.FixtureWorkLink
 import com.litapp.data.Block
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import androidx.compose.runtime.snapshotFlow
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 private val TOP_LEVEL = setOf(
     Route.Browse, Route.LiveAccount, Route.Explore, Route.Search, Route.Library, Route.Account,
@@ -89,6 +104,12 @@ private val TOP_LEVEL = setOf(
 private val LIBRARY_CHILDREN = setOf(
     Route.History, Route.DeviceLists, Route.Downloads, Route.Offline,
 )
+
+internal data class ProseViewportCandidate(val ordinal: Long, val utf16Offset: Long)
+internal fun shouldCommitProseCandidate(
+    candidate: ProseViewportCandidate?,
+    lastCommitted: ProseViewportCandidate?,
+): Boolean = candidate != null && candidate != lastCommitted
 
 private enum class AccountPreview { SignIn, Access }
 
@@ -735,6 +756,7 @@ private fun FixturePoetryReader(state: AppState, palette: Palette, scope: kotlin
 }
 
 @Composable
+@OptIn(FlowPreview::class)
 private fun ReaderScreen(
     state: AppState,
     palette: Palette,
@@ -742,10 +764,17 @@ private fun ReaderScreen(
 ) {
     val reader = state.reader ?: return
     val settings = state.readerSettings
+    val activity = LocalActivity.current
     val readerPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val listState = rememberLazyListState()
-    val focusOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
+    val layoutByOrdinal = remember(reader.epoch) { mutableStateMapOf<Long, TextLayoutResult>() }
+    val restoreOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
+    val focusOrdinal = readerResumeOrdinal(reader.passivePosition, reader.focusOrdinal, reader.restored?.ordinal)
     val focusIndex = focusOrdinal?.let { ordinal ->
+        if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
+        else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
+    }
+    val restoreIndex = restoreOrdinal?.let { ordinal ->
         if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
         else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
     }
@@ -771,8 +800,92 @@ private fun ReaderScreen(
 
     // Scroll to the stored or requested position on open, and again whenever the
     // typography changes, because a reflow moves every paragraph after it.
-    LaunchedEffect(reader.work.id, focusIndex, settings) {
-        if (focusIndex != null) listState.scrollToItem(focusIndex + 1)
+    var resumeReady by remember(reader.epoch, restoreIndex, settings) {
+        mutableStateOf(false)
+    }
+    var latestCandidate by remember(reader.epoch) {
+        mutableStateOf<ProseViewportCandidate?>(null)
+    }
+    var lastCommittedCandidate by remember(reader.epoch) {
+        mutableStateOf<ProseViewportCandidate?>(null)
+    }
+    fun flushCandidate(workId: String, revisionId: Long, epoch: Long, candidate: ProseViewportCandidate?) {
+        if (shouldCommitProseCandidate(candidate, lastCommittedCandidate) && candidate != null &&
+            state.saveProsePosition(workId, revisionId, epoch, candidate.ordinal, candidate.utf16Offset)
+        ) lastCommittedCandidate = candidate
+    }
+    LaunchedEffect(reader.epoch, restoreIndex, settings) {
+        if (focusIndex != null) {
+            listState.scrollToItem(focusIndex + 1)
+            val ordinal = focusOrdinal
+            val layout = ordinal?.let { target ->
+                snapshotFlow { layoutByOrdinal[target] }.filterNotNull().first()
+            }
+            if (layout != null) {
+                val requestedOffset = readerResumeOffset(reader.passivePosition, reader.selectedOffset)
+                val offset = requestedOffset.coerceIn(0L, layout.layoutInput.text.text.length.toLong()).toInt()
+                val y = layout.getCursorRect(offset).top.roundToInt().coerceAtLeast(0)
+                if (y > 0) listState.scrollToItem(focusIndex + 1, y)
+            }
+        }
+        resumeReady = true
+    }
+
+    // Persist the paragraph and UTF-16 character nearest the top of the visible
+    // prose. Ignore the initial/programmatic restoration viewport until its
+    // scroll has completed, and only accept rows whose text has actually laid out.
+    if (reader.work.contentType != "poetry") {
+        LaunchedEffect(reader.epoch) {
+            val workId = reader.work.id
+            val revisionId = reader.manifest.revisionId
+            val epoch = reader.epoch
+            try {
+                snapshotFlow {
+                    if (!resumeReady) null else {
+                        val info = listState.layoutInfo
+                        info.visibleItemsInfo.asSequence()
+                            .filter { it.index > 0 }
+                            .mapNotNull { item ->
+                                val ordinal = (item.index - 1).toLong()
+                                val layout = layoutByOrdinal[ordinal] ?: return@mapNotNull null
+                                val y = (info.viewportStartOffset - item.offset).coerceIn(0, layout.size.height)
+                                ProseViewportCandidate(ordinal, layout.getOffsetForPosition(Offset(0f, y.toFloat())).toLong())
+                            }
+                            .firstOrNull()
+                    }
+                }.onEach { candidate ->
+                    if (candidate != null) latestCandidate = candidate
+                }.debounce(300).collect { candidate ->
+                    flushCandidate(workId, revisionId, epoch, candidate)
+                }
+            } finally {
+                // A route change cancels this effect; synchronously commit its
+                // last valid sample rather than losing the final pause/Back.
+                withContext(NonCancellable) {
+                    flushCandidate(workId, revisionId, epoch, latestCandidate)
+                }
+            }
+        }
+        DisposableEffect(activity, reader.epoch) {
+            val workId = reader.work.id
+            val revisionId = reader.manifest.revisionId
+            val epoch = reader.epoch
+            val callbacks = object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityPaused(paused: Activity) {
+                    if (paused === activity) {
+                        flushCandidate(workId, revisionId, epoch, latestCandidate)
+                    }
+                }
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityStarted(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityStopped(activity: Activity) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            }
+            activity?.application?.registerActivityLifecycleCallbacks(callbacks)
+            onDispose { activity?.application?.unregisterActivityLifecycleCallbacks(callbacks) }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(readerPalette.background)) {
@@ -872,6 +985,11 @@ private fun ReaderScreen(
                         selected = reader.selectedOrdinal == block.ordinal,
                         markerOffset = if (reader.selectedOrdinal == block.ordinal) reader.selectedOffset.toInt() else null,
                         onTap = { offset -> state.select(block.ordinal, offset.toLong()) },
+                        layoutEpoch = reader.epoch,
+                        onLayout = { layout ->
+                            if (layout == null) layoutByOrdinal.remove(block.ordinal)
+                            else layoutByOrdinal[block.ordinal] = layout
+                        },
                     )
                     if (reader.work.category == "ILLUSTRATED" && index == 0) {
                         FixtureArtworkSlot(reader.work, palette, state.imagesEnabled, allowSaving = false)
@@ -912,8 +1030,13 @@ private fun BlockText(
     selected: Boolean,
     markerOffset: Int?,
     onTap: (Int) -> Unit,
+    layoutEpoch: Long = 0L,
+    onLayout: (TextLayoutResult?) -> Unit = {},
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    DisposableEffect(block.ordinal, layoutEpoch) {
+        onDispose { onLayout(null) }
+    }
     val size = ReaderSettings.BASE_TEXT_SP * settings.fontScale
     val style = TextStyle(
         color = readerPalette.text,
@@ -938,7 +1061,10 @@ private fun BlockText(
     Text(
         text = content,
         style = style,
-        onTextLayout = { layout = it },
+        onTextLayout = {
+            layout = it
+            onLayout(it)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(block.ordinal) {

@@ -1242,7 +1242,10 @@ impl Store {
         utf16_offset: i64,
     ) -> Result<Option<Anchor>, String> {
         match self.block_at(revision_id, ordinal)? {
-            Some((text, _)) => Ok(Some(anchor_for(revision_id, ordinal, &text, utf16_offset))),
+            Some((text, _)) if (0..=utf16_len(&text)).contains(&utf16_offset) => {
+                Ok(Some(anchor_for(revision_id, ordinal, &text, utf16_offset)))
+            }
+            Some(_) => Ok(None),
             None => Ok(None),
         }
     }
