@@ -221,7 +221,8 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
     conn.execute_batch(
         "ALTER TABLE download_generation DROP COLUMN last_error;
          ALTER TABLE download_generation DROP COLUMN state;
-         DELETE FROM schema_migrations WHERE version=4;",
+         DROP TABLE downloaded_revision;
+         DELETE FROM schema_migrations WHERE version IN (4,5);",
     )
     .expect("restore v3 schema shape");
     drop(conn);

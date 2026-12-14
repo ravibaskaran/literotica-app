@@ -10,7 +10,7 @@ use crate::blocks::split_long_paragraph;
 mod download;
 pub use download::{DownloadJob, DownloadSpec, StagedPart};
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -347,6 +347,7 @@ impl Store {
             (2, MIGRATION_2),
             (3, download::MIGRATION_3),
             (4, download::MIGRATION_4),
+            (5, download::MIGRATION_5),
         ] {
             if current < version {
                 tx.execute_batch(migration)

@@ -103,6 +103,10 @@ fn handle(request: &str) -> Result<String, String> {
             store.download_job(&text(&req, "downloadId")?),
             |job| json!({ "job": job }),
         ),
+        "download_status" => download_result(
+            store.has_downloaded_copy(&text(&req, "downloadId")?),
+            |downloaded| json!({ "downloaded": downloaded }),
+        ),
         "pause_download" => download_result(
             store.pause_download(&text(&req, "downloadId")?, number(&req, "generation")?),
             |_| json!({ "ok": true }),
@@ -114,6 +118,10 @@ fn handle(request: &str) -> Result<String, String> {
         "cancel_download" => download_result(
             store.cancel_download(&text(&req, "downloadId")?, number(&req, "generation")?),
             |_| json!({ "ok": true }),
+        ),
+        "remove_download" => download_result(
+            store.remove_download(&text(&req, "downloadId")?),
+            |removed| json!({ "removed": removed }),
         ),
         "fail_download" => download_result(
             store.fail_download(

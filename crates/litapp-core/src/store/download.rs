@@ -41,6 +41,20 @@ WHERE EXISTS (
 );
 "#;
 
+/// Marks only revisions atomically published by the local-download lifecycle.
+/// Bundled revisions remain available when a user removes a saved copy.
+pub(super) const MIGRATION_5: &str = r#"
+CREATE TABLE downloaded_revision(
+  work_id TEXT PRIMARY KEY NOT NULL REFERENCES work(id),
+  revision_id INTEGER NOT NULL UNIQUE REFERENCES revision(id) ON DELETE CASCADE
+);
+INSERT INTO downloaded_revision(work_id,revision_id)
+SELECT g.download_id,r.id
+FROM download_generation g JOIN revision r
+  ON r.work_id=g.download_id AND r.ordinal=g.source_revision AND r.is_current=1
+WHERE g.state='completed';
+"#;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadSpec {
@@ -206,17 +220,37 @@ impl Store {
             self.conn
                 .transaction_with_behavior(TransactionBehavior::Immediate),
         )?;
-        ensure_running(&tx, id, generation)?;
-        let (source_revision, count) = active(&tx, id, generation)?;
-        let current: Option<i64> = storage(
+        let completed: Option<i64> = storage(
             tx.query_row(
-                "SELECT ordinal FROM revision WHERE work_id=?1 AND is_current=1",
-                [id],
+                "SELECT r.id FROM download_generation g
+             JOIN downloaded_revision d ON d.work_id=g.download_id
+             JOIN revision r ON r.id=d.revision_id
+             WHERE g.download_id=?1 AND g.generation=?2 AND g.state='completed'
+               AND g.source_revision=r.ordinal",
+                params![id, generation],
                 |row| row.get(0),
             )
             .optional(),
         )?;
-        if current.is_some_and(|current| source_revision <= current) {
+        if let Some(revision_id) = completed {
+            storage(tx.commit())?;
+            return Ok(revision_id);
+        }
+        ensure_running(&tx, id, generation)?;
+        let (source_revision, count) = active(&tx, id, generation)?;
+        let current: Option<(i64, i64)> = storage(
+            tx.query_row(
+                "SELECT r.ordinal,
+                        (SELECT count(*) FROM block b WHERE b.revision_id=r.id)
+                 FROM revision r WHERE r.work_id=?1 AND r.is_current=1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional(),
+        )?;
+        if current.is_some_and(|(ordinal, blocks)| {
+            source_revision < ordinal || (source_revision == ordinal && blocks > 0)
+        }) {
             return Err(CoreError::StaleGeneration);
         }
         let staged: i64 = storage(tx.query_row(
@@ -244,13 +278,27 @@ impl Store {
                      ON CONFLICT(id) DO UPDATE SET title=excluded.title",
                     params![id, part.title],
                 ))?;
-                storage(tx.execute("UPDATE revision SET is_current=0 WHERE work_id=?1", [id]))?;
                 storage(tx.execute("DELETE FROM block_fts WHERE work_id=?1", [id]))?;
-                storage(tx.execute(
-                    "INSERT INTO revision(work_id,ordinal,created_at,is_current) VALUES (?1,?2,?3,1)",
-                    params![id, source_revision, now_seconds()],
-                ))?;
-                revision_id = tx.last_insert_rowid();
+                let empty_shell: Option<i64> = storage(
+                    tx.query_row(
+                        "SELECT r.id FROM revision r
+                         WHERE r.work_id=?1 AND r.ordinal=?2 AND r.is_current=1
+                           AND NOT EXISTS (SELECT 1 FROM block b WHERE b.revision_id=r.id)",
+                        params![id, source_revision],
+                        |row| row.get(0),
+                    )
+                    .optional(),
+                )?;
+                if let Some(shell) = empty_shell {
+                    revision_id = shell;
+                } else {
+                    storage(tx.execute("UPDATE revision SET is_current=0 WHERE work_id=?1", [id]))?;
+                    storage(tx.execute(
+                        "INSERT INTO revision(work_id,ordinal,created_at,is_current) VALUES (?1,?2,?3,1)",
+                        params![id, source_revision, now_seconds()],
+                    ))?;
+                    revision_id = tx.last_insert_rowid();
+                }
             }
             let first = ordinal;
             for paragraph in part.paragraphs {
@@ -278,6 +326,11 @@ impl Store {
         storage(tx.execute(
             "UPDATE download_generation SET state='completed', last_error=NULL WHERE download_id=?1 AND generation=?2",
             params![id, generation],
+        ))?;
+        storage(tx.execute(
+            "INSERT INTO downloaded_revision(work_id,revision_id) VALUES (?1,?2)
+             ON CONFLICT(work_id) DO UPDATE SET revision_id=excluded.revision_id",
+            params![id, revision_id],
         ))?;
         before_commit();
         storage(tx.commit())?;
@@ -342,6 +395,67 @@ impl Store {
             },
             last_error,
         }))
+    }
+
+    pub fn has_downloaded_copy(&self, id: &str) -> Result<bool> {
+        storage(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM downloaded_revision WHERE work_id=?1)",
+            [id],
+            |row| row.get(0),
+        ))
+    }
+
+    /// Removes a published local copy or cancels an in-flight replacement.
+    /// Reading position, history, bookmarks, saved flags, and local-list
+    /// membership remain untouched. A work backed only by bundled content is
+    /// never removed.
+    pub fn remove_download(&mut self, id: &str) -> Result<bool> {
+        let tx = storage(
+            self.conn
+                .transaction_with_behavior(TransactionBehavior::Immediate),
+        )?;
+        let revision_id: Option<i64> = storage(
+            tx.query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional(),
+        )?;
+        let job: Option<(i64, String)> = storage(
+            tx.query_row(
+                "SELECT generation,state FROM download_generation WHERE download_id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional(),
+        )?;
+        let removed_parts =
+            storage(tx.execute("DELETE FROM download_part WHERE download_id=?1", [id]))?;
+        let cancelled = if let Some((generation, state)) = job {
+            if matches!(state.as_str(), "running" | "paused" | "failed") {
+                storage(tx.execute(
+                    "UPDATE download_generation SET state='cancelled',last_error=NULL WHERE download_id=?1 AND generation=?2",
+                    params![id, generation],
+                ))?;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if let Some(revision_id) = revision_id {
+            storage(tx.execute("DELETE FROM block_fts WHERE revision_id=?1", [revision_id]))?;
+            storage(tx.execute("DELETE FROM chapter WHERE revision_id=?1", [revision_id]))?;
+            storage(tx.execute("DELETE FROM block WHERE revision_id=?1", [revision_id]))?;
+            storage(tx.execute("DELETE FROM downloaded_revision WHERE work_id=?1", [id]))?;
+            // Keep the empty current-revision shell so history, saved work,
+            // local lists, and anchors can still resolve to work metadata.
+            storage(tx.execute("UPDATE work SET word_count=0 WHERE id=?1", [id]))?;
+        }
+        storage(tx.commit())?;
+        Ok(revision_id.is_some() || cancelled || removed_parts > 0)
     }
 
     pub fn pause_download(&mut self, id: &str, generation: i64) -> Result<()> {
@@ -522,7 +636,8 @@ mod tests {
             .execute_batch(
                 "ALTER TABLE download_generation DROP COLUMN last_error;
              ALTER TABLE download_generation DROP COLUMN state;
-             DELETE FROM schema_migrations WHERE version=4;",
+             DROP TABLE downloaded_revision;
+             DELETE FROM schema_migrations WHERE version IN (4,5);",
             )
             .unwrap();
         drop(store);
@@ -547,7 +662,8 @@ mod tests {
             .execute_batch(
                 "ALTER TABLE download_generation DROP COLUMN last_error;
                  ALTER TABLE download_generation DROP COLUMN state;
-                 DELETE FROM schema_migrations WHERE version=4;",
+                 DROP TABLE downloaded_revision;
+                 DELETE FROM schema_migrations WHERE version IN (4,5);",
             )
             .unwrap();
         drop(completed);
@@ -1019,6 +1135,170 @@ mod tests {
             store.download_job(&work()).unwrap().unwrap().state,
             "completed"
         );
+    }
+
+    #[test]
+    fn explicit_removal_preserves_reading_data_and_never_removes_bundled_copy() {
+        let (db, mut store) = db();
+        // A bundled/current revision has no downloaded marker and must not be
+        // mistaken for a removable offline copy.
+        store
+            .conn
+            .execute(
+                "INSERT INTO work(id,cover_key,title,author,category,content_type,word_count)
+             VALUES ('work:bundled','work:bundled','Bundled','Author','Story','story',1)",
+                [],
+            )
+            .unwrap();
+        store.conn.execute(
+            "INSERT INTO revision(work_id,ordinal,created_at,is_current) VALUES ('work:bundled',1,0,1)", [],
+        ).unwrap();
+        let bundled_revision = store.conn.last_insert_rowid();
+        store.conn.execute(
+            "INSERT INTO block(revision_id,ordinal,chapter_index,text,text_hash) VALUES (?1,0,0,'Bundled text','hash')",
+            [bundled_revision],
+        ).unwrap();
+        assert!(!store.has_downloaded_copy("work:bundled").unwrap());
+        assert!(!store.remove_download("work:bundled").unwrap());
+        assert_eq!(
+            store.current_revision("work:bundled").unwrap(),
+            Some(bundled_revision)
+        );
+
+        begin(&mut store, 1, 1, 1);
+        store.stage_part(&part(&db, 1, 0, "saved passage")).unwrap();
+        let revision = store.publish_download(&work(), 1).unwrap();
+        assert_eq!(store.publish_download(&work(), 1).unwrap(), revision);
+        assert!(store.has_downloaded_copy(&work()).unwrap());
+        let anchor = store.anchor_for_block(revision, 0, 3).unwrap().unwrap();
+        store.save_position(&work(), &anchor).unwrap();
+        store
+            .add_bookmark(&work(), &anchor, Some("keep this note"))
+            .unwrap();
+        store.set_saved(&work(), true).unwrap();
+        store.touch_history(&work()).unwrap();
+        let list = store.create_list("Local").unwrap();
+        store.add_to_list(list, &work()).unwrap();
+
+        assert!(store.remove_download(&work()).unwrap());
+        assert!(!store.has_downloaded_copy(&work()).unwrap());
+        assert!(!store.remove_download(&work()).unwrap());
+        assert_eq!(store.current_revision(&work()).unwrap(), Some(revision));
+        let retained_blocks: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM block WHERE revision_id=?1",
+                [revision],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let retained_parts: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM download_part WHERE download_id=?1",
+                [work()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained_blocks, 0);
+        assert_eq!(retained_parts, 0);
+        assert!(store
+            .list_works("offline")
+            .unwrap()
+            .iter()
+            .all(|row| row.id != work()));
+        assert!(store.get_position(&work()).unwrap().is_some());
+        assert_eq!(store.list_bookmarks(&work()).unwrap().len(), 1);
+        assert!(store.is_saved(&work()).unwrap());
+        let history_count: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM history WHERE work_id=?1",
+                [work()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(history_count, 1);
+        assert!(store
+            .list_items(list)
+            .unwrap()
+            .iter()
+            .any(|row| row.id == work()));
+        assert!(store.search_all("saved passage", 10).unwrap().is_empty());
+        assert_eq!(
+            store.current_revision("work:bundled").unwrap(),
+            Some(bundled_revision)
+        );
+
+        // Removing the copy leaves an empty revision shell, which must be
+        // reusable for the same unchanged source revision rather than being
+        // rejected as stale or creating a duplicate revision ordinal.
+        begin(&mut store, 2, 1, 1);
+        store.stage_part(&part(&db, 2, 0, "saved passage")).unwrap();
+        assert_eq!(store.publish_download(&work(), 2).unwrap(), revision);
+        assert!(store.has_downloaded_copy(&work()).unwrap());
+        assert_eq!(store.search_all("saved passage", 10).unwrap().len(), 1);
+
+        // Refreshing the same work creates a replacement while keeping the
+        // previous complete copy available.
+        begin(&mut store, 3, 2, 2);
+        store
+            .stage_part(&part(&db, 3, 0, "refreshed passage"))
+            .unwrap();
+        store
+            .stage_part(&part(&db, 3, 1, "refreshed second part"))
+            .unwrap();
+        let refreshed_revision = store.publish_download(&work(), 3).unwrap();
+        assert_ne!(refreshed_revision, revision);
+        assert_eq!(store.search_all("refreshed passage", 10).unwrap().len(), 1);
+        let stale_body_count: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM block WHERE revision_id=?1",
+                [revision],
+                |row| row.get(0),
+            )
+            .unwrap();
+        // Older revision text remains in SQLite for now, but is no longer the
+        // current/offline revision and is not searchable through block_fts.
+        assert_eq!(stale_body_count, 1);
+
+        // Explicit removal must also cancel an active replacement and discard
+        // its staged bytes, as well as remove the current published text.
+        begin(&mut store, 4, 3, 2);
+        store
+            .stage_part(&part(&db, 4, 0, "part staged for replacement"))
+            .unwrap();
+        assert!(store.remove_download(&work()).unwrap());
+        let cancelled = store.download_job(&work()).unwrap().unwrap();
+        assert_eq!(cancelled.generation, 4);
+        assert_eq!(cancelled.state, "cancelled");
+        assert_eq!(cancelled.completed_parts, 0);
+        assert_eq!(
+            store.publish_download(&work(), 4),
+            Err(CoreError::StaleGeneration)
+        );
+        let staged_parts: i64 = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM download_part WHERE download_id=?1",
+                [work()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(staged_parts, 0);
+        assert!(!store.has_downloaded_copy(&work()).unwrap());
+        assert_eq!(
+            store.current_revision(&work()).unwrap(),
+            Some(refreshed_revision)
+        );
+        assert!(store.open_reader(&work()).unwrap().unwrap().block_count == 0);
+        assert!(store
+            .list_works("offline")
+            .unwrap()
+            .iter()
+            .all(|row| row.id != work()));
+        assert!(store.search_all("saved passage", 10).unwrap().is_empty());
     }
 }
 

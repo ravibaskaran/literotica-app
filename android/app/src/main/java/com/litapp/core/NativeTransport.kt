@@ -112,6 +112,14 @@ internal class NativeDownload(private val database: File, val id: String, val ge
 
     fun publish(): DownloadResult<Long> = result(call("publish_download")) { it.getLong("revisionId") }
 
+    fun isDownloaded(): DownloadResult<Boolean> = result(call("download_status")) {
+        it.getBoolean("downloaded")
+    }
+
+    fun remove(): DownloadResult<Boolean> = result(call("remove_download")) {
+        it.getBoolean("removed")
+    }
+
     private fun call(method: String, extra: JSONObject.() -> Unit = {}) = JSONObject(Native.call(
         JSONObject().put("method", method).put("dbPath", database.absolutePath).put("downloadId", id)
             .put("generation", generation).apply(extra).toString(),
