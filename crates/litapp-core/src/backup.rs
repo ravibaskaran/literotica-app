@@ -200,16 +200,71 @@ pub struct BackupPreview {
     pub anchor_excerpt_included: bool,
 }
 
-/// Parse and validate an envelope after enforcing its byte limit, before JSON
-/// parsing allocates nested records. Returns only a metadata-count preview.
-pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, BackupPreview), String> {
-    if bytes.len() > MAX_BACKUP_BYTES {
-        return Err("backup exceeds maximum size".into());
-    }
-    let backup: LocalMetadataBackup =
-        serde_json::from_slice(bytes).map_err(|_| "invalid backup format".to_string())?;
-    validate_metadata(&backup)?;
-    let preview = BackupPreview {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupExport {
+    #[serde(rename = "backupJson")]
+    pub backup_json: String,
+    pub preview: BackupPreview,
+    #[serde(rename = "excludedDownloadedWorks")]
+    pub excluded_downloaded_works: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RestorePreview {
+    pub preview: BackupPreview,
+    #[serde(rename = "availableWorks")]
+    pub available_works: usize,
+    #[serde(rename = "unavailableWorks")]
+    pub unavailable_works: usize,
+    #[serde(rename = "skippedHistoryCount")]
+    pub skipped_history_count: usize,
+    #[serde(rename = "skippedPositionCount")]
+    pub skipped_position_count: usize,
+    #[serde(rename = "skippedBookmarkCount")]
+    pub skipped_bookmark_count: usize,
+    #[serde(rename = "skippedSavedCount")]
+    pub skipped_saved_count: usize,
+    #[serde(rename = "skippedListItemCount")]
+    pub skipped_list_item_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RestoreSummary {
+    pub version: u32,
+    #[serde(rename = "restoredHistoryCount")]
+    pub restored_history_count: usize,
+    #[serde(rename = "restoredPositionCount")]
+    pub restored_position_count: usize,
+    #[serde(rename = "restoredBookmarkCount")]
+    pub restored_bookmark_count: usize,
+    #[serde(rename = "restoredSavedCount")]
+    pub restored_saved_count: usize,
+    #[serde(rename = "restoredListCount")]
+    pub restored_list_count: usize,
+    #[serde(rename = "restoredListItemCount")]
+    pub restored_list_item_count: usize,
+    #[serde(rename = "unavailableWorks")]
+    pub unavailable_works: usize,
+    #[serde(rename = "skippedHistoryCount")]
+    pub skipped_history_count: usize,
+    #[serde(rename = "skippedPositionCount")]
+    pub skipped_position_count: usize,
+    #[serde(rename = "skippedBookmarkCount")]
+    pub skipped_bookmark_count: usize,
+    #[serde(rename = "skippedSavedCount")]
+    pub skipped_saved_count: usize,
+    #[serde(rename = "skippedListItemCount")]
+    pub skipped_list_item_count: usize,
+    #[serde(rename = "storyTextIncluded")]
+    pub story_text_included: bool,
+    #[serde(rename = "accountDataIncluded")]
+    pub account_data_included: bool,
+    #[serde(rename = "anchorExcerptIncluded")]
+    pub anchor_excerpt_included: bool,
+}
+
+pub(crate) fn preview_for(backup: &LocalMetadataBackup) -> BackupPreview {
+    BackupPreview {
         version: backup.version,
         history_count: backup.history.len(),
         position_count: backup.positions.len(),
@@ -220,7 +275,19 @@ pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, Backup
         story_text_included: false,
         account_data_included: false,
         anchor_excerpt_included: false,
-    };
+    }
+}
+
+/// Parse and validate an envelope after enforcing its byte limit, before JSON
+/// parsing allocates nested records. Returns only a metadata-count preview.
+pub fn validate_and_preview(bytes: &[u8]) -> Result<(LocalMetadataBackup, BackupPreview), String> {
+    if bytes.len() > MAX_BACKUP_BYTES {
+        return Err("backup exceeds maximum size".into());
+    }
+    let backup: LocalMetadataBackup =
+        serde_json::from_slice(bytes).map_err(|_| "invalid backup format".to_string())?;
+    validate_metadata(&backup)?;
+    let preview = preview_for(&backup);
     Ok((backup, preview))
 }
 

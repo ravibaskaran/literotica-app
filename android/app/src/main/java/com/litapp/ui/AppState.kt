@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.litapp.core.Repo
 import com.litapp.core.FixtureDownloadPreview
 import com.litapp.data.Anchor
+import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
@@ -17,6 +18,8 @@ import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
+import com.litapp.data.RestorePreview
+import com.litapp.data.RestoreSummary
 import com.litapp.data.SearchHit
 import com.litapp.data.SearchCursor
 import com.litapp.data.SearchConstraint
@@ -679,6 +682,42 @@ class AppState(
 
     suspend fun refreshStorageStats() {
         storageStats = repo.storageStats()
+    }
+
+    suspend fun exportLocalMetadataBackup(): BackupExportResult = withContext(Dispatchers.IO) {
+        repo.exportLocalMetadataBackup()
+    }
+
+    suspend fun previewLocalMetadataRestore(backupJson: String): RestorePreview = withContext(Dispatchers.IO) {
+        repo.previewLocalMetadataRestore(backupJson)
+    }
+
+    suspend fun restoreLocalMetadataBackup(backupJson: String): RestoreSummary {
+        val summary = withContext(Dispatchers.IO) { repo.restoreLocalMetadataBackup(backupJson) }
+        val updatedWorks = withContext(Dispatchers.IO) { repo.listWorks("all") }
+        val updatedSaved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+        val updatedHistory = withContext(Dispatchers.IO) { repo.listWorks("history") }
+        val updatedOffline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+        val updatedLists = withContext(Dispatchers.IO) { repo.lists() }
+        val currentSelectedList = selectedList?.let { current ->
+            updatedLists.firstOrNull { it.id == current.id } ?: updatedLists.firstOrNull { it.name == current.name }
+        }
+        val updatedListItems = currentSelectedList?.let { list ->
+            withContext(Dispatchers.IO) { repo.listItems(list.id) }
+        }.orEmpty()
+        val updatedStats = withContext(Dispatchers.IO) { repo.storageStats() }
+        works = updatedWorks
+        saved = updatedSaved
+        history = updatedHistory
+        offline = updatedOffline
+        lists = updatedLists
+        selectedList = currentSelectedList
+        listItems = updatedListItems
+        storageStats = updatedStats
+        selected = selected?.let { current -> updatedWorks.firstOrNull { it.id == current.id } ?: current }
+        reader = null
+        contents = null
+        return summary
     }
 
     /**

@@ -1,12 +1,16 @@
 package com.litapp.core
 
 import com.litapp.data.Anchor
+import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
+import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.ReaderManifest
+import com.litapp.data.RestorePreview
+import com.litapp.data.RestoreSummary
 import com.litapp.data.SearchHit
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
@@ -189,5 +193,26 @@ class Repo(private val dbPath: String) {
     fun listItems(listId: Long): List<Work> {
         val items = call("list_items", "listId" to listId).optJSONArray("works") ?: JSONArray()
         return (0 until items.length()).map { Work.from(items.getJSONObject(it)) }
+    }
+
+    fun exportLocalMetadataBackup(): BackupExportResult =
+        BackupExportResult.from(call("export_local_metadata_backup"))
+
+    fun previewLocalMetadataRestore(backupJson: String): RestorePreview {
+        require(backupJson.toByteArray(Charsets.UTF_8).size <= MAX_LOCAL_BACKUP_BYTES) {
+            "backup exceeds maximum size"
+        }
+        return RestorePreview.from(
+            call("preview_local_metadata_restore", "backupJson" to backupJson).getJSONObject("preview"),
+        )
+    }
+
+    fun restoreLocalMetadataBackup(backupJson: String): RestoreSummary {
+        require(backupJson.toByteArray(Charsets.UTF_8).size <= MAX_LOCAL_BACKUP_BYTES) {
+            "backup exceeds maximum size"
+        }
+        return RestoreSummary.from(
+            call("restore_local_metadata_backup", "backupJson" to backupJson).getJSONObject("summary"),
+        )
     }
 }

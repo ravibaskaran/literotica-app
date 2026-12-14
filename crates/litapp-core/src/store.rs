@@ -1,15 +1,17 @@
 //! Local storage: works, revisions, blocks, chapters, anchors, bookmarks and
 //! search. One SQLite database with WAL and FTS5, forward-only migrations.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use crate::anchor::{anchor_for, text_hash, utf16_len, Anchor, Located, Resolution};
+use crate::anchor::{anchor_for, lead, text_hash, utf16_len, Anchor, Located, Resolution};
 use crate::backup::{
-    self, BookmarkEntry, HistoryEntry, LocalList, LocalListItem, LocalMetadataBackup,
-    PositionEntry, SavedEntry, BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_BYTES, MAX_BOOKMARKS,
-    MAX_HISTORY, MAX_LISTS, MAX_LIST_ITEMS, MAX_NAME_BYTES, MAX_NOTE_BYTES, MAX_POSITIONS,
-    MAX_SAVED, MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES,
+    self, BackupExport, BookmarkEntry, HistoryEntry, LocalList, LocalListItem, LocalMetadataBackup,
+    PositionEntry, RestorePreview, RestoreSummary, SavedEntry, BACKUP_FORMAT, BACKUP_VERSION,
+    MAX_BACKUP_BYTES, MAX_BOOKMARKS, MAX_HISTORY, MAX_LISTS, MAX_LIST_ITEMS, MAX_NAME_BYTES,
+    MAX_NOTE_BYTES, MAX_POSITIONS, MAX_SAVED, MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES,
 };
 use crate::blocks::split_long_paragraph;
 
@@ -583,6 +585,265 @@ impl Store {
         Ok(snapshot)
     }
 
+    /// Exports bounded, metadata-only local reading state as UTF-8 JSON and
+    /// reports the count of any separately downloaded works whose story text is
+    /// excluded.
+    pub fn export_local_metadata_backup(&mut self) -> Result<BackupExport, String> {
+        let snapshot = self.local_metadata_snapshot()?;
+        let preview = backup::preview_for(&snapshot);
+        let excluded_count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM downloaded_revision", [], |row| {
+                row.get(0)
+            })
+            .map_err(|_| "could not read local backup metadata".to_string())?;
+        let excluded_downloaded_works = usize::try_from(excluded_count)
+            .map_err(|_| "could not read local backup metadata".to_string())?;
+        let bytes = backup::encode(&snapshot)?;
+        let backup_json =
+            String::from_utf8(bytes).map_err(|_| "could not encode backup".to_string())?;
+        Ok(BackupExport {
+            backup_json,
+            preview,
+            excluded_downloaded_works,
+        })
+    }
+
+    /// Validates a backup envelope and inspects available works in one read
+    /// transaction without mutating local storage.
+    pub fn preview_local_metadata_restore(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<RestorePreview, String> {
+        let (backup, preview) = backup::validate_and_preview(bytes)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|_| "could not preview backup".to_string())?;
+        let (revisions, available_works, unavailable_works) =
+            resolve_backup_work_revisions(&tx, &backup)?;
+        let (
+            skipped_history_count,
+            skipped_position_count,
+            skipped_bookmark_count,
+            skipped_saved_count,
+            skipped_list_item_count,
+        ) = count_skipped_entries(&backup, &revisions);
+        tx.commit()
+            .map_err(|_| "could not preview backup".to_string())?;
+        Ok(RestorePreview {
+            preview,
+            available_works,
+            unavailable_works,
+            skipped_history_count,
+            skipped_position_count,
+            skipped_bookmark_count,
+            skipped_saved_count,
+            skipped_list_item_count,
+        })
+    }
+
+    /// Validates and atomically replaces local reading metadata (history,
+    /// positions, bookmarks, saved flags, and local lists). Entries for works
+    /// not present in the local store are skipped without dangling rows, and
+    /// any failure rolls back without altering current storage.
+    pub fn restore_local_metadata_backup(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<RestoreSummary, String> {
+        let (backup, _) = backup::validate_and_preview(bytes)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| "could not restore local backup".to_string())?;
+
+        let (revisions, _, unavailable_works) = resolve_backup_work_revisions(&tx, &backup)
+            .map_err(|_| "could not restore local backup".to_string())?;
+        let (
+            skipped_history_count,
+            skipped_position_count,
+            skipped_bookmark_count,
+            skipped_saved_count,
+            skipped_list_item_count,
+        ) = count_skipped_entries(&backup, &revisions);
+
+        let mut resolved_positions = Vec::with_capacity(backup.positions.len());
+        for entry in &backup.positions {
+            if let Some(revision_id) = revisions.get(&entry.work_id).copied().flatten() {
+                let (ordinal, resolved_hash, offset, resolved_lead) = resolve_anchor_in_conn(
+                    &tx,
+                    revision_id,
+                    entry.ordinal,
+                    &entry.text_hash,
+                    entry.utf16_offset,
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+                resolved_positions.push((
+                    entry.work_id.as_str(),
+                    revision_id,
+                    ordinal,
+                    resolved_hash,
+                    offset,
+                    resolved_lead,
+                    entry.updated_at_seconds,
+                ));
+            }
+        }
+
+        let mut resolved_bookmarks = Vec::with_capacity(backup.bookmarks.len());
+        for entry in &backup.bookmarks {
+            if let Some(revision_id) = revisions.get(&entry.work_id).copied().flatten() {
+                let (ordinal, resolved_hash, offset, resolved_lead) = resolve_anchor_in_conn(
+                    &tx,
+                    revision_id,
+                    entry.ordinal,
+                    &entry.text_hash,
+                    entry.utf16_offset,
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+                resolved_bookmarks.push((
+                    entry.work_id.as_str(),
+                    revision_id,
+                    ordinal,
+                    resolved_hash,
+                    offset,
+                    resolved_lead,
+                    entry.note.as_deref(),
+                    entry.created_at_seconds,
+                ));
+            }
+        }
+
+        for sql in [
+            "DELETE FROM local_list_item",
+            "DELETE FROM local_list",
+            "DELETE FROM bookmark",
+            "DELETE FROM reading_position",
+            "DELETE FROM saved",
+            "DELETE FROM history",
+        ] {
+            tx.execute(sql, [])
+                .map_err(|_| "could not restore local backup".to_string())?;
+        }
+
+        let mut restored_history_count = 0usize;
+        for entry in &backup.history {
+            if revisions.get(&entry.work_id).copied().flatten().is_some() {
+                tx.execute(
+                    "INSERT INTO history(work_id, last_access) VALUES (?1, ?2)",
+                    params![entry.work_id, entry.last_access_seconds],
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+                restored_history_count += 1;
+            }
+        }
+
+        let restored_position_count = resolved_positions.len();
+        for (work_id, revision_id, ordinal, text_hash, utf16_offset, resolved_lead, updated_at) in
+            resolved_positions
+        {
+            tx.execute(
+                "INSERT INTO reading_position(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    work_id,
+                    revision_id,
+                    ordinal,
+                    text_hash,
+                    utf16_offset,
+                    resolved_lead,
+                    updated_at
+                ],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+        }
+
+        let restored_bookmark_count = resolved_bookmarks.len();
+        for (
+            work_id,
+            revision_id,
+            ordinal,
+            text_hash,
+            utf16_offset,
+            resolved_lead,
+            note,
+            created_at,
+        ) in resolved_bookmarks
+        {
+            tx.execute(
+                "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    work_id,
+                    revision_id,
+                    ordinal,
+                    text_hash,
+                    utf16_offset,
+                    resolved_lead,
+                    note,
+                    created_at
+                ],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+        }
+
+        let mut restored_saved_count = 0usize;
+        for entry in &backup.saved {
+            if revisions.get(&entry.work_id).copied().flatten().is_some() {
+                tx.execute(
+                    "INSERT INTO saved(work_id, created_at) VALUES (?1, ?2)",
+                    params![entry.work_id, entry.saved_at_seconds],
+                )
+                .map_err(|_| "could not restore local backup".to_string())?;
+                restored_saved_count += 1;
+            }
+        }
+
+        let restored_list_count = backup.lists.len();
+        let mut restored_list_item_count = 0usize;
+        for list in &backup.lists {
+            tx.execute(
+                "INSERT INTO local_list(name, position, created_at) VALUES (?1, ?2, ?3)",
+                params![list.name, list.position, list.created_at_seconds],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
+            let list_id = tx.last_insert_rowid();
+            for item in &list.items {
+                if revisions.get(&item.work_id).copied().flatten().is_some() {
+                    tx.execute(
+                        "INSERT INTO local_list_item(list_id, work_id, position, added_at)
+                         VALUES (?1, ?2, ?3, ?4)",
+                        params![list_id, item.work_id, item.position, item.added_at_seconds],
+                    )
+                    .map_err(|_| "could not restore local backup".to_string())?;
+                    restored_list_item_count += 1;
+                }
+            }
+        }
+
+        tx.commit()
+            .map_err(|_| "could not restore local backup".to_string())?;
+
+        Ok(RestoreSummary {
+            version: backup.version,
+            restored_history_count,
+            restored_position_count,
+            restored_bookmark_count,
+            restored_saved_count,
+            restored_list_count,
+            restored_list_item_count,
+            unavailable_works,
+            skipped_history_count,
+            skipped_position_count,
+            skipped_bookmark_count,
+            skipped_saved_count,
+            skipped_list_item_count,
+            story_text_included: false,
+            account_data_included: false,
+            anchor_excerpt_included: false,
+        })
+    }
+
     fn migrate(&mut self) -> Result<(), String> {
         self.conn
             .execute_batch(
@@ -979,14 +1240,7 @@ impl Store {
     }
 
     fn block_at(&self, revision_id: i64, ordinal: i64) -> Result<Option<(String, String)>, String> {
-        self.conn
-            .query_row(
-                "SELECT text, text_hash FROM block WHERE revision_id = ?1 AND ordinal = ?2",
-                params![revision_id, ordinal],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| format!("read block at {ordinal}: {e}"))
+        block_at_conn(&self.conn, revision_id, ordinal)
     }
 
     /// Resolves an anchor against the current revision of a work.
@@ -1002,94 +1256,7 @@ impl Store {
                 })
             }
         };
-
-        if let Some((text, hash)) = self.block_at(revision_id, anchor.ordinal)? {
-            let length = utf16_len(&text);
-            if hash == anchor.text_hash {
-                let offset = anchor.utf16_offset.clamp(0, length);
-                let resolution = if offset == anchor.utf16_offset {
-                    Resolution::Exact
-                } else {
-                    Resolution::Clamped
-                };
-                return Ok(Located {
-                    ordinal: anchor.ordinal,
-                    offset,
-                    resolution,
-                    block_length: length,
-                });
-            }
-        }
-
-        let by_hash: Option<(i64, String)> = self
-            .conn
-            .query_row(
-                "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text_hash = ?2
-                 ORDER BY ABS(ordinal - ?3) LIMIT 1",
-                params![revision_id, anchor.text_hash, anchor.ordinal],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| format!("locate by hash: {e}"))?;
-        if let Some((ordinal, text)) = by_hash {
-            let length = utf16_len(&text);
-            return Ok(Located {
-                ordinal,
-                offset: anchor.utf16_offset.clamp(0, length),
-                resolution: Resolution::Moved,
-                block_length: length,
-            });
-        }
-
-        if !anchor.lead.is_empty() {
-            let by_lead: Option<(i64, String)> = self
-                .conn
-                .query_row(
-                    "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text LIKE ?2
-                     ORDER BY ABS(ordinal - ?3) LIMIT 1",
-                    params![revision_id, format!("{}%", anchor.lead), anchor.ordinal],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(|e| format!("locate by lead: {e}"))?;
-            if let Some((ordinal, text)) = by_lead {
-                let length = utf16_len(&text);
-                return Ok(Located {
-                    ordinal,
-                    offset: anchor.utf16_offset.clamp(0, length),
-                    resolution: Resolution::Moved,
-                    block_length: length,
-                });
-            }
-        }
-
-        let nearest: Option<(i64, String)> = self
-            .conn
-            .query_row(
-                "SELECT ordinal, text FROM block WHERE revision_id = ?1
-                 ORDER BY ABS(ordinal - ?2) LIMIT 1",
-                params![revision_id, anchor.ordinal],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| format!("locate nearest: {e}"))?;
-        match nearest {
-            Some((ordinal, text)) => {
-                let length = utf16_len(&text);
-                Ok(Located {
-                    ordinal,
-                    offset: anchor.utf16_offset.clamp(0, length),
-                    resolution: Resolution::Clamped,
-                    block_length: length,
-                })
-            }
-            None => Ok(Located {
-                ordinal: 0,
-                offset: 0,
-                resolution: Resolution::NotFound,
-                block_length: 0,
-            }),
-        }
+        locate_on_conn(&self.conn, revision_id, anchor)
     }
 
     pub fn save_position(&self, work_id: &str, anchor: &Anchor) -> Result<(), String> {
@@ -1511,5 +1678,213 @@ impl Store {
             Some(_) => Ok(None),
             None => Ok(None),
         }
+    }
+}
+
+fn block_at_conn(
+    conn: &Connection,
+    revision_id: i64,
+    ordinal: i64,
+) -> Result<Option<(String, String)>, String> {
+    conn.query_row(
+        "SELECT text, text_hash FROM block WHERE revision_id = ?1 AND ordinal = ?2",
+        params![revision_id, ordinal],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(|e| format!("read block at {ordinal}: {e}"))
+}
+
+fn locate_on_conn(conn: &Connection, revision_id: i64, anchor: &Anchor) -> Result<Located, String> {
+    if let Some((text, hash)) = block_at_conn(conn, revision_id, anchor.ordinal)? {
+        let length = utf16_len(&text);
+        if hash == anchor.text_hash {
+            let offset = anchor.utf16_offset.clamp(0, length);
+            let resolution = if offset == anchor.utf16_offset {
+                Resolution::Exact
+            } else {
+                Resolution::Clamped
+            };
+            return Ok(Located {
+                ordinal: anchor.ordinal,
+                offset,
+                resolution,
+                block_length: length,
+            });
+        }
+    }
+
+    let by_hash: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text_hash = ?2
+             ORDER BY ABS(ordinal - ?3) LIMIT 1",
+            params![revision_id, anchor.text_hash, anchor.ordinal],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("locate by hash: {e}"))?;
+    if let Some((ordinal, text)) = by_hash {
+        let length = utf16_len(&text);
+        return Ok(Located {
+            ordinal,
+            offset: anchor.utf16_offset.clamp(0, length),
+            resolution: Resolution::Moved,
+            block_length: length,
+        });
+    }
+
+    if !anchor.lead.is_empty() {
+        let by_lead: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text LIKE ?2
+                 ORDER BY ABS(ordinal - ?3) LIMIT 1",
+                params![revision_id, format!("{}%", anchor.lead), anchor.ordinal],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("locate by lead: {e}"))?;
+        if let Some((ordinal, text)) = by_lead {
+            let length = utf16_len(&text);
+            return Ok(Located {
+                ordinal,
+                offset: anchor.utf16_offset.clamp(0, length),
+                resolution: Resolution::Moved,
+                block_length: length,
+            });
+        }
+    }
+
+    let nearest: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT ordinal, text FROM block WHERE revision_id = ?1
+             ORDER BY ABS(ordinal - ?2) LIMIT 1",
+            params![revision_id, anchor.ordinal],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("locate nearest: {e}"))?;
+    match nearest {
+        Some((ordinal, text)) => {
+            let length = utf16_len(&text);
+            Ok(Located {
+                ordinal,
+                offset: anchor.utf16_offset.clamp(0, length),
+                resolution: Resolution::Clamped,
+                block_length: length,
+            })
+        }
+        None => Ok(Located {
+            ordinal: 0,
+            offset: 0,
+            resolution: Resolution::NotFound,
+            block_length: 0,
+        }),
+    }
+}
+
+fn resolve_backup_work_revisions(
+    conn: &Connection,
+    backup: &LocalMetadataBackup,
+) -> Result<(HashMap<String, Option<i64>>, usize, usize), String> {
+    let mut revisions: HashMap<String, Option<i64>> = HashMap::new();
+    let mut available_works = 0usize;
+    let mut unavailable_works = 0usize;
+    let work_ids = backup
+        .history
+        .iter()
+        .map(|entry| entry.work_id.as_str())
+        .chain(backup.positions.iter().map(|entry| entry.work_id.as_str()))
+        .chain(backup.bookmarks.iter().map(|entry| entry.work_id.as_str()))
+        .chain(backup.saved.iter().map(|entry| entry.work_id.as_str()))
+        .chain(
+            backup
+                .lists
+                .iter()
+                .flat_map(|list| list.items.iter().map(|item| item.work_id.as_str())),
+        );
+    for work_id in work_ids {
+        if revisions.contains_key(work_id) {
+            continue;
+        }
+        let rev: Option<i64> = conn
+            .query_row(
+                "SELECT r.id FROM work w
+                 JOIN revision r ON r.work_id = w.id AND r.is_current = 1
+                 WHERE w.id = ?1
+                 ORDER BY r.ordinal DESC LIMIT 1",
+                params![work_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| "could not read local work state".to_string())?;
+        if rev.is_some() {
+            available_works += 1;
+        } else {
+            unavailable_works += 1;
+        }
+        revisions.insert(work_id.to_string(), rev);
+    }
+    Ok((revisions, available_works, unavailable_works))
+}
+
+fn count_skipped_entries(
+    backup: &LocalMetadataBackup,
+    revisions: &HashMap<String, Option<i64>>,
+) -> (usize, usize, usize, usize, usize) {
+    let missing = |work_id: &str| revisions.get(work_id).copied().flatten().is_none();
+    let skipped_history = backup
+        .history
+        .iter()
+        .filter(|e| missing(&e.work_id))
+        .count();
+    let skipped_positions = backup
+        .positions
+        .iter()
+        .filter(|e| missing(&e.work_id))
+        .count();
+    let skipped_bookmarks = backup
+        .bookmarks
+        .iter()
+        .filter(|e| missing(&e.work_id))
+        .count();
+    let skipped_saved = backup.saved.iter().filter(|e| missing(&e.work_id)).count();
+    let skipped_list_items = backup
+        .lists
+        .iter()
+        .flat_map(|list| list.items.iter())
+        .filter(|item| missing(&item.work_id))
+        .count();
+    (
+        skipped_history,
+        skipped_positions,
+        skipped_bookmarks,
+        skipped_saved,
+        skipped_list_items,
+    )
+}
+
+fn resolve_anchor_in_conn(
+    conn: &Connection,
+    revision_id: i64,
+    ordinal: i64,
+    text_hash: &str,
+    utf16_offset: i64,
+) -> Result<(i64, String, i64, String), String> {
+    let probe = Anchor {
+        revision_id,
+        ordinal,
+        text_hash: text_hash.to_string(),
+        utf16_offset,
+        lead: String::new(),
+    };
+    let located = locate_on_conn(conn, revision_id, &probe)?;
+    if located.resolution == Resolution::NotFound {
+        return Ok((ordinal, text_hash.to_string(), utf16_offset, String::new()));
+    }
+    match block_at_conn(conn, revision_id, located.ordinal)? {
+        Some((text, resolved_hash)) => {
+            Ok((located.ordinal, resolved_hash, located.offset, lead(&text)))
+        }
+        None => Ok((ordinal, text_hash.to_string(), utf16_offset, String::new())),
     }
 }

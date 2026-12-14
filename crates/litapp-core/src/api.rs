@@ -11,6 +11,7 @@
 use serde_json::{json, Value};
 
 use crate::anchor::Anchor;
+use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
 use crate::store::{DownloadSpec, SeedPayload, StagedPart, Store};
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
@@ -270,6 +271,15 @@ fn handle(request: &str) -> Result<String, String> {
         "list_items" => {
             json!({ "works": store.list_items(number(&req, "listId")?)? })
         }
+        "export_local_metadata_backup" => json!(store.export_local_metadata_backup()?),
+        "preview_local_metadata_restore" => {
+            let backup_json = bounded_backup_text(&req)?;
+            json!({ "preview": store.preview_local_metadata_restore(backup_json.as_bytes())? })
+        }
+        "restore_local_metadata_backup" => {
+            let backup_json = bounded_backup_text(&req)?;
+            json!({ "summary": store.restore_local_metadata_backup(backup_json.as_bytes())? })
+        }
         other => return Err(format!("unknown method: {other}")),
     };
 
@@ -288,6 +298,17 @@ fn text(req: &Value, key: &str) -> Result<String, String> {
         .and_then(Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| format!("missing {key}"))
+}
+
+fn bounded_backup_text(req: &Value) -> Result<&str, String> {
+    let backup_json = req
+        .get("backupJson")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing backupJson".to_string())?;
+    if backup_json.len() > MAX_BACKUP_BYTES {
+        return Err("backup exceeds maximum size".to_string());
+    }
+    Ok(backup_json)
 }
 
 fn number(req: &Value, key: &str) -> Result<i64, String> {
