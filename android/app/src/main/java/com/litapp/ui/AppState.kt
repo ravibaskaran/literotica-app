@@ -19,8 +19,10 @@ import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
 import com.litapp.data.SearchHit
 import com.litapp.data.SearchCursor
+import com.litapp.data.SearchConstraint
 import com.litapp.data.SearchFilters
 import com.litapp.data.SearchListPosition
+import com.litapp.data.SearchOutcome
 import com.litapp.data.SearchSort
 import com.litapp.data.SearchSpec
 import com.litapp.data.StorageStats
@@ -166,6 +168,8 @@ class AppState(
     var searchCancelled by mutableStateOf(false)
         private set
     var searchFailure by mutableStateOf<String?>(null)
+        private set
+    var searchUnsupportedConstraint by mutableStateOf<SearchConstraint?>(null)
         private set
     var searchGeneration by mutableStateOf(0L)
         private set
@@ -369,13 +373,17 @@ class AppState(
         searchPending = true
         searchCancelled = false
         searchFailure = null
+        searchUnsupportedConstraint = null
         val spec = searchSpec
         val stories = searchableStories
         val request = searchRequests.submit(
             spec = spec,
-            search = { FixtureSearch.page(stories, spec, cursor) },
-            onResult = { page ->
-                searchPage = page
+            search = { FixtureSearch.search(stories, spec, cursor) },
+            onResult = { outcome ->
+                when (outcome) {
+                    is SearchOutcome.Results -> searchPage = outcome.page
+                    is SearchOutcome.Unsupported -> searchUnsupportedConstraint = outcome.constraint
+                }
                 searchPending = false
             },
             onFailure = { error ->

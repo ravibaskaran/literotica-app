@@ -5,39 +5,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.Locale
 
-enum class SearchScope { Stories, Poetry, Members }
-enum class SearchSort { Title, WordCount }
-
-data class SearchFilters(
-    val categories: Set<String> = emptySet(),
-    val author: String? = null,
-)
-
-data class SearchSpec(
-    val query: String = "",
-    val scope: SearchScope = SearchScope.Stories,
-    val sort: SearchSort = SearchSort.Title,
-    val filters: SearchFilters = SearchFilters(),
-)
-
-/** A continuation is valid only for the exact query, scope, sort, and filters that created it. */
-data class SearchCursor(val spec: SearchSpec, val offset: Int)
-
-data class SearchPage(
-    val spec: SearchSpec,
-    val works: List<Work>,
-    val offset: Int,
-    val total: Int,
-    val previous: SearchCursor?,
-    val next: SearchCursor?,
-)
-
-data class SearchListPosition(val index: Int = 0, val offset: Int = 0) {
-    fun save(index: Int, offset: Int) = SearchListPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
-}
-
 object FixtureSearch {
     const val PAGE_SIZE = 3
+
+    val capabilities = SearchSourceCapabilities(setOf(SearchConstraint.Words, SearchConstraint.Categories))
 
     fun bundledWorks(corpus: List<Work>, bundledCoverKeys: Set<String>): List<Work> =
         corpus.filter { it.coverKey in bundledCoverKeys }
@@ -52,6 +23,7 @@ object FixtureSearch {
         pageSize: Int = PAGE_SIZE,
     ): SearchPage {
         require(pageSize > 0)
+        require(spec.unsupportedConstraint(capabilities) == null) { "Search constraints require explicit source support." }
         val query = spec.query.trim()
         val matches = corpus.filter { work ->
             val scopeMatches = when (spec.scope) {
@@ -87,6 +59,16 @@ object FixtureSearch {
         )
     }
 
+    fun search(
+        corpus: List<Work>,
+        spec: SearchSpec,
+        cursor: SearchCursor? = null,
+        pageSize: Int = PAGE_SIZE,
+    ): SearchOutcome {
+        spec.unsupportedConstraint(capabilities)?.let { return SearchOutcome.Unsupported(it) }
+        return SearchOutcome.Results(page(corpus, spec, cursor, pageSize))
+    }
+
     /** Applies filter drafts to the committed page state, preserving its query and scope. */
     fun applyFilters(
         corpus: List<Work>,
@@ -111,10 +93,10 @@ class FixtureSearchRequests(
     private var generation = 0L
     private var active: Future<*>? = null
 
-    fun submit(
+    fun <T> submit(
         spec: SearchSpec,
-        search: () -> SearchPage,
-        onResult: (SearchPage) -> Unit,
+        search: () -> T,
+        onResult: (T) -> Unit,
         onFailure: (Throwable) -> Unit = {},
     ): Request {
         val request: Request
