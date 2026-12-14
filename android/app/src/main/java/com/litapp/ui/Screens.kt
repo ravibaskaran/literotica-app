@@ -38,6 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -751,6 +753,7 @@ private fun ReaderScreen(
 ) {
     val reader = state.reader ?: return
     val settings = state.readerSettings
+    var readerMenuExpanded by rememberSaveable(reader.epoch) { mutableStateOf(false) }
     val activity = LocalActivity.current
     val readerPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val listState = rememberLazyListState()
@@ -910,6 +913,27 @@ private fun ReaderScreen(
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Filled.FavoriteBorder, contentDescription = "Bookmark", tint = readerPalette.text)
+                }
+                Box {
+                    IconButton(
+                        onClick = { readerMenuExpanded = true },
+                        modifier = Modifier.size(48.dp).clearAndSetSemantics { contentDescription = "Reader actions" },
+                    ) {
+                        Text("…", color = readerPalette.text, fontSize = 25.sp, lineHeight = 25.sp)
+                    }
+                    DropdownMenu(
+                        expanded = readerMenuExpanded,
+                        onDismissRequest = { readerMenuExpanded = false },
+                        containerColor = readerPalette.background,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Find in story", color = readerPalette.text) },
+                            onClick = {
+                                readerMenuExpanded = false
+                                state.openFind(reader.work)
+                            },
+                        )
+                    }
                 }
             }
         }

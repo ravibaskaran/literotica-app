@@ -519,8 +519,13 @@ internal fun LiveSubmissionRow(submission: LiveSubmission, palette: Palette, onO
             )
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
+                val subline = if (submission.wordsCount > 0) {
+                    "${submission.authorName} · ${submission.wordsCount} words"
+                } else {
+                    submission.authorName
+                }
                 Text(
-                    "${submission.authorName} · ${submission.wordsCount} words",
+                    subline,
                     color = palette.mut,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 2.dp),

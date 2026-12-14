@@ -140,7 +140,7 @@ data class LiveSubmission(
                 categoryName = catName,
                 wordsCount = parseFlexibleInt(json.opt("words_count")),
                 rateAll = rate,
-                allowDownload = parseFlexibleInt(json.opt("allow_download")) != 0,
+                allowDownload = parseFlexibleBool(json.opt("allow_download")),
                 isHot = parseFlexibleBool(json.opt("is_hot")),
                 isNew = parseFlexibleBool(json.opt("is_new")),
                 writersPick = parseFlexibleBool(json.opt("writers_pick")),

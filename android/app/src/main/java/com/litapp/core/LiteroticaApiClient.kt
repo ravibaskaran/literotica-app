@@ -38,6 +38,9 @@ internal fun LiveSearchSort.apiValue(): String? = when (this) {
     LiveSearchSort.CommentsAsc -> "comments asc"
 }
 
+internal fun shouldIncludeKeywordSearchQuery(query: String, author: String?): Boolean =
+    query.isNotBlank() || author.isNullOrBlank()
+
 internal fun SearchSort.toLiveSort(): LiveSearchSort = when (this) {
     SearchSort.Title -> LiveSearchSort.Relevant
     SearchSort.WordCount -> LiveSearchSort.VoteDesc
@@ -273,7 +276,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         if (tags.isNotEmpty()) {
             params.put("q", tags.joinToString(", "))
             params.put("where", "tags")
-        } else {
+        } else if (shouldIncludeKeywordSearchQuery(query, author)) {
             params.put("q", query.trim())
         }
         if (categoryIds.isNotEmpty()) {
@@ -676,7 +679,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         return out.toString(Charsets.UTF_8.name())
     }
 
-    private fun encodeParam(value: String): String = URLEncoder.encode(value, "UTF-8")
+    private fun encodeParam(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
