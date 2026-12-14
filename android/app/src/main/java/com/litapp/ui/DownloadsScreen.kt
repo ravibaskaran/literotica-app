@@ -93,6 +93,7 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
         policy = snapshot.policy
         policyPaused = snapshot.policyPaused
         stored = snapshot.works
+        state.refreshDownloads()
     }
 
     suspend fun perform(action: () -> Unit) {
@@ -243,6 +244,17 @@ fun DownloadsScreen(state: AppState, palette: Palette, modifier: Modifier = Modi
                             else scope.launch { state.openReader(work) }
                         },
                     )
+                    if (state.hasSiteIdentity(work)) {
+                        OutlinedButton(
+                            onClick = {
+                                runAction { Repo(db.absolutePath).removeDownload(work.id) }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            Text("Remove offline copy", color = palette.acc)
+                        }
+                    }
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
                 }
             }

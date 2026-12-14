@@ -48,6 +48,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.LiveCategory
+import com.litapp.core.LiveFeedOrder
+import com.litapp.core.LiveSubmission
+import com.litapp.core.LiveTag
 import com.litapp.data.BrowseCategory
 import com.litapp.data.BrowseTag
 import com.litapp.data.CategoryFeedOrder
@@ -61,6 +65,11 @@ fun CategoriesScreen(
     onOpenCategory: (BrowseCategory) -> Unit,
     palette: Palette,
     listState: LazyListState = rememberLazyListState(),
+    popularTags: List<LiveTag> = emptyList(),
+    onOpenPopularTag: ((String) -> Unit)? = null,
+    browseError: String? = null,
+    browseChallengeUrl: String? = null,
+    onRetryBrowse: (() -> Unit)? = null,
 ) {
     LazyColumn(
         state = listState,
@@ -74,6 +83,32 @@ fun CategoriesScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(10.dp),
             ) { Text("Search stories", color = palette.act) }
+            if (browseError != null || browseChallengeUrl != null) {
+                LiveStatusBanner(
+                    error = browseError,
+                    challengeUrl = browseChallengeUrl,
+                    palette = palette,
+                    onRetry = onRetryBrowse,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            if (popularTags.isNotEmpty() && onOpenPopularTag != null) {
+                Text(
+                    "Popular tags",
+                    color = palette.ink,
+                    fontSize = 22.sp,
+                    fontFamily = FontFamily.Serif,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                ) {
+                    popularTags.take(20).forEach { tag ->
+                        SelectedTagChip(tag.tag, palette) { onOpenPopularTag(tag.tag) }
+                    }
+                }
+            }
             Text("Browse A–Z", color = palette.ink, fontSize = 25.sp, fontFamily = FontFamily.Serif,
                 modifier = Modifier.padding(top = 22.dp, bottom = 10.dp))
         }
@@ -82,6 +117,98 @@ fun CategoriesScreen(
         }
         item { Spacer(Modifier.height(12.dp)) }
     }
+}
+
+@Composable
+internal fun LiveCategoryFeedScreen(
+    category: LiveCategory,
+    items: List<LiveSubmission>,
+    order: LiveFeedOrder,
+    loading: Boolean,
+    hasMore: Boolean,
+    error: String?,
+    challengeUrl: String?,
+    readerLoading: Boolean,
+    readerError: String?,
+    readerChallengeUrl: String?,
+    onOrderChange: (LiveFeedOrder) -> Unit,
+    onMore: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenSubmission: (LiveSubmission) -> Unit,
+    onDismissReaderError: () -> Unit,
+    palette: Palette,
+    listState: LazyListState = rememberLazyListState(),
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        item {
+            Text(
+                category.name,
+                color = palette.ink,
+                fontSize = 36.sp,
+                fontFamily = FontFamily.Serif,
+                modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            ) {
+                LiveFeedOrder.entries.forEach { candidate ->
+                    SelectableChip(candidate.liveLabel(), order == candidate, palette) { onOrderChange(candidate) }
+                }
+            }
+            LiveStoryLoadingNotice(
+                loading = readerLoading,
+                error = readerError,
+                challengeUrl = readerChallengeUrl,
+                palette = palette,
+                onDismiss = onDismissReaderError,
+            )
+            LiveStatusBanner(
+                error = error,
+                challengeUrl = challengeUrl,
+                palette = palette,
+                onRetry = onRetry,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        if (loading && items.isEmpty()) {
+            item { Text("Loading stories…", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+        } else if (items.isEmpty() && error == null && challengeUrl == null) {
+            item { Text("No stories found in this feed.", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+        }
+        items(items, key = { it.workId }) { sub ->
+            LiveSubmissionRow(sub, palette) { onOpenSubmission(sub) }
+        }
+        if (hasMore) {
+            item {
+                OutlinedButton(
+                    onClick = onMore,
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = palette.act)
+                    Text(
+                        if (loading) "Loading…" else "More stories",
+                        color = palette.act,
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+private fun LiveFeedOrder.liveLabel(): String = when (this) {
+    LiveFeedOrder.Top -> "Top"
+    LiveFeedOrder.New -> "New"
+    LiveFeedOrder.Random -> "Random"
 }
 
 @Composable

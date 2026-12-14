@@ -82,13 +82,21 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
             letterSpacing = 1.2.sp,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
         )
-        Text(
-            text = if (tab == 1) "Bookmarks" else "Contents",
-            color = palette.ink,
-            fontSize = 36.sp,
-            fontFamily = FontFamily.Serif,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (tab == 1) "Bookmarks" else "Contents",
+                color = palette.ink,
+                fontSize = 36.sp,
+                fontFamily = FontFamily.Serif,
+            )
+            TextButton(onClick = { state.openDetails(contents.work) }) {
+                Text("Story details", color = palette.act, fontSize = 14.sp)
+            }
+        }
         ContentsTabs(selected = tab, palette = palette) { state.contentsTab = it }
 
         if (tab == 1) {

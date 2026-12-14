@@ -1,13 +1,13 @@
 # Implementation readiness
 
-**UI placements and Literotica permission are owner-approved. Live implementation waits on `AGENTS.md` rule confirmation, `api/1` credential policy, member auth mode, RR-09 retention/export rules, and Cloudflare challenge handling.** The current build remains a fixture debug APK with RR-01 through RR-06 core slices committed.
+**Code for RR-01 through RR-12 is implemented and offline-compiled. Launch V1 remains held pending live-phone verification, device visual/accessibility checks, and release signing (`RR-13`).**
 
 | Area | State and exit evidence |
 |---|---|
-| Local UI ready to implement | RR-06 Backup & restore UI under Privacy and storage (UI approved; metadata-only until RR-09 is decided). RR-04/RR-05 UI layouts approved (`FOCUS-BROWSE` panel 01, Details Similar). |
-| Public content (RR-07 / RR-10) | Flutter `api/3/*` and `api/1/submissions` pattern documented in [Public source](PUBLIC-FOCUS-SOURCE.md). Waiting on `AGENTS.md` rule confirmation for live HTTP, `api/1` `appid`/`apikey` sourcing without committing third-party secrets, and Cloudflare interactive approval policy. |
-| Member identity and reads (RR-08 / RR-11) | Flutter `auth.literotica.com` JWT + `api/3` Activity/Lists pattern documented in [Native integration](NATIVE-INTEGRATION-EVIDENCE.md). Waiting on `AGENTS.md` decision regarding native login vs browser-owned credentials and Cloudflare handling. |
-| Downloads and backup (RR-09 / RR-12) | Local staging/removal core (RR-02) and metadata backup/restore core (RR-06) exist. Waiting on RR-09 answers (`allow_download` eligibility, removed-story retention, story-text backup export). |
-| Device and distribution (RR-01, RR-03, RR-13) | Handset checks, live-phone checks, and release signing remain open. Do not use the phone without owner permission. |
+| Local UI and Backup (RR-01, RR-06, RR-09) | RR-01 automatic prose resume and RR-06 SAF Backup & restore UI (with v1/v2 export/restore) are implemented. Handset verification open. |
+| Public live content (RR-03, RR-04, RR-05, RR-07, RR-10) | `EndpointConfig` + `LiteroticaApiClient` + Browse/Popular tags/`Top`/`New`/`Random`/Search/Reader/Details/Similar/Series/Author wired. Live-phone verification and Cloudflare checks open. |
+| Member identity and reads (RR-08, RR-11) | `auth.literotica.com` sign-in (`TokenVault` AES-GCM JWT), Current/Archived published-story Activity, and searchable/paginated read-only Website lists wired in `LiveAccountScreen`. Live verification with member credentials open. |
+| Offline downloads (RR-02, RR-12) | `allowDownload` check, complete multi-page save to `downloaded_revision`, offline reopen, and removal with metadata preservation wired. Offline force-stop device check open. |
+| Device and release (RR-13) | Debug APK compiled and linted; release signing config, 392 x 816 dp light/dark comparison, TalkBack/large text, and live-phone checklist remain open. |
 
-Use the [implementation plan](IMPLEMENTATION-PLAN.md) and [UI baseline](../design/UI-BASELINE.md). Propose and confirm [AGENTS.md](../../AGENTS.md) changes before applying them.
+Use [DEVICE-TEST-CHECKLIST.md](DEVICE-TEST-CHECKLIST.md), [LIVE-PHONE-TEST-CHECKLIST.md](LIVE-PHONE-TEST-CHECKLIST.md), and [RELEASE-READINESS.md](RELEASE-READINESS.md) before claiming Launch V1 readiness.

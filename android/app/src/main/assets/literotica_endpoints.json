@@ -1,0 +1,9 @@
+{
+  "siteOrigin": "https://www.literotica.com/",
+  "apiV3BaseUrl": "https://literotica.com/api/3/",
+  "apiV1BaseUrl": "https://literotica.com/api/1/",
+  "authBaseUrl": "https://auth.literotica.com/",
+  "submissionsAppId": "24b7c3f9d904ebd679299b1ce5506bc305a5ab40",
+  "submissionsApiKey": "70b3a71911b398a98d3dac695f34cf279c270ea0",
+  "languageId": 1
+}

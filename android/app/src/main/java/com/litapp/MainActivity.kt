@@ -8,7 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.WindowCompat
+import com.litapp.core.EndpointConfig
+import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.Repo
+import com.litapp.core.TokenVault
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
@@ -41,13 +44,24 @@ class MainActivity : ComponentActivity() {
         applyWindowColors(this, if (dark) DarkPalette else LightPalette)
 
         val repo = Repo(File(filesDir, "litapp.db").absolutePath)
+        val endpointConfig = EndpointConfig.load(this)
+        val apiClient = LiteroticaApiClient(endpointConfig)
+        val tokenVault = TokenVault(this)
         val seedJson = runCatching {
             assets.open("seed.json").bufferedReader().use { it.readText() }
         }.getOrNull()
 
         setContent {
             val state = androidx.compose.runtime.remember {
-                AppState(repo, themeStore, ReaderSettingsStore(this), ImagesStore(this), seedJson)
+                AppState(
+                    repo = repo,
+                    themeStore = themeStore,
+                    readerSettingsStore = ReaderSettingsStore(this),
+                    imagesStore = ImagesStore(this),
+                    seedJson = seedJson,
+                    apiClient = apiClient,
+                    tokenVault = tokenVault,
+                )
             }
             DisposableEffect(state) { onDispose { state.closeSearch() } }
             // The capture harness names a route through an intent extra. It is

@@ -1,0 +1,697 @@
+package com.litapp.core
+
+import android.util.Base64
+import com.litapp.data.SearchSort
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+enum class LiveSearchSort {
+    Relevant,
+    DateDesc,
+    DateAsc,
+    VoteDesc,
+    VoteAsc,
+    CommentsDesc,
+    CommentsAsc,
+}
+
+internal fun LiveSearchSort.apiValue(): String? = when (this) {
+    LiveSearchSort.Relevant -> null
+    LiveSearchSort.DateDesc -> "date desc"
+    LiveSearchSort.DateAsc -> "date asc"
+    LiveSearchSort.VoteDesc -> "vote desc"
+    LiveSearchSort.VoteAsc -> "vote asc"
+    LiveSearchSort.CommentsDesc -> "comments desc"
+    LiveSearchSort.CommentsAsc -> "comments asc"
+}
+
+internal fun SearchSort.toLiveSort(): LiveSearchSort = when (this) {
+    SearchSort.Title -> LiveSearchSort.Relevant
+    SearchSort.WordCount -> LiveSearchSort.VoteDesc
+}
+
+enum class LiveFeedOrder { Top, New, Random }
+
+/**
+ * Bounded HTTPS client matching the documented `ManMike512/lit_app_flutter`
+ * endpoint pattern on pinned Literotica origins. Never bypasses Cloudflare
+ * challenges or scrapes browser cookies.
+ */
+class LiteroticaApiClient(private val config: EndpointConfig) {
+
+    private class MemoryCookieJar : CookieJar {
+        private val store = mutableListOf<Cookie>()
+        @Synchronized
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val names = cookies.map { it.name }.toSet()
+            store.removeAll { it.name in names && it.domain == url.host }
+            store.addAll(cookies)
+        }
+        @Synchronized
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val now = System.currentTimeMillis()
+            store.removeAll { it.expiresAt < now }
+            return store.filter { it.matches(url) }
+        }
+        @Synchronized
+        fun clear() = store.clear()
+    }
+
+    private val authCookies = MemoryCookieJar()
+
+    private val publicClient = OkHttpClient.Builder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build()
+            else response
+        }
+        .build()
+
+    private val authClient = OkHttpClient.Builder()
+        .cookieJar(authCookies)
+        .followRedirects(false)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
+    fun fetchCategories(): LiveResult<List<LiveCategory>> {
+        val paramsJson = JSONObject()
+            .put("period", "all")
+            .put("language", config.languageId)
+            .put("public_domain", true)
+            .toString()
+        val url = "${config.apiV3BaseUrl}stories/categories?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val arr = JSONArray(res.value)
+                val list = (0 until arr.length()).mapNotNull { idx ->
+                    val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    val type = obj.optString("type", "story")
+                    LiveCategory(
+                        id = parseFlexibleInt(obj.opt("id")),
+                        name = obj.optString("name"),
+                        pageUrl = obj.optString("pageUrl"),
+                        storiesCount = parseFlexibleInt(obj.opt("submission_count")),
+                        type = type,
+                    )
+                }.filter { it.id > 1 && it.name.isNotBlank() && it.type == "story" }
+                    .sortedBy { it.name.lowercase() }
+                LiveResult.Ok(list)
+            }.getOrElse { LiveResult.Unavailable("Could not read categories response.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchCategoryFeed(
+        categoryId: Int,
+        order: LiveFeedOrder,
+        page: Int = 1,
+        limit: Int = 25,
+    ): LiveResult<LivePagedSubmissions> {
+        val filters = JSONArray()
+            .put(JSONObject().put("property", "type").put("value", "story"))
+            .put(JSONObject().put("property", "category_id").put("value", categoryId))
+        if (order == LiveFeedOrder.Random) {
+            filters.put(JSONObject().put("property", "random").put("value", "yes"))
+        } else if (order == LiveFeedOrder.New) {
+            filters.put(JSONObject().put("property", "newonly").put("value", "yes"))
+        }
+        val url = "${config.apiV1BaseUrl}submissions" +
+            "?filter=${encodeParam(filters.toString())}" +
+            "&appid=${encodeParam(config.submissionsAppId)}" +
+            "&apikey=${encodeParam(config.submissionsApiKey)}" +
+            "&page=${page.coerceAtLeast(1)}" +
+            "&limit=${limit.coerceIn(1, 50)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val meta = json.optJSONObject("meta")
+                val arr = json.optJSONArray("submissions") ?: JSONArray()
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveSubmission::from)
+                }.filter { it.type != "audio" }
+                LiveResult.Ok(
+                    LivePagedSubmissions(
+                        items = items,
+                        page = meta?.optInt("page", page) ?: page,
+                        totalPages = meta?.optInt("pages", 1) ?: 1,
+                        total = parseFlexibleInt(json.opt("total")),
+                    ),
+                )
+            }.getOrElse { LiveResult.Unavailable("Could not read category feed.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchPopularTags(limit: Int = 100): LiveResult<List<LiveTag>> {
+        val paramsJson = JSONObject()
+            .put("limit", limit.coerceIn(1, 500))
+            .put("periodCheck", true)
+            .put("period", "all")
+            .put("language", config.languageId)
+            .toString()
+        val url = "${config.apiV3BaseUrl}tagsportal/top?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val arr = json.optJSONArray("tags") ?: JSONArray()
+                val list = (0 until arr.length()).mapNotNull { idx ->
+                    val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    val tag = obj.optString("tag").trim()
+                    if (tag.isEmpty()) return@mapNotNull null
+                    LiveTag(
+                        id = parseFlexibleInt(obj.opt("id")),
+                        tag = tag,
+                        count = parseFlexibleInt(obj.opt("cnt")),
+                        isBanned = parseFlexibleInt(obj.opt("is_banned")),
+                    )
+                }.filter { it.isBanned == 0 }
+                LiveResult.Ok(list)
+            }.getOrElse { LiveResult.Unavailable("Could not read popular tags.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun searchStories(
+        query: String,
+        tags: Set<String> = emptySet(),
+        categoryIds: List<Int> = emptyList(),
+        author: String? = null,
+        sort: LiveSearchSort = LiveSearchSort.Relevant,
+        popular: Boolean = false,
+        winner: Boolean = false,
+        editorsChoice: Boolean = false,
+        page: Int = 1,
+    ): LiveResult<LivePagedSubmissions> {
+        val params = JSONObject()
+            .put("page", page.coerceAtLeast(1))
+            .put("languages", JSONArray().put(config.languageId))
+        if (tags.isNotEmpty()) {
+            params.put("q", tags.joinToString(", "))
+            params.put("where", "tags")
+        } else {
+            params.put("q", query.trim())
+        }
+        if (categoryIds.isNotEmpty()) {
+            val catArr = JSONArray()
+            categoryIds.forEach(catArr::put)
+            params.put("categories", catArr)
+        }
+        if (!author.isNullOrBlank()) params.put("author", author.trim())
+        if (popular) params.put("popular", true)
+        if (winner) params.put("winner", true)
+        if (editorsChoice) params.put("editorsChoice", true)
+        sort.apiValue()?.let { params.put("sort", it) }
+
+        val url = "${config.apiV3BaseUrl}search/stories?params=${encodeParam(params.toString())}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val meta = json.optJSONObject("meta")
+                val pageSize = meta?.optInt("pageSize", 25)?.coerceAtLeast(1) ?: 25
+                val total = meta?.optInt("total", 0) ?: 0
+                val totalPages = ((total + pageSize - 1) / pageSize).coerceAtLeast(1)
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveSubmission::from)
+                }.filter { it.type != "audio" }
+                LiveResult.Ok(LivePagedSubmissions(items, page.coerceAtLeast(1), totalPages, total))
+            }.getOrElse { LiveResult.Unavailable("Could not read search results.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchStoryPage(slug: String, page: Int = 1): LiveResult<LiveStoryPage> {
+        val cleanSlug = slug.trim().trim('/')
+        val paramsJson = JSONObject().put("contentPage", page.coerceAtLeast(1)).toString()
+        val url = "${config.apiV3BaseUrl}stories/$cleanSlug?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val meta = json.optJSONObject("meta")
+                val pagesCount = meta?.optInt("pages_count", 1)?.coerceAtLeast(1) ?: 1
+                val subObj = json.optJSONObject("submission")
+                    ?: return LiveResult.Unavailable("Story metadata missing.")
+                val submission = LiveSubmission.from(subObj)
+                val rawPageText = json.optString("pageText")
+                val paragraphs = parseStoryPageText(rawPageText)
+                LiveResult.Ok(LiveStoryPage(pagesCount, submission, paragraphs))
+            }.getOrElse { LiveResult.Unavailable("Could not read story page.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchFullStory(slug: String): LiveResult<Pair<LiveSubmission, List<Pair<String, List<String>>>>> {
+        val first = when (val page1 = fetchStoryPage(slug, 1)) {
+            is LiveResult.Ok -> page1.value
+            is LiveResult.ChallengeRequired -> return page1
+            is LiveResult.Offline -> return page1
+            is LiveResult.Unauthorized -> return page1
+            is LiveResult.RateLimited -> return page1
+            is LiveResult.NotFound -> return page1
+            is LiveResult.Unavailable -> return page1
+        }
+        val chapters = mutableListOf<Pair<String, List<String>>>()
+        val total = first.pagesCount.coerceIn(1, 200)
+        chapters.add((if (total == 1) first.submission.title else "Page 1") to first.paragraphs.ifEmpty { listOf("(Empty page)") })
+        for (pageNum in 2..total) {
+            when (val nextPage = fetchStoryPage(slug, pageNum)) {
+                is LiveResult.Ok -> {
+                    chapters.add("Page $pageNum" to nextPage.value.paragraphs.ifEmpty { listOf("(Empty page)") })
+                }
+                is LiveResult.ChallengeRequired -> return nextPage
+                is LiveResult.Offline -> return nextPage
+                is LiveResult.Unauthorized -> return nextPage
+                is LiveResult.RateLimited -> return nextPage
+                is LiveResult.NotFound -> return nextPage
+                is LiveResult.Unavailable -> return nextPage
+            }
+        }
+        return LiveResult.Ok(first.submission to chapters)
+    }
+
+    fun fetchSimilarStories(slug: String): LiveResult<List<LiveSubmission>> {
+        val cleanSlug = slug.trim().trim('/')
+        val url = "${config.apiV3BaseUrl}stories/$cleanSlug/similar"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val arr = JSONArray(res.value)
+                val list = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveSubmission::from)
+                }.filter { it.type != "audio" && it.slug != cleanSlug }.distinctBy { it.slug }
+                LiveResult.Ok(list)
+            }.getOrElse { LiveResult.Unavailable("Could not read similar stories.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchSeriesWorks(seriesId: Int): LiveResult<List<LiveSubmission>> {
+        val url = "${config.apiV3BaseUrl}series/$seriesId/works"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val arr = JSONArray(res.value)
+                val list = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveSubmission::from)
+                }.filter { it.type != "audio" }.distinctBy { it.slug }
+                LiveResult.Ok(list)
+            }.getOrElse { LiveResult.Unavailable("Could not read series works.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchAuthorProfile(userId: Int): LiveResult<LiveAuthorProfile> {
+        val url = "${config.apiV3BaseUrl}authors/$userId"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val trimmed = res.value.trim()
+                val obj = if (trimmed.startsWith("[")) {
+                    JSONArray(trimmed).optJSONObject(0) ?: return LiveResult.NotFound("Author not found.")
+                } else JSONObject(trimmed)
+                LiveResult.Ok(
+                    LiveAuthorProfile(
+                        userId = parseFlexibleInt(obj.opt("id")).takeIf { it > 0 } ?: parseFlexibleInt(obj.opt("userid")),
+                        username = obj.optString("username"),
+                        bio = stripHtml(obj.optString("biography").ifBlank { obj.optString("bio") }),
+                        storiesCount = parseFlexibleInt(obj.opt("stories_count")),
+                        seriesCount = parseFlexibleInt(obj.opt("series_count")),
+                    ),
+                )
+            }.getOrElse { LiveResult.Unavailable("Could not read author profile.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun login(username: String, password: String): LiveResult<MemberSession> {
+        authCookies.clear()
+        val loginUrl = "${config.authBaseUrl}login"
+        val body = JSONObject()
+            .put("login", username.trim())
+            .put("password", password)
+            .toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        when (val loginRes = executePost(authClient, loginUrl, body)) {
+            is LiveResult.Ok -> Unit
+            is LiveResult.ChallengeRequired -> return loginRes
+            is LiveResult.Offline -> return loginRes
+            is LiveResult.Unauthorized -> return loginRes
+            is LiveResult.RateLimited -> return loginRes
+            is LiveResult.NotFound -> return LiveResult.Unauthorized("Invalid username or password.")
+            is LiveResult.Unavailable -> return loginRes
+        }
+        val checkUrl = "${config.authBaseUrl}check?timestamp=${System.currentTimeMillis() / 1000L}"
+        val tokenRes = executeGet(authClient, checkUrl)
+        authCookies.clear()
+        return when (tokenRes) {
+            is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), username.trim())
+                ?.let { LiveResult.Ok(it) }
+                ?: LiveResult.Unauthorized("Could not verify member token.")
+            is LiveResult.ChallengeRequired -> tokenRes
+            is LiveResult.Offline -> tokenRes
+            is LiveResult.Unauthorized -> tokenRes
+            is LiveResult.RateLimited -> tokenRes
+            is LiveResult.NotFound -> LiveResult.Unauthorized("Could not verify member token.")
+            is LiveResult.Unavailable -> tokenRes
+        }
+    }
+
+    fun logout(jwt: String): LiveResult<Unit> {
+        val url = "${config.authBaseUrl}session/logout"
+        val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+        val res = executePost(publicClient, url, body, jwt)
+        authCookies.clear()
+        return when (res) {
+            is LiveResult.Ok, is LiveResult.Unauthorized -> LiveResult.Ok(Unit)
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> LiveResult.Ok(Unit)
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchActivity(
+        jwt: String,
+        archived: Boolean,
+        lastId: String? = null,
+        limit: Int = 25,
+    ): LiveResult<List<LiveActivityRow>> {
+        val params = JSONObject().put("chunked", 1).put("limit", limit.coerceIn(1, 50))
+        if (!lastId.isNullOrBlank()) params.put("last_id", lastId.toLongOrNull() ?: lastId)
+        val path = if (archived) "activity/old/wall" else "activity/wall"
+        val url = "${config.apiV3BaseUrl}$path?params=${encodeParam(params.toString())}"
+        return when (val res = executeGet(publicClient, url, jwt)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val out = (0 until arr.length()).mapNotNull { idx ->
+                    val row = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    if (row.optString("action") != "published-story") return@mapNotNull null
+                    val what = row.optJSONObject("what") ?: return@mapNotNull null
+                    val who = row.optJSONObject("who")
+                    val sub = LiveSubmission.from(what)
+                    if (sub.type == "audio") return@mapNotNull null
+                    LiveActivityRow(
+                        id = row.opt("id")?.toString() ?: sub.id.toString(),
+                        timestampSec = row.optLong("when", 0L),
+                        actorName = who?.optString("username").orEmpty().ifBlank { sub.authorName },
+                        submission = sub,
+                    )
+                }
+                LiveResult.Ok(out)
+            }.getOrElse { LiveResult.Unavailable("Could not read activity feed.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchUserLists(jwt: String, userId: Long): LiveResult<List<LiveUserList>> {
+        val url = "${config.apiV3BaseUrl}users/$userId/lists"
+        val excluded = setOf("poem", "audio", "illustra", "sg")
+        return when (val res = executeGet(publicClient, url, jwt)) {
+            is LiveResult.Ok -> runCatching {
+                val arr = JSONArray(res.value)
+                val out = (0 until arr.length()).mapNotNull { idx ->
+                    val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    val subType = obj.optString("submission_type")
+                    if (subType in excluded) return@mapNotNull null
+                    LiveUserList(
+                        id = parseFlexibleInt(obj.opt("id")),
+                        title = obj.optString("title"),
+                        urlName = obj.optString("urlname"),
+                        description = obj.optString("description"),
+                        storiesCount = parseFlexibleInt(obj.opt("stories_count")),
+                        isPrivate = parseFlexibleInt(obj.opt("is_private")) == 1,
+                    )
+                }
+                LiveResult.Ok(out)
+            }.getOrElse { LiveResult.Unavailable("Could not read website lists.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchUserListItems(
+        jwt: String,
+        userId: Long,
+        listUrl: String,
+        query: String = "",
+        page: Int = 1,
+    ): LiveResult<LiveUserListContents> {
+        val params = JSONObject()
+            .put("s", query.trim())
+            .put("page", page.coerceAtLeast(1).toString())
+            .put("sort", "dateadd")
+        val url = "${config.apiV3BaseUrl}users/$userId/lists/$listUrl?params=${encodeParam(params.toString())}"
+        return when (val res = executeGet(publicClient, url, jwt)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val listObj = json.optJSONObject("list") ?: JSONObject()
+                val worksObj = json.optJSONObject("works") ?: JSONObject()
+                val metaObj = worksObj.optJSONObject("meta") ?: JSONObject()
+                val dataArr = worksObj.optJSONArray("data") ?: JSONArray()
+                val items = (0 until dataArr.length()).mapNotNull { idx ->
+                    dataArr.optJSONObject(idx)?.let(LiveSubmission::from)
+                }.filter { it.type != "audio" }
+                LiveResult.Ok(
+                    LiveUserListContents(
+                        list = LiveUserList(
+                            id = parseFlexibleInt(listObj.opt("id")),
+                            title = listObj.optString("title"),
+                            urlName = listObj.optString("urlname", listUrl),
+                            description = listObj.optString("description"),
+                            storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
+                            isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
+                        ),
+                        items = items,
+                        currentPage = metaObj.optInt("current_page", page),
+                        lastPage = metaObj.optInt("last_page", 1).coerceAtLeast(1),
+                        total = metaObj.optInt("total", items.size),
+                    ),
+                )
+            }.getOrElse { LiveResult.Unavailable("Could not read list entries.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    private fun executeGet(client: OkHttpClient, url: String, jwt: String? = null): LiveResult<String> {
+        val builder = Request.Builder().url(url).get()
+            .header("Accept", "application/json")
+        if (!jwt.isNullOrBlank()) builder.header("Authorization", jwt)
+        return executeRequest(client, builder.build())
+    }
+
+    private fun executePost(
+        client: OkHttpClient,
+        url: String,
+        body: okhttp3.RequestBody,
+        jwt: String? = null,
+    ): LiveResult<String> {
+        val builder = Request.Builder().url(url).post(body)
+            .header("Accept", "application/json")
+        if (!jwt.isNullOrBlank()) builder.header("Authorization", jwt)
+        return executeRequest(client, builder.build())
+    }
+
+    private fun executeRequest(client: OkHttpClient, request: Request): LiveResult<String> {
+        if (!isPinnedOrigin(request.url)) {
+            return LiveResult.Unavailable("Blocked unpinned origin.")
+        }
+        return try {
+            client.newCall(request).execute().use { response ->
+                val code = response.code
+                val cfMitigated = response.header("Cf-Mitigated")?.trim().orEmpty()
+                val rawBody = readBoundedString(response.body)
+                if (cfMitigated.equals("challenge", ignoreCase = true) ||
+                    (code in listOf(403, 503) && looksLikeCloudflareChallenge(rawBody))
+                ) {
+                    return LiveResult.ChallengeRequired(
+                        verifyUrl = config.siteOrigin.toString(),
+                        message = "Cloudflare verification required. Open Literotica in your browser to verify, then retry.",
+                    )
+                }
+                when (code) {
+                    in 200..299 -> rawBody?.let { LiveResult.Ok(it) }
+                        ?: LiveResult.Unavailable("Response exceeded size limit.")
+                    401 -> LiveResult.Unauthorized("Sign in required or session expired.")
+                    403 -> LiveResult.ChallengeRequired(
+                        verifyUrl = config.siteOrigin.toString(),
+                        message = "Access denied or Cloudflare verification required (HTTP 403).",
+                    )
+                    404 -> LiveResult.NotFound("Requested story or item was not found.")
+                    429 -> LiveResult.RateLimited("Too many requests. Please wait a moment and retry.")
+                    else -> LiveResult.Unavailable("Literotica returned HTTP $code.")
+                }
+            }
+        } catch (_: IOException) {
+            LiveResult.Offline("Could not reach Literotica. Check your connection and retry.")
+        }
+    }
+
+    private fun isPinnedOrigin(url: HttpUrl): Boolean = url.isHttps &&
+        (url.host == config.apiV3BaseUrl.host ||
+            url.host == config.apiV1BaseUrl.host ||
+            url.host == config.authBaseUrl.host ||
+            url.host == config.siteOrigin.host)
+
+    private fun readBoundedString(body: okhttp3.ResponseBody?): String? {
+        body ?: return ""
+        val contentLength = body.contentLength()
+        if (contentLength > MAX_RESPONSE_BYTES) return null
+        val stream = body.byteStream()
+        val buf = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val count = stream.read(buf, 0, minOf(buf.size, MAX_RESPONSE_BYTES - out.size() + 1))
+            if (count == -1) break
+            if (out.size() + count > MAX_RESPONSE_BYTES) return null
+            out.write(buf, 0, count)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun encodeParam(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+        private fun looksLikeCloudflareChallenge(body: String?): Boolean {
+            if (body.isNullOrBlank()) return false
+            return body.contains("cf-browser-verification", ignoreCase = true) ||
+                body.contains("challenge-platform", ignoreCase = true) ||
+                body.contains("Just a moment", ignoreCase = true) ||
+                body.contains("__cf_chl_", ignoreCase = true)
+        }
+
+        internal fun parseJwtSession(jwt: String, fallbackUsername: String): MemberSession? {
+            val parts = jwt.split('.')
+            if (parts.size < 2 || jwt.isBlank()) return null
+            return runCatching {
+                val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+                val claims = JSONObject(String(payloadBytes, Charsets.UTF_8))
+                val userId = claims.optString("sub").toLongOrNull() ?: claims.optLong("sub", 0L)
+                if (userId <= 0L) return null
+                val exp = claims.optLong("exp", 0L)
+                val name = claims.optString("username").ifBlank {
+                    claims.optString("name").ifBlank { fallbackUsername }
+                }
+                MemberSession(jwt, userId, name, exp)
+            }.getOrNull()
+        }
+
+        internal fun parseStoryPageText(raw: String): List<String> {
+            if (raw.isBlank()) return emptyList()
+            val normalized = raw
+                .replace("\r\n", "\n")
+                .replace(Regex("(?i)<br\\s*/?>"), "\n")
+                .replace(Regex("(?i)</(p|div|h[1-6]|li|blockquote)>"), "\n\n")
+                .replace(Regex("(?i)<(p|div|h[1-6]|li|blockquote)(\\s[^>]*)?>"), "")
+            return normalized
+                .split(Regex("\n{2,}"))
+                .map { stripHtml(it).trim() }
+                .filter { it.isNotEmpty() }
+        }
+
+        internal fun stripHtml(raw: String): String {
+            if (raw.isBlank()) return ""
+            val noTags = raw.replace(Regex("<[^>]+>"), "")
+            return decodeEntities(noTags).replace(Regex("[ \t]+"), " ").trim()
+        }
+
+        private fun decodeEntities(input: String): String {
+            var out = input
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'")
+                .replace("&ldquo;", "\"")
+                .replace("&rdquo;", "\"")
+                .replace("&lsquo;", "'")
+                .replace("&rsquo;", "'")
+                .replace("&hellip;", "...")
+                .replace("&mdash;", ", ")
+                .replace("&ndash;", "-")
+            out = Regex("&#(\\d+);").replace(out) { m ->
+                m.groupValues[1].toIntOrNull()?.let { code ->
+                    runCatching { String(Character.toChars(code)) }.getOrNull()
+                } ?: m.value
+            }
+            out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m ->
+                m.groupValues[1].toIntOrNull(16)?.let { code ->
+                    runCatching { String(Character.toChars(code)) }.getOrNull()
+                } ?: m.value
+            }
+            return out
+        }
+    }
+}

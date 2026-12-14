@@ -3,13 +3,17 @@ package com.litapp.ui
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.BrowseCategory
@@ -121,6 +126,20 @@ internal class FixtureCatalogueNavigation(private val preferences: SharedPrefere
     }
 
     fun back(state: AppState) {
+        if (state.tab == Route.FixtureSeries && state.liveSeriesId != null) {
+            state.clearLiveSeriesAndAuthor()
+            state.tab = Route.Details
+            return
+        }
+        if (state.tab == Route.FixtureAuthor && state.liveAuthorProfile != null) {
+            state.clearLiveSeriesAndAuthor()
+            state.tab = Route.Details
+            return
+        }
+        if (state.tab == Route.CategoryFeed && state.activeLiveCategory != null) {
+            state.tab = Route.Browse
+            return
+        }
         state.tab = when (state.tab) {
             Route.CategoryFeed -> categoryFrom
             Route.TagResults -> Route.Tags
@@ -136,15 +155,59 @@ internal class FixtureCatalogueNavigation(private val preferences: SharedPrefere
 internal fun FixtureCatalogueScreen(state: AppState, nav: FixtureCatalogueNavigation, palette: Palette) {
     val scope = rememberCoroutineScope()
     when (state.tab) {
-        Route.Browse, Route.Categories -> CategoriesScreen(
-            FixtureBrowse.categories().filterNot { it.id == "audio" }, { state.openSearch(fromBrowse = true) },
-            { nav.openCategory(state, it) }, palette, nav.categoryList,
-        )
-        Route.CategoryFeed -> nav.feed?.let { page ->
-            CategoryFeedScreen(
-                page.category, page, page.order, { nav.setFeedOrder(state, it) }, { nav.more(state) },
-                { work -> scope.launch { state.openReader(work) } }, palette, listState = nav.feedList,
+        Route.Browse, Route.Categories -> {
+            val liveCats = state.liveCategories
+            val categories = if (liveCats.isNotEmpty()) {
+                liveCats.map { BrowseCategory(it.id.toString(), it.name, emptySet()) }
+            } else {
+                FixtureBrowse.categories().filterNot { it.id == "audio" }
+            }
+            CategoriesScreen(
+                categories = categories,
+                onSearchStories = { state.openSearch(fromBrowse = true) },
+                onOpenCategory = { selected ->
+                    val live = liveCats.firstOrNull { it.id.toString() == selected.id }
+                    if (live != null) scope.launch { state.openLiveCategoryFeed(live) }
+                    else nav.openCategory(state, selected)
+                },
+                palette = palette,
+                listState = nav.categoryList,
+                popularTags = state.popularTags,
+                onOpenPopularTag = if (state.isLiveEnabled) state::openSearchFromPopularTag else null,
+                browseError = state.liveCategoriesError,
+                browseChallengeUrl = state.liveBrowseChallengeUrl,
+                onRetryBrowse = if (state.isLiveEnabled) { { scope.launch { state.loadLiveBrowse() } } } else null,
             )
+        }
+        Route.CategoryFeed -> {
+            val liveCat = state.activeLiveCategory
+            if (liveCat != null) {
+                LiveCategoryFeedScreen(
+                    category = liveCat,
+                    items = state.liveFeedItems,
+                    order = state.liveFeedOrder,
+                    loading = state.liveFeedLoading,
+                    hasMore = state.liveFeedPage < state.liveFeedTotalPages,
+                    error = state.liveFeedError,
+                    challengeUrl = state.liveFeedChallengeUrl,
+                    readerLoading = state.liveReaderLoading,
+                    readerError = state.liveReaderError,
+                    readerChallengeUrl = state.liveReaderChallengeUrl,
+                    onOrderChange = { order -> scope.launch { state.setLiveFeedOrder(order) } },
+                    onMore = { scope.launch { state.loadMoreLiveFeed() } },
+                    onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder) } },
+                    onOpenSubmission = { sub -> scope.launch { state.openLiveSubmission(sub) } },
+                    onDismissReaderError = state::dismissLiveReaderError,
+                    palette = palette,
+                )
+            } else {
+                nav.feed?.let { page ->
+                    CategoryFeedScreen(
+                        page.category, page, page.order, { nav.setFeedOrder(state, it) }, { nav.more(state) },
+                        { work -> scope.launch { state.openReader(work) } }, palette, listState = nav.feedList,
+                    )
+                }
+            }
         }
         Route.Tags -> TagsScreen(
             FixtureBrowse.tags(), nav.tagDraft, nav.tagQuery, { nav.tagQuery = it },
@@ -171,15 +234,29 @@ internal fun FixtureCatalogueScreen(state: AppState, nav: FixtureCatalogueNaviga
                 }
             }
         }
-        Route.FixtureSeries -> nav.selectedSeries?.let { series ->
-            SeriesScreen(series, palette, nav.seriesSaved, { nav.openWork(state, it) }, nav::toggleSeries)
+        Route.FixtureSeries -> {
+            val liveId = state.liveSeriesId
+            if (liveId != null) {
+                LiveSeriesScreen(state, palette)
+            } else {
+                nav.selectedSeries?.let { series ->
+                    SeriesScreen(series, palette, nav.seriesSaved, { nav.openWork(state, it) }, nav::toggleSeries)
+                }
+            }
         }
-        Route.FixtureAuthor -> nav.author?.let { author ->
-            AuthorScreen(
-                author, listOfNotNull(nav.series(state)?.takeIf { it.authorId == author.id }), palette, nav.isAuthorSaved(author.id),
-                { nav.notice = "Follow on website" }, { nav.toggleAuthor(author.id) },
-                { nav.openWork(state, it) }, { nav.openSeries(state, it) },
-            )
+        Route.FixtureAuthor -> {
+            val liveAuthor = state.liveAuthorProfile
+            if (liveAuthor != null) {
+                LiveAuthorScreen(state, palette)
+            } else {
+                nav.author?.let { author ->
+                    AuthorScreen(
+                        author, listOfNotNull(nav.series(state)?.takeIf { it.authorId == author.id }), palette, nav.isAuthorSaved(author.id),
+                        { nav.notice = "Follow on website" }, { nav.toggleAuthor(author.id) },
+                        { nav.openWork(state, it) }, { nav.openSeries(state, it) },
+                    )
+                }
+            }
         }
         Route.Awards -> AwardsScreen(
             state.searchCorpus, palette,
@@ -200,5 +277,92 @@ internal fun FixtureCatalogueScreen(state: AppState, nav: FixtureCatalogueNaviga
             confirmButton = { TextButton(onClick = { nav.notice = null }) { Text("Close", color = palette.act) } },
             containerColor = palette.panel,
         )
+    }
+}
+
+@Composable
+private fun LiveSeriesScreen(state: AppState, palette: Palette) {
+    val scope = rememberCoroutineScope()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text("SERIES", color = palette.acc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(state.liveSeriesTitle.ifBlank { "Series" }, color = palette.ink, fontSize = 32.sp, fontFamily = FontFamily.Serif)
+            LiveStoryLoadingNotice(
+                loading = state.liveReaderLoading,
+                error = state.liveReaderError,
+                challengeUrl = state.liveReaderChallengeUrl,
+                palette = palette,
+                onDismiss = state::dismissLiveReaderError,
+            )
+            LiveStatusBanner(
+                error = state.liveSeriesError,
+                challengeUrl = state.liveSeriesChallengeUrl,
+                palette = palette,
+                onRetry = { state.liveSeriesId?.let { id -> scope.launch { state.openLiveSeries(id, state.liveSeriesTitle) } } },
+            )
+        }
+        if (state.liveSeriesLoading) {
+            item { Text("Loading series works…", color = palette.mut) }
+        } else if (state.liveSeriesWorks.isEmpty() && state.liveSeriesError == null) {
+            item { Text("No works returned in this series.", color = palette.mut) }
+        }
+        items(state.liveSeriesWorks, key = { it.workId }) { sub ->
+            LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun LiveAuthorScreen(state: AppState, palette: Palette) {
+    val scope = rememberCoroutineScope()
+    val profile = state.liveAuthorProfile ?: return
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text("AUTHOR", color = palette.acc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(profile.username, color = palette.ink, fontSize = 32.sp, fontFamily = FontFamily.Serif)
+            if (profile.bio.isNotBlank()) {
+                Text(profile.bio, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            LiveStoryLoadingNotice(
+                loading = state.liveReaderLoading,
+                error = state.liveReaderError,
+                challengeUrl = state.liveReaderChallengeUrl,
+                palette = palette,
+                onDismiss = state::dismissLiveReaderError,
+            )
+            LiveStatusBanner(
+                error = state.liveAuthorError,
+                challengeUrl = state.liveAuthorChallengeUrl,
+                palette = palette,
+                onRetry = { scope.launch { state.openLiveAuthor(profile.userId, profile.username) } },
+            )
+        }
+        if (state.liveAuthorLoading && state.liveAuthorWorks.isEmpty()) {
+            item { Text("Loading author works…", color = palette.mut) }
+        } else if (state.liveAuthorWorks.isEmpty() && state.liveAuthorError == null) {
+            item { Text("No stories found for this author.", color = palette.mut) }
+        }
+        items(state.liveAuthorWorks, key = { it.workId }) { sub ->
+            LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+        }
+        if (state.liveAuthorPage < state.liveAuthorTotalPages) {
+            item {
+                OutlinedButton(
+                    onClick = { scope.launch { state.loadMoreLiveAuthorWorks() } },
+                    enabled = !state.liveAuthorLoading,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(if (state.liveAuthorLoading) "Loading…" else "More works", color = palette.act)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }

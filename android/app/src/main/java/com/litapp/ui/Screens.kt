@@ -157,6 +157,9 @@ fun AppRoot(state: AppState) {
     val closeAccountPreview = { accountPreview = null; accountHelp = null }
     val openLocalLibrary = { closeAccountPreview(); state.tab = Route.Library }
     BackHandler(enabled = inAccountPreview, onBack = closeAccountPreview)
+    BackHandler(enabled = state.tab == Route.LiveAccount && state.memberSelectedList != null) {
+        state.closeMemberList()
+    }
     BackHandler(
         enabled = state.tab in fixtureCatalogueRoutes || state.tab in memberDirectories ||
             (state.tab == Route.Search && state.searchFromBrowse) ||
@@ -187,7 +190,7 @@ fun AppRoot(state: AppState) {
 
         Box(modifier = Modifier.weight(1f)) {
             when {
-                state.tab == Route.LiveAccount -> BrowserEntryScreen(BrowserDestination.Account, palette)
+                state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
                 state.failure != null -> Column(Modifier.padding(22.dp)) {
                     Text("Couldn’t load stories.", color = palette.ink)
                     TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
@@ -517,6 +520,11 @@ private fun DetailsScreen(
 ) {
     val work = state.selected ?: return
     val minutes = if (work.wordCount > 0) ceil(work.wordCount / 220.0).toInt() else 0
+    val liveSub = state.liveSubmissions[work.id]
+    val isLiveWork = state.hasSiteIdentity(work)
+    LaunchedEffect(work.id) {
+        state.loadDetailsSimilarIfNeeded()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -539,7 +547,8 @@ private fun DetailsScreen(
                     surface = palette.soft,
                     modifier = Modifier.width(88.dp).height(88.dp / JACKET_ASPECT),
                 )
-                Column(modifier = Modifier.padding(start = 16.dp)) {                    Kicker(work.category, palette.acc)
+                Column(modifier = Modifier.padding(start = 16.dp)) {
+                    Kicker(work.category, palette.acc)
                     Text(
                         work.title,
                         color = palette.ink,
@@ -562,7 +571,28 @@ private fun DetailsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("${formatWords(work.wordCount)} words", palette)
                 if (minutes > 0) Chip("$minutes min", palette)
+                if (liveSub != null && liveSub.rateAll > 0.0) {
+                    Chip(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
+                }
             }
+            if (liveSub != null && liveSub.description.isNotBlank()) {
+                Text(
+                    liveSub.description,
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+
+        item {
+            LiveStoryLoadingNotice(
+                loading = state.liveReaderLoading,
+                error = state.liveReaderError,
+                challengeUrl = state.liveReaderChallengeUrl,
+                palette = palette,
+                onDismiss = state::dismissLiveReaderError,
+            )
         }
 
         if (work.blockCount > 0 && !work.isDeferredMedia()) {
@@ -573,12 +603,59 @@ private fun DetailsScreen(
                     onClick = { scope.launch { state.openReader(work) } },
                 )
             }
+        } else if (isLiveWork && !work.isDeferredMedia() && liveSub != null) {
+            item {
+                PrimaryButton(
+                    label = "Read",
+                    palette = palette,
+                    enabled = !state.liveReaderLoading,
+                    onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
+                )
+            }
         } else if (!work.isDeferredMedia()) {
             item {
                 Text(
                     "This seeded work carries metadata and a jacket only. Its text is not bundled in this build.",
                     color = palette.mut,
                     fontSize = 15.sp,
+                )
+            }
+        }
+
+        if (isLiveWork && !work.isDeferredMedia()) {
+            item {
+                if (state.selectedIsDownloaded) {
+                    DetailRow(
+                        title = if (state.detailsDownloadBusy) "Updating offline copy…" else "Remove offline copy",
+                        detail = "Keeps reading position, history, bookmarks, and local lists",
+                        icon = Icons.Filled.Star,
+                        palette = palette,
+                        onClick = if (!state.detailsDownloadBusy) {
+                            { scope.launch { state.removeSelectedDownload() } }
+                        } else null,
+                    )
+                } else {
+                    val downloadAllowed = liveSub?.allowDownload ?: true
+                    DetailRow(
+                        title = if (state.detailsDownloadBusy) "Downloading…" else "Download for offline reading",
+                        detail = if (downloadAllowed) "Saves complete story text on this device"
+                        else "Author disabled offline download for this story",
+                        icon = Icons.Filled.DateRange,
+                        palette = palette,
+                        onClick = if (downloadAllowed && !state.detailsDownloadBusy) {
+                            { scope.launch { state.downloadSelectedWork() } }
+                        } else null,
+                    )
+                }
+                state.detailsDownloadMessage?.let { msg ->
+                    Text(msg, color = palette.act, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+                LiveStatusBanner(
+                    error = state.detailsDownloadError,
+                    challengeUrl = state.detailsDownloadChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.downloadSelectedWork() } },
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
@@ -598,22 +675,67 @@ private fun DetailsScreen(
 
         item {
             DetailRow(
-                title = "Save this work",
-                detail = "Choose device or Literotica",
+                title = "Save to reading list",
+                detail = "Device reading lists",
                 icon = Icons.Filled.FavoriteBorder,
                 palette = palette,
                 onClick = { state.openSaveDestination(work) },
             )
-            if (state.searchCorpus.any { it.id == work.id }) {
-                DetailRow("Author", work.author, Icons.Filled.Person, palette,
-                    onClick = { catalogue.openAuthor(state, work) })
+            if (isLiveWork && liveSub != null) {
+                if (liveSub.authorId > 0 || liveSub.authorName.isNotBlank()) {
+                    DetailRow(
+                        title = "Author",
+                        detail = liveSub.authorName.ifBlank { work.author },
+                        icon = Icons.Filled.Person,
+                        palette = palette,
+                        onClick = { scope.launch { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) } },
+                    )
+                }
+                liveSub.series?.let { series ->
+                    DetailRow(
+                        title = series.title.ifBlank { "Series" },
+                        detail = "View series works",
+                        icon = Icons.Filled.List,
+                        palette = palette,
+                        onClick = { scope.launch { state.openLiveSeries(series.id, series.title) } },
+                    )
+                }
+            } else {
+                if (state.searchCorpus.any { it.id == work.id }) {
+                    DetailRow("Author", work.author, Icons.Filled.Person, palette,
+                        onClick = { catalogue.openAuthor(state, work) })
+                }
+                val relatedSeries = CatalogueDirectoryFixtures.seriesForWork(state.searchCorpus, work.id)
+                if (relatedSeries != null) {
+                    DetailRow(relatedSeries.title, "Fixture series", Icons.Filled.List, palette,
+                        onClick = { catalogue.openSeries(state, relatedSeries) })
+                    DetailRow("Reader feedback", "Read-only fixture preview", Icons.Filled.Star, palette,
+                        onClick = { state.tab = Route.FixtureFeedback })
+                }
             }
-            val relatedSeries = CatalogueDirectoryFixtures.seriesForWork(state.searchCorpus, work.id)
-            if (relatedSeries != null) {
-                DetailRow(relatedSeries.title, "Fixture series", Icons.Filled.List, palette,
-                    onClick = { catalogue.openSeries(state, relatedSeries) })
-                DetailRow("Reader feedback", "Read-only fixture preview", Icons.Filled.Star, palette,
-                    onClick = { state.tab = Route.FixtureFeedback })
+        }
+
+        if (isLiveWork) {
+            if (state.similarLoading) {
+                item {
+                    Text("Loading similar stories…", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            } else if (state.similarError != null || state.similarChallengeUrl != null) {
+                item {
+                    LiveStatusBanner(
+                        error = state.similarError,
+                        challengeUrl = state.similarChallengeUrl,
+                        palette = palette,
+                        onRetry = { scope.launch { state.loadDetailsSimilarIfNeeded() } },
+                    )
+                }
+            } else if (state.similarStories.isNotEmpty()) {
+                item {
+                    SerifTitle("Similar stories", palette, size = 24)
+                }
+                items(state.similarStories.take(10), key = { it.workId }) { sim ->
+                    LiveSubmissionRow(sim, palette) { state.openLiveDetails(sim) }
+                }
             }
         }
 
@@ -622,6 +744,7 @@ private fun DetailsScreen(
                 FixtureWorkLink.fromCanonicalUrl(FixtureDownloadPreview.URL)?.let { FixtureLinkActions(it, palette) }
             }
         }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
