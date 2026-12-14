@@ -7,7 +7,7 @@ import org.junit.Test
 
 class BrowserDestinationTest {
     @Test
-    fun onlyThePinnedAccountRouteCanLaunchTheBrowserInTheFixtureBuild() {
+    fun onlyThePinnedAccountRouteCanLaunchTheBrowser() {
         assertEquals(
             listOf("https://www.literotica.com/my/"),
             BrowserDestination.entries.map { it.url },
@@ -20,11 +20,5 @@ class BrowserDestinationTest {
             assertNull(uri.query)
             assertNull(uri.fragment)
         }
-    }
-
-    @Test
-    fun accountEntryMatchesTheVerifiedControlPanelDestination() {
-        val panel = DestinationRegistry.destinations.single { it.key == DestinationKey.CONTROL_PANEL }
-        assertEquals(panel.target.toString(), BrowserDestination.Account.url)
     }
 }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     // AGP 9 has built-in Kotlin support, so no Kotlin plugin is applied here.
     id("com.android.application")
@@ -23,6 +25,29 @@ android {
         }
     }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.isFile) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val filePath = keystoreProps.getProperty("storeFile")
+                ?: System.getenv("LITAPP_KEYSTORE_PATH")
+            if (!filePath.isNullOrBlank()) {
+                storeFile = file(filePath)
+                storePassword = keystoreProps.getProperty("storePassword")
+                    ?: System.getenv("LITAPP_KEYSTORE_PASSWORD")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                    ?: System.getenv("LITAPP_KEY_ALIAS")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                    ?: System.getenv("LITAPP_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -30,9 +55,10 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Debug-signed only, so the minified build can be smoke-tested on a
-            // device. Release signing is a separate owner decision.
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
         }
     }
 
@@ -64,6 +90,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
     testImplementation("junit:junit:4.13.2")
 }

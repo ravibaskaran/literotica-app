@@ -72,12 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.applyWindowColors
-import com.litapp.account.AccountDirectoryRoute
-import com.litapp.account.BrowserDestination
-import com.litapp.core.FixtureDownloadPreview
-import com.litapp.core.FixtureWorkLink
 import com.litapp.data.Block
-import com.litapp.data.CatalogueDirectoryFixtures
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import android.app.Activity
@@ -97,13 +92,13 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private val TOP_LEVEL = setOf(
-    Route.Browse, Route.LiveAccount, Route.Explore, Route.Search, Route.Library, Route.Account,
-    Route.History, Route.DeviceLists, Route.Downloads, Route.Offline,
+    Route.Browse, Route.Search, Route.Library, Route.LiveAccount,
+    Route.History, Route.DeviceLists, Route.Offline,
 )
 
 /** Screens reached from Library that keep the Library tab selected. */
 private val LIBRARY_CHILDREN = setOf(
-    Route.History, Route.DeviceLists, Route.Downloads, Route.Offline,
+    Route.History, Route.DeviceLists, Route.Offline,
 )
 
 internal data class ProseViewportCandidate(val ordinal: Long, val utf16Offset: Long)
@@ -111,16 +106,6 @@ internal fun shouldCommitProseCandidate(
     candidate: ProseViewportCandidate?,
     lastCommitted: ProseViewportCandidate?,
 ): Boolean = candidate != null && candidate != lastCommitted
-
-private enum class AccountPreview { SignIn, Access }
-
-private val memberDirectories = mapOf(
-    Route.MemberActivity to AccountDirectoryRoute.MEMBER_ACTIVITY,
-    Route.MemberLists to AccountDirectoryRoute.MEMBER_LISTS,
-    Route.AuthorWorkspace to AccountDirectoryRoute.AUTHOR_WORKSPACE,
-    Route.ManageWorks to AccountDirectoryRoute.MANAGE_WORKS,
-    Route.MemberSettings to AccountDirectoryRoute.MEMBER_SETTINGS,
-)
 
 @Composable
 fun AppRoot(state: AppState) {
@@ -135,36 +120,27 @@ fun AppRoot(state: AppState) {
     val palette = if (dark) DarkPalette else LightPalette
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
-    val exploreList = rememberLazyListState()
     val libraryList = rememberLazyListState()
-    val context = LocalContext.current.applicationContext
-    val catalogue = remember(context) {
-        FixtureCatalogueNavigation(context.getSharedPreferences("litapp_fixture_catalogue", 0))
-    }
+    val catalogue = remember { LiveCatalogueNavigation() }
     val back = {
         when (state.tab) {
-            in fixtureCatalogueRoutes -> catalogue.back(state)
+            in liveCatalogueRoutes -> catalogue.back(state)
             Route.Reader -> state.closeReader()
+            Route.CloudflareVerify -> state.cancelCloudflareVerify()
             else -> state.backToTab()
         }
     }
-    val openMemberDirectory: (AccountDirectoryRoute) -> Unit = { destination ->
-        state.tab = memberDirectories.entries.firstOrNull { it.value == destination }?.key ?: Route.Account
-    }
-    var accountPreview by rememberSaveable { mutableStateOf<AccountPreview?>(null) }
-    var accountHelp by rememberSaveable { mutableStateOf<String?>(null) }
-    val inAccountPreview = state.tab == Route.Account && accountPreview != null
-    val closeAccountPreview = { accountPreview = null; accountHelp = null }
-    val openLocalLibrary = { closeAccountPreview(); state.tab = Route.Library }
-    BackHandler(enabled = inAccountPreview, onBack = closeAccountPreview)
     BackHandler(enabled = state.tab == Route.LiveAccount && state.memberSelectedList != null) {
         state.closeMemberList()
     }
     BackHandler(
-        enabled = state.tab in fixtureCatalogueRoutes || state.tab in memberDirectories ||
+        enabled = state.tab in liveCatalogueRoutes ||
             (state.tab == Route.Search && state.searchFromBrowse) ||
-            state.tab in setOf(Route.Details, Route.AdvancedFilters, Route.Audio, Route.Reader, Route.ReaderSettings,
-                Route.Contents, Route.Find, Route.Privacy, Route.Appearance) || state.tab in LIBRARY_CHILDREN,
+            state.tab in setOf(
+                Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings,
+                Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
+                Route.CloudflareVerify,
+            ) || state.tab in LIBRARY_CHILDREN,
         onBack = back,
     )
 
@@ -177,11 +153,9 @@ fun AppRoot(state: AppState) {
             .background(palette.bg)
             .systemBarsPadding(),
     ) {
-        // The reader draws its own bar, because the baseline gives it five controls.
-        if (state.tab != Route.Reader && state.tab != Route.Audio) {
+        // The reader and Cloudflare verification screen draw their own headers.
+        if (state.tab != Route.Reader && state.tab != Route.CloudflareVerify) {
             when {
-                inAccountPreview && accountPreview == AccountPreview.Access -> Unit
-                inAccountPreview -> SubScreenBar(palette, closeAccountPreview)
                 state.tab == Route.Search && state.searchFromBrowse -> SubScreenBar(palette, back)
                 state.tab in TOP_LEVEL -> WordmarkBar(state, palette)
                 else -> SubScreenBar(palette, back)
@@ -190,54 +164,28 @@ fun AppRoot(state: AppState) {
 
         Box(modifier = Modifier.weight(1f)) {
             when {
+                state.tab == Route.CloudflareVerify -> {
+                    val verifyUrl = state.cloudflareVerifyUrl ?: "https://literotica.com/"
+                    CloudflareVerifyScreen(
+                        challengeUrl = verifyUrl,
+                        palette = palette,
+                        onVerified = { ua, cookies -> scope.launch { state.finishCloudflareVerify(ua, cookies) } },
+                        onCancel = state::cancelCloudflareVerify,
+                    )
+                }
                 state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
                 state.failure != null -> Column(Modifier.padding(22.dp)) {
                     Text("Couldn’t load stories.", color = palette.ink)
                     TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
                 }
                 !state.ready -> Message("Loading…", palette)
-                state.tab == Route.Browse -> FixtureCatalogueScreen(state, catalogue, palette)
-                state.tab == Route.Explore -> ExploreScreen(state, palette, exploreList)
+                state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(state, catalogue, palette)
                 state.tab == Route.Search -> SearchScreen(state, palette)
                 state.tab == Route.AdvancedFilters -> SearchFiltersScreen(state, palette)
                 state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
-                state.tab == Route.Account -> when (accountPreview) {
-                    AccountPreview.SignIn -> FixtureSignInScreen(
-                        palette,
-                        notice = accountHelp,
-                        onContinueToSite = { accountHelp = "Fixture only. The member control-panel entry stays on the website in real use." },
-                        onForgotPassword = { accountHelp = "Password recovery belongs on the website. This preview does not collect credentials." },
-                        onResendActivationCode = { accountHelp = "Activation is handled on the website. No code was requested." },
-                        onCreateAccount = { accountHelp = "Account creation belongs on the website. No account was created." },
-                        onContinueReadingLocally = openLocalLibrary,
-                    )
-                    AccountPreview.Access -> {
-                        val copy = state.offline.firstOrNull { it.id == "work:21" }
-                        FixtureAccessFlow(palette, closeAccountPreview, openLocalLibrary, copy?.let { work ->
-                            { closeAccountPreview(); scope.launch { state.openReader(work) }; Unit }
-                        })
-                    }
-                    null -> AccountDirectoryScreen(palette,
-                        onSignInPreview = { accountPreview = AccountPreview.SignIn },
-                        onAccessPreview = { accountPreview = AccountPreview.Access },
-                        onOpenDirectory = openMemberDirectory,
-                    )
-                }
-                state.tab in memberDirectories -> AccountDirectoryScreen(
-                    palette,
-                    route = memberDirectories.getValue(state.tab),
-                    onOpenDirectory = openMemberDirectory,
-                )
                 state.tab == Route.Appearance -> AppearanceScreen(state, palette)
-                state.tab in fixtureCatalogueRoutes -> FixtureCatalogueScreen(state, catalogue, palette)
-                state.tab == Route.Details -> DetailsScreen(state, palette, scope, catalogue)
-                state.tab == Route.Reader -> {
-                    if (state.reader?.work?.contentType == "poetry") FixturePoetryReader(state, palette, scope)
-                    else ReaderScreen(state, palette, scope)
-                }
-                state.tab == Route.Audio -> AudioScreen(
-                    context, palette, onBack = back, supported = state.audioWork?.id == "work:73",
-                )
+                state.tab == Route.Details -> DetailsScreen(state, palette, scope)
+                state.tab == Route.Reader -> ReaderScreen(state, palette, scope)
                 state.tab == Route.Contents -> ContentsScreen(state, palette)
                 state.tab == Route.Find -> FindScreen(state, palette)
                 state.tab == Route.History -> HistoryScreen(state, palette)
@@ -245,12 +193,11 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.ReaderSettings -> ReaderSettingsScreen(state, palette)
                 state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
                 state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
-                state.tab == Route.Downloads -> DownloadsScreen(state, palette)
                 state.tab == Route.Offline -> OfflineScreen(state, palette)
             }
         }
 
-        if (state.tab in TOP_LEVEL && !inAccountPreview) {
+        if (state.tab in TOP_LEVEL) {
             BottomBar(current = state.tab, palette = palette, onSelect = {
                 if (it == Route.Search) {
                     if (state.tab != Route.Search) state.openSearch(fromBrowse = false)
@@ -448,75 +395,10 @@ private fun progressLine(work: Work): String {
 }
 
 @Composable
-private fun ExploreScreen(state: AppState, palette: Palette, listState: LazyListState) {
-    val scope = rememberCoroutineScope()
-    val continueWork = state.history.firstOrNull { !it.isDeferredMedia() }
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item { SerifTitle("Explore", palette) }
-
-        item {
-            DetailRow("Categories", "Browse fixture categories", Icons.Filled.List, palette,
-                onClick = { state.tab = Route.Categories })
-            DetailRow("Tags", "Combine fixture tags", Icons.Filled.Search, palette,
-                onClick = { state.tab = Route.Tags })
-            DetailRow("Awards & top lists", "Synthetic rankings and contests", Icons.Filled.Star, palette,
-                onClick = { state.tab = Route.Awards })
-        }
-
-        if (continueWork != null) {
-            item {
-                ContinueCard(continueWork, palette) {
-                    scope.launch { state.openReader(continueWork) }
-                }
-            }
-        }
-
-        item { SerifTitle("Your works", palette, size = 26) }
-
-        items(state.works.filterNot(Work::isDeferredMedia).chunked(2), key = { row -> row.first().id }) { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                row.forEach { work ->
-                    Column(modifier = Modifier.weight(1f)) {
-                        Jacket(
-                            coverKey = work.coverKey,
-                            title = work.title,
-                            category = work.category,
-                            surface = palette.bg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clickable { state.openDetails(work) },
-                        )
-                        Text(
-                            work.title,
-                            color = palette.ink,
-                            fontSize = 19.sp,
-                            fontFamily = FontFamily.Serif,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        Text(work.author, color = palette.mut, fontSize = 14.sp)
-                    }
-                }
-                if (row.size == 1) Box(modifier = Modifier.weight(1f)) {}
-            }
-        }
-    }
-}
-
-@Composable
 private fun DetailsScreen(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
-    catalogue: FixtureCatalogueNavigation,
 ) {
     val work = state.selected ?: return
     val minutes = if (work.wordCount > 0) ceil(work.wordCount / 220.0).toInt() else 0
@@ -592,6 +474,8 @@ private fun DetailsScreen(
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
+                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
 
@@ -610,14 +494,6 @@ private fun DetailsScreen(
                     palette = palette,
                     enabled = !state.liveReaderLoading,
                     onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
-                )
-            }
-        } else if (!work.isDeferredMedia()) {
-            item {
-                Text(
-                    "This seeded work carries metadata and a jacket only. Its text is not bundled in this build.",
-                    color = palette.mut,
-                    fontSize = 15.sp,
                 )
             }
         }
@@ -655,20 +531,8 @@ private fun DetailsScreen(
                     challengeUrl = state.detailsDownloadChallengeUrl,
                     palette = palette,
                     onRetry = { scope.launch { state.downloadSelectedWork() } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.downloadSelectedWork() } },
                     modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-        }
-
-        if (work.category == "ILLUSTRATED") {
-            item {
-                FixtureArtworkSlot(work, palette, state.imagesEnabled, allowSaving = true)
-                DetailRow(
-                    title = "Image preferences",
-                    detail = if (state.imagesEnabled) "Images on" else "Images off, jackets only",
-                    icon = Icons.Filled.Settings,
-                    palette = palette,
-                    onClick = { state.chooseImages(!state.imagesEnabled) },
                 )
             }
         }
@@ -700,18 +564,6 @@ private fun DetailsScreen(
                         onClick = { scope.launch { state.openLiveSeries(series.id, series.title) } },
                     )
                 }
-            } else {
-                if (state.searchCorpus.any { it.id == work.id }) {
-                    DetailRow("Author", work.author, Icons.Filled.Person, palette,
-                        onClick = { catalogue.openAuthor(state, work) })
-                }
-                val relatedSeries = CatalogueDirectoryFixtures.seriesForWork(state.searchCorpus, work.id)
-                if (relatedSeries != null) {
-                    DetailRow(relatedSeries.title, "Fixture series", Icons.Filled.List, palette,
-                        onClick = { catalogue.openSeries(state, relatedSeries) })
-                    DetailRow("Reader feedback", "Read-only fixture preview", Icons.Filled.Star, palette,
-                        onClick = { state.tab = Route.FixtureFeedback })
-                }
             }
         }
 
@@ -727,6 +579,7 @@ private fun DetailsScreen(
                         challengeUrl = state.similarChallengeUrl,
                         palette = palette,
                         onRetry = { scope.launch { state.loadDetailsSimilarIfNeeded() } },
+                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadDetailsSimilarIfNeeded() } },
                     )
                 }
             } else if (state.similarStories.isNotEmpty()) {
@@ -739,11 +592,6 @@ private fun DetailsScreen(
             }
         }
 
-        if (work.id == FixtureDownloadPreview.workId) {
-            item {
-                FixtureWorkLink.fromCanonicalUrl(FixtureDownloadPreview.URL)?.let { FixtureLinkActions(it, palette) }
-            }
-        }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
@@ -848,36 +696,50 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
 }
 
 @Composable
-private fun FixturePoetryReader(state: AppState, palette: Palette, scope: kotlinx.coroutines.CoroutineScope) {
-    val reader = state.reader ?: return
-    val context = LocalContext.current.applicationContext
-    val prefs = remember(context) { context.getSharedPreferences("litapp_poetry", 0) }
-    var wrapLines by remember(prefs) { mutableStateOf(prefs.getBoolean("wrap_lines", true)) }
-    var showSharePreview by rememberSaveable { mutableStateOf(false) }
-    PoetryScreen(
-        work = reader.work,
-        blocks = reader.blocks,
-        focusOrdinal = reader.focusOrdinal,
-        focusOffset = reader.selectedOffset,
-        settings = state.readerSettings,
-        appPalette = palette,
-        wrapLines = wrapLines,
-        onAnchor = { ordinal, offset -> scope.launch { state.savePoetryPosition(ordinal, offset) } },
-        onBack = state::closeReader,
-        onSettings = { state.tab = Route.ReaderSettings },
-        onWrapLinesChange = {
-            wrapLines = it
-            prefs.edit().putBoolean("wrap_lines", it).apply()
-        },
-        onSavePoem = { state.openSaveDestination(reader.work) },
-        onSharePoem = { showSharePreview = true },
-    )
-    if (showSharePreview) AlertDialog(
-        onDismissRequest = { showSharePreview = false },
-        title = { Text("Share preview") },
-        text = { Text("This bundled poem has no site link. Nothing was shared.") },
-        confirmButton = { TextButton(onClick = { showSharePreview = false }) { Text("Close") } },
-    )
+internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
+    val detail = storedDetail(work)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clickable(onClick = onOpen)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${work.title}. ${work.author}. $detail. Open."
+            }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Jacket(
+            coverKey = work.coverKey,
+            title = work.title,
+            category = work.category,
+            surface = palette.bg,
+            modifier = Modifier.width(48.dp).height(64.dp),
+        )
+        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(
+                work.title,
+                color = palette.ink,
+                fontSize = 19.sp,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(work.author, color = palette.mut, fontSize = 14.sp)
+            Text(
+                detail,
+                color = palette.mut,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+    }
+}
+
+private fun storedDetail(work: Work): String {
+    val chapters = if (work.chapterCount == 1L) "1 chapter" else "${work.chapterCount} chapters"
+    val words = String.format(java.util.Locale.US, "%,d", work.wordCount)
+    val size = "$chapters · $words words"
+    return work.progressPercent?.let { "$size · $it% read" } ?: size
 }
 
 @Composable
@@ -1116,9 +978,6 @@ private fun ReaderScreen(
                             else layoutByOrdinal[block.ordinal] = layout
                         },
                     )
-                    if (reader.work.category == "ILLUSTRATED" && index == 0) {
-                        FixtureArtworkSlot(reader.work, palette, state.imagesEnabled, allowSaving = false)
-                    }
                 }
             }
         }

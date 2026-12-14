@@ -55,6 +55,7 @@ internal fun LiveStatusBanner(
     challengeUrl: String?,
     palette: Palette,
     onRetry: (() -> Unit)? = null,
+    onVerifyInApp: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (error == null && challengeUrl == null) return
@@ -80,13 +81,31 @@ internal fun LiveStatusBanner(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (challengeUrl != null) {
-                Button(
-                    onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-                ) {
-                    Text("Verify in browser", fontSize = 14.sp)
+                if (onVerifyInApp != null) {
+                    Button(
+                        onClick = { onVerifyInApp(challengeUrl) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+                    ) {
+                        Text("Verify in app", fontSize = 14.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Browser", color = palette.act, fontSize = 14.sp)
+                    }
+                } else {
+                    Button(
+                        onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+                    ) {
+                        Text("Verify in browser", fontSize = 14.sp)
+                    }
                 }
             }
             if (onRetry != null) {
@@ -117,6 +136,7 @@ internal fun LiveStoryLoadingNotice(
     palette: Palette,
     onDismiss: () -> Unit,
     onRetry: (() -> Unit)? = null,
+    onVerifyInApp: ((String) -> Unit)? = null,
 ) {
     if (loading) {
         Text(
@@ -128,7 +148,13 @@ internal fun LiveStoryLoadingNotice(
     }
     if (error != null || challengeUrl != null) {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
-            LiveStatusBanner(error = error, challengeUrl = challengeUrl, palette = palette, onRetry = onRetry)
+            LiveStatusBanner(
+                error = error,
+                challengeUrl = challengeUrl,
+                palette = palette,
+                onRetry = onRetry,
+                onVerifyInApp = onVerifyInApp,
+            )
             TextButton(onClick = onDismiss) { Text("Dismiss", color = palette.mut) }
         }
     }

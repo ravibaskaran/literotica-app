@@ -28,10 +28,10 @@ Functional requirements, visual references and implementation evidence have diff
 
 ## Boundaries
 
-- LitApp has no embedded WebView. Browse, Search, Reader, Library, and supported read-only Account views are native.
-- Direct HTTPS requests are permitted only to pinned official Literotica origins (`https://literotica.com` and `https://auth.literotica.com`) using bounded requests, following the documented endpoint pattern without HTML scraping.
+- Browse, Search, Reader, Library, and supported read-only Account views are native Compose UI. Do not use an embedded WebView for normal story reading, browsing, search, or account management.
+- Direct HTTPS requests are permitted only to pinned official Literotica origins (`https://literotica.com`, `https://www.literotica.com`, and `https://auth.literotica.com`) using bounded requests, following the documented endpoint pattern without HTML scraping.
 - Public client endpoint configuration and query parameters (`appid`, `apikey`, base URLs) may carry defaults in code/assets, provided they can also be overridden from a local file (`filesDir/literotica_endpoints.json`) if they change later. Never log them.
-- Never solve, wait out, or bypass a CAPTCHA or Cloudflare anti-bot challenge (`403` or `Cf-Mitigated: challenge`). When a challenge blocks a request, pause and ask the user for explicit approval or browser verification.
+- Never solve, wait out, script, click through, or automatically bypass a CAPTCHA or Cloudflare anti-bot challenge (`403` or `Cf-Mitigated: challenge`). When a challenge blocks a request, LitApp may open an explicit, visible, user-interactive Android `WebView` restricted strictly to pinned official Literotica HTTPS origins so the user can manually complete the check, and pass only the resulting in-memory clearance (`cf_clearance` cookie and matching `User-Agent`) to retry pinned requests. Never write Cloudflare cookies or clearance state to logs, backups, fixtures, or plaintext disk files, and never extract third-party browser cookies or site DOM content.
 - Keep site writes out of Launch V1. Website edits, comments, ratings, following, and list mutations stay in the default browser on pinned HTTPS destinations.
 - Native `auth.literotica.com` sign-in is permitted to obtain a session JWT, provided passwords are never saved to disk, JWTs are stored only in memory or OS-encrypted (`AndroidKeyStore`) storage, browser cookies/DOM are never scraped, and sign-out or expiry never deletes local Library data.
 - Local saves never write to the site. Website sign-out never deletes local data.

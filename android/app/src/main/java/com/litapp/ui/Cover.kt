@@ -27,6 +27,9 @@ import kotlin.math.max
 import kotlin.math.sin
 import org.json.JSONObject
 
+/** Aspect ratio shared by rendered story jackets. */
+internal const val JACKET_ASPECT = 0.69f
+
 /** Cover parameters from the core, cached because the hash never changes. */
 private val coverCache = HashMap<String, Triple<Int, Int, Int>>()
 

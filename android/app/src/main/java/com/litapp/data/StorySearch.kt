@@ -1,5 +1,9 @@
 package com.litapp.data
 
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
 enum class SearchScope { Stories, Poetry, Members }
 enum class SearchSort { Title, WordCount }
 
@@ -63,4 +67,64 @@ sealed interface SearchOutcome {
 
 data class SearchListPosition(val index: Int = 0, val offset: Int = 0) {
     fun save(index: Int, offset: Int) = SearchListPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+}
+
+/** Owns single-flight cancellation and generation checks for story search requests. */
+class StorySearchRequests(
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "story-search").apply { isDaemon = true }
+    },
+) : AutoCloseable {
+    class Request internal constructor(val generation: Long, val spec: SearchSpec)
+
+    private val lock = Any()
+    private var generation = 0L
+    private var active: Future<*>? = null
+
+    fun <T> submit(
+        spec: SearchSpec,
+        search: () -> T,
+        onResult: (T) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
+    ): Request {
+        val request: Request
+        synchronized(lock) {
+            active?.cancel(true)
+            request = Request(++generation, spec)
+            active = executor.submit {
+                try {
+                    val page = search()
+                    publishIfCurrent(request) { onResult(page) }
+                } catch (cancelled: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (error: Throwable) {
+                    publishIfCurrent(request) { onFailure(error) }
+                } finally {
+                    synchronized(lock) {
+                        if (generation == request.generation) active = null
+                    }
+                }
+            }
+        }
+        return request
+    }
+
+    fun cancel(): Long = synchronized(lock) {
+        active?.cancel(true)
+        active = null
+        ++generation
+    }
+
+    fun isCurrent(request: Request): Boolean = synchronized(lock) { generation == request.generation }
+
+    private inline fun publishIfCurrent(request: Request, publish: () -> Unit) {
+        synchronized(lock) {
+            if (generation == request.generation && !Thread.currentThread().isInterrupted) publish()
+        }
+    }
+
+    override fun close() {
+        cancel()
+        executor.shutdownNow()
+    }
 }

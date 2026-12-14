@@ -5,6 +5,7 @@ import com.litapp.data.SearchSort
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +15,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 enum class LiveSearchSort {
@@ -69,12 +71,63 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     }
 
     private val authCookies = MemoryCookieJar()
+    private val cloudflareCookies = ConcurrentHashMap<String, String>()
+    @Volatile
+    private var cloudflareUserAgent: String? = null
+
+    fun setCloudflareClearance(userAgent: String, cookies: Map<String, String>) {
+        if (userAgent.isNotBlank()) {
+            cloudflareUserAgent = userAgent
+        }
+        cookies.forEach { (name, value) ->
+            if (name.isNotBlank() && value.isNotBlank()) {
+                cloudflareCookies[name] = value
+            }
+        }
+    }
+
+    fun clearCloudflareClearance() {
+        cloudflareCookies.clear()
+        cloudflareUserAgent = null
+    }
+
+    private val cloudflareHeaderInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        if (!isPinnedOrigin(original.url)) return@Interceptor chain.proceed(original)
+        val ua = cloudflareUserAgent
+        val hasCfCookies = cloudflareCookies.isNotEmpty()
+        if (ua.isNullOrBlank() && !hasCfCookies) return@Interceptor chain.proceed(original)
+        val builder = original.newBuilder()
+        if (!ua.isNullOrBlank()) {
+            builder.header("User-Agent", ua)
+        }
+        if (hasCfCookies) {
+            val existing = original.header("Cookie").orEmpty()
+            val merged = LinkedHashMap<String, String>()
+            cloudflareCookies.forEach { (k, v) -> merged[k] = v }
+            if (existing.isNotBlank()) {
+                existing.split(';').forEach { part ->
+                    val idx = part.indexOf('=')
+                    if (idx > 0) {
+                        val k = part.substring(0, idx).trim()
+                        val v = part.substring(idx + 1).trim()
+                        if (k.isNotEmpty()) merged[k] = v
+                    }
+                }
+            }
+            if (merged.isNotEmpty()) {
+                builder.header("Cookie", merged.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            }
+        }
+        chain.proceed(builder.build())
+    }
 
     private val publicClient = OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
+        .addInterceptor(cloudflareHeaderInterceptor)
         .addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build()
@@ -87,6 +140,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         .followRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
+        .addInterceptor(cloudflareHeaderInterceptor)
         .build()
 
     fun fetchCategories(): LiveResult<List<LiveCategory>> {
@@ -569,12 +623,17 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 val code = response.code
                 val cfMitigated = response.header("Cf-Mitigated")?.trim().orEmpty()
                 val rawBody = readBoundedString(response.body)
+                val challengeTarget = if (request.url.host == config.authBaseUrl.host) {
+                    "https://${config.authBaseUrl.host}/"
+                } else {
+                    config.siteOrigin.toString()
+                }
                 if (cfMitigated.equals("challenge", ignoreCase = true) ||
                     (code in listOf(403, 503) && looksLikeCloudflareChallenge(rawBody))
                 ) {
                     return LiveResult.ChallengeRequired(
-                        verifyUrl = config.siteOrigin.toString(),
-                        message = "Cloudflare verification required. Open Literotica in your browser to verify, then retry.",
+                        verifyUrl = challengeTarget,
+                        message = "Cloudflare verification required. Tap Verify in app to complete the security check, then retry.",
                     )
                 }
                 when (code) {
@@ -582,7 +641,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         ?: LiveResult.Unavailable("Response exceeded size limit.")
                     401 -> LiveResult.Unauthorized("Sign in required or session expired.")
                     403 -> LiveResult.ChallengeRequired(
-                        verifyUrl = config.siteOrigin.toString(),
+                        verifyUrl = challengeTarget,
                         message = "Access denied or Cloudflare verification required (HTTP 403).",
                     )
                     404 -> LiveResult.NotFound("Requested story or item was not found.")

@@ -135,6 +135,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     error = state.memberAuthError,
                     challengeUrl = state.memberChallengeUrl,
                     palette = palette,
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) },
                 )
             }
             item {
@@ -239,6 +240,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
+                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
 
@@ -269,6 +272,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         challengeUrl = state.memberChallengeUrl,
                         palette = palette,
                         onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                        onVerifyInApp = { url ->
+                            state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
+                        },
                     )
                 }
             }
@@ -317,6 +323,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         challengeUrl = state.memberChallengeUrl,
                         palette = palette,
                         onRetry = { scope.launch { state.loadMemberLists() } },
+                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadMemberLists() } },
                     )
                 }
             }
@@ -388,6 +395,8 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
+                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
         if (state.memberListItemsError != null) {
@@ -397,6 +406,9 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
                     challengeUrl = state.memberChallengeUrl,
                     palette = palette,
                     onRetry = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
+                    onVerifyInApp = { url ->
+                        state.openCloudflareVerify(url) { state.openMemberList(list, state.memberListQuery, state.memberListPage) }
+                    },
                 )
             }
         }

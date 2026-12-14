@@ -3,7 +3,6 @@ package com.litapp.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.litapp.core.FixtureDownloadPreview
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveAuthorProfile
@@ -24,8 +23,6 @@ import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
 import com.litapp.data.ContentsState
-import com.litapp.data.FixtureSearch
-import com.litapp.data.FixtureSearchRequests
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
@@ -39,24 +36,22 @@ import com.litapp.data.SearchConstraint
 import com.litapp.data.SearchFilters
 import com.litapp.data.SearchListPosition
 import com.litapp.data.SearchOutcome
+import com.litapp.data.SearchPage
 import com.litapp.data.SearchSort
 import com.litapp.data.SearchSourceCapabilities
 import com.litapp.data.SearchSpec
+import com.litapp.data.StorySearchRequests
 import com.litapp.data.normalizeSearchTags
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
-import com.litapp.data.isDeferredMedia
-import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class Route {
-    Browse, LiveAccount,
-    Explore, Search, AdvancedFilters, Library, Account, Details, Reader, Appearance,
-    Contents, Find, History, Privacy, ReaderSettings, SaveDestination,
-    DeviceLists, Downloads, Offline, Categories, CategoryFeed, Tags, TagResults,
-    FixtureSeries, FixtureAuthor, Awards, FixtureFeedback,
-    MemberActivity, MemberLists, AuthorWorkspace, ManageWorks, MemberSettings, Audio,
+    Browse, Search, AdvancedFilters, Library, LiveAccount, CloudflareVerify,
+    Details, Reader, Appearance, Contents, Find, History, Privacy,
+    ReaderSettings, SaveDestination, DeviceLists, Offline,
+    CategoryFeed, Series, Author,
 }
 
 internal fun maySaveProsePosition(
@@ -113,8 +108,6 @@ class AppState(
     private val repo: Repo,
     private val themeStore: ThemeStore,
     private val readerSettingsStore: ReaderSettingsStore,
-    private val imagesStore: ImagesStore,
-    private val seedJson: String?,
     private val apiClient: LiteroticaApiClient? = null,
     private val tokenVault: TokenVault? = null,
 ) {
@@ -144,11 +137,8 @@ class AppState(
         private set
     var saveSheetWork by mutableStateOf<Work?>(null)
     private var saveFrom = Route.Details
-    private var audioFrom = Route.Details
     private var readerFrom = Route.Browse
     private var readerEpoch = 0L
-    var audioWork by mutableStateOf<Work?>(null)
-        private set
     var storageStats by mutableStateOf<StorageStats?>(null)
         private set
 
@@ -179,11 +169,7 @@ class AppState(
     val searchFromBrowse: Boolean get() = searchOrigin != null
     var searchEntryFocusRequested by mutableStateOf(false)
         private set
-    var searchCorpus by mutableStateOf<List<Work>>(emptyList())
-        private set
-    var searchableStories by mutableStateOf<List<Work>>(emptyList())
-        private set
-    var searchPage by mutableStateOf(FixtureSearch.page(emptyList(), searchSpec))
+    var searchPage by mutableStateOf(SearchPage(searchSpec, emptyList(), 0, 0, null, null))
         private set
     var searchPending by mutableStateOf(false)
         private set
@@ -199,7 +185,7 @@ class AppState(
         private set
     val searchListFirstVisibleIndex: Int get() = searchListPosition.index
     val searchListFirstVisibleOffset: Int get() = searchListPosition.offset
-    private val searchRequests = FixtureSearchRequests()
+    private val searchRequests = StorySearchRequests()
     private var requestedSearchCursor: SearchCursor? = null
     var searchDraftFilters by mutableStateOf(SearchFilters())
         private set
@@ -210,8 +196,13 @@ class AppState(
         private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
-    var imagesEnabled by mutableStateOf(imagesStore.enabled)
+
+    // Interactive Cloudflare WebView challenge state (AGENTS.md)
+    var cloudflareVerifyUrl by mutableStateOf<String?>(null)
         private set
+    private var cloudflareVerifyReturnTo by mutableStateOf(Route.Browse)
+    private var cloudflareRetryAction: (suspend () -> Unit)? = null
+    private var lastAttemptedLiveSubmission: LiveSubmission? = null
 
     // Live public discovery, search, reading, details, and downloads (RR-02, RR-04, RR-05, RR-10, RR-12)
     val isLiveEnabled: Boolean get() = apiClient != null
@@ -346,16 +337,7 @@ class AppState(
     suspend fun load() {
         failure = null
         try {
-            seedJson?.let { repo.seed(it) }
             works = repo.listWorks("all")
-            val seededKeys = seedJson?.let { payload ->
-                val seedWorks = JSONObject(payload).optJSONArray("works")
-                if (seedWorks == null) emptySet() else (0 until seedWorks.length()).mapNotNull { index ->
-                    seedWorks.optJSONObject(index)?.optString("key")?.takeIf(String::isNotBlank)
-                }.toSet()
-            }.orEmpty()
-            searchCorpus = FixtureSearch.bundledWorks(works, seededKeys).filterNot(Work::isDeferredMedia)
-            searchableStories = FixtureSearch.readableStories(searchCorpus)
             saved = repo.listWorks("saved")
             history = repo.listWorks("history")
             offline = repo.listWorks("offline")
@@ -379,11 +361,6 @@ class AppState(
 
     suspend fun refreshDownloads() {
         offline = repo.listWorks("offline")
-    }
-
-    fun chooseImages(enabled: Boolean) {
-        imagesEnabled = enabled
-        imagesStore.enabled = enabled
     }
 
     suspend fun refreshLists() {
@@ -699,7 +676,7 @@ class AppState(
         liveSeriesLoading = true
         liveSeriesError = null
         liveSeriesChallengeUrl = null
-        tab = Route.FixtureSeries
+        tab = Route.Series
         when (val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(res.value)
@@ -730,7 +707,7 @@ class AppState(
         liveAuthorLoading = true
         liveAuthorError = null
         liveAuthorChallengeUrl = null
-        tab = Route.FixtureAuthor
+        tab = Route.Author
         if (authorId > 0) {
             when (val profileRes = withContext(Dispatchers.IO) { client.fetchAuthorProfile(authorId) }) {
                 is LiveResult.Ok -> liveAuthorProfile = profileRes.value
@@ -800,6 +777,7 @@ class AppState(
     }
 
     suspend fun openLiveSubmission(submission: LiveSubmission) {
+        lastAttemptedLiveSubmission = submission
         cacheLiveSubmissions(listOf(submission))
         val localManifest = withContext(Dispatchers.IO) { repo.openReader(submission.workId) }
         if (localManifest != null && localManifest.blockCount > 0L) {
@@ -1123,9 +1101,9 @@ class AppState(
     private fun requestSearch(cursor: SearchCursor? = null, resetPosition: Boolean = false) {
         val spec = searchSpec
         val client = apiClient
-        val capabilities = if (client != null) {
-            SearchSourceCapabilities(setOf(SearchConstraint.Words, SearchConstraint.Tags, SearchConstraint.Categories))
-        } else FixtureSearch.capabilities
+        val capabilities = SearchSourceCapabilities(
+            setOf(SearchConstraint.Words, SearchConstraint.Tags, SearchConstraint.Categories),
+        )
         val unsupported = spec.unsupportedConstraint(capabilities)
         if (unsupported != null) {
             searchGeneration = searchRequests.cancel()
@@ -1156,13 +1134,12 @@ class AppState(
         searchFailure = null
         searchChallengeUrl = null
         searchUnsupportedConstraint = null
-        val stories = searchableStories
         val liveCats = liveCategories
         val request = searchRequests.submit(
             spec = spec,
             search = {
                 if (client == null) {
-                    FixtureSearch.search(stories, spec, cursor)
+                    SearchOutcome.Results(SearchPage(spec, emptyList(), 0, 0, null, null))
                 } else {
                     val pageNum = ((cursor?.offset ?: 0).coerceAtLeast(0) / 25) + 1
                     val catIds = spec.filters.categories.mapNotNull { label ->
@@ -1277,24 +1254,50 @@ class AppState(
             Route.Search -> searchOrigin?.also { searchOrigin = null } ?: Route.Search
             Route.AdvancedFilters -> Route.Search
             Route.Reader -> readerFrom
-            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Downloads -> Route.Library
+            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline -> Route.Library
             Route.Appearance -> Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
             Route.SaveDestination -> saveFrom
-            Route.Audio -> audioFrom
-            Route.ManageWorks -> Route.AuthorWorkspace
-            Route.MemberActivity, Route.MemberLists, Route.AuthorWorkspace, Route.MemberSettings -> Route.Account
+            Route.CloudflareVerify -> cloudflareVerifyReturnTo
             else -> tab
         }
+    }
+
+    suspend fun retryLastLiveSubmission() {
+        lastAttemptedLiveSubmission?.let { openLiveSubmission(it) }
+    }
+
+    fun openCloudflareVerify(url: String, onRetry: (suspend () -> Unit)? = null) {
+        if (tab != Route.CloudflareVerify) {
+            cloudflareVerifyReturnTo = tab
+        }
+        cloudflareVerifyUrl = url
+        cloudflareRetryAction = onRetry
+        tab = Route.CloudflareVerify
+    }
+
+    fun cancelCloudflareVerify() {
+        cloudflareRetryAction = null
+        if (tab == Route.CloudflareVerify) {
+            tab = cloudflareVerifyReturnTo
+        }
+    }
+
+    suspend fun finishCloudflareVerify(userAgent: String, cookies: Map<String, String>) {
+        apiClient?.setCloudflareClearance(userAgent, cookies)
+        val retry = cloudflareRetryAction
+        cloudflareRetryAction = null
+        if (tab == Route.CloudflareVerify) {
+            tab = cloudflareVerifyReturnTo
+        }
+        retry?.invoke()
     }
 
     suspend fun openReader(work: Work, startOrdinal: Long? = null, startOffset: Long = 0L) {
         val epoch = ++readerEpoch
         val origin = tab
-        if (work.contentType == "audio") {
-            audioWork = work
-            audioFrom = tab
-            tab = Route.Audio
+        if (work.contentType.equals("audio", ignoreCase = true)) {
+            if (tab == origin) openDetails(work)
             return
         }
         val manifest = repo.openReader(work.id) ?: run {
@@ -1545,7 +1548,7 @@ class AppState(
      * do, so a public action is never offered for them.
      */
     fun hasSiteIdentity(work: Work): Boolean =
-        work.id != FixtureDownloadPreview.workId && !work.coverKey.startsWith("work:")
+        work.id.startsWith("lit:") || !work.coverKey.startsWith("work:")
 
     private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }

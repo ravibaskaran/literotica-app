@@ -1,9 +1,0 @@
-{
-  "title": "Synthetic Work Fixture",
-  "workUrl": "https://fixture.invalid/work/part-one",
-  "paragraphs": [
-    "A fictional opening paragraph for deterministic adapter tests.",
-    "A second fictional paragraph confirms stable paragraph identity."
-  ],
-  "next": "part-two"
-}

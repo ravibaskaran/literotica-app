@@ -15,7 +15,6 @@ import com.litapp.core.TokenVault
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
-import com.litapp.ui.ImagesStore
 import com.litapp.ui.LightPalette
 import com.litapp.ui.Palette
 import com.litapp.ui.ReaderSettingsStore
@@ -47,9 +46,6 @@ class MainActivity : ComponentActivity() {
         val endpointConfig = EndpointConfig.load(this)
         val apiClient = LiteroticaApiClient(endpointConfig)
         val tokenVault = TokenVault(this)
-        val seedJson = runCatching {
-            assets.open("seed.json").bufferedReader().use { it.readText() }
-        }.getOrNull()
 
         setContent {
             val state = androidx.compose.runtime.remember {
@@ -57,8 +53,6 @@ class MainActivity : ComponentActivity() {
                     repo = repo,
                     themeStore = themeStore,
                     readerSettingsStore = ReaderSettingsStore(this),
-                    imagesStore = ImagesStore(this),
-                    seedJson = seedJson,
                     apiClient = apiClient,
                     tokenVault = tokenVault,
                 )
