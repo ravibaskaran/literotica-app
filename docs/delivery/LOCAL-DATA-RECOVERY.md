@@ -1,6 +1,6 @@
 # Local data backup, upgrade and recovery
 
-**Install over a compatible package. Do not uninstall or clear storage without a verified export and explicit owner approval.** SAF Backup & restore (`v1` metadata-only and `v2` metadata + eligible downloads with exclusion notices) is implemented in `PrivacyScreen.kt`; handset and signed-upgrade verification under RR-06 and RR-13 remain open before Launch V1.
+**Install over a compatible package. Do not uninstall or clear storage without a verified export and explicit owner approval.** SAF Backup & restore (`v1` metadata-only and `v2` metadata + eligible downloads with exclusion notices) is implemented in `PrivacyScreen.kt`; metadata-only SAF export, preview, and restore passed on `KRTCNJXCR4JZ55OV`, while downloaded-copy export and signed-upgrade verification under RR-06 and RR-13 remain open before Launch V1.
 
 ## Backup and restore
 

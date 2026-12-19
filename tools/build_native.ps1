@@ -5,8 +5,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$tools = "$env:LOCALAPPDATA\litapp-tools"
-$sdk = "$env:LOCALAPPDATA\Android\Sdk"
+$cacheRoot = Join-Path $root ".cache"
+$tmpDir = Join-Path $cacheRoot "tmp"
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $cacheRoot "cargo-target" }
+New-Item -ItemType Directory -Force -Path $tmpDir, $targetDir | Out-Null
+$env:TEMP = $tmpDir
+$env:TMP = $tmpDir
+$env:CARGO_TARGET_DIR = $targetDir
+
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
 $ndk = "$sdk\ndk\30.0.16248370"
 $bin = "$ndk\toolchains\llvm\prebuilt\windows-x86_64\bin"
 
@@ -30,7 +37,7 @@ Write-Output "building $triple with $clang"
 cargo build --release --target $triple -p litapp-ffi --manifest-path (Join-Path $root "Cargo.toml")
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
-$so = Join-Path $root "target\$triple\release\liblitapp_ffi.so"
+$so = Join-Path $targetDir "$triple\release\liblitapp_ffi.so"
 if (-not (Test-Path $so)) { throw "missing $so" }
 
 $out = Join-Path $root "android\app\src\main\jniLibs\$Abi"

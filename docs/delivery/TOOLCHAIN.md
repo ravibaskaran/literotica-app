@@ -12,9 +12,8 @@ Build from the repository root. Version pins come from the checked-in Gradle, Ru
 | ADB and package inspection | SDK `platform-tools\adb.exe`; SDK `build-tools\36.0.0` for current local verification |
 
 ```powershell
-$env:JAVA_HOME = "C:\Users\Ravi Baskaran\AppData\Local\litapp-tools\jdk\jdk-21.0.13.1+2"
-$env:ANDROID_HOME = "C:\Users\Ravi Baskaran\AppData\Local\Android\Sdk"
-$env:LOCALAPPDATA = "C:\Users\Ravi Baskaran\AppData\Local"
+# Keep Gradle, Android, Cargo target, and temp caches under E:\tmp\literotica-app\.cache
+. ".\tools\build_env.ps1"
 
 cargo fmt --all -- --check
 cargo test --workspace --locked --offline
@@ -25,4 +24,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 & "<repo-root>\gradlew.bat" :app:lintDebug :app:assembleDebug --offline
 ```
 
-Run `.\gradlew.bat :app:testDebugUnitTest` only when specifically validating host unit fixtures, and omit `--offline` once network dependencies are cached or updated. The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Do not add machine-local settings or signing keystores to Git. Device and release validation remain separate.
+All build caches and temporary artefacts (`GRADLE_USER_HOME`, `ANDROID_USER_HOME`, `CARGO_TARGET_DIR`, `TEMP`, `TMP`, and default `tools/device_*.ps1` outputs) live under `E:\tmp\literotica-app\.cache\` (gitignored) so nothing spills into `C:\Users\Ravi Baskaran`. Run `.\gradlew.bat :app:testDebugUnitTest` when validating host unit tests, and omit `--offline` once network dependencies need refreshing. The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Do not add machine-local settings or signing keystores to Git. Device and release validation remain separate.

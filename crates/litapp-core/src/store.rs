@@ -1138,17 +1138,6 @@ impl Store {
             .map_err(|e| format!("read meta {key}: {e}"))
     }
 
-    fn meta_set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.conn
-            .execute(
-                "INSERT INTO meta(key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key, value],
-            )
-            .map_err(|e| format!("write meta {key}: {e}"))?;
-        Ok(())
-    }
-
     pub fn current_revision(&self, work_id: &str) -> Result<Option<i64>, String> {
         self.conn
             .query_row(

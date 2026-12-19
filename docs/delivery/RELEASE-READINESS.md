@@ -1,6 +1,6 @@
 # Release readiness
 
-**Launch V1 is not cleared for distribution.** RR-01 through RR-12 code and SAF backup/restore are implemented and offline-compiled ([Progress](PROGRESS.md)), but live-phone verification, device/accessibility checks, and release signing (`RR-13`) remain open.
+**Launch V1 is not cleared for distribution.** RR-01 through RR-12 code, SAF backup/restore, interactive pinned-origin Cloudflare verification, and core handset checks on `KRTCNJXCR4JZ55OV` have passed ([Progress](PROGRESS.md)). Eligible downloadable-work E2E (`RR-02`/`RR-09`/`RR-12`), owner Member Sign-In (`RR-11`), and release keystore signing with signed upgrade verification (`RR-13`) remain open.
 
 | Required before launch | Evidence |
 |---|---|

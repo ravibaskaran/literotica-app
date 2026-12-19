@@ -19,6 +19,9 @@ local.properties
 .env
 .env.*
 *.local
+.cache/
+tmp/
+.tmp/
 .kotlin/
 .idea/
 *.iml

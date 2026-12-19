@@ -1,6 +1,6 @@
 # Start here
 
-**LitApp is a native Android reader for Literotica aligned with [intent.reset.md](intent.reset.md).** Categories, Popular tags, Search, Reader, offline Downloads, SAF Backup & restore, and read-only member Activity/Lists (`auth.literotica.com` JWT) are native; bundled samples also support offline fallback checks. The phone browser owns site writes, registration, password recovery, and account edits on pinned `literotica.com` / `auth.literotica.com` origins.
+**LitApp is a native Android reader for Literotica aligned with [intent.reset.md](intent.reset.md).** Categories, Popular tags, Search, Reader, offline Downloads, SAF Backup & restore, and read-only member Activity/Lists (`auth.literotica.com` JWT) are native. Legacy sample fixtures have been removed. The phone browser owns site writes, registration, password recovery, and account edits on pinned `literotica.com` / `auth.literotica.com` origins.
 
 1. Read the [reset product intent](intent.reset.md) and [canonical functional requirements](REQUIREMENTS-RESET.md). Use [Architecture](ARCHITECTURE.md), [UI goals](UI-GOALS.md) and [Account coverage](ACCOUNT-COVERAGE.md) for their respective boundaries.
 2. Select light/dark visual references from the [canonical UI baseline](UI-BASELINE.md).
