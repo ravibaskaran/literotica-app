@@ -12,3 +12,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 rusqlite = { version = "0.43", features = ["bundled"] }
+
+# Keep unwinding enabled because litapp-ffi uses std::panic::catch_unwind at
+# the JNI boundary. Thin LTO + size opt + symbol stripping keeps the arm64-v8a
+# library lean and fast.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

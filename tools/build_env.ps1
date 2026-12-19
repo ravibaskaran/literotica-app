@@ -25,8 +25,8 @@ $env:GRADLE_USER_HOME = Join-Path $cacheRoot "gradle"
 $env:ANDROID_USER_HOME = Join-Path $cacheRoot "android"
 $env:CARGO_TARGET_DIR = Join-Path $cacheRoot "cargo-target"
 
-# Point to existing tool installs without moving system-installed binaries.
-if (-not $env:JAVA_HOME) {
+# Point to existing JDK 21 install if JAVA_HOME is unset or points to a JRE without javac.
+if (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin\javac.exe"))) {
     $env:JAVA_HOME = "C:\Users\Ravi Baskaran\AppData\Local\litapp-tools\jdk\jdk-21.0.13.1+2"
 }
 if (-not $env:ANDROID_HOME) {
