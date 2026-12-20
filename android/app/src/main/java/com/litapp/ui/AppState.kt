@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.LiveActivityRow
+import com.litapp.core.LiveAuthorDirectoryItem
 import com.litapp.core.LiveAuthorProfile
 import com.litapp.core.LiveCategory
 import com.litapp.core.LiveFeedOrder
+import com.litapp.core.LivePeriod
 import com.litapp.core.LiveResult
 import com.litapp.core.LiveSearchSort
 import com.litapp.core.LiveSubmission
@@ -15,7 +17,9 @@ import com.litapp.core.LiveTag
 import com.litapp.core.LiveUserList
 import com.litapp.core.MemberSession
 import com.litapp.core.Repo
+import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
+import com.litapp.core.sortPopularSubmissions
 import com.litapp.core.toLiveSort
 import com.litapp.data.Anchor
 import com.litapp.data.BackupExportResult
@@ -223,8 +227,12 @@ class AppState(
         private set
     var activeLiveCategory by mutableStateOf<LiveCategory?>(null)
         private set
-    var liveFeedOrder by mutableStateOf(LiveFeedOrder.Top)
+    var liveFeedOrder by mutableStateOf(LiveFeedOrder.TopRated)
         private set
+    var liveFeedPeriod by mutableStateOf(LivePeriod.Month)
+        private set
+    private var liveFeedGeneration = 0L
+    private var liveFeedRawPopularItems: List<LiveSubmission> = emptyList()
     var liveFeedItems by mutableStateOf<List<LiveSubmission>>(emptyList())
         private set
     var liveFeedPage by mutableStateOf(1)
@@ -296,22 +304,304 @@ class AppState(
         private set
     private var authorFrom by mutableStateOf(Route.Details)
 
+    // Phase 2 Discovery Expansion: Tags Hub (DE-04)
+    var tagsHubPeriod by mutableStateOf(LivePeriod.All)
+        private set
+    var tagsHubTags by mutableStateOf<List<LiveTag>>(emptyList())
+        private set
+    var tagsHubAvailablePeriods by mutableStateOf<Set<LivePeriod>>(LivePeriod.entries.toSet())
+        private set
+    var tagsHubQuery by mutableStateOf("")
+        private set
+    var tagsHubSort by mutableStateOf(TagSort.MostUsed)
+        private set
+    var tagsHubMultiSelect by mutableStateOf(false)
+        private set
+    var tagsHubSelectedTags by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var tagsHubLoading by mutableStateOf(false)
+        private set
+    var tagsHubError by mutableStateOf<String?>(null)
+        private set
+    var tagsHubChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private var tagsHubGeneration = 0L
+
+    // Phase 2 Discovery Expansion: Authors Hub (DE-05 / DE-06)
+    var authorsHubTab by mutableStateOf(AuthorsHubTab.Top)
+        private set
+    var authorsHubPeriod by mutableStateOf(LivePeriod.Month)
+        private set
+    var authorsHubQuery by mutableStateOf("")
+        private set
+    var authorsHubGender by mutableStateOf<String?>(null)
+        private set
+    var authorsHubItems by mutableStateOf<List<LiveAuthorDirectoryItem>>(emptyList())
+        private set
+    var authorsHubPage by mutableStateOf(1)
+        private set
+    var authorsHubTotalPages by mutableStateOf(1)
+        private set
+    var authorsHubLoading by mutableStateOf(false)
+        private set
+    var authorsHubError by mutableStateOf<String?>(null)
+        private set
+    var authorsHubChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private var authorsHubGeneration = 0L
+
+    // Phase 2 Discovery Expansion: Contests Hub (DE-07)
+    var contestsItems by mutableStateOf<List<LiveSubmission>>(emptyList())
+        private set
+    var contestsCategoryId by mutableStateOf<Int?>(null)
+        private set
+    var contestsSort by mutableStateOf(LiveSearchSort.DateDesc)
+        private set
+    var contestsPage by mutableStateOf(1)
+        private set
+    var contestsTotalPages by mutableStateOf(1)
+        private set
+    var contestsLoading by mutableStateOf(false)
+        private set
+    var contestsError by mutableStateOf<String?>(null)
+        private set
+    var contestsChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private var contestsGeneration = 0L
+
     fun authorOriginRoute(): Route = authorFrom
 
-    fun openTopStories() {
-        tab = Route.CategoryFeed
+    suspend fun openTopStories() {
+        val allCat = LiveCategory(id = 0, name = "All categories", pageUrl = "", storiesCount = 0, type = "story")
+        openLiveCategoryFeed(allCat, order = LiveFeedOrder.MostRead, period = LivePeriod.Month)
     }
 
-    fun openTagsHub() {
+    suspend fun openTagsHub() {
         tab = Route.TagsHub
+        if (tagsHubTags.isEmpty() && !tagsHubLoading) {
+            loadTagsHub(tagsHubPeriod)
+        }
     }
 
-    fun openContests() {
-        tab = Route.Contests
+    suspend fun loadTagsHub(period: LivePeriod) {
+        val client = apiClient ?: return
+        val gen = ++tagsHubGeneration
+        tagsHubPeriod = period
+        tagsHubLoading = true
+        tagsHubError = null
+        tagsHubChallengeUrl = null
+        val res = withContext(Dispatchers.IO) { client.fetchPopularTagsWithMeta(500, period) }
+        if (gen != tagsHubGeneration) return
+        when (res) {
+            is LiveResult.Ok -> {
+                tagsHubTags = res.value.tags
+                tagsHubAvailablePeriods = res.value.availablePeriods
+            }
+            is LiveResult.ChallengeRequired -> {
+                tagsHubChallengeUrl = res.verifyUrl
+                tagsHubError = res.message
+            }
+            is LiveResult.Offline -> tagsHubError = res.message
+            is LiveResult.Unauthorized -> tagsHubError = res.message
+            is LiveResult.RateLimited -> tagsHubError = res.message
+            is LiveResult.NotFound -> tagsHubTags = emptyList()
+            is LiveResult.Unavailable -> tagsHubError = res.message
+        }
+        tagsHubLoading = false
     }
 
-    fun openAuthorsHub() {
+    suspend fun setTagsHubPeriod(period: LivePeriod) {
+        if (period == tagsHubPeriod && tagsHubTags.isNotEmpty()) return
+        loadTagsHub(period)
+    }
+
+    fun editTagsHubQuery(value: String) {
+        tagsHubQuery = value
+    }
+
+    fun chooseTagsHubSort(sort: TagSort) {
+        tagsHubSort = sort
+    }
+
+    fun toggleTagsHubMultiSelect() {
+        tagsHubMultiSelect = !tagsHubMultiSelect
+        if (!tagsHubMultiSelect) tagsHubSelectedTags = emptySet()
+    }
+
+    fun toggleTagSelection(tag: String) {
+        tagsHubSelectedTags = if (tag in tagsHubSelectedTags) {
+            tagsHubSelectedTags - tag
+        } else {
+            tagsHubSelectedTags + tag
+        }
+    }
+
+    suspend fun openAuthorsHub() {
         tab = Route.AuthorsHub
+        if (authorsHubItems.isEmpty() && !authorsHubLoading && authorsHubTab != AuthorsHubTab.Search) {
+            reloadAuthorsHub()
+        }
+    }
+
+    suspend fun setAuthorsHubTab(newTab: AuthorsHubTab) {
+        if (authorsHubTab == newTab && authorsHubItems.isNotEmpty()) return
+        authorsHubTab = newTab
+        authorsHubItems = emptyList()
+        authorsHubPage = 1
+        authorsHubTotalPages = 1
+        authorsHubError = null
+        authorsHubChallengeUrl = null
+        if (newTab != AuthorsHubTab.Search || authorsHubQuery.isNotBlank()) {
+            reloadAuthorsHub()
+        }
+    }
+
+    suspend fun setAuthorsHubPeriod(period: LivePeriod) {
+        authorsHubPeriod = period
+        if (authorsHubTab == AuthorsHubTab.Top) {
+            reloadAuthorsHub()
+        }
+    }
+
+    fun editAuthorsHubQuery(value: String) {
+        authorsHubQuery = value
+    }
+
+    suspend fun setAuthorsHubGender(genderCode: String?) {
+        authorsHubGender = genderCode
+        if (authorsHubTab == AuthorsHubTab.Search && authorsHubQuery.isNotBlank()) {
+            submitAuthorsHubSearch()
+        }
+    }
+
+    suspend fun submitAuthorsHubSearch() {
+        if (authorsHubQuery.isBlank()) {
+            authorsHubError = "Enter an author name to search."
+            return
+        }
+        fetchAuthorsHubPage(page = 1, append = false)
+    }
+
+    suspend fun reloadAuthorsHub() {
+        fetchAuthorsHubPage(page = 1, append = false)
+    }
+
+    suspend fun loadMoreAuthorsHub() {
+        if (authorsHubLoading || authorsHubPage >= authorsHubTotalPages) return
+        fetchAuthorsHubPage(page = authorsHubPage + 1, append = true)
+    }
+
+    private suspend fun fetchAuthorsHubPage(page: Int, append: Boolean) {
+        val client = apiClient ?: return
+        if (authorsHubTab == AuthorsHubTab.Search && authorsHubQuery.isBlank()) {
+            authorsHubItems = emptyList()
+            authorsHubPage = 1
+            authorsHubTotalPages = 1
+            authorsHubError = null
+            return
+        }
+        val gen = ++authorsHubGeneration
+        authorsHubLoading = true
+        authorsHubError = null
+        authorsHubChallengeUrl = null
+        val res = withContext(Dispatchers.IO) {
+            when (authorsHubTab) {
+                AuthorsHubTab.Top -> client.fetchTopAuthors(authorsHubPeriod, page)
+                AuthorsHubTab.New -> client.fetchNewAuthors(page = page, limit = 25)
+                AuthorsHubTab.Search -> client.searchAuthors(
+                    query = authorsHubQuery,
+                    genders = authorsHubGender?.let(::setOf).orEmpty(),
+                    page = page,
+                )
+            }
+        }
+        if (gen != authorsHubGeneration) return
+        when (res) {
+            is LiveResult.Ok -> {
+                authorsHubItems = if (append) {
+                    (authorsHubItems + res.value.items).distinctBy {
+                        it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode()
+                    }
+                } else res.value.items
+                authorsHubPage = res.value.page
+                authorsHubTotalPages = res.value.totalPages
+            }
+            is LiveResult.ChallengeRequired -> {
+                authorsHubChallengeUrl = res.verifyUrl
+                authorsHubError = res.message
+            }
+            is LiveResult.Offline -> authorsHubError = res.message
+            is LiveResult.Unauthorized -> authorsHubError = res.message
+            is LiveResult.RateLimited -> authorsHubError = res.message
+            is LiveResult.NotFound -> authorsHubItems = emptyList()
+            is LiveResult.Unavailable -> authorsHubError = res.message
+        }
+        authorsHubLoading = false
+    }
+
+    suspend fun openContests() {
+        tab = Route.Contests
+        if (contestsItems.isEmpty() && !contestsLoading) {
+            loadContests(reset = true)
+        }
+    }
+
+    suspend fun setContestsSort(sort: LiveSearchSort) {
+        contestsSort = sort
+        loadContests(reset = true)
+    }
+
+    suspend fun setContestsCategory(categoryId: Int?) {
+        contestsCategoryId = categoryId
+        loadContests(reset = true)
+    }
+
+    suspend fun loadMoreContests() {
+        if (contestsLoading || contestsPage >= contestsTotalPages) return
+        loadContests(reset = false)
+    }
+
+    suspend fun loadContests(reset: Boolean) {
+        val client = apiClient ?: return
+        val gen = ++contestsGeneration
+        val nextPage = if (reset) 1 else contestsPage + 1
+        if (reset) {
+            contestsItems = emptyList()
+            contestsPage = 1
+            contestsTotalPages = 1
+        }
+        contestsLoading = true
+        contestsError = null
+        contestsChallengeUrl = null
+        val catIds = contestsCategoryId?.let(::listOf).orEmpty()
+        val res = withContext(Dispatchers.IO) {
+            client.searchStories(
+                query = "",
+                categoryIds = catIds,
+                sort = contestsSort,
+                winner = true,
+                page = nextPage,
+            )
+        }
+        if (gen != contestsGeneration) return
+        when (res) {
+            is LiveResult.Ok -> {
+                cacheLiveSubmissions(res.value.items)
+                contestsItems = if (reset) res.value.items else (contestsItems + res.value.items).distinctBy { it.workId }
+                contestsPage = res.value.page
+                contestsTotalPages = res.value.totalPages
+            }
+            is LiveResult.ChallengeRequired -> {
+                contestsChallengeUrl = res.verifyUrl
+                contestsError = res.message
+            }
+            is LiveResult.Offline -> contestsError = res.message
+            is LiveResult.Unauthorized -> contestsError = res.message
+            is LiveResult.RateLimited -> contestsError = res.message
+            is LiveResult.NotFound -> contestsItems = emptyList()
+            is LiveResult.Unavailable -> contestsError = res.message
+        }
+        contestsLoading = false
     }
 
     // Member Account, Activity, and read-only Lists (RR-08, RR-11)
@@ -614,49 +904,93 @@ class AppState(
         popularTagsLoading = false
     }
 
-    suspend fun openLiveCategoryFeed(category: LiveCategory, order: LiveFeedOrder = LiveFeedOrder.Top) {
+    suspend fun openLiveCategoryFeed(
+        category: LiveCategory,
+        order: LiveFeedOrder = LiveFeedOrder.TopRated,
+        period: LivePeriod = liveFeedPeriod,
+    ) {
         activeLiveCategory = category
         liveFeedOrder = order
+        liveFeedPeriod = period
+        liveFeedRawPopularItems = emptyList()
         liveFeedItems = emptyList()
         liveFeedPage = 1
         liveFeedTotalPages = 1
         liveFeedError = null
         liveFeedChallengeUrl = null
         tab = Route.CategoryFeed
-        fetchLiveCategoryPage(category, order, page = 1, append = false)
+        fetchLiveCategoryPage(category, order, period, page = 1, append = false)
     }
 
     suspend fun setLiveFeedOrder(order: LiveFeedOrder) {
         val cat = activeLiveCategory ?: return
+        val wasRanked = liveFeedOrder.isRanked
         liveFeedOrder = order
+        if (wasRanked && order.isRanked && liveFeedRawPopularItems.isNotEmpty()) {
+            liveFeedItems = sortPopularSubmissions(liveFeedRawPopularItems, order)
+            return
+        }
+        liveFeedRawPopularItems = emptyList()
         liveFeedItems = emptyList()
         liveFeedPage = 1
         liveFeedTotalPages = 1
         liveFeedError = null
         liveFeedChallengeUrl = null
-        fetchLiveCategoryPage(cat, order, page = 1, append = false)
+        fetchLiveCategoryPage(cat, order, liveFeedPeriod, page = 1, append = false)
+    }
+
+    suspend fun setLiveFeedPeriod(period: LivePeriod) {
+        val cat = activeLiveCategory ?: return
+        liveFeedPeriod = period
+        if (!liveFeedOrder.isRanked) return
+        liveFeedRawPopularItems = emptyList()
+        liveFeedItems = emptyList()
+        liveFeedPage = 1
+        liveFeedTotalPages = 1
+        liveFeedError = null
+        liveFeedChallengeUrl = null
+        fetchLiveCategoryPage(cat, liveFeedOrder, period, page = 1, append = false)
     }
 
     suspend fun loadMoreLiveFeed() {
         val cat = activeLiveCategory ?: return
         if (liveFeedLoading || liveFeedPage >= liveFeedTotalPages) return
-        fetchLiveCategoryPage(cat, liveFeedOrder, page = liveFeedPage + 1, append = true)
+        fetchLiveCategoryPage(cat, liveFeedOrder, liveFeedPeriod, page = liveFeedPage + 1, append = true)
     }
 
     private suspend fun fetchLiveCategoryPage(
         category: LiveCategory,
         order: LiveFeedOrder,
+        period: LivePeriod,
         page: Int,
         append: Boolean,
     ) {
         val client = apiClient ?: return
+        val gen = ++liveFeedGeneration
         liveFeedLoading = true
         liveFeedError = null
         liveFeedChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.fetchCategoryFeed(category.id, order, page) }) {
+        val res = withContext(Dispatchers.IO) {
+            if (order.isRanked) {
+                client.fetchPopularStories(category.id, period, page)
+            } else {
+                client.fetchCategoryFeed(category.id, order, page)
+            }
+        }
+        if (gen != liveFeedGeneration) return
+        when (res) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(res.value.items)
-                liveFeedItems = if (append) (liveFeedItems + res.value.items).distinctBy { it.workId } else res.value.items
+                if (order.isRanked) {
+                    val combined = if (append) {
+                        (liveFeedRawPopularItems + res.value.items).distinctBy { it.workId }
+                    } else res.value.items
+                    liveFeedRawPopularItems = combined
+                    liveFeedItems = sortPopularSubmissions(combined, order)
+                } else {
+                    liveFeedRawPopularItems = emptyList()
+                    liveFeedItems = if (append) (liveFeedItems + res.value.items).distinctBy { it.workId } else res.value.items
+                }
                 liveFeedPage = res.value.page
                 liveFeedTotalPages = res.value.totalPages
             }
@@ -676,12 +1010,18 @@ class AppState(
     fun openSearchFromPopularTag(tag: String) {
         val clean = tag.trim()
         if (clean.isEmpty()) return
-        searchOrigin = tab
+        openSearchFromTags(setOf(clean), tab)
+    }
+
+    fun openSearchFromTags(tags: Set<String>, origin: Route) {
+        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (clean.isEmpty()) return
+        searchOrigin = origin
         searchEntryFocusRequested = false
         searchDraftQuery = ""
         searchAdvancedQuery = ""
-        searchAdvancedTagsText = clean
-        searchDraftFilters = SearchFilters(tags = setOf(clean), liveSort = "vote desc")
+        searchAdvancedTagsText = clean.joinToString(", ")
+        searchDraftFilters = SearchFilters(tags = clean, liveSort = "vote desc")
         searchSpec = SearchSpec(query = "", filters = searchDraftFilters)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
@@ -718,8 +1058,9 @@ class AppState(
         liveSeriesLoading = false
     }
 
-    suspend fun openLiveAuthor(authorId: Int, authorName: String) {
+    suspend fun openLiveAuthor(authorId: Int, authorName: String, from: Route = Route.Details) {
         val client = apiClient ?: return
+        authorFrom = from
         liveAuthorProfile = LiveAuthorProfile(authorId, authorName, "", 0, 0)
         liveAuthorWorks = emptyList()
         liveAuthorPage = 1

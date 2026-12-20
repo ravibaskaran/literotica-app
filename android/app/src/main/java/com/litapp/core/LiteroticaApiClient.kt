@@ -41,12 +41,65 @@ internal fun LiveSearchSort.apiValue(): String? = when (this) {
 internal fun shouldIncludeKeywordSearchQuery(query: String, author: String?): Boolean =
     query.isNotBlank() || author.isNullOrBlank()
 
+enum class TagSort { MostUsed, Alphabetical }
+
+internal fun filterAndSortTags(
+    tags: List<LiveTag>,
+    query: String,
+    sort: TagSort,
+): List<LiveTag> {
+    val cleanQuery = query.trim().lowercase()
+    val filtered = tags.asSequence()
+        .filter { it.isBanned == 0 }
+        .filter { cleanQuery.isEmpty() || it.tag.lowercase().contains(cleanQuery) }
+        .toList()
+    return when (sort) {
+        TagSort.MostUsed -> filtered.sortedWith(
+            compareByDescending<LiveTag> { it.count }.thenBy { it.tag.lowercase() },
+        )
+        TagSort.Alphabetical -> filtered.sortedBy { it.tag.lowercase() }
+    }
+}
+
 internal fun SearchSort.toLiveSort(): LiveSearchSort = when (this) {
     SearchSort.Title -> LiveSearchSort.Relevant
     SearchSort.WordCount -> LiveSearchSort.VoteDesc
 }
 
-enum class LiveFeedOrder { Top, New, Random }
+enum class LiveFeedOrder {
+    TopRated,
+    MostRead,
+    MostFavorited,
+    New,
+    Random;
+
+    val isRanked: Boolean
+        get() = this == TopRated || this == MostRead || this == MostFavorited
+}
+
+internal fun sortPopularSubmissions(
+    items: List<LiveSubmission>,
+    order: LiveFeedOrder,
+): List<LiveSubmission> = when (order) {
+    LiveFeedOrder.TopRated -> items.sortedWith(
+        compareByDescending<LiveSubmission> { it.rateAll }
+            .thenByDescending { it.rateCount }
+            .thenByDescending { it.viewCount }
+            .thenBy { it.id },
+    )
+    LiveFeedOrder.MostRead -> items.sortedWith(
+        compareByDescending<LiveSubmission> { it.viewCount }
+            .thenByDescending { it.rateAll }
+            .thenBy { it.id },
+    )
+    LiveFeedOrder.MostFavorited -> items.sortedWith(
+        compareByDescending<LiveSubmission> { it.favoriteCount }
+            .thenByDescending { it.readingListsCount }
+            .thenByDescending { it.viewCount }
+            .thenBy { it.id },
+    )
+    else -> items
+}
 
 /**
  * Bounded HTTPS client matching the documented `ManMike512/lit_app_flutter`
@@ -226,17 +279,75 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
-    fun fetchPopularTags(limit: Int = 100): LiveResult<List<LiveTag>> {
+    fun fetchPopularStories(
+        categoryId: Int,
+        period: LivePeriod = LivePeriod.Month,
+        page: Int = 1,
+    ): LiveResult<LivePagedSubmissions> {
+        val safeCat = categoryId.coerceAtLeast(0)
+        val safePage = page.coerceAtLeast(1)
+        val cacheKey = "popular:$safeCat:${period.apiValue}:$safePage"
+        discoveryCache.get<LivePagedSubmissions>(cacheKey)?.let { return LiveResult.Ok(it) }
         val paramsJson = JSONObject()
-            .put("limit", limit.coerceIn(1, 500))
+            .put("period", period.apiValue)
+            .put("page", safePage)
+            .toString()
+        val url = "${config.apiV3BaseUrl}stories/popular/$safeCat?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val parsed = parsePopularStoriesResponse(res.value, safePage)
+                discoveryCache.put(cacheKey, parsed)
+                LiveResult.Ok(parsed)
+            }.getOrElse { LiveResult.Unavailable("Could not read popular stories.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchPopularTags(limit: Int = 100): LiveResult<List<LiveTag>> =
+        when (val res = fetchPopularTagsWithMeta(limit = limit, period = LivePeriod.All)) {
+            is LiveResult.Ok -> LiveResult.Ok(res.value.tags)
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+
+    fun fetchPopularTagsWithMeta(
+        limit: Int = 500,
+        period: LivePeriod = LivePeriod.All,
+    ): LiveResult<LiveTagsResult> {
+        val safeLimit = limit.coerceIn(1, 500)
+        val cacheKey = "tags:$safeLimit:${period.apiValue}"
+        discoveryCache.get<LiveTagsResult>(cacheKey)?.let { return LiveResult.Ok(it) }
+        val paramsJson = JSONObject()
+            .put("limit", safeLimit)
             .put("periodCheck", true)
-            .put("period", "all")
+            .put("period", period.apiValue)
             .put("language", config.languageId)
             .toString()
         val url = "${config.apiV3BaseUrl}tagsportal/top?params=${encodeParam(paramsJson)}"
         return when (val res = executeGet(publicClient, url)) {
             is LiveResult.Ok -> runCatching {
                 val json = JSONObject(res.value)
+                val checksObj = json.optJSONObject("meta")?.optJSONObject("period_checks")
+                val availablePeriods = if (checksObj != null) {
+                    buildSet {
+                        if (parseFlexibleInt(checksObj.opt("today")) > 0) add(LivePeriod.Today)
+                        if (parseFlexibleInt(checksObj.opt("week")) > 0) add(LivePeriod.Week)
+                        if (parseFlexibleInt(checksObj.opt("month")) > 0) add(LivePeriod.Month)
+                        if (parseFlexibleInt(checksObj.opt("year")) > 0) add(LivePeriod.Year)
+                        if (parseFlexibleInt(checksObj.opt("allperiod")) > 0) add(LivePeriod.All)
+                    }.ifEmpty { LivePeriod.entries.toSet() }
+                } else {
+                    LivePeriod.entries.toSet()
+                }
                 val arr = json.optJSONArray("tags") ?: JSONArray()
                 val list = (0 until arr.length()).mapNotNull { idx ->
                     val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
@@ -249,8 +360,136 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         isBanned = parseFlexibleInt(obj.opt("is_banned")),
                     )
                 }.filter { it.isBanned == 0 }
-                LiveResult.Ok(list)
+                val result = LiveTagsResult(list, availablePeriods)
+                discoveryCache.put(cacheKey, result)
+                LiveResult.Ok(result)
             }.getOrElse { LiveResult.Unavailable("Could not read popular tags.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchTopAuthors(
+        period: LivePeriod = LivePeriod.Month,
+        page: Int = 1,
+    ): LiveResult<LivePagedAuthors> {
+        val safePeriod = if (period in supportedAuthorTopPeriods) period else LivePeriod.Month
+        val safePage = page.coerceAtLeast(1)
+        val cacheKey = "authors:top:${safePeriod.apiValue}:$safePage"
+        discoveryCache.get<LivePagedAuthors>(cacheKey)?.let { return LiveResult.Ok(it) }
+        val paramsJson = JSONObject()
+            .put("period", safePeriod.apiValue)
+            .put("page", safePage)
+            .toString()
+        val url = "${config.apiV3BaseUrl}authors/top?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val total = parseFlexibleInt(json.optJSONObject("meta")?.opt("authors_count"))
+                val arr = json.optJSONArray("users") ?: JSONArray()
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveAuthorDirectoryItem::from)?.takeIf { it.username.isNotBlank() }
+                }.distinctBy { it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode() }
+                val parsed = LivePagedAuthors(
+                    items = items,
+                    page = safePage,
+                    totalPages = computePagedTotalPages(total, AUTHORS_PAGE_SIZE),
+                    total = total,
+                )
+                discoveryCache.put(cacheKey, parsed)
+                LiveResult.Ok(parsed)
+            }.getOrElse { LiveResult.Unavailable("Could not read top authors.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun fetchNewAuthors(
+        page: Int = 1,
+        limit: Int = 25,
+    ): LiveResult<LivePagedAuthors> {
+        val safePage = page.coerceAtLeast(1)
+        val safeLimit = limit.coerceIn(1, 50)
+        val cacheKey = "authors:new:$safePage:$safeLimit"
+        discoveryCache.get<LivePagedAuthors>(cacheKey)?.let { return LiveResult.Ok(it) }
+        val paramsJson = JSONObject()
+            .put("page", safePage)
+            .put("limit", safeLimit)
+            .toString()
+        val url = "${config.apiV3BaseUrl}authors/new?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveAuthorDirectoryItem::from)?.takeIf { it.username.isNotBlank() }
+                }.distinctBy { it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode() }
+                val hasMore = items.size >= safeLimit
+                val parsed = LivePagedAuthors(
+                    items = items,
+                    page = safePage,
+                    totalPages = if (hasMore) safePage + 1 else safePage,
+                    total = 0,
+                )
+                discoveryCache.put(cacheKey, parsed)
+                LiveResult.Ok(parsed)
+            }.getOrElse { LiveResult.Unavailable("Could not read new authors.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
+    fun searchAuthors(
+        query: String,
+        genders: Set<String> = emptySet(),
+        page: Int = 1,
+    ): LiveResult<LivePagedAuthors> {
+        if (!isAuthorSearchQueryValid(query)) {
+            return LiveResult.Unavailable("Enter an author name to search.")
+        }
+        val safePage = page.coerceAtLeast(1)
+        val params = JSONObject()
+            .put("q", query.trim())
+            .put("page", safePage)
+            .put("languages", JSONArray().put(config.languageId))
+            .put("user_type", "authors")
+        if (genders.isNotEmpty()) {
+            val sexArr = JSONArray()
+            genders.forEach(sexArr::put)
+            params.put("sex", sexArr)
+        }
+        val url = "${config.apiV3BaseUrl}search/members?params=${encodeParam(params.toString())}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val json = JSONObject(res.value)
+                val meta = json.optJSONObject("meta")
+                val pageSize = meta?.optInt("pageSize", AUTHORS_PAGE_SIZE)?.coerceAtLeast(1) ?: AUTHORS_PAGE_SIZE
+                val total = meta?.optInt("total", 0) ?: 0
+                val arr = json.optJSONArray("data") ?: JSONArray()
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveAuthorDirectoryItem::from)?.takeIf { it.username.isNotBlank() }
+                }
+                LiveResult.Ok(
+                    LivePagedAuthors(
+                        items = items,
+                        page = safePage,
+                        totalPages = computePagedTotalPages(total, pageSize),
+                        total = total,
+                    ),
+                )
+            }.getOrElse { LiveResult.Unavailable("Could not read author search results.") }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
             is LiveResult.Unauthorized -> res
@@ -684,6 +923,36 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+        internal const val POPULAR_PAGE_SIZE = 10
+        internal const val AUTHORS_PAGE_SIZE = 50
+        internal val supportedAuthorTopPeriods = listOf(
+            LivePeriod.Today,
+            LivePeriod.Week,
+            LivePeriod.Month,
+            LivePeriod.Year,
+        )
+
+        internal fun computePagedTotalPages(total: Int, pageSize: Int): Int =
+            if (total > 0 && pageSize > 0) (total + pageSize - 1) / pageSize else 1
+
+        internal fun isAuthorSearchQueryValid(query: String): Boolean = query.isNotBlank()
+
+        internal fun parsePopularStoriesResponse(raw: String, page: Int): LivePagedSubmissions {
+            val json = JSONObject(raw)
+            val meta = json.optJSONObject("meta")
+            val total = parseFlexibleInt(meta?.opt("submissions_count"))
+            val totalPages = computePagedTotalPages(total, POPULAR_PAGE_SIZE)
+            val arr = json.optJSONArray("submissions") ?: JSONArray()
+            val items = (0 until arr.length()).mapNotNull { idx ->
+                arr.optJSONObject(idx)?.let(LiveSubmission::from)
+            }.filter { it.type != "audio" }.distinctBy { it.workId }
+            return LivePagedSubmissions(
+                items = items,
+                page = page.coerceAtLeast(1),
+                totalPages = totalPages,
+                total = total,
+            )
+        }
 
         private fun looksLikeCloudflareChallenge(body: String?): Boolean {
             if (body.isNullOrBlank()) return false

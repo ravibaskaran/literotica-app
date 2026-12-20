@@ -32,6 +32,9 @@ internal val liveCatalogueRoutes = setOf(
 
 internal class LiveCatalogueNavigation {
     val categoryList = LazyListState()
+    val tagsHubList = LazyListState()
+    val authorsHubList = LazyListState()
+    val contestsList = LazyListState()
 
     fun back(state: AppState) {
         when (state.tab) {
@@ -79,6 +82,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 category = liveCat,
                 items = state.liveFeedItems,
                 order = state.liveFeedOrder,
+                period = state.liveFeedPeriod,
                 loading = state.liveFeedLoading,
                 hasMore = state.liveFeedPage < state.liveFeedTotalPages,
                 error = state.liveFeedError,
@@ -87,9 +91,10 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 readerError = state.liveReaderError,
                 readerChallengeUrl = state.liveReaderChallengeUrl,
                 onOrderChange = { order -> scope.launch { state.setLiveFeedOrder(order) } },
+                onPeriodChange = { period -> scope.launch { state.setLiveFeedPeriod(period) } },
                 onMore = { scope.launch { state.loadMoreLiveFeed() } },
-                onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder) } },
-                onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder) } },
+                onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
+                onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
                 onOpenSubmission = { sub -> scope.launch { state.openLiveSubmission(sub) } },
                 onDismissReaderError = state::dismissLiveReaderError,
                 onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
@@ -99,6 +104,9 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
         }
         Route.Series -> LiveSeriesScreen(state, palette)
         Route.Author -> LiveAuthorScreen(state, palette)
+        Route.TagsHub -> TagsHubScreen(state, palette, nav.tagsHubList)
+        Route.AuthorsHub -> AuthorsHubScreen(state, palette, nav.authorsHubList)
+        Route.Contests -> ContestsScreen(state, palette, nav.contestsList)
         else -> Unit
     }
 }

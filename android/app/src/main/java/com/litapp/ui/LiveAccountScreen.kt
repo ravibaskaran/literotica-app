@@ -496,7 +496,12 @@ private fun MemberListRow(list: LiveUserList, palette: Palette, onOpen: () -> Un
 }
 
 @Composable
-internal fun LiveSubmissionRow(submission: LiveSubmission, palette: Palette, onOpen: () -> Unit) {
+internal fun LiveSubmissionRow(
+    submission: LiveSubmission,
+    palette: Palette,
+    extraMetric: String? = null,
+    onOpen: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -519,13 +524,14 @@ internal fun LiveSubmissionRow(submission: LiveSubmission, palette: Palette, onO
             )
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
-                val subline = if (submission.wordsCount > 0) {
-                    "${submission.authorName} · ${submission.wordsCount} words"
-                } else {
-                    submission.authorName
+                val parts = buildList {
+                    add(submission.authorName)
+                    if (submission.wordsCount > 0) add("${submission.wordsCount} words")
+                    if (!extraMetric.isNullOrBlank()) add(extraMetric)
+                    if (submission.contestWinner) add("Contest winner")
                 }
                 Text(
-                    subline,
+                    parts.joinToString(" · "),
                     color = palette.mut,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 2.dp),

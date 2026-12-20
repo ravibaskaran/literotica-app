@@ -40,8 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LiveCategory
 import com.litapp.core.LiveFeedOrder
+import com.litapp.core.LivePeriod
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
+import java.util.Locale
 
 @Composable
 fun CategoriesScreen(
@@ -168,6 +170,7 @@ internal fun LiveCategoryFeedScreen(
     category: LiveCategory,
     items: List<LiveSubmission>,
     order: LiveFeedOrder,
+    period: LivePeriod,
     loading: Boolean,
     hasMore: Boolean,
     error: String?,
@@ -176,6 +179,7 @@ internal fun LiveCategoryFeedScreen(
     readerError: String?,
     readerChallengeUrl: String?,
     onOrderChange: (LiveFeedOrder) -> Unit,
+    onPeriodChange: (LivePeriod) -> Unit,
     onMore: () -> Unit,
     onRetry: () -> Unit,
     onVerifyFeed: ((String) -> Unit)? = null,
@@ -207,6 +211,22 @@ internal fun LiveCategoryFeedScreen(
                     SelectableChip(candidate.liveLabel(), order == candidate, palette) { onOrderChange(candidate) }
                 }
             }
+            if (order.isRanked) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
+                ) {
+                    LivePeriod.entries.forEach { candidate ->
+                        SelectableChip(candidate.label, period == candidate, palette) { onPeriodChange(candidate) }
+                    }
+                }
+                Text(
+                    "Sorted by ${order.sortCaption()} within loaded ${period.label.lowercase()} results.",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             LiveStoryLoadingNotice(
                 loading = readerLoading,
                 error = readerError,
@@ -228,10 +248,28 @@ internal fun LiveCategoryFeedScreen(
         if (loading && items.isEmpty()) {
             item { Text("Loading stories…", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
         } else if (items.isEmpty() && error == null && challengeUrl == null) {
-            item { Text("No stories found in this feed.", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+            item {
+                Column(modifier = Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (order.isRanked && period == LivePeriod.Today) {
+                            "No stories ranked yet for Today."
+                        } else {
+                            "No stories found in this feed."
+                        },
+                        color = palette.mut,
+                        fontSize = 15.sp,
+                    )
+                    if (order.isRanked && period == LivePeriod.Today) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ShortcutChip("Try Week", palette) { onPeriodChange(LivePeriod.Week) }
+                            ShortcutChip("Try Month", palette) { onPeriodChange(LivePeriod.Month) }
+                        }
+                    }
+                }
+            }
         }
         items(items, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette) { onOpenSubmission(sub) }
+            LiveSubmissionRow(sub, palette, extraMetric = sub.metricLabel(order)) { onOpenSubmission(sub) }
         }
         if (hasMore) {
             item {
@@ -256,9 +294,29 @@ internal fun LiveCategoryFeedScreen(
 }
 
 private fun LiveFeedOrder.liveLabel(): String = when (this) {
-    LiveFeedOrder.Top -> "Top"
+    LiveFeedOrder.TopRated -> "Top Rated"
+    LiveFeedOrder.MostRead -> "Most Read"
+    LiveFeedOrder.MostFavorited -> "Most Favorited"
     LiveFeedOrder.New -> "New"
     LiveFeedOrder.Random -> "Random"
+}
+
+private fun LiveFeedOrder.sortCaption(): String = when (this) {
+    LiveFeedOrder.TopRated -> "rating"
+    LiveFeedOrder.MostRead -> "views"
+    LiveFeedOrder.MostFavorited -> "favorites"
+    else -> "order"
+}
+
+private fun LiveSubmission.metricLabel(order: LiveFeedOrder): String? = when (order) {
+    LiveFeedOrder.TopRated -> when {
+        rateAll > 0.0 && rateCount > 0 -> String.format(Locale.US, "%.1f (%d votes)", rateAll, rateCount)
+        rateAll > 0.0 -> String.format(Locale.US, "%.1f rating", rateAll)
+        else -> null
+    }
+    LiveFeedOrder.MostRead -> if (viewCount > 0) "$viewCount views" else null
+    LiveFeedOrder.MostFavorited -> if (favoriteCount > 0) "$favoriteCount favorites" else null
+    else -> null
 }
 
 @Composable
@@ -279,7 +337,7 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
 }
 
 @Composable
-private fun SelectableChip(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
+internal fun SelectableChip(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
     Row(
         modifier = Modifier.heightIn(min = 48.dp).border(1.dp, if (selected) palette.act else palette.rule, RoundedCornerShape(24.dp))
             .background(if (selected) palette.soft else Color.Transparent, RoundedCornerShape(24.dp))
