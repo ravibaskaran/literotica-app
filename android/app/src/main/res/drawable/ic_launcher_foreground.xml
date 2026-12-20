@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft shadow grounding the book inside the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#0E2520"
+        android:fillAlpha="0.45"
+        android:pathData="M29,74 C38,79 49,79 54,76 C59,79 70,79 79,74 L79,78 C69,83 59,83 54,80 C49,83 39,83 29,78 Z" />
+
+    <!-- Antique gold outer binding trim -->
+    <path
+        android:fillColor="#D5BD88"
+        android:pathData="M27,36 C36,33 46,35 54,40 C62,35 72,33 81,36 L81,73 C72,70 62,72 54,77 C46,72 36,70 27,73 Z" />
+
+    <!-- Left warm cream page -->
+    <path
+        android:fillColor="#FAF7EF"
+        android:pathData="M30,34 C38,31.5 47,33.5 53.5,38.5 L53.5,73.5 C47,69 38,67.5 30,70 Z" />
+
+    <!-- Right warm cream page (slightly shaded parchment tone for depth) -->
+    <path
+        android:fillColor="#EFE8D6"
+        android:pathData="M78,34 C70,31.5 61,33.5 54.5,38.5 L54.5,73.5 C61,69 70,67.5 78,70 Z" />
+
+    <!-- Center spine crease -->
+    <path
+        android:fillColor="#CBBFA4"
+        android:pathData="M53.5,38.5 L54.5,38.5 L54.5,73.5 L53.5,73.5 Z" />
+
+    <!-- Delicate editorial text lines on the left page -->
+    <path
+        android:fillColor="#52635E"
+        android:fillAlpha="0.55"
+        android:pathData="M34.5,43.5 C40,42.3 45,43 49.5,45.2 L49.5,47.0 C45,44.8 40,44.1 34.5,45.3 Z" />
+    <path
+        android:fillColor="#52635E"
+        android:fillAlpha="0.45"
+        android:pathData="M34.5,50.0 C40,48.8 45,49.5 49.5,51.7 L49.5,53.4 C45,51.2 40,50.5 34.5,51.7 Z" />
+    <path
+        android:fillColor="#52635E"
+        android:fillAlpha="0.40"
+        android:pathData="M34.5,56.5 C39,55.5 43.2,55.9 47.0,57.4 L47.0,59.1 C43.2,57.6 39,57.2 34.5,58.2 Z" />
+
+    <!-- Subtle editorial lines on the right page around the bookmark -->
+    <path
+        android:fillColor="#52635E"
+        android:fillAlpha="0.35"
+        android:pathData="M58.5,56.0 C62.5,54.3 66.5,53.6 73.5,54.5 L73.5,56.2 C66.5,55.3 62.5,56.0 58.5,57.7 Z" />
+    <path
+        android:fillColor="#52635E"
+        android:fillAlpha="0.30"
+        android:pathData="M58.5,62.0 C62.5,60.3 66.5,59.6 71.0,60.2 L71.0,61.9 C66.5,61.3 62.5,62.0 58.5,63.7 Z" />
+
+    <!-- Signature terracotta bookmark ribbon draped down the right page -->
+    <path
+        android:fillColor="#97452E"
+        android:pathData="M62.5,33.2 L71.0,32.6 L71.0,58.5 L66.75,54.6 L62.5,58.5 Z" />
+    <!-- Subtle warm highlight along the ribbon edge -->
+    <path
+        android:fillColor="#F2AE80"
+        android:fillAlpha="0.35"
+        android:pathData="M62.5,33.2 L64.3,33.1 L64.3,56.8 L62.5,58.5 Z" />
+
+    <!-- Tiny serif-style period accent beneath the spine (echoes "litapp." wordmark) -->
+    <path
+        android:fillColor="#D5BD88"
+        android:pathData="M54,82 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+</vector>

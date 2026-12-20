@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome Material You silhouette matching the open book + bookmark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,34 C37.5,31.3 46.8,33.2 53.3,38.3 L53.3,73.5 C46.8,68.8 37.5,67.3 29,70 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M79,34 C71.5,31.6 62.6,33.0 54.7,38.3 L54.7,73.5 C62.2,68.8 71.0,67.3 79,70 Z M62.5,33.2 L71.0,32.6 L71.0,58.5 L66.75,54.6 L62.5,58.5 Z"
+        android:fillType="evenOdd" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,82 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+</vector>
