@@ -25,6 +25,9 @@ internal val liveCatalogueRoutes = setOf(
     Route.CategoryFeed,
     Route.Series,
     Route.Author,
+    Route.TagsHub,
+    Route.Contests,
+    Route.AuthorsHub,
 )
 
 internal class LiveCatalogueNavigation {
@@ -32,11 +35,15 @@ internal class LiveCatalogueNavigation {
 
     fun back(state: AppState) {
         when (state.tab) {
-            Route.Series, Route.Author -> {
+            Route.Series -> {
                 state.clearLiveSeriesAndAuthor()
                 state.tab = Route.Details
             }
-            Route.CategoryFeed -> state.tab = Route.Browse
+            Route.Author -> {
+                state.clearLiveSeriesAndAuthor()
+                state.tab = state.authorOriginRoute()
+            }
+            Route.CategoryFeed, Route.TagsHub, Route.Contests, Route.AuthorsHub -> state.tab = Route.Browse
             else -> state.tab = Route.Browse
         }
     }
@@ -55,6 +62,10 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 listState = nav.categoryList,
                 popularTags = state.popularTags,
                 onOpenPopularTag = if (state.isLiveEnabled) state::openSearchFromPopularTag else null,
+                onOpenTopStories = if (state.isLiveEnabled) ({ scope.launch { state.openTopStories() } }) else null,
+                onOpenTagsHub = if (state.isLiveEnabled) ({ scope.launch { state.openTagsHub() } }) else null,
+                onOpenContests = if (state.isLiveEnabled) ({ scope.launch { state.openContests() } }) else null,
+                onOpenAuthorsHub = if (state.isLiveEnabled) ({ scope.launch { state.openAuthorsHub() } }) else null,
                 browseLoading = state.liveCategoriesLoading,
                 browseError = state.liveCategoriesError,
                 browseChallengeUrl = state.liveBrowseChallengeUrl,

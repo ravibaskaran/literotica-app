@@ -52,6 +52,10 @@ fun CategoriesScreen(
     listState: LazyListState = rememberLazyListState(),
     popularTags: List<LiveTag> = emptyList(),
     onOpenPopularTag: ((String) -> Unit)? = null,
+    onOpenTopStories: (() -> Unit)? = null,
+    onOpenTagsHub: (() -> Unit)? = null,
+    onOpenContests: (() -> Unit)? = null,
+    onOpenAuthorsHub: (() -> Unit)? = null,
     browseLoading: Boolean = false,
     browseError: String? = null,
     browseChallengeUrl: String? = null,
@@ -70,6 +74,17 @@ fun CategoriesScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(10.dp),
             ) { Text("Search stories", color = palette.act) }
+            if (onOpenTopStories != null || onOpenTagsHub != null || onOpenContests != null || onOpenAuthorsHub != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                ) {
+                    onOpenTopStories?.let { ShortcutChip("Top stories", palette, it) }
+                    onOpenTagsHub?.let { ShortcutChip("Tags", palette, it) }
+                    onOpenContests?.let { ShortcutChip("Contests", palette, it) }
+                    onOpenAuthorsHub?.let { ShortcutChip("Authors", palette, it) }
+                }
+            }
             if (browseError != null || browseChallengeUrl != null) {
                 LiveStatusBanner(
                     error = browseError,
@@ -81,13 +96,30 @@ fun CategoriesScreen(
                 )
             }
             if (popularTags.isNotEmpty() && onOpenPopularTag != null) {
-                Text(
-                    "Popular tags",
-                    color = palette.ink,
-                    fontSize = 22.sp,
-                    fontFamily = FontFamily.Serif,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Popular tags",
+                        color = palette.ink,
+                        fontSize = 22.sp,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    if (onOpenTagsHub != null) {
+                        Text(
+                            "See all",
+                            color = palette.act,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .clickable(onClick = onOpenTagsHub)
+                                .padding(horizontal = 6.dp, vertical = 12.dp)
+                                .semantics { contentDescription = "See all tags" },
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -264,6 +296,22 @@ private fun SelectableChip(label: String, selected: Boolean, palette: Palette, o
             modifier = Modifier.padding(start = if (selected) 3.dp else 0.dp),
         )
     }
+}
+
+@Composable
+internal fun ShortcutChip(label: String, palette: Palette, onClick: () -> Unit) {
+    Text(
+        label,
+        color = palette.ink,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.heightIn(min = 48.dp)
+            .border(1.dp, palette.rule, RoundedCornerShape(24.dp))
+            .background(palette.panel, RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .semantics { contentDescription = "Open $label" },
+    )
 }
 
 @Composable

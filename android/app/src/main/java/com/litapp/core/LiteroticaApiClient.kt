@@ -75,6 +75,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
 
     private val authCookies = MemoryCookieJar()
     private val cloudflareCookies = ConcurrentHashMap<String, String>()
+    internal val discoveryCache = DiscoveryCache()
     @Volatile
     private var cloudflareUserAgent: String? = null
 

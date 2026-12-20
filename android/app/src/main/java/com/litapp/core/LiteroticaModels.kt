@@ -14,6 +14,14 @@ sealed interface LiveResult<out T> {
     data class Unavailable(val message: String) : LiveResult<Nothing>
 }
 
+enum class LivePeriod(val apiValue: String, val label: String) {
+    Today("today", "Today"),
+    Week("week", "Week"),
+    Month("month", "Month"),
+    Year("year", "Year"),
+    All("all", "All time"),
+}
+
 data class LiveCategory(
     val id: Int,
     val name: String,
@@ -29,6 +37,11 @@ data class LiveTag(
     val isBanned: Int,
 )
 
+data class LiveTagsResult(
+    val tags: List<LiveTag>,
+    val availablePeriods: Set<LivePeriod> = LivePeriod.entries.toSet(),
+)
+
 data class LiveSeriesInfo(
     val id: Int,
     val title: String,
@@ -42,6 +55,49 @@ data class LiveAuthorProfile(
     val bio: String,
     val storiesCount: Int,
     val seriesCount: Int,
+)
+
+data class LiveAuthorDirectoryItem(
+    val userId: Int,
+    val username: String,
+    val userTitle: String,
+    val bio: String,
+    val storiesCount: Int,
+    val followersCount: Int,
+    val favoriteStoriesCount: Int,
+    val joinDate: String,
+    val lastUpdate: String,
+) {
+    companion object {
+        fun from(json: JSONObject): LiveAuthorDirectoryItem {
+            val uid = parseFlexibleInt(json.opt("userid")).takeIf { it > 0 }
+                ?: parseFlexibleInt(json.opt("id"))
+            val bioText = json.optString("bio").takeIf { it.isNotBlank() && it != "null" }
+                ?: json.optString("biography").takeIf { it.isNotBlank() && it != "null" }
+                ?: ""
+            val stories = parseFlexibleInt(json.opt("stories_count")).takeIf { it > 0 }
+                ?: parseFlexibleInt(json.opt("stories_and_series_count")).takeIf { it > 0 }
+                ?: parseFlexibleInt(json.opt("submissions_count"))
+            return LiveAuthorDirectoryItem(
+                userId = uid,
+                username = json.optString("username").trim(),
+                userTitle = json.optString("usertitle").takeIf { it != "null" }.orEmpty().trim(),
+                bio = bioText.trim(),
+                storiesCount = stories,
+                followersCount = parseFlexibleInt(json.opt("followers_count")),
+                favoriteStoriesCount = parseFlexibleInt(json.opt("favorite_stories_count")),
+                joinDate = json.optString("joindate").takeIf { it != "null" }.orEmpty().trim(),
+                lastUpdate = json.optString("last_update").takeIf { it != "null" }.orEmpty().trim(),
+            )
+        }
+    }
+}
+
+data class LivePagedAuthors(
+    val items: List<LiveAuthorDirectoryItem>,
+    val page: Int,
+    val totalPages: Int,
+    val total: Int,
 )
 
 data class LiveSubmission(
@@ -63,6 +119,12 @@ data class LiveSubmission(
     val tags: List<String>,
     val series: LiveSeriesInfo?,
     val type: String,
+    val rank: Int = 0,
+    val viewCount: Int = 0,
+    val favoriteCount: Int = 0,
+    val rateCount: Int = 0,
+    val readingListsCount: Int = 0,
+    val contests: List<String> = emptyList(),
 ) {
     val workId: String get() = "lit:$slug"
     val contentType: String
@@ -129,6 +191,15 @@ data class LiveSubmission(
             val rate = json.optString("rate").toDoubleOrNull()
                 ?: json.optDouble("rate_all", 0.0).takeIf { !it.isNaN() }
                 ?: 0.0
+            val contestsArr = json.optJSONArray("contests") ?: JSONArray()
+            val contests = (0 until contestsArr.length()).mapNotNull { idx ->
+                when (val raw = contestsArr.opt(idx)) {
+                    is String -> raw.trim().takeIf { it.isNotEmpty() }
+                    is JSONObject -> raw.optString("title").takeIf { it.isNotBlank() }
+                        ?: raw.optString("name").takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }
             return LiveSubmission(
                 id = parseFlexibleInt(json.opt("id")),
                 title = title,
@@ -148,6 +219,12 @@ data class LiveSubmission(
                 tags = tags,
                 series = series,
                 type = json.optString("type", "story"),
+                rank = parseFlexibleInt(json.opt("rank")),
+                viewCount = parseFlexibleInt(json.opt("view_count")),
+                favoriteCount = parseFlexibleInt(json.opt("favorite_count")),
+                rateCount = parseFlexibleInt(json.opt("rate_count")),
+                readingListsCount = parseFlexibleInt(json.opt("reading_lists_count")),
+                contests = contests,
             )
         }
     }

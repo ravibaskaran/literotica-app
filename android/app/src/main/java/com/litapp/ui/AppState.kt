@@ -52,6 +52,7 @@ enum class Route {
     Details, Reader, Appearance, Contents, Find, History, Privacy,
     ReaderSettings, SaveDestination, DeviceLists, Offline,
     CategoryFeed, Series, Author,
+    TagsHub, Contests, AuthorsHub,
 }
 
 internal fun maySaveProsePosition(
@@ -293,6 +294,25 @@ class AppState(
         private set
     var liveAuthorChallengeUrl by mutableStateOf<String?>(null)
         private set
+    private var authorFrom by mutableStateOf(Route.Details)
+
+    fun authorOriginRoute(): Route = authorFrom
+
+    fun openTopStories() {
+        tab = Route.CategoryFeed
+    }
+
+    fun openTagsHub() {
+        tab = Route.TagsHub
+    }
+
+    fun openContests() {
+        tab = Route.Contests
+    }
+
+    fun openAuthorsHub() {
+        tab = Route.AuthorsHub
+    }
 
     // Member Account, Activity, and read-only Lists (RR-08, RR-11)
     var memberSession by mutableStateOf<MemberSession?>(null)
