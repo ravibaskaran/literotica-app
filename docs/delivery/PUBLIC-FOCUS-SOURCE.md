@@ -30,6 +30,34 @@ Bounded read-only probes against `https://literotica.com/api/3/` verified the co
 | New authors | `GET https://literotica.com/api/3/authors/new?params={"page":<n>,"limit":<n>}` | `200 OK`, `{ data[] }` (respects `limit` and `page`). |
 | Author search | `GET https://literotica.com/api/3/search/members?params={"q":"<non-blank>","page":<n>,"languages":[1],"user_type":"authors",...}` | `200 OK`, `{ meta: { pageSize: 50, total }, data[] }`. **Caveat:** blank `q=""` returns `500` (always require non-blank query). Verified `sex:["f"]` narrows results (`401` -> `80`). `authors/popular` returns `400`. |
 
+## Phase 4 · Feature completeness endpoints (verified live 2026-12-21)
+
+Bounded read-only GET probes verified exact JSON availability for the approved Phase 4 mock screens (`P4-01` through `P4-09` in [Backlog](BACKLOG.md)). **Never scrape HTML**; routes without public JSON endpoints stay behind honest pinned-browser links (`openPinnedSiteBrowser`).
+
+### Verified native JSON endpoints
+
+| Capability | Endpoint & verified parameters | Response shape & verified caveats |
+|---|---|---|
+| Global New Stories Hub | `GET https://literotica.com/api/3/stories/new?params={"page":<n>}` | `200 OK`, `{ meta: { submissions_count }, submissions[] }` (`826,634` observed). Supports numeric page jump. |
+| Story Comments (read-only) | `GET https://literotica.com/api/3/stories/<slug>/comments?params={"page":<n>}` | `200 OK`, `{ meta: { current_page, last_page, total, per_page: 5 }, data[] }` (`id, date, rate, type, story, text, title, author`). **Caveat:** `author` can be empty/null on anonymous comments; `sort=oldest`/`sort=newest` returned identical page-1 ordering, so sort loaded slice client-side by `date` with an honest caption. |
+| Series Detail metadata | `GET https://literotica.com/api/3/series/<id>` | `200 OK`, `{ success, data: { id, user_id, url, created_at, modified_at, title, language, state, description, view_count, comments_count, favorites_count, lists_count, user, work_count, introduction } }`. Pair with `api/3/series/<id>/works` for ordered parts. |
+| In-Reader Quick Sheet (`Info`, `Tags`, `Series`, `Author`) | `GET https://literotica.com/api/3/stories/<slug>?params={"contentPage":<n>}` (already fetched) | `submission` already carries `tags[]` (`id, tag, is_banned`), `view_count`, `favorite_count`, `comment_count`, `reading_lists_count`, `rate_all`, `rate_count`, `is_hot`, `is_new`, `allow_download`, `enable_comments`, `words_count`, `reading_time`, `series`, `contests`, `contest_winner`, `writers_pick`, and `author`! No extra request needed for `Info`/`Tags`. |
+| Category `submission_count` & 8 languages | `GET https://literotica.com/api/3/stories/categories?params={"period":"all","language":<1..8>,"public_domain":true}` | `200 OK`. Verified IDs: `1` English, `2` Español, `3` Deutsch, `4` Français, `5` Nederlands, `6` Italiano, `7` Română, `8` Português. (`9`–`11` fall back to `language: null`.) Each category returns localized `name` and real `submission_count`. |
+| Language-filtered Search & Tags | `api/3/search/stories` (`"languages":[<1..8>]`) and `api/3/tagsportal/top` (`"language":<1..8>`) | `200 OK` (verified `languages:[2]` returned `1,350` Spanish stories, `firstLang=2`). **Caveat:** `api/3/stories/popular/0` with `language: 2` returned mixed-language data, so verify or filter client-side when language != `1`. |
+| Random Authors | `GET https://literotica.com/api/3/authors/random?params={"page":1}` | `200 OK`, JSON array of author objects. |
+| Expanded Author Profile stats | `GET https://literotica.com/api/3/authors/<uid>` (already wired) | `200 OK`, returns `userid, username, homepage, usertitle, joindate, location, biography, userpic, submissions_count, comments_count, followers_count, followings_count, favorite_stories_count, editor_status, lists`. |
+| Story Spinner (random single story in category) | Reuse `api/1/submissions` with `category_id` + `{"property":"random","value":"yes"}` | Already wired; take first unvisited item and open directly in Reader. |
+
+### Verified absent / browser-only routes (do NOT invent JSON calls)
+
+- `api/3/languages` (`405`), `api/3/series` (`405`), `api/3/series/{list,popular,recent}` (`404`), `api/3/search/series` (`404`).
+- `api/3/comments/stories` (`405`), `api/3/stories/commented` (`404`), `api/3/stories/<slug>/favorites` (`405`), `api/3/stories/<slug>/commenters` (`405`).
+- `api/3/stories/random` (`404`), `api/3/stories/favorite` (`404`).
+- `api/3/authors/{spotlight,productive,followed,favoritest}` (`400`), `api/3/authors/<uid>/{favorites,series}` (`405`).
+- `api/3/news` (`405`), `api/3/spotlight` (`405`).
+
+**Fallback rule:** Surface clean pinned official HTTPS browser links (`openPinnedSiteBrowser`) for Series Directory (`/series`), Story Comments Hub (`/comments/stories`), Themed Contests/Archives (`/contests/`), Author Favorites/Contact/Support, FAQ (`/faq/`), Writer's Resources, legal policies (TOS, DMCA, 2257), Report a Problem, and Print Books (`/book/`).
+
 ## Cloudflare and open gates
 
 - Current `AGENTS.md` permits pinned HTTPS requests (`https://literotica.com`, `https://www.literotica.com`, and `https://auth.literotica.com`) and prohibits automated CAPTCHA/Cloudflare bypass. `LiteroticaApiClient.kt` detects `403` / `Cf-Mitigated: challenge` and surfaces `LiveStatusBanner` with **Verify in app** (`CloudflareVerifyScreen.kt`, strictly pinned to official Literotica HTTPS origins, in-memory `cf_clearance` + `User-Agent` only), manual Retry, and an explicit browser link (`openPinnedSiteBrowser`).
