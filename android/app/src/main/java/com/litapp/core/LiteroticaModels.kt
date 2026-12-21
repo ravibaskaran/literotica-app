@@ -4,6 +4,7 @@ import com.litapp.data.Work
 import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -174,12 +175,17 @@ internal fun buildLiveSeriesMeta(
 )
 
 private val SERIES_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val SERIES_LIVE_DATE_FORMATTER = DateTimeFormatter.ofPattern("M/d/yyyy H:mm[:ss]", Locale.US)
 
 internal fun formatSeriesDate(raw: String?, zone: ZoneId = ZoneId.systemDefault()): String {
     val trimmed = cleanSeriesString(raw)
     if (trimmed.isEmpty()) return ""
-    val instant = runCatching { Instant.parse(trimmed) }.getOrNull() ?: return trimmed
-    return instant.atZone(zone).format(SERIES_DATE_FORMATTER)
+    val zoned = runCatching { Instant.parse(trimmed).atZone(zone) }.getOrNull()
+        ?: runCatching {
+            LocalDateTime.parse(trimmed, SERIES_LIVE_DATE_FORMATTER).atZone(zone)
+        }.getOrNull()
+        ?: return trimmed
+    return zoned.format(SERIES_DATE_FORMATTER)
 }
 
 data class LiveAuthorProfile(

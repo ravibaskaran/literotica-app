@@ -366,7 +366,8 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
     val context = LocalContext.current
     val profile = state.liveAuthorProfile ?: return
-    var bioExpanded by rememberSaveable(profile.userId) { mutableStateOf(false) }
+    var bioExpanded by rememberSaveable(profile.userId, profile.bio) { mutableStateOf(false) }
+    var bioHasOverflow by remember(profile.userId, profile.bio) { mutableStateOf(false) }
     var browserMessage by remember { mutableStateOf<String?>(null) }
     var pendingHomepage by remember { mutableStateOf<String?>(null) }
     val stats = authorProfileStats(profile)
@@ -498,9 +499,10 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                         lineHeight = 21.sp,
                         maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result -> if (!bioExpanded) bioHasOverflow = result.hasVisualOverflow },
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                    if (profile.bio.length > 200) {
+                    if (bioExpanded || bioHasOverflow) {
                         TextButton(
                             onClick = { bioExpanded = !bioExpanded },
                             modifier = Modifier

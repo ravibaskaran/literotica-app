@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -248,7 +248,7 @@ private fun HistoryRow(work: Work, detail: String, palette: Palette, onOpen: () 
             )
             Text(detail, color = palette.mut, fontSize = 13.sp)
         }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 
@@ -269,7 +269,7 @@ private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
             Text("History settings", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text("Pause or clear local history", color = palette.mut, fontSize = 13.sp)
         }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 

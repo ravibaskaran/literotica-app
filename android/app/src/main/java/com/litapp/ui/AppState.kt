@@ -236,6 +236,7 @@ class AppState(
         private set
     var popularTagsLoading by mutableStateOf(false)
         private set
+    private var liveBrowseGeneration = 0L
     var activeLiveCategory by mutableStateOf<LiveCategory?>(null)
         private set
     var liveFeedOrder by mutableStateOf(LiveFeedOrder.TopRated)
@@ -992,6 +993,7 @@ class AppState(
         themeStore.language = lang
         apiClient?.discoveryCache?.clear()
         val hadTags = tagsHubTags.isNotEmpty() || tab == Route.TagsHub
+        val hadContests = contestsItems.isNotEmpty() || tab == Route.Contests
         liveCategories = emptyList()
         popularTags = emptyList()
         liveCategoriesError = null
@@ -1015,6 +1017,13 @@ class AppState(
         newStoriesLoading = false
         newStoriesError = null
         newStoriesChallengeUrl = null
+        contestsGeneration++
+        contestsItems = emptyList()
+        contestsPage = 1
+        contestsTotalPages = 1
+        contestsLoading = false
+        contestsError = null
+        contestsChallengeUrl = null
         searchGeneration = searchRequests.cancel()
         requestedSearchCursor = null
         searchPending = false
@@ -1028,6 +1037,7 @@ class AppState(
         if (apiClient != null) {
             loadLiveBrowse()
             if (hadTags) loadTagsHub(tagsHubPeriod)
+            if (hadContests) loadContests(reset = true)
         }
     }
 
@@ -1159,29 +1169,37 @@ class AppState(
 
     suspend fun loadLiveBrowse() {
         val client = apiClient ?: return
+        val gen = ++liveBrowseGeneration
+        val requestedLanguage = languageId
         liveCategoriesLoading = true
         popularTagsLoading = true
         liveCategoriesError = null
         liveBrowseChallengeUrl = null
-        when (val cats = withContext(Dispatchers.IO) { client.fetchCategories(languageId) }) {
-            is LiveResult.Ok -> liveCategories = cats.value
+        val catsRes = withContext(Dispatchers.IO) { client.fetchCategories(requestedLanguage) }
+        if (gen != liveBrowseGeneration) return
+        when (catsRes) {
+            is LiveResult.Ok -> liveCategories = catsRes.value
             is LiveResult.ChallengeRequired -> {
-                liveBrowseChallengeUrl = cats.verifyUrl
-                liveCategoriesError = cats.message
+                liveBrowseChallengeUrl = catsRes.verifyUrl
+                liveCategoriesError = catsRes.message
             }
-            is LiveResult.Offline -> liveCategoriesError = cats.message
-            is LiveResult.Unauthorized -> liveCategoriesError = cats.message
-            is LiveResult.RateLimited -> liveCategoriesError = cats.message
-            is LiveResult.NotFound -> liveCategoriesError = cats.message
-            is LiveResult.Unavailable -> liveCategoriesError = cats.message
+            is LiveResult.Offline -> liveCategoriesError = catsRes.message
+            is LiveResult.Unauthorized -> liveCategoriesError = catsRes.message
+            is LiveResult.RateLimited -> liveCategoriesError = catsRes.message
+            is LiveResult.NotFound -> liveCategoriesError = catsRes.message
+            is LiveResult.Unavailable -> liveCategoriesError = catsRes.message
         }
         liveCategoriesLoading = false
 
-        when (val tags = withContext(Dispatchers.IO) { client.fetchPopularTags(limit = 60, languageId = languageId) }) {
-            is LiveResult.Ok -> popularTags = tags.value
+        val tagsRes = withContext(Dispatchers.IO) {
+            client.fetchPopularTags(limit = 60, languageId = requestedLanguage)
+        }
+        if (gen != liveBrowseGeneration) return
+        when (tagsRes) {
+            is LiveResult.Ok -> popularTags = tagsRes.value
             is LiveResult.ChallengeRequired -> if (liveBrowseChallengeUrl == null) {
-                liveBrowseChallengeUrl = tags.verifyUrl
-                liveCategoriesError = tags.message
+                liveBrowseChallengeUrl = tagsRes.verifyUrl
+                liveCategoriesError = tagsRes.message
             }
             else -> Unit
         }
@@ -1333,25 +1351,27 @@ class AppState(
         liveSeriesError = null
         liveSeriesChallengeUrl = null
         tab = Route.Series
-        when (val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }) {
+        val worksRes = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
+        if (generation != liveSeriesGeneration) return
+        when (worksRes) {
             is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value)
+                cacheLiveSubmissions(worksRes.value)
                 val order = selected?.let { liveSubmissions[it.id]?.series }
                     ?.takeIf { it.id == seriesId }?.order.orEmpty()
                     .ifEmpty { effectiveFallback }
                 liveSeriesWorks = if (order.isNotEmpty()) {
-                    res.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
-                } else res.value
+                    worksRes.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
+                } else worksRes.value
             }
             is LiveResult.ChallengeRequired -> {
-                liveSeriesChallengeUrl = res.verifyUrl
-                liveSeriesError = res.message
+                liveSeriesChallengeUrl = worksRes.verifyUrl
+                liveSeriesError = worksRes.message
             }
-            is LiveResult.Offline -> liveSeriesError = res.message
-            is LiveResult.Unauthorized -> liveSeriesError = res.message
-            is LiveResult.RateLimited -> liveSeriesError = res.message
-            is LiveResult.NotFound -> liveSeriesError = res.message
-            is LiveResult.Unavailable -> liveSeriesError = res.message
+            is LiveResult.Offline -> liveSeriesError = worksRes.message
+            is LiveResult.Unauthorized -> liveSeriesError = worksRes.message
+            is LiveResult.RateLimited -> liveSeriesError = worksRes.message
+            is LiveResult.NotFound -> liveSeriesError = worksRes.message
+            is LiveResult.Unavailable -> liveSeriesError = worksRes.message
         }
         liveSeriesLoading = false
         val metaRes = runCatching {
@@ -1452,9 +1472,9 @@ class AppState(
         liveAuthorChallengeUrl = null
     }
 
-    suspend fun openLiveSubmission(submission: LiveSubmission) {
+    suspend fun openLiveSubmission(submission: LiveSubmission, cacheBeforeFetch: Boolean = true) {
         lastAttemptedLiveSubmission = submission
-        cacheLiveSubmissions(listOf(submission))
+        if (cacheBeforeFetch) cacheLiveSubmissions(listOf(submission))
         val localManifest = withContext(Dispatchers.IO) { repo.openReader(submission.workId) }
         if (localManifest != null && localManifest.blockCount > 0L) {
             val localWork = withContext(Dispatchers.IO) { repo.openWork(submission.workId) } ?: submission.toWork()

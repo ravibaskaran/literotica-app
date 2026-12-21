@@ -14,10 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -222,7 +222,7 @@ private fun LocalListRow(
             Text(detail, color = palette.mut, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
         }
         Icon(
-            if (inList) Icons.Filled.Check else Icons.Filled.List,
+            if (inList) Icons.Filled.Check else Icons.AutoMirrored.Filled.List,
             contentDescription = null,
             tint = if (inList) palette.act else palette.mut,
         )
@@ -246,7 +246,7 @@ private fun LocalListsEmptyRow(palette: Palette, onOpenLists: () -> Unit) {
             Text("Choose a local list", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text("No device lists yet · tap to create one", color = palette.mut, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
         }
-        Icon(Icons.Filled.List, contentDescription = null, tint = palette.mut)
+        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = palette.mut)
     }
 }
 
@@ -267,7 +267,7 @@ private fun PublicRow(title: String, detail: String, palette: Palette, onClick: 
             Text(title, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(detail, color = palette.mut, fontSize = 13.sp)
         }
-        Icon(Icons.Filled.ExitToApp, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = palette.act)
     }
 }
 

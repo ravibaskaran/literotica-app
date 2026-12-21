@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -266,7 +266,7 @@ private fun OfflineRow(work: Work, palette: Palette, onOpen: () -> Unit) {
             )
             Text(work.author, color = palette.mut, fontSize = 15.sp)
         }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 
@@ -332,7 +332,7 @@ private fun OfflineHitRow(hit: GlobalHit, query: String, palette: Palette, onOpe
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 

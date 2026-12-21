@@ -1315,7 +1315,10 @@ private fun ReaderScreen(
                 val base = submission
                 if (base != null) {
                     scope.launch {
-                        state.openLiveSubmission(base.copy(id = part.id, title = part.title, slug = part.slug))
+                        state.openLiveSubmission(
+                            base.copy(id = part.id, title = part.title, slug = part.slug),
+                            cacheBeforeFetch = false,
+                        )
                     }
                 }
             },

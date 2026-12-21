@@ -84,4 +84,12 @@ class SeriesMetaTest {
         assertEquals("2026-03-26", formatSeriesDate("2026-03-26", ZoneOffset.UTC))
         assertEquals("not-a-date", formatSeriesDate("  not-a-date  ", ZoneOffset.UTC))
     }
+
+    @Test
+    fun formatSeriesDateParsesLiveUsFormatWithOptionalSeconds() {
+        assertEquals("Jul 26, 2026", formatSeriesDate("07/26/2026 10:44:08", ZoneOffset.UTC))
+        assertEquals("Jul 6, 2026", formatSeriesDate("7/6/2026 9:05", ZoneOffset.UTC))
+        assertEquals("Jul 26, 2026", formatSeriesDate(" 07/26/2026 10:44:08 ", ZoneOffset.UTC))
+        assertEquals("07/26/2026 10:44:08 extra", formatSeriesDate("07/26/2026 10:44:08 extra", ZoneOffset.UTC))
+    }
 }
