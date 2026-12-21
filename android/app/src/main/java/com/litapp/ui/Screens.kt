@@ -32,10 +32,14 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
@@ -419,18 +423,22 @@ private fun DetailsScreen(
         state.loadDetailsSimilarIfNeeded()
     }
 
+    val density = LocalDensityTokens.current
+    val dark = LocalIsDarkTheme.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
+        verticalArrangement = Arrangement.spacedBy(density.sectionGap),
     ) {
-        item { SerifTitle("Story details", palette) }
+        item {
+            SectionKicker("Details", palette, modifier = Modifier.padding(top = 4.dp))
+        }
 
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(palette.soft, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Jacket(
@@ -438,23 +446,24 @@ private fun DetailsScreen(
                     title = work.title,
                     category = work.category,
                     surface = palette.soft,
-                    modifier = Modifier.width(88.dp).height(88.dp / JACKET_ASPECT),
+                    modifier = Modifier.width(74.dp).height(74.dp / JACKET_ASPECT),
                 )
-                Column(modifier = Modifier.padding(start = 16.dp)) {
+                Column(modifier = Modifier.padding(start = 14.dp)) {
                     Kicker(work.category, palette.acc)
                     Text(
                         work.title,
                         color = palette.ink,
-                        fontSize = 24.sp,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 3.dp),
                     )
                     Text(
                         work.author,
-                        color = palette.mut,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp),
+                        color = palette.act,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
@@ -462,23 +471,32 @@ private fun DetailsScreen(
 
         item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-                Chip("${formatWords(work.wordCount)} words", palette)
-                if (minutes > 0) Chip("$minutes min", palette)
+                if (work.wordCount > 0) MetadataChicklet("${formatWords(work.wordCount)} words", palette)
+                if (minutes > 0) MetadataChicklet("$minutes min", palette)
                 if (liveSub != null && liveSub.rateAll > 0.0) {
-                    Chip(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
+                    MetadataChicklet(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
                 }
                 if (liveSub?.contestWinner == true) {
-                    Chip("Contest winner", palette)
+                    Text(
+                        "Contest winner",
+                        color = ChickletPalettes.goldText(dark),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(ChickletPalettes.goldSoft(dark), RoundedCornerShape(8.dp))
+                            .border(1.dp, ChickletPalettes.accentBarGold(dark).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
                 }
             }
             if (liveSub != null && liveSub.description.isNotBlank()) {
                 Text(
                     liveSub.description,
                     color = palette.mut,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -496,88 +514,146 @@ private fun DetailsScreen(
             )
         }
 
-        if (work.blockCount > 0 && !work.isDeferredMedia()) {
-            item {
-                PrimaryButton(
-                    label = if (work.progressPercent != null) "Resume reading" else "Read",
-                    palette = palette,
-                    onClick = { scope.launch { state.openReader(work) } },
-                )
-            }
-        } else if (isLiveWork && !work.isDeferredMedia() && liveSub != null) {
-            item {
-                PrimaryButton(
-                    label = "Read",
-                    palette = palette,
-                    enabled = !state.liveReaderLoading,
-                    onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
-                )
-            }
-        }
-
-        if (isLiveWork && !work.isDeferredMedia()) {
-            item {
-                if (state.selectedIsDownloaded) {
-                    DetailRow(
-                        title = if (state.detailsDownloadBusy) "Updating offline copy…" else "Remove offline copy",
-                        detail = "Keeps reading position, history, bookmarks, and local lists",
-                        icon = Icons.Filled.Star,
+        item {
+            val canReadLocal = work.blockCount > 0 && !work.isDeferredMedia()
+            val canReadLive = isLiveWork && !work.isDeferredMedia() && liveSub != null
+            val downloadAllowed = liveSub?.allowDownload ?: true
+            val showSaveAction = isLiveWork && !work.isDeferredMedia()
+            if (canReadLocal || canReadLive || showSaveAction) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canReadLocal) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            PrimaryButton(
+                                label = if (work.progressPercent != null) "Resume reading" else "Read",
+                                palette = palette,
+                                onClick = { scope.launch { state.openReader(work) } },
+                            )
+                        }
+                    } else if (canReadLive && liveSub != null) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            PrimaryButton(
+                                label = "Read",
+                                palette = palette,
+                                enabled = !state.liveReaderLoading,
+                                onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
+                            )
+                        }
+                    }
+                    if (showSaveAction) {
+                        val saveEnabled = (state.selectedIsDownloaded || downloadAllowed) && !state.detailsDownloadBusy
+                        val saveLabel = when {
+                            state.detailsDownloadBusy && state.selectedIsDownloaded -> "Removing…"
+                            state.detailsDownloadBusy -> "Saving…"
+                            state.selectedIsDownloaded -> "Saved"
+                            downloadAllowed -> "Save"
+                            else -> "Locked"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (state.selectedIsDownloaded) palette.soft else ChickletPalettes.cardSurface(dark),
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .border(1.dp, ChickletPalettes.cardBorder(dark), RoundedCornerShape(12.dp))
+                                .clickable(enabled = saveEnabled, role = Role.Button) {
+                                    scope.launch {
+                                        if (state.selectedIsDownloaded) state.removeSelectedDownload()
+                                        else state.downloadSelectedWork()
+                                    }
+                                }
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = when {
+                                        state.selectedIsDownloaded -> "Remove offline copy. Keeps reading position, history, bookmarks, and local lists."
+                                        downloadAllowed -> "Download for offline reading"
+                                        else -> "Author disabled offline download for this story"
+                                    }
+                                }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                if (downloadAllowed || state.selectedIsDownloaded) LitIcons.Download else LitIcons.Lock,
+                                contentDescription = null,
+                                tint = if (saveEnabled) palette.act else palette.mut,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                saveLabel,
+                                color = if (saveEnabled) palette.act else palette.mut,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                if (showSaveAction) {
+                    if (state.selectedIsDownloaded) {
+                        Text(
+                            "Offline copy saved. Tap Saved to remove while keeping progress, history, bookmarks, and lists.",
+                            color = palette.mut,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    } else if (!downloadAllowed) {
+                        Text(
+                            "Author disabled offline download for this story.",
+                            color = palette.mut,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    state.detailsDownloadMessage?.let { msg ->
+                        Text(msg, color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    LiveStatusBanner(
+                        error = state.detailsDownloadError,
+                        challengeUrl = state.detailsDownloadChallengeUrl,
                         palette = palette,
-                        onClick = if (!state.detailsDownloadBusy) {
-                            { scope.launch { state.removeSelectedDownload() } }
-                        } else null,
-                    )
-                } else {
-                    val downloadAllowed = liveSub?.allowDownload ?: true
-                    DetailRow(
-                        title = if (state.detailsDownloadBusy) "Downloading…" else "Download for offline reading",
-                        detail = if (downloadAllowed) "Saves complete story text on this device"
-                        else "Author disabled offline download for this story",
-                        icon = Icons.Filled.DateRange,
-                        palette = palette,
-                        onClick = if (downloadAllowed && !state.detailsDownloadBusy) {
-                            { scope.launch { state.downloadSelectedWork() } }
-                        } else null,
+                        onRetry = { scope.launch { state.downloadSelectedWork() } },
+                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.downloadSelectedWork() } },
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
-                state.detailsDownloadMessage?.let { msg ->
-                    Text(msg, color = palette.act, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-                }
-                LiveStatusBanner(
-                    error = state.detailsDownloadError,
-                    challengeUrl = state.detailsDownloadChallengeUrl,
-                    palette = palette,
-                    onRetry = { scope.launch { state.downloadSelectedWork() } },
-                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.downloadSelectedWork() } },
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         }
 
         item {
-            DetailRow(
-                title = "Save to reading list",
-                detail = "Device reading lists",
-                icon = Icons.Filled.FavoriteBorder,
-                palette = palette,
-                onClick = { state.openSaveDestination(work) },
-            )
-            if (isLiveWork && liveSub != null) {
-                if (liveSub.authorId > 0 || liveSub.authorName.isNotBlank()) {
-                    DetailRow(
-                        title = "Author",
-                        detail = liveSub.authorName.ifBlank { work.author },
+            GroupedCard(palette = palette) {
+                val hasAuthor = isLiveWork && liveSub != null && (liveSub.authorId > 0 || liveSub.authorName.isNotBlank())
+                val hasSeries = isLiveWork && liveSub?.series != null
+                GroupedRow(
+                    title = "Save to reading list",
+                    subtitle = "Device reading lists",
+                    icon = LitIcons.Bookmark,
+                    palette = palette,
+                    showDivider = hasAuthor || hasSeries,
+                    onClick = { state.openSaveDestination(work) },
+                )
+                if (hasAuthor && liveSub != null) {
+                    GroupedRow(
+                        title = liveSub.authorName.ifBlank { work.author },
+                        subtitle = "View author profile",
                         icon = Icons.Filled.Person,
                         palette = palette,
+                        showDivider = hasSeries,
                         onClick = { scope.launch { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) } },
                     )
                 }
-                liveSub.series?.let { series ->
-                    DetailRow(
+                if (hasSeries && liveSub?.series != null) {
+                    val series = liveSub.series
+                    GroupedRow(
                         title = series.title.ifBlank { "Series" },
-                        detail = "View series works",
-                        icon = Icons.AutoMirrored.Filled.List,
+                        subtitle = "View series works",
+                        icon = LitIcons.BookOpen,
                         palette = palette,
+                        showDivider = false,
                         onClick = { scope.launch { state.openLiveSeries(series.id, series.title) } },
                     )
                 }
@@ -614,13 +690,21 @@ private fun DetailsScreen(
 }
 
 @Composable
-private fun Chip(text: String, palette: Palette) {
+private fun MetadataChicklet(text: String, palette: Palette) {
+    val dark = LocalIsDarkTheme.current
     Box(
         modifier = Modifier
-            .background(palette.panel, RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .background(ChickletPalettes.cardSurface(dark), RoundedCornerShape(8.dp))
+            .border(1.dp, ChickletPalettes.cardBorder(dark), RoundedCornerShape(8.dp))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
-        Text(text, color = palette.act, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text,
+            color = palette.ink,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+        )
     }
 }
 
@@ -683,72 +767,143 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             failed = true
         }
     }
+    val density = LocalDensityTokens.current
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        item { SerifTitle("Downloads", palette) }
+        item {
+            Text(
+                "Library",
+                color = palette.ink,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+            )
+            SectionKicker("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
+        }
         if (failed) item {
-            Text("Couldn’t load downloads.", color = palette.mut)
-            TextButton(onClick = { retry++ }) { Text("Retry", color = palette.act) }
+            AccentStatusBanner(
+                isChallenge = false,
+                title = "Couldn’t load downloads",
+                body = null,
+                palette = palette,
+                modifier = Modifier.padding(vertical = 8.dp),
+            ) {
+                TextButton(onClick = { retry++ }) { Text("Retry", color = palette.act, fontWeight = FontWeight.Bold) }
+            }
         }
         if (!failed && stories.isEmpty()) item {
-            Text("No downloads yet.", color = palette.mut)
+            EmptyStateIllustration(
+                icon = LitIcons.Download,
+                title = "No offline downloads yet",
+                body = "Save eligible stories from Details to read anytime without a connection.",
+                palette = palette,
+                ctaLabel = "Browse stories",
+                onCta = { state.tab = Route.Browse },
+            )
         }
         items(stories, key = { it.id }) { work ->
             StoredRow(work, palette) { scope.launch { state.openReader(work) } }
         }
         item {
-            DetailRow("Reading lists", "", Icons.AutoMirrored.Filled.List, palette,
-                onClick = { state.tab = Route.DeviceLists })
-            DetailRow("Reading history", "", Icons.Filled.DateRange, palette,
-                onClick = { state.tab = Route.History })
-            DetailRow("Search downloaded text", "", Icons.Filled.Search, palette,
-                onClick = { state.tab = Route.Offline })
-            DetailRow("Privacy and storage", "", Icons.Filled.Settings, palette,
-                onClick = { state.tab = Route.Privacy })
+            SectionKicker("Local tools", palette, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            GroupedCard(palette = palette) {
+                GroupedRow(
+                    title = "Reading lists",
+                    subtitle = "Curated collections on device",
+                    icon = LitIcons.Bookmark,
+                    palette = palette,
+                    onClick = { state.tab = Route.DeviceLists },
+                )
+                GroupedRow(
+                    title = "Reading history",
+                    subtitle = "Recently opened stories",
+                    icon = LitIcons.Clock,
+                    palette = palette,
+                    onClick = { state.tab = Route.History },
+                )
+                GroupedRow(
+                    title = "Search offline text",
+                    subtitle = "Full-text search in downloads",
+                    icon = Icons.Filled.Search,
+                    palette = palette,
+                    onClick = { state.tab = Route.Offline },
+                )
+                GroupedRow(
+                    title = "Privacy & storage",
+                    subtitle = "Backups, cache & clearance",
+                    icon = LitIcons.Lock,
+                    palette = palette,
+                    showDivider = false,
+                    onClick = { state.tab = Route.Privacy },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
 internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
+    val density = LocalDensityTokens.current
     val detail = storedDetail(work)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${work.title}. ${work.author}. $detail. Open."
+    val progress = (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                .clickable(onClick = onOpen)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${work.title}. ${work.author}. $detail. Open."
+                }
+                .padding(vertical = density.rowVerticalPad),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Jacket(
+                coverKey = work.coverKey,
+                title = work.title,
+                category = work.category,
+                surface = palette.bg,
+                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                cornerRadius = 3.dp,
+            )
+            Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp).weight(1f)) {
+                Text(
+                    work.title,
+                    color = palette.ink,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    "${work.author} · $detail",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .height(3.dp)
+                        .background(palette.rule, RoundedCornerShape(2.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(palette.acc, RoundedCornerShape(2.dp)),
+                    )
+                }
             }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(
-            coverKey = work.coverKey,
-            title = work.title,
-            category = work.category,
-            surface = palette.bg,
-            modifier = Modifier.width(48.dp).height(64.dp),
-        )
-        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-            Text(
-                work.title,
-                color = palette.ink,
-                fontSize = 19.sp,
-                fontFamily = FontFamily.Serif,
-            )
-            Text(work.author, color = palette.mut, fontSize = 14.sp)
-            Text(
-                detail,
-                color = palette.mut,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
 
@@ -927,14 +1082,14 @@ private fun ReaderScreen(
                     onClick = { scope.launch { state.bookmark("Reader bookmark") } },
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.Filled.FavoriteBorder, contentDescription = "Bookmark", tint = readerPalette.text)
+                    Icon(LitIcons.Bookmark, contentDescription = "Bookmark", tint = readerPalette.text, modifier = Modifier.size(21.dp))
                 }
                 Box {
                     IconButton(
                         onClick = { readerMenuExpanded = true },
                         modifier = Modifier.size(48.dp).clearAndSetSemantics { contentDescription = "Reader actions" },
                     ) {
-                        Text("…", color = readerPalette.text, fontSize = 25.sp, lineHeight = 25.sp)
+                        Icon(Icons.Filled.MoreVert, contentDescription = null, tint = readerPalette.text)
                     }
                     DropdownMenu(
                         expanded = readerMenuExpanded,
@@ -1025,22 +1180,36 @@ private fun ReaderScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .background(readerPalette.rule, RoundedCornerShape(2.dp)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(percent / 100f)
-                        .height(4.dp)
+                        .height(3.dp)
                         .background(readerPalette.accent, RoundedCornerShape(2.dp)),
                 )
             }
-            Text(
-                "Chapter ${(chapter?.index ?: 0) + 1} of ${reader.manifest.chapters.size} · $percent% · $minutesLeft min left",
-                color = readerPalette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Chapter ${(chapter?.index ?: 0) + 1} of ${reader.manifest.chapters.size}",
+                    color = readerPalette.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                )
+                Text(
+                    "$percent% · $minutesLeft min left",
+                    color = readerPalette.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                )
+            }
         }
     }
 }
@@ -1113,33 +1282,149 @@ fun markedRange(text: String, offset: Int): Pair<Int, Int> {
 
 @Composable
 private fun AppearanceScreen(state: AppState, palette: Palette) {
+    val density = LocalDensityTokens.current
+    val dark = LocalIsDarkTheme.current
+    val themeModes = ThemeMode.entries
+    val themeLabels = listOf("System", "Light", "Dark")
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            SerifTitle("App appearance", palette)
             Text(
-                "One setting supplies every native colour role.",
+                "Appearance",
+                color = palette.ink,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                "Theme and spacing apply across Browse, Search, Lists, and Library.",
                 color = palette.mut,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(top = 8.dp),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
             )
-        }
-        items(ThemeMode.entries.toList(), key = { it.name }) { mode ->
-            val label = when (mode) {
-                ThemeMode.System -> "System"
-                ThemeMode.Light -> "Light"
-                ThemeMode.Dark -> "Dark"
-            }
-            DetailRow(
-                title = label,
-                detail = if (state.themeMode == mode) "Selected" else "Follow the device theme when set to System",
-                icon = if (state.themeMode == mode) Icons.Filled.Star else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+
+            SectionKicker("Color theme", palette, modifier = Modifier.padding(bottom = 8.dp))
+            SegmentedPeriodBar(
+                labels = themeLabels,
+                selectedIndex = themeModes.indexOf(state.themeMode).coerceAtLeast(0),
                 palette = palette,
-                onClick = { state.chooseTheme(mode) },
+                onSelect = { idx -> state.chooseTheme(themeModes[idx]) },
+                modifier = Modifier.padding(bottom = 16.dp),
             )
+
+            SectionKicker("Layout density", palette, modifier = Modifier.padding(bottom = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DensityWireframeCard(
+                    title = "Compact",
+                    badge = "Default",
+                    description = "Tighter spacing, more items per screen.",
+                    selected = state.layoutDensity == LayoutDensity.Compact,
+                    compactWire = true,
+                    palette = palette,
+                    dark = dark,
+                    onClick = { state.chooseLayoutDensity(LayoutDensity.Compact) },
+                    modifier = Modifier.weight(1f),
+                )
+                DensityWireframeCard(
+                    title = "Spacious",
+                    badge = null,
+                    description = "Larger jackets and wider margins.",
+                    selected = state.layoutDensity == LayoutDensity.Spacious,
+                    compactWire = false,
+                    palette = palette,
+                    dark = dark,
+                    onClick = { state.chooseLayoutDensity(LayoutDensity.Spacious) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Reader typography (font size, line spacing, and page margin) stays independent inside Reader → Aa.",
+                color = palette.mut,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun DensityWireframeCard(
+    title: String,
+    badge: String?,
+    description: String,
+    selected: Boolean,
+    compactWire: Boolean,
+    palette: Palette,
+    dark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val bg = if (selected) palette.soft else ChickletPalettes.cardSurface(dark)
+    val border = if (selected) palette.act else ChickletPalettes.cardBorder(dark)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.5.dp, border, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$title density${if (selected) ", selected" else ""}. $description"
+            }
+            .padding(12.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .background(palette.bg, RoundedCornerShape(8.dp))
+                .border(1.dp, palette.rule, RoundedCornerShape(8.dp))
+                .padding(if (compactWire) 8.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactWire) 5.dp else 10.dp),
+        ) {
+            repeat(if (compactWire) 4 else 2) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(if (compactWire) 10.dp else 14.dp)
+                            .height(if (compactWire) 11.dp else 17.dp)
+                            .background(palette.act.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(palette.ink.copy(alpha = 0.24f), RoundedCornerShape(2.dp)))
+                        Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(palette.ink.copy(alpha = 0.14f), RoundedCornerShape(2.dp)))
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (badge != null) {
+                Text(
+                    badge.uppercase(),
+                    color = palette.on,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .background(palette.act, RoundedCornerShape(5.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Text(description, color = palette.mut, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
     }
 }
 

@@ -20,10 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -301,7 +301,7 @@ private fun ListRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = 60.dp)
                     .clickable(onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${list.name}. $count. ${if (selected) "Selected" else "Open"}"
@@ -309,16 +309,25 @@ private fun ListRow(
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(30.dp)
+                        .background(
+                            ChickletPalettes.spineColorForKey(list.name, LocalIsDarkTheme.current),
+                            RoundedCornerShape(3.dp),
+                        ),
+                )
+                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(
                         list.name,
                         color = palette.ink,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(count, color = palette.mut, fontSize = 15.sp)
+                    Text(count, color = palette.mut, fontSize = 13.5.sp)
                 }
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
@@ -409,7 +418,7 @@ private fun ListWorkRow(
                     )
                     Text(work.author, color = palette.mut, fontSize = 15.sp)
                 }
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
             }
             IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
