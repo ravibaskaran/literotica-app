@@ -14,6 +14,7 @@ import com.litapp.core.LiveFeedOrder
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveResult
 import com.litapp.core.LiveSearchSort
+import com.litapp.core.LiveSeriesMeta
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
 import com.litapp.core.LiveUserList
@@ -289,6 +290,8 @@ class AppState(
         private set
     var liveSeriesWorks by mutableStateOf<List<LiveSubmission>>(emptyList())
         private set
+    var liveSeriesMeta by mutableStateOf<LiveSeriesMeta?>(null)
+        private set
     var liveSeriesLoading by mutableStateOf(false)
         private set
     var liveSeriesError by mutableStateOf<String?>(null)
@@ -313,6 +316,7 @@ class AppState(
     private var authorFrom by mutableStateOf(Route.Details)
     private var liveSeriesReturnTo by mutableStateOf(Route.Details)
     private var liveSeriesFallbackOrder: List<Int> = emptyList()
+    private var liveSeriesGeneration = 0
     var quickSheetAuthor by mutableStateOf<LiveAuthorProfile?>(null)
         private set
 
@@ -1277,11 +1281,13 @@ class AppState(
         val effectiveFallback = fallbackOrder.ifEmpty {
             if (liveSeriesId == seriesId) liveSeriesFallbackOrder else emptyList()
         }
+        val generation = ++liveSeriesGeneration
         liveSeriesReturnTo = from
         liveSeriesFallbackOrder = effectiveFallback
         liveSeriesId = seriesId
         liveSeriesTitle = seriesTitle
         liveSeriesWorks = emptyList()
+        liveSeriesMeta = null
         liveSeriesLoading = true
         liveSeriesError = null
         liveSeriesChallengeUrl = null
@@ -1307,6 +1313,15 @@ class AppState(
             is LiveResult.Unavailable -> liveSeriesError = res.message
         }
         liveSeriesLoading = false
+        val metaRes = runCatching {
+            withContext(Dispatchers.IO) { client.fetchSeriesMeta(seriesId) }
+        }.getOrNull()
+        when (metaRes) {
+            is LiveResult.Ok -> if (generation == liveSeriesGeneration && liveSeriesId == seriesId) {
+                liveSeriesMeta = metaRes.value
+            }
+            else -> Unit
+        }
     }
 
     suspend fun openLiveAuthor(authorId: Int, authorName: String, from: Route = Route.Details) {
@@ -1382,10 +1397,12 @@ class AppState(
     }
 
     fun clearLiveSeriesAndAuthor() {
+        liveSeriesGeneration++
         liveSeriesId = null
         liveSeriesReturnTo = Route.Details
         liveSeriesFallbackOrder = emptyList()
         liveSeriesWorks = emptyList()
+        liveSeriesMeta = null
         liveSeriesError = null
         liveSeriesChallengeUrl = null
         liveAuthorProfile = null

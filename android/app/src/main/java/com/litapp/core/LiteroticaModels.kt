@@ -102,6 +102,84 @@ data class LiveSeriesInfo(
     }
 }
 
+data class LiveSeriesMeta(
+    val id: Int,
+    val title: String,
+    val description: String,
+    val state: String,
+    val createdAt: String,
+    val modifiedAt: String,
+    val viewCount: Int,
+    val commentsCount: Int,
+    val favoritesCount: Int,
+    val listsCount: Int,
+    val workCount: Int,
+) {
+    val statusLabel: String get() = seriesStateLabel(state)
+
+    companion object {
+        fun from(json: JSONObject): LiveSeriesMeta {
+            val obj = json.optJSONObject("data") ?: json
+            return buildLiveSeriesMeta(
+                id = parseFlexibleInt(obj.opt("id")),
+                title = obj.optString("title"),
+                description = obj.optString("description"),
+                state = obj.optString("state"),
+                createdAt = obj.optString("created_at"),
+                modifiedAt = obj.optString("modified_at"),
+                viewCount = obj.opt("view_count"),
+                commentsCount = obj.opt("comments_count"),
+                favoritesCount = obj.opt("favorites_count"),
+                listsCount = obj.opt("lists_count"),
+                workCount = obj.opt("work_count"),
+            )
+        }
+    }
+}
+
+internal fun seriesStateLabel(state: String?): String =
+    if (state?.trim().equals("in_progress", ignoreCase = true)) "Active" else "Complete"
+
+private fun cleanSeriesString(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    return if (trimmed.equals("null", ignoreCase = true)) "" else trimmed
+}
+
+internal fun buildLiveSeriesMeta(
+    id: Int,
+    title: String?,
+    description: String?,
+    state: String?,
+    createdAt: String?,
+    modifiedAt: String?,
+    viewCount: Any?,
+    commentsCount: Any?,
+    favoritesCount: Any?,
+    listsCount: Any?,
+    workCount: Any?,
+): LiveSeriesMeta = LiveSeriesMeta(
+    id = id,
+    title = cleanSeriesString(title),
+    description = LiteroticaApiClient.stripHtml(cleanSeriesString(description)),
+    state = cleanSeriesString(state),
+    createdAt = cleanSeriesString(createdAt),
+    modifiedAt = cleanSeriesString(modifiedAt),
+    viewCount = parseFlexibleInt(viewCount).coerceAtLeast(0),
+    commentsCount = parseFlexibleInt(commentsCount).coerceAtLeast(0),
+    favoritesCount = parseFlexibleInt(favoritesCount).coerceAtLeast(0),
+    listsCount = parseFlexibleInt(listsCount).coerceAtLeast(0),
+    workCount = parseFlexibleInt(workCount).coerceAtLeast(0),
+)
+
+private val SERIES_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+internal fun formatSeriesDate(raw: String?, zone: ZoneId = ZoneId.systemDefault()): String {
+    val trimmed = cleanSeriesString(raw)
+    if (trimmed.isEmpty()) return ""
+    val instant = runCatching { Instant.parse(trimmed) }.getOrNull() ?: return trimmed
+    return instant.atZone(zone).format(SERIES_DATE_FORMATTER)
+}
+
 data class LiveAuthorProfile(
     val userId: Int,
     val username: String,

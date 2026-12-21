@@ -3,6 +3,8 @@ package com.litapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +34,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LitLanguage
+import com.litapp.core.LiveSeriesMeta
+import com.litapp.core.formatSeriesDate
+import com.litapp.core.seriesStateLabel
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -142,7 +149,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
         item {
             SectionKicker("Series", palette, modifier = Modifier.padding(top = 4.dp))
             Text(
-                state.liveSeriesTitle.ifBlank { "Series" },
+                state.liveSeriesTitle.ifBlank { state.liveSeriesMeta?.title.orEmpty() }.ifBlank { "Series" },
                 color = palette.ink,
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold,
@@ -185,6 +192,14 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                     }
                 },
             )
+            state.liveSeriesMeta?.let { meta ->
+                SeriesMetadataBlock(
+                    meta = meta,
+                    worksCount = state.liveSeriesWorks.size,
+                    palette = palette,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
         }
         if (state.liveSeriesLoading) {
             item { Text("Loading series works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
@@ -209,6 +224,113 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeriesMetadataBlock(
+    meta: LiveSeriesMeta,
+    worksCount: Int,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    val status = seriesStateLabel(meta.state)
+    val active = status == "Active"
+    val started = formatSeriesDate(meta.createdAt)
+    val updated = formatSeriesDate(meta.modifiedAt)
+    val stats = listOf(
+        "Views" to meta.viewCount,
+        "Favs" to meta.favoritesCount,
+        "Comments" to meta.commentsCount,
+        "Lists" to meta.listsCount,
+        "Parts" to (meta.workCount.takeIf { it > 0 } ?: worksCount),
+    )
+    Column(
+        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                contentDescription = "Series status: $status"
+            },
+        ) {
+            Text(
+                status,
+                color = if (active) palette.on else palette.act,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.4.sp,
+                modifier = Modifier
+                    .background(if (active) palette.act else palette.soft, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (started.isNotEmpty() || updated.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (started.isNotEmpty()) {
+                    Text(
+                        "Started $started",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
+                if (updated.isNotEmpty()) {
+                    Text(
+                        "Updated $updated",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            stats.forEach { (label, value) ->
+                Column(
+                    modifier = Modifier
+                        .background(palette.panel, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
+                ) {
+                    Text(
+                        value.toString(),
+                        color = palette.ink,
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                    Text(
+                        label.uppercase(Locale.US),
+                        color = palette.mut,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+        if (meta.description.isNotBlank()) {
+            Column(modifier = Modifier.padding(top = 2.dp)) {
+                SectionKicker("About this series", palette)
+                Text(
+                    meta.description,
+                    color = palette.ink,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
     }
 }
 

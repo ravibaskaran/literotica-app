@@ -667,6 +667,28 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
+    fun fetchSeriesMeta(seriesId: Int): LiveResult<LiveSeriesMeta> {
+        val url = "${config.apiV3BaseUrl}series/$seriesId"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val root = JSONObject(res.value)
+                val dataObj = root.optJSONObject("data") ?: root
+                val meta = LiveSeriesMeta.from(dataObj)
+                if (meta.id <= 0 && meta.title.isBlank()) {
+                    LiveResult.Unavailable("Could not read series details.")
+                } else {
+                    LiveResult.Ok(meta)
+                }
+            }.getOrElse { LiveResult.Unavailable("Could not read series details.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
     fun fetchStoryComments(slug: String, page: Int = 1): LiveResult<LivePagedComments> {
         val cleanSlug = slug.trim().trim('/')
         if (cleanSlug.isEmpty()) return LiveResult.NotFound("Requested story or item was not found.")
