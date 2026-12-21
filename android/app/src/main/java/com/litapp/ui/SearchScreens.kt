@@ -1,11 +1,12 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,56 +14,65 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.litapp.data.SearchSort
+import com.litapp.data.SearchFilters
 import com.litapp.data.Work
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
-    val focusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    val density = LocalDensityTokens.current
+    val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     DisposableEffect(state) {
         onDispose {
@@ -93,63 +103,64 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 if (state.searchGeneration == generation) state.saveSearchListPosition(index, offset)
             }
     }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         state = listState,
     ) {
         item {
-            Text("Story Search", color = palette.ink, fontSize = 36.sp, fontFamily = FontFamily.Serif)
-            Text(
-                "Literotica stories",
-                color = palette.mut,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.panel, RoundedCornerShape(16.dp))
-                    .border(1.dp, palette.rule, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                androidx.compose.material3.Icon(Icons.Filled.Search, contentDescription = null, tint = palette.act)
-                BasicTextField(
-                    value = state.searchDraftQuery,
-                    onValueChange = state::searchQuery,
-                    singleLine = true,
-                    keyboardActions = KeyboardActions(onSearch = {
-                        state.submitSearch()
-                        keyboard?.hide()
-                    }),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.ink, fontSize = 17.sp),
-                    cursorBrush = SolidColor(palette.act),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
-                    modifier = Modifier.weight(1f).padding(start = 14.dp).focusRequester(focusRequester).semantics { contentDescription = "Search stories" },
-                    decorationBox = { inner ->
-                        Box {
-                            if (state.searchDraftQuery.isEmpty()) {
-                                Text("Title, keyword or phrase", color = palette.mut, fontSize = 17.sp)
-                            }
-                            inner()
-                        }
-                    },
+                Text(
+                    "Story Search",
+                    color = palette.ink,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
                 )
-                Button(
-                    onClick = {
-                        state.submitSearch()
-                        keyboard?.hide()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-                    shape = RoundedCornerShape(12.dp),
-                ) { Text("Search", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { contentDescription = "Search stories" }) }
+                TextButton(
+                    onClick = state::openSearchFilters,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open advanced search" },
+                ) {
+                    Icon(LitIcons.FilterSliders, contentDescription = null, tint = palette.act, modifier = Modifier.size(16.dp))
+                    Text("Filters", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
+                }
             }
-            androidx.compose.material3.TextButton(
-                onClick = state::openSearchFilters,
-                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open advanced search" },
-            ) { Text("Advanced search", color = palette.act) }
+            // Compact tonal search input with IME submit + trailing icon button
+            TonalField(
+                value = state.searchDraftQuery,
+                onValueChange = state::searchQuery,
+                placeholder = "Title, keyword or phrase",
+                palette = palette,
+                leadingIcon = Icons.Filled.Search,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    state.submitSearch()
+                    keyboard?.hide()
+                }),
+                trailing = {
+                    IconButton(
+                        onClick = {
+                            state.submitSearch()
+                            keyboard?.hide()
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Search stories",
+                            tint = palette.act,
+                        )
+                    }
+                },
+                a11yLabel = "Search stories",
+                minHeight = 48.dp,
+                modifier = Modifier.focusRequester(focusRequester).padding(bottom = 8.dp),
+            )
         }
         item {
             LiveStoryLoadingNotice(
@@ -161,38 +172,63 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 onRetry = { scope.launch { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Results", color = palette.ink, fontSize = 26.sp, fontFamily = FontFamily.Serif)
-            }
+            // Removable active filter chicklets
             val active = state.searchSpec.filters
-            val labels = listOfNotNull(
-                active.categories.takeIf { it.isNotEmpty() }?.let { "Categories: ${it.sorted().joinToString()}" },
-                active.tags.takeIf { it.isNotEmpty() }?.let { "Tags: ${it.sorted().joinToString()}" },
-                active.author?.let { "Author: $it" },
-                active.liveSort?.let { "Sort: ${liveSortLabel(it)}" },
-                "Popular".takeIf { active.popular },
-                "Contest winner".takeIf { active.winner },
-                "Editor's choice".takeIf { active.editorsChoice },
-            )
-            if (labels.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    labels.forEach { label -> Text(label, color = palette.act, fontSize = 13.sp) }
+            val filterChips = remember(active) { activeFilterChips(active) }
+            if (filterChips.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                ) {
+                    filterChips.forEach { (label, removeAction) ->
+                        FlowChip(
+                            label = label,
+                            selected = true,
+                            removable = true,
+                            palette = palette,
+                            a11yLabel = "Remove filter $label",
+                            onClick = {
+                                val next = removeAction(active)
+                                if (label.startsWith("Tags:")) state.editSearchTags("")
+                                state.editSearchFilters(next)
+                                state.applySearchFilters()
+                            },
+                        )
+                    }
+                }
+            }
+            if (state.searchHasSubmitted && state.searchPage.works.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Results", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+                    if (state.searchPage.total > 0) {
+                        Text(
+                            "${state.searchPage.offset + 1}–${state.searchPage.offset + state.searchPage.works.size} of ${state.searchPage.total}",
+                            color = palette.mut,
+                            fontSize = 12.sp,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    }
                 }
             }
         }
         if (state.searchPending) {
             item {
-                Text("Searching…", color = palette.mut, modifier = Modifier.padding(vertical = 22.dp))
-                androidx.compose.material3.TextButton(onClick = state::cancelSearch) { Text("Cancel search") }
+                Column(modifier = Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Searching…", color = palette.mut, fontSize = 14.sp)
+                    TextButton(onClick = state::cancelSearch) { Text("Cancel search", color = palette.act) }
+                }
             }
         } else if (state.searchCancelled) {
             item {
-                Text("Search cancelled. Your previous results are unchanged.", color = palette.mut, modifier = Modifier.padding(vertical = 16.dp))
-                androidx.compose.material3.TextButton(onClick = state::searchAgain) { Text("Search again") }
+                Column(modifier = Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Search cancelled. Your previous results are unchanged.", color = palette.mut, fontSize = 14.sp)
+                    TextButton(onClick = state::searchAgain) { Text("Search again", color = palette.act) }
+                }
             }
         } else if (state.searchFailure != null || state.searchChallengeUrl != null) {
             item {
@@ -202,6 +238,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     palette = palette,
                     onRetry = state::searchAgain,
                     onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.searchAgain() } },
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
@@ -214,19 +251,17 @@ fun SearchScreen(state: AppState, palette: Palette) {
             }
         } else if (state.searchUnsupportedConstraint != null) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text("Tag search isn’t available here.", color = palette.ink, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (state.searchPage.works.isEmpty())
-                            "No search was run. No previous results are available to show."
-                        else "No search was run. Your previous results are shown unchanged.",
-                        color = palette.mut,
-                    )
-                }
+                AccentStatusBanner(
+                    isChallenge = true,
+                    title = "Tag search isn’t available here.",
+                    body = if (state.searchPage.works.isEmpty()) {
+                        "No search was run. No previous results are available to show."
+                    } else {
+                        "No search was run. Your previous results are shown unchanged."
+                    },
+                    palette = palette,
+                    modifier = Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
                 SearchResultRow(work, palette) {
@@ -238,17 +273,13 @@ fun SearchScreen(state: AppState, palette: Palette) {
             }
         } else if (!state.searchHasSubmitted) {
             item {
-                Text(
-                    "Search Literotica stories",
-                    color = palette.ink,
-                    fontSize = 23.sp,
-                    fontFamily = FontFamily.Serif,
-                    modifier = Modifier.padding(top = 14.dp),
-                )
-                Text(
-                    "Enter a keyword, or open Advanced search to search by tags, categories, author, or sort.",
-                    color = palette.mut,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 18.dp),
+                EmptyStateIllustration(
+                    icon = Icons.Filled.Search,
+                    title = "Find your next story",
+                    body = "Enter a keyword, or tap Filters to narrow by tags, categories, author, or sort.",
+                    palette = palette,
+                    ctaLabel = "Open filters",
+                    onCta = state::openSearchFilters,
                 )
             }
         } else if (state.searchPage.works.isEmpty()) {
@@ -269,274 +300,361 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 }
             }
         }
-        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && state.searchPage.works.isNotEmpty()) item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (state.searchPage.previous != null) {
-                    OutlinedButton(onClick = { state.searchPage(state.searchPage.previous!!) }) {
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = null)
-                        Text("Previous")
-                    }
-                } else Spacer(Modifier.width(1.dp))
-                Text(
-                    if (state.searchPage.total == 0) "${state.searchPage.works.size} results"
-                    else "${state.searchPage.offset + 1}–${state.searchPage.offset + state.searchPage.works.size} of ${state.searchPage.total}",
-                    color = palette.mut,
-                    fontSize = 13.sp,
-                )
-                if (state.searchPage.next != null) {
-                    OutlinedButton(onClick = { state.searchPage(state.searchPage.next!!) }) {
-                        Text("Next")
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
-                    }
-                } else Spacer(Modifier.width(1.dp))
+        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && state.searchPage.works.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.searchPage.previous != null) {
+                        OutlinedButton(onClick = { state.searchPage(state.searchPage.previous!!) }, shape = RoundedCornerShape(10.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = palette.act)
+                            Text("Prev", color = palette.act)
+                        }
+                    } else Spacer(Modifier.width(1.dp))
+                    Text(
+                        if (state.searchPage.total == 0) "${state.searchPage.works.size} results"
+                        else "${state.searchPage.offset + 1}–${state.searchPage.offset + state.searchPage.works.size} of ${state.searchPage.total}",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                    if (state.searchPage.next != null) {
+                        OutlinedButton(onClick = { state.searchPage(state.searchPage.next!!) }, shape = RoundedCornerShape(10.dp)) {
+                            Text("Next", color = palette.act)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+                        }
+                    } else Spacer(Modifier.width(1.dp))
+                }
             }
         }
+        item { Spacer(Modifier.height(16.dp)) }
     }
+}
+
+private fun activeFilterChips(active: SearchFilters): List<Pair<String, (SearchFilters) -> SearchFilters>> = buildList {
+    active.categories.sorted().forEach { cat ->
+        add(cat to { f -> f.copy(categories = f.categories - cat) })
+    }
+    if (active.tags.isNotEmpty()) {
+        add("Tags: ${active.tags.sorted().joinToString()}" to { f -> f.copy(tags = emptySet()) })
+    }
+    active.author?.let { author ->
+        add("Author: $author" to { f -> f.copy(author = null) })
+    }
+    active.liveSort?.let { sort ->
+        add(liveSortLabel(sort) to { f -> f.copy(liveSort = null) })
+    }
+    if (active.popular) add("Popular" to { f -> f.copy(popular = false) })
+    if (active.winner) add("Contest winner" to { f -> f.copy(winner = false) })
+    if (active.editorsChoice) add("Editor's choice" to { f -> f.copy(editorsChoice = false) })
 }
 
 @Composable
 private fun SearchResultRow(work: Work, palette: Palette, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 76.dp)
-            .clickable(onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${work.title} by ${work.author}. Open in Reader."
-            }
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(
-            coverKey = work.coverKey,
-            title = work.title,
-            category = work.category,
-            surface = palette.bg,
-            modifier = Modifier.width(44.dp).height(60.dp),
-            cornerRadius = 2.dp,
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-            Text(work.title, color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif)
-            Text(
-                "${work.author} · ${work.category} · ${work.wordCount} words",
-                color = palette.mut,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 3.dp),
+    val density = LocalDensityTokens.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                .clickable(onClick = onOpen)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${work.title} by ${work.author}. Open in Reader."
+                }
+                .padding(vertical = density.rowVerticalPad),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Jacket(
+                coverKey = work.coverKey,
+                title = work.title,
+                category = work.category,
+                surface = palette.bg,
+                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                cornerRadius = 3.dp,
             )
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                Text(
+                    work.title,
+                    color = palette.ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    buildList {
+                        add(work.author)
+                        if (work.category.isNotBlank()) add(work.category)
+                        if (work.wordCount > 0) add("${work.wordCount} words")
+                    }.joinToString(" · "),
+                    color = palette.mut,
+                    fontSize = 12.5.sp,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
         }
-        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SearchFiltersScreen(state: AppState, palette: Palette) {
-    val categories = state.liveCategories.map { it.name }.sorted()
+    val density = LocalDensityTokens.current
+    val categories = remember(state.liveCategories) { state.liveCategories.map { it.name }.sorted() }
     val draft = state.searchDraftFilters
+    var showAllCategoriesSheet by remember { mutableStateOf(false) }
+
     val sortChoices = listOf(
         null to "Relevance",
-        "date desc" to "Date · newest first",
-        "date asc" to "Date · oldest first",
-        "vote desc" to "Votes · highest first",
-        "vote asc" to "Votes · lowest first",
-        "comments desc" to "Comments · most first",
+        "date desc" to "Newest",
+        "vote desc" to "Votes",
+        "comments desc" to "Comments",
+        "date asc" to "Oldest",
     )
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        item {
-            Text("Advanced Search", color = palette.ink, fontSize = 36.sp, fontFamily = FontFamily.Serif)
-            Text(
-                "Keyword and filters stay as drafts until you tap Search stories.",
-                color = palette.mut,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
-            )
-        }
-        item {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("Keywords / phrase", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                BasicTextField(
+    val activeCount = draft.categories.size +
+        (if (state.searchAdvancedTagsText.isNotBlank()) 1 else 0) +
+        (if (!draft.author.isNullOrBlank()) 1 else 0) +
+        (if (draft.liveSort != null) 1 else 0) +
+        (if (draft.popular) 1 else 0) +
+        (if (draft.winner) 1 else 0) +
+        (if (draft.editorsChoice) 1 else 0)
+
+    val inlineLimit = 11
+    val inlineCategories = categories.take(inlineLimit)
+    val extraCount = (categories.size - inlineCategories.size).coerceAtLeast(0)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = density.gutter),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Advanced Search",
+                        color = palette.ink,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    if (activeCount > 0) {
+                        Text(
+                            "$activeCount active",
+                            color = palette.acc,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    }
+                }
+                Text(
+                    "Drafts apply when you tap Search.",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                )
+
+                SectionKicker("Keywords", palette, modifier = Modifier.padding(bottom = 5.dp))
+                TonalField(
                     value = state.searchAdvancedQuery,
                     onValueChange = state::editSearchAdvancedQuery,
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.ink, fontSize = 16.sp),
-                    cursorBrush = SolidColor(palette.act),
+                    placeholder = "Title, keyword or phrase",
+                    palette = palette,
+                    leadingIcon = Icons.Filled.Search,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics { contentDescription = "Search keywords or phrase" },
-                    decorationBox = { inner ->
-                        Box {
-                            if (state.searchAdvancedQuery.isEmpty()) Text("Title, keyword or phrase", color = palette.mut)
-                            inner()
-                        }
-                    },
+                    a11yLabel = "Search keywords or phrase",
+                    modifier = Modifier.padding(bottom = 12.dp),
                 )
-                Spacer(Modifier.fillMaxWidth().padding(top = 10.dp).height(1.dp).background(palette.rule))
+
+                // Paired Tags & Author side-by-side
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                        TonalField(
+                            value = state.searchAdvancedTagsText,
+                            onValueChange = state::editSearchTags,
+                            placeholder = "slow, office",
+                            palette = palette,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                            a11yLabel = "Tags, comma-separated",
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
+                        TonalField(
+                            value = draft.author.orEmpty(),
+                            onValueChange = { input ->
+                                state.editSearchFilters(draft.copy(author = input.takeIf { it.isNotBlank() }))
+                            },
+                            placeholder = "Username",
+                            palette = palette,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                            a11yLabel = "Author username",
+                        )
+                    }
+                }
+
+                SectionKicker("Sort by", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ) {
+                    sortChoices.forEach { (value, label) ->
+                        FlowChip(
+                            label = label,
+                            selected = draft.liveSort == value,
+                            palette = palette,
+                            onClick = { state.editSearchFilters(draft.copy(liveSort = value)) },
+                        )
+                    }
+                }
+
+                SectionKicker("Highlights", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ) {
+                    FlowChip("Popular", draft.popular, palette) {
+                        state.editSearchFilters(draft.copy(popular = !draft.popular))
+                    }
+                    FlowChip("Contest winners", draft.winner, palette) {
+                        state.editSearchFilters(draft.copy(winner = !draft.winner))
+                    }
+                    FlowChip("Editor's choice", draft.editorsChoice, palette) {
+                        state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
+                    }
+                }
+
+                if (categories.isNotEmpty()) {
+                    SectionKicker("Categories (any match)", palette, modifier = Modifier.padding(bottom = 4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    ) {
+                        inlineCategories.forEach { category ->
+                            FlowChip(
+                                label = category,
+                                selected = category in draft.categories,
+                                palette = palette,
+                                onClick = {
+                                    val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
+                                    state.editSearchFilters(draft.copy(categories = selected))
+                                },
+                            )
+                        }
+                        if (extraCount > 0) {
+                            FlowChip(
+                                label = "+ $extraCount more",
+                                selected = false,
+                                accent = true,
+                                palette = palette,
+                                a11yLabel = "Show $extraCount more categories",
+                                onClick = { showAllCategoriesSheet = true },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
         }
-        item {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("Tags", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "Enter comma-separated tags. When tags are provided, search runs in tag mode.",
-                    color = palette.mut,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                BasicTextField(
-                    value = state.searchAdvancedTagsText,
-                    onValueChange = state::editSearchTags,
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.ink, fontSize = 16.sp),
-                    cursorBrush = SolidColor(palette.act),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(palette.panel, RoundedCornerShape(12.dp))
-                        .border(1.dp, palette.rule, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .semantics { contentDescription = "Tags, comma-separated" },
-                    decorationBox = { inner ->
-                        Box {
-                            if (state.searchAdvancedTagsText.isEmpty()) Text("Enter tags separated by commas", color = palette.mut)
-                            inner()
+        StickyActionBar(
+            palette = palette,
+            secondaryLabel = "Reset",
+            onSecondary = state::resetSearchFilters,
+            primaryLabel = "Search stories",
+            onPrimary = state::applySearchFilters,
+        )
+    }
+
+    if (showAllCategoriesSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAllCategoriesSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.bg,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "All categories",
+                        color = palette.ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    TextButton(onClick = { showAllCategoriesSheet = false }) {
+                        Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                }
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    item {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                        ) {
+                            categories.forEach { category ->
+                                FlowChip(
+                                    label = category,
+                                    selected = category in draft.categories,
+                                    palette = palette,
+                                    onClick = {
+                                        val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
+                                        state.editSearchFilters(draft.copy(categories = selected))
+                                    },
+                                )
+                            }
                         }
-                    },
-                )
-            }
-        }
-        item {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("Author", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                BasicTextField(
-                    value = draft.author.orEmpty(),
-                    onValueChange = { input ->
-                        state.editSearchFilters(draft.copy(author = input.takeIf { it.isNotBlank() }))
-                    },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.ink, fontSize = 16.sp),
-                    cursorBrush = SolidColor(palette.act),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(palette.panel, RoundedCornerShape(12.dp))
-                        .border(1.dp, palette.rule, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .semantics { contentDescription = "Author username" },
-                    decorationBox = { inner ->
-                        Box {
-                            if (draft.author.isNullOrEmpty()) Text("Optional author username", color = palette.mut)
-                            inner()
-                        }
-                    },
-                )
-            }
-            val currentSortLabel = sortChoices.firstOrNull { it.first == draft.liveSort }?.second ?: "Relevance"
-            FilterChoiceRow("Sort", currentSortLabel, palette) {
-                val idx = sortChoices.indexOfFirst { it.first == draft.liveSort }.coerceAtLeast(0)
-                val nextSort = sortChoices[(idx + 1) % sortChoices.size].first
-                state.editSearchFilters(draft.copy(liveSort = nextSort))
-            }
-            FilterMultiChoiceRow("Popular", draft.popular, palette) {
-                state.editSearchFilters(draft.copy(popular = !draft.popular))
-            }
-            FilterMultiChoiceRow("Contest winners", draft.winner, palette) {
-                state.editSearchFilters(draft.copy(winner = !draft.winner))
-            }
-            FilterMultiChoiceRow("Editor's choice", draft.editorsChoice, palette) {
-                state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
-            }
-        }
-        if (categories.isNotEmpty()) {
-            item {
-                Text("Categories", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                Text("Choose one or more categories.", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(bottom = 4.dp))
-                categories.forEach { category ->
-                    FilterMultiChoiceRow(category, category in draft.categories, palette) {
-                        val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
-                        state.editSearchFilters(draft.copy(categories = selected))
                     }
                 }
             }
-        }
-        item {
-            Button(
-                onClick = state::applySearchFilters,
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-                shape = RoundedCornerShape(12.dp),
-            ) { Text("Search stories", fontSize = 16.sp, fontWeight = FontWeight.Medium) }
-            OutlinedButton(
-                onClick = state::resetSearchFilters,
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) { Text("Reset filters", color = palette.act, fontSize = 16.sp) }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 private fun liveSortLabel(value: String): String = when (value) {
-    "date desc" -> "Date (newest)"
-    "date asc" -> "Date (oldest)"
+    "date desc" -> "Newest"
+    "date asc" -> "Oldest"
     "vote desc" -> "Votes (high)"
     "vote asc" -> "Votes (low)"
-    "comments desc" -> "Comments (high)"
+    "comments desc" -> "Comments"
     "comments asc" -> "Comments (low)"
     else -> "Relevance"
 }
 
 @Composable
-private fun FilterMultiChoiceRow(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
-            .semantics { contentDescription = "$label${if (selected) ", selected" else ""}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = selected, onCheckedChange = null)
-        Text(label, color = palette.ink, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
-    }
-}
-
-@Composable
 private fun EmptySearchResults(palette: Palette, onEdit: () -> Unit, onClear: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("No matching stories", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 25.sp)
-        Text("Try another term or remove a filter.", color = palette.mut)
-        Button(
-            onClick = onEdit,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = shape,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-        ) { Text("Edit filters") }
-        OutlinedButton(
-            onClick = onClear,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = shape,
-        ) { Text("Clear filters", color = palette.act) }
-    }
-}
-
-@Composable
-private fun FilterChoiceRow(label: String, value: String, palette: Palette, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).semantics { contentDescription = "$label: $value. Tap to change." }.padding(vertical = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Column {
-                Text(label, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text(value, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 3.dp))
-            }
-            androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        EmptyStateIllustration(
+            icon = Icons.Filled.Search,
+            title = "No matching stories",
+            body = "Try another term or remove a filter.",
+            palette = palette,
+            ctaLabel = "Edit filters",
+            onCta = onEdit,
+        )
+        TextButton(onClick = onClear) {
+            Text("Clear filters", color = palette.mut, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.fillMaxWidth().padding(top = 10.dp).height(1.dp).background(palette.rule))
     }
 }
