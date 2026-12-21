@@ -343,6 +343,7 @@ internal fun LiveCategoryFeedScreen(
     onDismissReaderError: () -> Unit,
     onRetryReader: (() -> Unit)? = null,
     onVerifyReader: ((String) -> Unit)? = null,
+    mixedLanguageCaveat: Boolean = false,
     palette: Palette,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -367,6 +368,14 @@ internal fun LiveCategoryFeedScreen(
                 fontFamily = FontFamily.Serif,
                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
             )
+            if (category.id == 0 && mixedLanguageCaveat) {
+                Text(
+                    "Site-wide rankings may include stories in other languages.",
+                    color = palette.mut,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             // Underline mode tabs (WHAT)
             EditorialTabRow(
                 labels = orders.map { it.liveLabel() },

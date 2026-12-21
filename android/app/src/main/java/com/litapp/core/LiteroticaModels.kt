@@ -22,11 +22,32 @@ enum class LivePeriod(val apiValue: String, val label: String) {
     All("all", "All time"),
 }
 
+enum class LitLanguage(
+    val id: Int,
+    val nativeName: String,
+    val englishName: String,
+    val code: String,
+) {
+    English(1, "English", "English", "EN"),
+    Spanish(2, "Español", "Spanish", "ES"),
+    German(3, "Deutsch", "German", "DE"),
+    French(4, "Français", "French", "FR"),
+    Dutch(5, "Nederlands", "Dutch", "NL"),
+    Italian(6, "Italiano", "Italian", "IT"),
+    Romanian(7, "Română", "Romanian", "RO"),
+    Portuguese(8, "Português", "Portuguese", "PT");
+
+    companion object {
+        fun fromId(id: Int?): LitLanguage =
+            entries.firstOrNull { it.id == id } ?: English
+    }
+}
+
 data class LiveCategory(
     val id: Int,
     val name: String,
     val pageUrl: String,
-    val storiesCount: Int,
+    val submissionCount: Int,
     val type: String,
 )
 
@@ -272,6 +293,8 @@ internal fun parseFlexibleInt(value: Any?): Int = when (value) {
     is String -> value.trim().toIntOrNull() ?: 0
     else -> 0
 }
+
+internal fun parseSubmissionCount(value: Any?): Int = parseFlexibleInt(value).coerceAtLeast(0)
 
 internal fun parseFlexibleBool(value: Any?): Boolean = when (value) {
     is Boolean -> value

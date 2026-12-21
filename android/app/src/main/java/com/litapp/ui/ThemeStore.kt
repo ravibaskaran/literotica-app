@@ -1,6 +1,7 @@
 package com.litapp.ui
 
 import android.content.Context
+import com.litapp.core.LitLanguage
 
 /**
  * Synchronous theme storage. A DataStore flow is asynchronous and would flash on
@@ -23,8 +24,15 @@ class ThemeStore(context: Context) {
             prefs.edit().putString(DENSITY_KEY, value.name).apply()
         }
 
+    var language: LitLanguage
+        get() = LitLanguage.fromId(prefs.getInt(LANGUAGE_KEY, LitLanguage.English.id))
+        set(value) {
+            prefs.edit().putInt(LANGUAGE_KEY, value.id).apply()
+        }
+
     private companion object {
         const val KEY = "theme_mode"
         const val DENSITY_KEY = "layout_density"
+        const val LANGUAGE_KEY = "language_id"
     }
 }

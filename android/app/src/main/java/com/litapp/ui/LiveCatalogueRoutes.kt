@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.LitLanguage
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -111,6 +112,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 onDismissReaderError = state::dismissLiveReaderError,
                 onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
                 onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
+                mixedLanguageCaveat = state.language != LitLanguage.English,
                 palette = palette,
             )
         }

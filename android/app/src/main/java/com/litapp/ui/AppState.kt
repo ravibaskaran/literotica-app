@@ -15,6 +15,7 @@ import com.litapp.core.LiveSearchSort
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
 import com.litapp.core.LiveUserList
+import com.litapp.core.LitLanguage
 import com.litapp.core.MemberSession
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
@@ -201,6 +202,9 @@ class AppState(
         private set
     var layoutDensity by mutableStateOf(themeStore.density)
         private set
+    var language by mutableStateOf(themeStore.language)
+        private set
+    val languageId: Int get() = language.id
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
 
@@ -374,7 +378,7 @@ class AppState(
     fun authorOriginRoute(): Route = authorFrom
 
     suspend fun openTopStories() {
-        val allCat = LiveCategory(id = 0, name = "All categories", pageUrl = "", storiesCount = 0, type = "story")
+        val allCat = LiveCategory(id = 0, name = "All categories", pageUrl = "", submissionCount = 0, type = "story")
         openLiveCategoryFeed(allCat, order = LiveFeedOrder.MostRead, period = LivePeriod.Month)
     }
 
@@ -392,7 +396,9 @@ class AppState(
         tagsHubLoading = true
         tagsHubError = null
         tagsHubChallengeUrl = null
-        val res = withContext(Dispatchers.IO) { client.fetchPopularTagsWithMeta(500, period) }
+        val res = withContext(Dispatchers.IO) {
+            client.fetchPopularTagsWithMeta(limit = 500, period = period, languageId = languageId)
+        }
         if (gen != tagsHubGeneration) return
         when (res) {
             is LiveResult.Ok -> {
@@ -587,6 +593,7 @@ class AppState(
                 sort = contestsSort,
                 winner = true,
                 page = nextPage,
+                languageId = languageId,
             )
         }
         if (gen != contestsGeneration) return
@@ -758,6 +765,43 @@ class AppState(
         themeStore.density = density
     }
 
+    suspend fun chooseLanguage(lang: LitLanguage) {
+        if (lang == language) return
+        language = lang
+        themeStore.language = lang
+        apiClient?.discoveryCache?.clear()
+        val hadTags = tagsHubTags.isNotEmpty() || tab == Route.TagsHub
+        liveCategories = emptyList()
+        popularTags = emptyList()
+        liveCategoriesError = null
+        liveBrowseChallengeUrl = null
+        liveFeedRawPopularItems = emptyList()
+        liveFeedItems = emptyList()
+        liveFeedPage = 1
+        liveFeedTotalPages = 1
+        liveFeedError = null
+        liveFeedChallengeUrl = null
+        tagsHubTags = emptyList()
+        tagsHubSelectedTags = emptySet()
+        tagsHubError = null
+        tagsHubChallengeUrl = null
+        tagsHubAvailablePeriods = LivePeriod.entries.toSet()
+        searchGeneration = searchRequests.cancel()
+        requestedSearchCursor = null
+        searchPending = false
+        searchCancelled = false
+        searchFailure = null
+        searchChallengeUrl = null
+        searchUnsupportedConstraint = null
+        searchPage = SearchPage(searchSpec, emptyList(), 0, 0, null, null)
+        searchHasSubmitted = false
+        searchListPosition = SearchListPosition()
+        if (apiClient != null) {
+            loadLiveBrowse()
+            if (hadTags) loadTagsHub(tagsHubPeriod)
+        }
+    }
+
     fun applyReaderSettings(settings: ReaderSettings) {
         readerSettings = settings
         readerSettingsStore.save(settings)
@@ -890,7 +934,7 @@ class AppState(
         popularTagsLoading = true
         liveCategoriesError = null
         liveBrowseChallengeUrl = null
-        when (val cats = withContext(Dispatchers.IO) { client.fetchCategories() }) {
+        when (val cats = withContext(Dispatchers.IO) { client.fetchCategories(languageId) }) {
             is LiveResult.Ok -> liveCategories = cats.value
             is LiveResult.ChallengeRequired -> {
                 liveBrowseChallengeUrl = cats.verifyUrl
@@ -904,7 +948,7 @@ class AppState(
         }
         liveCategoriesLoading = false
 
-        when (val tags = withContext(Dispatchers.IO) { client.fetchPopularTags(60) }) {
+        when (val tags = withContext(Dispatchers.IO) { client.fetchPopularTags(limit = 60, languageId = languageId) }) {
             is LiveResult.Ok -> popularTags = tags.value
             is LiveResult.ChallengeRequired -> if (liveBrowseChallengeUrl == null) {
                 liveBrowseChallengeUrl = tags.verifyUrl
@@ -1092,7 +1136,9 @@ class AppState(
         }
         val queryAuthor = liveAuthorProfile?.username?.takeIf { it.isNotBlank() } ?: authorName
         if (queryAuthor.isNotBlank()) {
-            when (val worksRes = withContext(Dispatchers.IO) { client.searchStories("", author = queryAuthor, page = 1) }) {
+            when (val worksRes = withContext(Dispatchers.IO) {
+                client.searchStories("", author = queryAuthor, page = 1, languageId = languageId)
+            }) {
                 is LiveResult.Ok -> {
                     cacheLiveSubmissions(worksRes.value.items)
                     liveAuthorWorks = worksRes.value.items
@@ -1118,7 +1164,9 @@ class AppState(
         val authorName = liveAuthorProfile?.username?.takeIf { it.isNotBlank() } ?: return
         if (liveAuthorLoading || liveAuthorPage >= liveAuthorTotalPages) return
         liveAuthorLoading = true
-        when (val res = withContext(Dispatchers.IO) { client.searchStories("", author = authorName, page = liveAuthorPage + 1) }) {
+        when (val res = withContext(Dispatchers.IO) {
+            client.searchStories("", author = authorName, page = liveAuthorPage + 1, languageId = languageId)
+        }) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(res.value.items)
                 liveAuthorWorks = (liveAuthorWorks + res.value.items).distinctBy { it.workId }
@@ -1537,6 +1585,7 @@ class AppState(
                         winner = spec.filters.winner,
                         editorsChoice = spec.filters.editorsChoice,
                         page = pageNum,
+                        languageId = languageId,
                     )
                 }
             },

@@ -165,6 +165,25 @@ internal object LitIcons {
         }
     }
 
+    val Globe: ImageVector by lazy {
+        strokeIcon("LitGlobe") {
+            moveTo(12f, 3f)
+            curveTo(16.97f, 3f, 21f, 7.03f, 21f, 12f)
+            curveTo(21f, 16.97f, 16.97f, 21f, 12f, 21f)
+            curveTo(7.03f, 21f, 3f, 16.97f, 3f, 12f)
+            curveTo(3f, 7.03f, 7.03f, 3f, 12f, 3f)
+            close()
+            moveTo(3f, 12f)
+            horizontalLineTo(21f)
+            moveTo(12f, 3f)
+            curveTo(9.5f, 5.5f, 8.2f, 8.6f, 8.2f, 12f)
+            curveTo(8.2f, 15.4f, 9.5f, 18.5f, 12f, 21f)
+            moveTo(12f, 3f)
+            curveTo(14.5f, 5.5f, 15.8f, 8.6f, 15.8f, 12f)
+            curveTo(15.8f, 15.4f, 14.5f, 18.5f, 12f, 21f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         build: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,

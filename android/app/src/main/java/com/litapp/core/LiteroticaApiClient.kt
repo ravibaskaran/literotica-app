@@ -200,10 +200,10 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         .addInterceptor(cloudflareHeaderInterceptor)
         .build()
 
-    fun fetchCategories(): LiveResult<List<LiveCategory>> {
+    fun fetchCategories(languageId: Int = config.languageId): LiveResult<List<LiveCategory>> {
         val paramsJson = JSONObject()
             .put("period", "all")
-            .put("language", config.languageId)
+            .put("language", languageId)
             .put("public_domain", true)
             .toString()
         val url = "${config.apiV3BaseUrl}stories/categories?params=${encodeParam(paramsJson)}"
@@ -217,7 +217,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         id = parseFlexibleInt(obj.opt("id")),
                         name = obj.optString("name"),
                         pageUrl = obj.optString("pageUrl"),
-                        storiesCount = parseFlexibleInt(obj.opt("submission_count")),
+                        submissionCount = parseSubmissionCount(obj.opt("submission_count")),
                         type = type,
                     )
                 }.filter { it.id > 1 && it.name.isNotBlank() && it.type == "story" }
@@ -308,8 +308,8 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
-    fun fetchPopularTags(limit: Int = 100): LiveResult<List<LiveTag>> =
-        when (val res = fetchPopularTagsWithMeta(limit = limit, period = LivePeriod.All)) {
+    fun fetchPopularTags(limit: Int = 100, languageId: Int = config.languageId): LiveResult<List<LiveTag>> =
+        when (val res = fetchPopularTagsWithMeta(limit = limit, period = LivePeriod.All, languageId = languageId)) {
             is LiveResult.Ok -> LiveResult.Ok(res.value.tags)
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
@@ -322,15 +322,16 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     fun fetchPopularTagsWithMeta(
         limit: Int = 500,
         period: LivePeriod = LivePeriod.All,
+        languageId: Int = config.languageId,
     ): LiveResult<LiveTagsResult> {
         val safeLimit = limit.coerceIn(1, 500)
-        val cacheKey = "tags:$safeLimit:${period.apiValue}"
+        val cacheKey = "tags:$safeLimit:${period.apiValue}:$languageId"
         discoveryCache.get<LiveTagsResult>(cacheKey)?.let { return LiveResult.Ok(it) }
         val paramsJson = JSONObject()
             .put("limit", safeLimit)
             .put("periodCheck", true)
             .put("period", period.apiValue)
-            .put("language", config.languageId)
+            .put("language", languageId)
             .toString()
         val url = "${config.apiV3BaseUrl}tagsportal/top?params=${encodeParam(paramsJson)}"
         return when (val res = executeGet(publicClient, url)) {
@@ -509,10 +510,11 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         winner: Boolean = false,
         editorsChoice: Boolean = false,
         page: Int = 1,
+        languageId: Int = config.languageId,
     ): LiveResult<LivePagedSubmissions> {
         val params = JSONObject()
             .put("page", page.coerceAtLeast(1))
-            .put("languages", JSONArray().put(config.languageId))
+            .put("languages", JSONArray().put(languageId))
         if (tags.isNotEmpty()) {
             params.put("q", tags.joinToString(", "))
             params.put("where", "tags")

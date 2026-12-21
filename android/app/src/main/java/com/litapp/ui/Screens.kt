@@ -131,6 +131,7 @@ fun AppRoot(state: AppState) {
     val scope = rememberCoroutineScope()
     val libraryList = rememberLazyListState()
     val catalogue = remember { LiveCatalogueNavigation() }
+    var showLanguageSheet by remember { mutableStateOf(false) }
     val back = {
         when (state.tab) {
             in liveCatalogueRoutes -> catalogue.back(state)
@@ -171,7 +172,7 @@ fun AppRoot(state: AppState) {
         if (state.tab != Route.Reader && state.tab != Route.CloudflareVerify) {
             when {
                 state.tab == Route.Search && state.searchFromBrowse -> SubScreenBar(palette, back)
-                state.tab in TOP_LEVEL -> WordmarkBar(state, palette)
+                state.tab in TOP_LEVEL -> WordmarkBar(state, palette, onOpenLanguage = { showLanguageSheet = true })
                 else -> SubScreenBar(palette, back)
             }
         }
@@ -221,11 +222,22 @@ fun AppRoot(state: AppState) {
             })
         }
     }
+    if (showLanguageSheet) {
+        LanguageSheet(
+            selected = state.language,
+            palette = palette,
+            onSelect = { lang ->
+                showLanguageSheet = false
+                scope.launch { state.chooseLanguage(lang) }
+            },
+            onDismiss = { showLanguageSheet = false },
+        )
+    }
     }
 }
 
 @Composable
-private fun WordmarkBar(state: AppState, palette: Palette) {
+private fun WordmarkBar(state: AppState, palette: Palette, onOpenLanguage: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -239,6 +251,15 @@ private fun WordmarkBar(state: AppState, palette: Palette) {
             fontWeight = FontWeight.SemiBold,
         )
         Row {
+            if (state.tab == Route.Browse) {
+                IconButton(onClick = onOpenLanguage, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        LitIcons.Globe,
+                        contentDescription = "Catalogue language, ${state.language.nativeName}",
+                        tint = palette.act,
+                    )
+                }
+            }
             IconButton(onClick = { state.tab = Route.Appearance }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Settings, contentDescription = "App appearance", tint = palette.act)
             }
