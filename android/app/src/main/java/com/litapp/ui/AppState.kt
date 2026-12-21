@@ -57,7 +57,7 @@ enum class Route {
     Details, Reader, Appearance, Contents, Find, History, Privacy,
     ReaderSettings, SaveDestination, DeviceLists, Offline,
     CategoryFeed, Series, Author,
-    TagsHub, Contests, AuthorsHub,
+    TagsHub, Contests, AuthorsHub, NewStories,
 }
 
 internal fun maySaveProsePosition(
@@ -375,7 +375,59 @@ class AppState(
         private set
     private var contestsGeneration = 0L
 
+    // Phase 4 P4-02: Global New Stories Hub
+    var newStoriesItems by mutableStateOf<List<LiveSubmission>>(emptyList())
+        private set
+    var newStoriesPage by mutableStateOf(1)
+        private set
+    var newStoriesTotalPages by mutableStateOf(1)
+        private set
+    var newStoriesTotal by mutableStateOf(0)
+        private set
+    var newStoriesLoading by mutableStateOf(false)
+        private set
+    var newStoriesError by mutableStateOf<String?>(null)
+        private set
+    var newStoriesChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private var newStoriesGeneration = 0L
+
     fun authorOriginRoute(): Route = authorFrom
+
+    suspend fun openNewStories(page: Int = 1) {
+        tab = Route.NewStories
+        loadNewStoriesPage(page)
+    }
+
+    suspend fun loadNewStoriesPage(page: Int) {
+        val client = apiClient ?: return
+        val gen = ++newStoriesGeneration
+        val safePage = page.coerceAtLeast(1)
+        newStoriesLoading = true
+        newStoriesError = null
+        newStoriesChallengeUrl = null
+        val res = withContext(Dispatchers.IO) { client.fetchNewStories(safePage) }
+        if (gen != newStoriesGeneration) return
+        when (res) {
+            is LiveResult.Ok -> {
+                cacheLiveSubmissions(res.value.items)
+                newStoriesItems = res.value.items
+                newStoriesPage = res.value.page
+                newStoriesTotalPages = res.value.totalPages
+                newStoriesTotal = res.value.total
+            }
+            is LiveResult.ChallengeRequired -> {
+                newStoriesChallengeUrl = res.verifyUrl
+                newStoriesError = res.message
+            }
+            is LiveResult.Offline -> newStoriesError = res.message
+            is LiveResult.Unauthorized -> newStoriesError = res.message
+            is LiveResult.RateLimited -> newStoriesError = res.message
+            is LiveResult.NotFound -> newStoriesError = res.message
+            is LiveResult.Unavailable -> newStoriesError = res.message
+        }
+        newStoriesLoading = false
+    }
 
     suspend fun openTopStories() {
         val allCat = LiveCategory(id = 0, name = "All categories", pageUrl = "", submissionCount = 0, type = "story")
@@ -786,6 +838,14 @@ class AppState(
         tagsHubError = null
         tagsHubChallengeUrl = null
         tagsHubAvailablePeriods = LivePeriod.entries.toSet()
+        newStoriesGeneration++
+        newStoriesItems = emptyList()
+        newStoriesPage = 1
+        newStoriesTotalPages = 1
+        newStoriesTotal = 0
+        newStoriesLoading = false
+        newStoriesError = null
+        newStoriesChallengeUrl = null
         searchGeneration = searchRequests.cancel()
         requestedSearchCursor = null
         searchPending = false

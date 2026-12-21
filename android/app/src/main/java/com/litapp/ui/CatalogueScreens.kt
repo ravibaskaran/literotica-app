@@ -87,6 +87,7 @@ fun CategoriesScreen(
     onOpenTagsHub: (() -> Unit)? = null,
     onOpenContests: (() -> Unit)? = null,
     onOpenAuthorsHub: (() -> Unit)? = null,
+    onOpenNewStories: (() -> Unit)? = null,
     onOpenFilters: (() -> Unit)? = null,
     browseLoading: Boolean = false,
     browseError: String? = null,
@@ -202,6 +203,23 @@ fun CategoriesScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Compact New Stories shortcut near the hub deck (no fabricated counts)
+            if (onOpenNewStories != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = density.sectionGap),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    TagChicklet(
+                        label = "New Stories",
+                        tone = ChickletPalettes.normalTag(dark),
+                        bordered = true,
+                        a11yLabel = "Open New Stories",
+                        onClick = onOpenNewStories,
+                    )
                 }
             }
 

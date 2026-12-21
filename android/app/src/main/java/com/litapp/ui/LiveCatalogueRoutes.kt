@@ -40,6 +40,7 @@ internal val liveCatalogueRoutes = setOf(
     Route.TagsHub,
     Route.Contests,
     Route.AuthorsHub,
+    Route.NewStories,
 )
 
 internal class LiveCatalogueNavigation {
@@ -47,6 +48,7 @@ internal class LiveCatalogueNavigation {
     val tagsHubList = LazyListState()
     val authorsHubList = LazyListState()
     val contestsList = LazyListState()
+    val newStoriesList = LazyListState()
 
     fun back(state: AppState) {
         when (state.tab) {
@@ -58,6 +60,7 @@ internal class LiveCatalogueNavigation {
                 state.clearLiveSeriesAndAuthor()
                 state.tab = state.authorOriginRoute()
             }
+            Route.NewStories -> state.tab = Route.Browse
             Route.CategoryFeed, Route.TagsHub, Route.Contests, Route.AuthorsHub -> state.tab = Route.Browse
             else -> state.tab = Route.Browse
         }
@@ -81,6 +84,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 onOpenTagsHub = if (state.isLiveEnabled) ({ scope.launch { state.openTagsHub() } }) else null,
                 onOpenContests = if (state.isLiveEnabled) ({ scope.launch { state.openContests() } }) else null,
                 onOpenAuthorsHub = if (state.isLiveEnabled) ({ scope.launch { state.openAuthorsHub() } }) else null,
+                onOpenNewStories = if (state.isLiveEnabled) ({ scope.launch { state.openNewStories() } }) else null,
                 onOpenFilters = state::openSearchFilters,
                 browseLoading = state.liveCategoriesLoading,
                 browseError = state.liveCategoriesError,
@@ -121,6 +125,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
         Route.TagsHub -> TagsHubScreen(state, palette, nav.tagsHubList)
         Route.AuthorsHub -> AuthorsHubScreen(state, palette, nav.authorsHubList)
         Route.Contests -> ContestsScreen(state, palette, nav.contestsList)
+        Route.NewStories -> NewStoriesScreen(state, palette, nav.newStoriesList)
         else -> Unit
     }
 }

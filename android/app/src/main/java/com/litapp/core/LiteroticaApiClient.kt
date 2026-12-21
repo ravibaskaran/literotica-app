@@ -308,6 +308,25 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
+    fun fetchNewStories(page: Int = 1): LiveResult<LivePagedSubmissions> {
+        val safePage = page.coerceAtLeast(1)
+        val paramsJson = JSONObject()
+            .put("page", safePage)
+            .toString()
+        val url = "${config.apiV3BaseUrl}stories/new?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                LiveResult.Ok(parseNewStoriesResponse(res.value, safePage))
+            }.getOrElse { LiveResult.Unavailable("Could not read new stories.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
     fun fetchPopularTags(limit: Int = 100, languageId: Int = config.languageId): LiveResult<List<LiveTag>> =
         when (val res = fetchPopularTagsWithMeta(limit = limit, period = LivePeriod.All, languageId = languageId)) {
             is LiveResult.Ok -> LiveResult.Ok(res.value.tags)
@@ -926,6 +945,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     companion object {
         private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
         internal const val POPULAR_PAGE_SIZE = 10
+        internal const val NEW_STORIES_PAGE_SIZE = 10
         internal const val AUTHORS_PAGE_SIZE = 50
         internal val supportedAuthorTopPeriods = listOf(
             LivePeriod.Today,
@@ -954,6 +974,47 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 totalPages = totalPages,
                 total = total,
             )
+        }
+
+        internal fun buildNewStoriesPage(
+            submissions: List<LiveSubmission>,
+            requestedPage: Int,
+            totalCount: Int,
+            pageSize: Int = NEW_STORIES_PAGE_SIZE,
+        ): LivePagedSubmissions {
+            val total = totalCount.coerceAtLeast(0)
+            val totalPages = computePagedTotalPages(total, pageSize)
+            val items = submissions.filter { it.type != "audio" }.distinctBy { it.workId }
+            return LivePagedSubmissions(
+                items = items,
+                page = requestedPage.coerceIn(1, totalPages),
+                totalPages = totalPages,
+                total = total,
+            )
+        }
+
+        internal fun parseNewStoriesResponse(raw: String, page: Int): LivePagedSubmissions {
+            val json = JSONObject(raw)
+            val total = parseFlexibleInt(json.optJSONObject("meta")?.opt("submissions_count"))
+            val arr = json.optJSONArray("submissions") ?: JSONArray()
+            val submissions = (0 until arr.length()).mapNotNull { idx ->
+                arr.optJSONObject(idx)?.let(LiveSubmission::from)
+            }
+            return buildNewStoriesPage(submissions, page, total)
+        }
+
+        internal fun validatePageJump(raw: String, totalPages: Int): Int? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > 9) return null
+            if (!trimmed.all { it in '0'..'9' }) return null
+            val page = trimmed.toIntOrNull() ?: return null
+            val maxPage = totalPages.coerceAtLeast(1)
+            return page.takeIf { it in 1..maxPage }
+        }
+
+        internal fun stepPage(current: Int, delta: Int, totalPages: Int): Int {
+            val maxPage = totalPages.coerceAtLeast(1)
+            return (current.toLong() + delta.toLong()).coerceIn(1L, maxPage.toLong()).toInt()
         }
 
         private fun looksLikeCloudflareChallenge(body: String?): Boolean {
