@@ -682,6 +682,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         bio = stripHtml(obj.optString("biography").ifBlank { obj.optString("bio") }),
                         storiesCount = parseFlexibleInt(obj.opt("stories_count")),
                         seriesCount = parseFlexibleInt(obj.opt("series_count")),
+                        followersCount = parseFlexibleInt(obj.opt("followers_count")),
                     ),
                 )
             }.getOrElse { LiveResult.Unavailable("Could not read author profile.") }

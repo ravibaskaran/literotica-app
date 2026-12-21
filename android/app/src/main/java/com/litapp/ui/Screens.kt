@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -945,6 +946,7 @@ private fun ReaderScreen(
     val reader = state.reader ?: return
     val settings = state.readerSettings
     var readerMenuExpanded by rememberSaveable(reader.epoch) { mutableStateOf(false) }
+    var showQuickSheet by rememberSaveable(reader.epoch) { mutableStateOf(false) }
     val activity = LocalActivity.current
     val readerPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val listState = rememberLazyListState()
@@ -963,6 +965,14 @@ private fun ReaderScreen(
         reader.manifest.chapters.lastOrNull { it.firstOrdinal <= (focusOrdinal ?: 0L) }
             ?: reader.manifest.chapters.firstOrNull()
     }
+    val submission = state.liveSubmissions[reader.work.id]
+    val quickSheetSlug = submission?.slug?.takeIf { it.isNotBlank() }
+        ?: reader.work.id.removePrefix("lit:").takeIf { reader.work.id.startsWith("lit:") }
+        ?: ""
+    val quickSheetPageIndex = if (reader.manifest.chapters.isEmpty()) 0 else {
+        reader.manifest.chapters.indexOfLast { it.firstOrdinal <= (focusOrdinal ?: 0L) }.coerceAtLeast(0)
+    }
+    val quickSheetPageCount = reader.manifest.chapters.size.coerceAtLeast(1)
     val wordsLeft = remember(reader.blocks, reader.manifest, reader.window, focusOrdinal) {
         val from = focusOrdinal ?: 0L
         if (reader.window != null) {
@@ -1069,6 +1079,12 @@ private fun ReaderScreen(
         }
     }
 
+    LaunchedEffect(showQuickSheet, submission?.authorId) {
+        if (showQuickSheet && submission != null && submission.authorId > 0) {
+            state.loadQuickSheetAuthor(submission.authorId, submission.authorName)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(readerPalette.background)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1079,6 +1095,12 @@ private fun ReaderScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = readerPalette.text)
             }
             Row {
+                IconButton(
+                    onClick = { showQuickSheet = true },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Filled.Info, contentDescription = "Story info", tint = readerPalette.text)
+                }
                 IconButton(
                     onClick = { scope.launch { state.openContents(reader.work) } },
                     modifier = Modifier.size(48.dp),
@@ -1122,6 +1144,13 @@ private fun ReaderScreen(
                             onClick = {
                                 readerMenuExpanded = false
                                 state.openFind(reader.work)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Story info", color = readerPalette.text) },
+                            onClick = {
+                                readerMenuExpanded = false
+                                showQuickSheet = true
                             },
                         )
                     }
@@ -1232,6 +1261,60 @@ private fun ReaderScreen(
                 )
             }
         }
+    }
+
+    if (showQuickSheet) {
+        ReaderQuickSheet(
+            submission = submission,
+            work = reader.work,
+            slug = quickSheetSlug,
+            pagesCount = quickSheetPageCount,
+            currentPageIndex = quickSheetPageIndex,
+            authorProfile = state.quickSheetAuthor?.takeIf { it.userId == submission?.authorId },
+            palette = palette,
+            onDismiss = { showQuickSheet = false },
+            onOpenTag = { tag ->
+                showQuickSheet = false
+                state.openSearchFromTags(setOf(tag), origin = Route.Reader)
+            },
+            onJumpToPage = { index ->
+                showQuickSheet = false
+                reader.manifest.chapters.getOrNull(index)?.let { targetChapter ->
+                    scope.launch {
+                        state.openReader(
+                            reader.work,
+                            startOrdinal = targetChapter.firstOrdinal,
+                            startOffset = 0L,
+                        )
+                    }
+                }
+            },
+            onOpenSeries = { series ->
+                showQuickSheet = false
+                scope.launch {
+                    state.openLiveSeries(
+                        series.id,
+                        series.title,
+                        from = Route.Reader,
+                        fallbackOrder = series.order,
+                    )
+                }
+            },
+            onOpenNextPart = { part ->
+                showQuickSheet = false
+                val base = submission
+                if (base != null) {
+                    scope.launch {
+                        state.openLiveSubmission(base.copy(id = part.id, title = part.title, slug = part.slug))
+                    }
+                }
+            },
+            onOpenAuthor = { id, name ->
+                showQuickSheet = false
+                scope.launch { state.openLiveAuthor(id, name, from = Route.Reader) }
+            },
+            onOpenComments = null,
+        )
     }
 }
 

@@ -1,0 +1,588 @@
+package com.litapp.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.litapp.core.LiteroticaApiClient
+import com.litapp.core.LiveAuthorProfile
+import com.litapp.core.LiveSeriesInfo
+import com.litapp.core.LiveSeriesItem
+import com.litapp.core.LiveSubmission
+import com.litapp.core.canonicalStoryUrl
+import com.litapp.data.Work
+import java.util.Locale
+
+private val QUICK_SHEET_TABS = listOf("Info", "Tags", "Series", "Share")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderQuickSheet(
+    submission: LiveSubmission?,
+    work: Work,
+    slug: String,
+    pagesCount: Int,
+    currentPageIndex: Int,
+    authorProfile: LiveAuthorProfile?,
+    palette: Palette,
+    onDismiss: () -> Unit,
+    onOpenTag: (String) -> Unit,
+    onJumpToPage: (Int) -> Unit,
+    onOpenSeries: (LiveSeriesInfo) -> Unit,
+    onOpenNextPart: (LiveSeriesItem) -> Unit,
+    onOpenAuthor: (Int, String) -> Unit,
+    onOpenComments: (() -> Unit)? = null,
+) {
+    val density = LocalDensityTokens.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    val displayTitle = submission?.title?.takeIf { it.isNotBlank() } ?: work.title
+    val displayAuthor = submission?.authorName?.takeIf { it.isNotBlank() } ?: work.author
+    val badges = remember(submission) {
+        buildList {
+            val sub = submission ?: return@buildList
+            if (sub.contestWinner) add("Winner")
+            if (sub.isHot) add("Hot")
+            if (sub.isNew) add("New")
+            if (sub.writersPick) add("Editor's pick")
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.bg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = density.gutter)
+                .padding(bottom = 20.dp),
+        ) {
+            Text(
+                displayTitle,
+                color = palette.ink,
+                fontSize = 22.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                displayAuthor,
+                color = palette.mut,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (badges.isNotEmpty()) {
+                QuickSheetFlowRow(modifier = Modifier.padding(top = 6.dp)) {
+                    badges.forEach { badge -> QuickBadge(badge, palette) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            EditorialTabRow(
+                labels = QUICK_SHEET_TABS,
+                selectedIndex = selectedTab,
+                palette = palette,
+                onSelect = { selectedTab = it },
+            )
+            Spacer(Modifier.height(12.dp))
+            when (selectedTab) {
+                0 -> QuickInfoTab(
+                    submission = submission,
+                    work = work,
+                    authorProfile = authorProfile,
+                    pagesCount = pagesCount,
+                    currentPageIndex = currentPageIndex,
+                    palette = palette,
+                    onDismiss = onDismiss,
+                    onJumpToPage = onJumpToPage,
+                    onOpenAuthor = onOpenAuthor,
+                    onOpenComments = onOpenComments,
+                )
+                1 -> QuickTagsTab(submission = submission, palette = palette, onOpenTag = onOpenTag)
+                2 -> QuickSeriesTab(
+                    submission = submission,
+                    palette = palette,
+                    onOpenSeries = onOpenSeries,
+                    onOpenNextPart = onOpenNextPart,
+                )
+                else -> QuickShareTab(slug = slug, title = displayTitle, palette = palette)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickSheetFlowRow(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.FlowRowScope.() -> Unit,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun QuickBadge(label: String, palette: Palette) {
+    Text(
+        label,
+        color = palette.acc,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.ExtraBold,
+        modifier = Modifier
+            .background(palette.panel, RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickInfoTab(
+    submission: LiveSubmission?,
+    work: Work,
+    authorProfile: LiveAuthorProfile?,
+    pagesCount: Int,
+    currentPageIndex: Int,
+    palette: Palette,
+    onDismiss: () -> Unit,
+    onJumpToPage: (Int) -> Unit,
+    onOpenAuthor: (Int, String) -> Unit,
+    onOpenComments: (() -> Unit)?,
+) {
+    val sub = submission
+    val stats = buildList {
+        if (sub != null) {
+            if (sub.viewCount > 0) add("Views" to formatQuickCount(sub.viewCount))
+            if (sub.favoriteCount > 0) add("Favorites" to formatQuickCount(sub.favoriteCount))
+            if (sub.commentCount > 0) add("Comments" to formatQuickCount(sub.commentCount))
+            if (sub.rateAll > 0.0) {
+                val base = String.format(Locale.US, "%.1f", sub.rateAll)
+                val withCount = if (sub.rateCount > 0) "$base (${formatQuickCount(sub.rateCount)})" else base
+                add("Rating" to withCount)
+            }
+            if (sub.readingListsCount > 0) add("Reading lists" to formatQuickCount(sub.readingListsCount))
+        }
+        val words = sub?.wordsCount?.takeIf { it > 0 }?.toLong() ?: work.wordCount
+        if (words > 0L) add("Words" to String.format(Locale.US, "%,d", words))
+    }
+    val synopsis = sub?.description?.let { LiteroticaApiClient.stripHtml(it) }.orEmpty()
+    val authorId = sub?.authorId ?: 0
+    val authorName = sub?.authorName?.takeIf { it.isNotBlank() } ?: work.author
+    val profile = authorProfile?.takeIf { authorId > 0 && it.userId == authorId }
+    val authorStats = buildList {
+        profile?.storiesCount?.takeIf { it > 0 }?.let { add("${formatQuickCount(it)} works") }
+        profile?.followersCount?.takeIf { it > 0 }?.let { add("${formatQuickCount(it)} followers") }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (stats.isNotEmpty()) {
+            QuickSheetFlowRow {
+                stats.forEach { (label, value) -> QuickStatPanel(label, value, palette) }
+            }
+        } else {
+            Text("No story stats available for this work.", color = palette.mut, fontSize = 13.sp)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionKicker("Synopsis", palette)
+            Text(
+                synopsis.ifBlank { "No synopsis provided." },
+                color = if (synopsis.isBlank()) palette.mut else palette.ink,
+                fontSize = 14.sp,
+            )
+        }
+
+        val authorClickable = authorId > 0
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .background(palette.panel, RoundedCornerShape(12.dp))
+                .then(
+                    if (authorClickable) {
+                        Modifier
+                            .clickable(role = Role.Button) { onOpenAuthor(authorId, authorName) }
+                            .semantics(mergeDescendants = true) { contentDescription = "Open author $authorName" }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MonogramAvatar(name = authorName, size = 44.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    authorName,
+                    color = palette.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (authorStats.isNotEmpty()) {
+                    Text(
+                        authorStats.joinToString(" · "),
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
+            }
+        }
+
+        if (onOpenComments != null) {
+            QuickActionButton(
+                label = "Comments (${formatQuickCount(sub?.commentCount ?: 0)})",
+                palette = palette,
+                primary = false,
+                onClick = {
+                    onDismiss()
+                    onOpenComments()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        val maxPage = pagesCount.coerceAtLeast(1)
+        val currentPage = (currentPageIndex + 1).coerceIn(1, maxPage)
+        var pageInput by rememberSaveable { mutableStateOf("") }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Page $currentPage of $maxPage",
+                color = palette.ink,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            )
+            if (maxPage > 1) {
+                val parsed = LiteroticaApiClient.validatePageJump(pageInput, maxPage)
+                val submit = {
+                    val page = LiteroticaApiClient.validatePageJump(pageInput, maxPage)
+                    if (page != null) {
+                        onJumpToPage(page - 1)
+                        onDismiss()
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TonalField(
+                        value = pageInput,
+                        onValueChange = { pageInput = it },
+                        placeholder = "Page #",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        a11yLabel = "Page number",
+                        minHeight = 48.dp,
+                    )
+                    QuickActionButton(
+                        label = "Go",
+                        palette = palette,
+                        enabled = parsed != null,
+                        onClick = submit,
+                        modifier = Modifier.widthIn(min = 64.dp),
+                    )
+                }
+                if (pageInput.isNotBlank() && parsed == null) {
+                    Text(
+                        "Enter a page from 1 to $maxPage.",
+                        color = palette.acc,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
+        }
+
+        if (sub == null) {
+            Text(
+                "Story details are limited offline.",
+                color = palette.mut,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickTagsTab(
+    submission: LiveSubmission?,
+    palette: Palette,
+    onOpenTag: (String) -> Unit,
+) {
+    val dark = LocalIsDarkTheme.current
+    val tags = submission?.tags.orEmpty().filter { it.isNotBlank() }
+    if (tags.isEmpty()) {
+        Text("No tags listed for this story.", color = palette.mut, fontSize = 13.5.sp)
+    } else {
+        QuickSheetFlowRow {
+            tags.forEach { tag ->
+                TagChicklet(
+                    label = tag,
+                    tone = ChickletPalettes.normalTag(dark),
+                    leadingHash = true,
+                    a11yLabel = "Search stories tagged $tag",
+                    onClick = { onOpenTag(tag) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickSeriesTab(
+    submission: LiveSubmission?,
+    palette: Palette,
+    onOpenSeries: (LiveSeriesInfo) -> Unit,
+    onOpenNextPart: (LiveSeriesItem) -> Unit,
+) {
+    val sub = submission
+    val series = sub?.series
+    if (sub == null || series == null) {
+        Text("This story isn't part of a series.", color = palette.mut, fontSize = 13.5.sp)
+        return
+    }
+    val partNumber = series.partNumberFor(sub.id)
+    val partLine = when {
+        partNumber != null && series.partCount > 0 -> "Part $partNumber of ${series.partCount}"
+        series.partCount > 0 -> "${series.partCount} parts"
+        else -> ""
+    }
+    val next = series.nextPart(sub.id)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            series.title.ifBlank { "Series" },
+            color = palette.ink,
+            fontSize = 19.sp,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Bold,
+        )
+        if (partLine.isNotBlank()) {
+            Text(
+                partLine,
+                color = palette.acc,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            )
+        }
+        if (next != null) {
+            Text("Next: ${next.title}", color = palette.ink, fontSize = 13.5.sp)
+        } else if (partLine.isNotBlank()) {
+            Text("Last part", color = palette.mut, fontSize = 13.sp)
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickActionButton(
+                label = "Next Part →",
+                palette = palette,
+                enabled = next != null,
+                onClick = { next?.let(onOpenNextPart) },
+            )
+            QuickActionButton(
+                label = "Series Info",
+                palette = palette,
+                primary = false,
+                onClick = { onOpenSeries(series) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickShareTab(
+    slug: String,
+    title: String,
+    palette: Palette,
+) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    var shareFailed by remember { mutableStateOf(false) }
+    val cleanSlug = slug.trim().trim('/')
+    val url = if (cleanSlug.isNotBlank()) canonicalStoryUrl(cleanSlug) else null
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (url == null) {
+            Text("Sharing isn't available for this work.", color = palette.mut, fontSize = 13.5.sp)
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.panel, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(url, color = palette.ink, fontSize = 13.sp)
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickActionButton(
+                label = "Copy link",
+                palette = palette,
+                enabled = url != null,
+                onClick = {
+                    if (url != null) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        copied = runCatching {
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Literotica story link", url))
+                            clipboard != null
+                        }.getOrDefault(false)
+                        shareFailed = false
+                    }
+                },
+            )
+            QuickActionButton(
+                label = "Share…",
+                palette = palette,
+                primary = false,
+                enabled = url != null,
+                onClick = {
+                    if (url != null) {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, url)
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                        }
+                        shareFailed = runCatching {
+                            context.startActivity(Intent.createChooser(send, "Share story"))
+                            true
+                        }.getOrDefault(false).not()
+                        copied = false
+                    }
+                },
+            )
+        }
+        if (copied) {
+            Text("Link copied", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (shareFailed) {
+            Text("No app available to share this link.", color = palette.acc, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun QuickStatPanel(label: String, value: String, palette: Palette) {
+    Column(
+        modifier = Modifier
+            .widthIn(min = 108.dp)
+            .background(palette.panel, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(label, color = palette.mut, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            value,
+            color = palette.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+        )
+    }
+}
+
+@Composable
+private fun QuickActionButton(
+    label: String,
+    palette: Palette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    val background = when {
+        !enabled -> palette.rule
+        primary -> palette.act
+        else -> palette.panel
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(background, shape)
+            .then(
+                if (primary || !enabled) Modifier
+                else Modifier.border(1.dp, palette.rule, shape),
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = when {
+                !enabled -> palette.mut
+                primary -> palette.on
+                else -> palette.ink
+            },
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatQuickCount(value: Int): String = String.format(Locale.US, "%,d", value)

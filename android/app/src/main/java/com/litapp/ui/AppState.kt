@@ -309,6 +309,10 @@ class AppState(
     var liveAuthorChallengeUrl by mutableStateOf<String?>(null)
         private set
     private var authorFrom by mutableStateOf(Route.Details)
+    private var liveSeriesReturnTo by mutableStateOf(Route.Details)
+    private var liveSeriesFallbackOrder: List<Int> = emptyList()
+    var quickSheetAuthor by mutableStateOf<LiveAuthorProfile?>(null)
+        private set
 
     // Phase 2 Discovery Expansion: Tags Hub (DE-04)
     var tagsHubPeriod by mutableStateOf(LivePeriod.All)
@@ -393,6 +397,22 @@ class AppState(
     private var newStoriesGeneration = 0L
 
     fun authorOriginRoute(): Route = authorFrom
+    fun liveSeriesOriginRoute(): Route = liveSeriesReturnTo
+
+    suspend fun loadQuickSheetAuthor(authorId: Int, authorName: String) {
+        if (authorId <= 0) return
+        val cached = liveAuthorProfile
+        if (cached != null && cached.userId == authorId) {
+            quickSheetAuthor = cached
+            return
+        }
+        quickSheetAuthor = LiveAuthorProfile(authorId, authorName, "", 0, 0)
+        val client = apiClient ?: return
+        when (val res = withContext(Dispatchers.IO) { client.fetchAuthorProfile(authorId) }) {
+            is LiveResult.Ok -> quickSheetAuthor = res.value
+            else -> Unit
+        }
+    }
 
     suspend fun openNewStories(page: Int = 1) {
         tab = Route.NewStories
@@ -1143,8 +1163,18 @@ class AppState(
         tab = Route.Search
     }
 
-    suspend fun openLiveSeries(seriesId: Int, seriesTitle: String) {
+    suspend fun openLiveSeries(
+        seriesId: Int,
+        seriesTitle: String,
+        from: Route = Route.Details,
+        fallbackOrder: List<Int> = emptyList(),
+    ) {
         val client = apiClient ?: return
+        val effectiveFallback = fallbackOrder.ifEmpty {
+            if (liveSeriesId == seriesId) liveSeriesFallbackOrder else emptyList()
+        }
+        liveSeriesReturnTo = from
+        liveSeriesFallbackOrder = effectiveFallback
         liveSeriesId = seriesId
         liveSeriesTitle = seriesTitle
         liveSeriesWorks = emptyList()
@@ -1155,7 +1185,9 @@ class AppState(
         when (val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(res.value)
-                val order = selected?.let { liveSubmissions[it.id]?.series?.order }.orEmpty()
+                val order = selected?.let { liveSubmissions[it.id]?.series }
+                    ?.takeIf { it.id == seriesId }?.order.orEmpty()
+                    .ifEmpty { effectiveFallback }
                 liveSeriesWorks = if (order.isNotEmpty()) {
                     res.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
                 } else res.value
@@ -1247,6 +1279,8 @@ class AppState(
 
     fun clearLiveSeriesAndAuthor() {
         liveSeriesId = null
+        liveSeriesReturnTo = Route.Details
+        liveSeriesFallbackOrder = emptyList()
         liveSeriesWorks = emptyList()
         liveSeriesError = null
         liveSeriesChallengeUrl = null

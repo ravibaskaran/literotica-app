@@ -63,12 +63,40 @@ data class LiveTagsResult(
     val availablePeriods: Set<LivePeriod> = LivePeriod.entries.toSet(),
 )
 
+data class LiveSeriesItem(
+    val id: Int,
+    val title: String,
+    val slug: String,
+)
+
 data class LiveSeriesInfo(
     val id: Int,
     val title: String,
     val url: String,
     val order: List<Int>,
-)
+    val items: List<LiveSeriesItem> = emptyList(),
+) {
+    val partCount: Int get() = if (order.isNotEmpty()) order.size else items.size
+
+    fun partNumberFor(submissionId: Int): Int? {
+        val orderIndex = order.indexOf(submissionId)
+        if (orderIndex >= 0) return orderIndex + 1
+        val itemIndex = items.indexOfFirst { it.id == submissionId }
+        return if (itemIndex >= 0) itemIndex + 1 else null
+    }
+
+    fun nextPart(submissionId: Int): LiveSeriesItem? {
+        if (order.isNotEmpty()) {
+            val index = order.indexOf(submissionId)
+            if (index < 0) return null
+            val nextId = order.getOrNull(index + 1) ?: return null
+            return items.firstOrNull { it.id == nextId }
+        }
+        val index = items.indexOfFirst { it.id == submissionId }
+        if (index < 0) return null
+        return items.getOrNull(index + 1)
+    }
+}
 
 data class LiveAuthorProfile(
     val userId: Int,
@@ -76,6 +104,7 @@ data class LiveAuthorProfile(
     val bio: String,
     val storiesCount: Int,
     val seriesCount: Int,
+    val followersCount: Int = 0,
 )
 
 data class LiveAuthorDirectoryItem(
@@ -146,6 +175,7 @@ data class LiveSubmission(
     val rateCount: Int = 0,
     val readingListsCount: Int = 0,
     val contests: List<String> = emptyList(),
+    val commentCount: Int = 0,
 ) {
     val workId: String get() = "lit:$slug"
     val contentType: String
@@ -180,12 +210,7 @@ data class LiveSubmission(
             val catId = parseFlexibleInt(json.opt("category_id")).takeIf { it > 0 }
                 ?: parseFlexibleInt(json.opt("category"))
             val catName = catInfo?.optString("type").orEmpty()
-            val rawUrl = json.optString("url")
-                .removePrefix("https://www.literotica.com/s/")
-                .removePrefix("https://www.literotica.com/i/")
-                .removePrefix("https://literotica.com/s/")
-                .removePrefix("https://literotica.com/i/")
-                .trim('/')
+            val rawUrl = normalizeLiveSlug(json.optString("url"))
             val title = json.optString("name").takeIf { it.isNotBlank() }
                 ?: json.optString("title")
             val tagsArray = json.optJSONArray("tags") ?: JSONArray()
@@ -201,11 +226,20 @@ data class LiveSubmission(
                     val order = (0 until orderArr.length()).mapNotNull { idx ->
                         parseFlexibleInt(orderArr.opt(idx)).takeIf { it > 0 }
                     }
+                    val itemsArr = seriesObj.optJSONArray("items") ?: JSONArray()
+                    val items = (0 until itemsArr.length()).mapNotNull { idx ->
+                        val item = itemsArr.optJSONObject(idx) ?: return@mapNotNull null
+                        val itemId = parseFlexibleInt(item.opt("id"))
+                        val itemSlug = normalizeLiveSlug(item.optString("url"))
+                        if (itemId <= 0 || itemSlug.isBlank()) null
+                        else LiveSeriesItem(id = itemId, title = item.optString("title"), slug = itemSlug)
+                    }
                     LiveSeriesInfo(
                         id = sid,
                         title = meta.optString("title"),
                         url = meta.optString("url"),
                         order = order,
+                        items = items,
                     )
                 } else null
             }
@@ -246,6 +280,7 @@ data class LiveSubmission(
                 rateCount = parseFlexibleInt(json.opt("rate_count")),
                 readingListsCount = parseFlexibleInt(json.opt("reading_lists_count")),
                 contests = contests,
+                commentCount = parseFlexibleInt(json.opt("comment_count")),
             )
         }
     }
@@ -287,6 +322,16 @@ data class LiveUserListContents(
     val lastPage: Int,
     val total: Int,
 )
+
+internal fun canonicalStoryUrl(slug: String): String =
+    "https://www.literotica.com/s/" + slug.trim().trim('/')
+
+private fun normalizeLiveSlug(raw: String): String = raw
+    .removePrefix("https://www.literotica.com/s/")
+    .removePrefix("https://www.literotica.com/i/")
+    .removePrefix("https://literotica.com/s/")
+    .removePrefix("https://literotica.com/i/")
+    .trim('/')
 
 internal fun parseFlexibleInt(value: Any?): Int = when (value) {
     is Number -> value.toInt()

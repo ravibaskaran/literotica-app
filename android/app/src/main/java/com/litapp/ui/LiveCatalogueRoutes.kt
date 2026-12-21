@@ -53,8 +53,9 @@ internal class LiveCatalogueNavigation {
     fun back(state: AppState) {
         when (state.tab) {
             Route.Series -> {
+                val origin = state.liveSeriesOriginRoute()
                 state.clearLiveSeriesAndAuthor()
-                state.tab = Route.Details
+                state.tab = origin
             }
             Route.Author -> {
                 state.clearLiveSeriesAndAuthor()
@@ -161,10 +162,26 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                 error = state.liveSeriesError,
                 challengeUrl = state.liveSeriesChallengeUrl,
                 palette = palette,
-                onRetry = { state.liveSeriesId?.let { id -> scope.launch { state.openLiveSeries(id, state.liveSeriesTitle) } } },
+                onRetry = {
+                    state.liveSeriesId?.let { id ->
+                        scope.launch {
+                            state.openLiveSeries(
+                                id,
+                                state.liveSeriesTitle,
+                                from = state.liveSeriesOriginRoute(),
+                            )
+                        }
+                    }
+                },
                 onVerifyInApp = { url ->
                     state.openCloudflareVerify(url) {
-                        state.liveSeriesId?.let { id -> state.openLiveSeries(id, state.liveSeriesTitle) }
+                        state.liveSeriesId?.let { id ->
+                            state.openLiveSeries(
+                                id,
+                                state.liveSeriesTitle,
+                                from = state.liveSeriesOriginRoute(),
+                            )
+                        }
                     }
                 },
             )
@@ -256,9 +273,19 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 error = state.liveAuthorError,
                 challengeUrl = state.liveAuthorChallengeUrl,
                 palette = palette,
-                onRetry = { scope.launch { state.openLiveAuthor(profile.userId, profile.username) } },
+                onRetry = {
+                    scope.launch {
+                        state.openLiveAuthor(
+                            profile.userId,
+                            profile.username,
+                            from = state.authorOriginRoute(),
+                        )
+                    }
+                },
                 onVerifyInApp = { url ->
-                    state.openCloudflareVerify(url) { state.openLiveAuthor(profile.userId, profile.username) }
+                    state.openCloudflareVerify(url) {
+                        state.openLiveAuthor(profile.userId, profile.username, from = state.authorOriginRoute())
+                    }
                 },
             )
         }
