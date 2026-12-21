@@ -736,14 +736,24 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 val obj = if (trimmed.startsWith("[")) {
                     JSONArray(trimmed).optJSONObject(0) ?: return LiveResult.NotFound("Author not found.")
                 } else JSONObject(trimmed)
+                val rawBio = cleanProfileString(obj.optString("biography"))
+                    .ifBlank { obj.optString("bio") }
                 LiveResult.Ok(
-                    LiveAuthorProfile(
+                    buildLiveAuthorProfile(
                         userId = parseFlexibleInt(obj.opt("id")).takeIf { it > 0 } ?: parseFlexibleInt(obj.opt("userid")),
                         username = obj.optString("username"),
-                        bio = stripHtml(obj.optString("biography").ifBlank { obj.optString("bio") }),
+                        bio = rawBio,
                         storiesCount = parseFlexibleInt(obj.opt("stories_count")),
                         seriesCount = parseFlexibleInt(obj.opt("series_count")),
+                        submissionsCount = parseFlexibleInt(obj.opt("submissions_count")),
                         followersCount = parseFlexibleInt(obj.opt("followers_count")),
+                        followingsCount = parseFlexibleInt(obj.opt("followings_count")),
+                        commentsCount = parseFlexibleInt(obj.opt("comments_count")),
+                        favoriteStoriesCount = parseFlexibleInt(obj.opt("favorite_stories_count")),
+                        joinDate = obj.optString("joindate"),
+                        location = obj.optString("location"),
+                        homepage = obj.optString("homepage"),
+                        userTitle = obj.optString("usertitle"),
                     ),
                 )
             }.getOrElse { LiveResult.Unavailable("Could not read author profile.") }

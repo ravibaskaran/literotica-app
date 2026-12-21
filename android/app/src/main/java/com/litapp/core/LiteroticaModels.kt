@@ -1,6 +1,8 @@
 package com.litapp.core
 
 import com.litapp.data.Work
+import java.net.URI
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -187,11 +189,92 @@ data class LiveAuthorProfile(
     val storiesCount: Int,
     val seriesCount: Int,
     val followersCount: Int = 0,
+    val submissionsCount: Int = 0,
+    val followingsCount: Int = 0,
+    val commentsCount: Int = 0,
+    val favoriteStoriesCount: Int = 0,
+    val joinDate: String = "",
+    val location: String = "",
+    val homepage: String = "",
+    val userTitle: String = "",
 )
 
-private fun cleanAuthorString(raw: String?): String {
+internal fun cleanProfileString(raw: String?): String {
     val trimmed = raw?.trim().orEmpty()
     return if (trimmed.equals("null", ignoreCase = true)) "" else trimmed
+}
+
+private fun cleanAuthorString(raw: String?): String = cleanProfileString(raw)
+
+internal fun buildLiveAuthorProfile(
+    userId: Int,
+    username: String?,
+    bio: String?,
+    storiesCount: Int,
+    seriesCount: Int,
+    submissionsCount: Int,
+    followersCount: Int,
+    followingsCount: Int,
+    commentsCount: Int,
+    favoriteStoriesCount: Int,
+    joinDate: String?,
+    location: String?,
+    homepage: String?,
+    userTitle: String?,
+): LiveAuthorProfile {
+    val safeStories = storiesCount.coerceAtLeast(0)
+    val safeSubmissions = submissionsCount.coerceAtLeast(0)
+    return LiveAuthorProfile(
+        userId = userId,
+        username = cleanProfileString(username),
+        bio = LiteroticaApiClient.stripHtml(cleanProfileString(bio)),
+        storiesCount = safeStories.takeIf { it > 0 } ?: safeSubmissions,
+        seriesCount = seriesCount.coerceAtLeast(0),
+        followersCount = followersCount.coerceAtLeast(0),
+        submissionsCount = safeSubmissions,
+        followingsCount = followingsCount.coerceAtLeast(0),
+        commentsCount = commentsCount.coerceAtLeast(0),
+        favoriteStoriesCount = favoriteStoriesCount.coerceAtLeast(0),
+        joinDate = cleanProfileString(joinDate),
+        location = cleanProfileString(location),
+        homepage = cleanProfileString(homepage),
+        userTitle = cleanProfileString(userTitle),
+    )
+}
+
+internal fun sanitizeExternalHomepage(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
+    if (trimmed.any { it.isWhitespace() }) return null
+    val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("https", ignoreCase = true)) return null
+    if (uri.host.isNullOrBlank()) return null
+    return trimmed
+}
+
+private fun encodeAuthorPathSegment(username: String): String? {
+    val trimmed = username.trim()
+    if (trimmed.isEmpty()) return null
+    return URLEncoder.encode(trimmed, "UTF-8").replace("+", "%20")
+}
+
+internal fun authorContactUrl(username: String): String? {
+    val encoded = encodeAuthorPathSegment(username) ?: return null
+    return "https://www.literotica.com/authors/$encoded"
+}
+
+internal fun authorFavoritesUrl(username: String): String? {
+    val contact = authorContactUrl(username) ?: return null
+    return "$contact/favorites"
+}
+
+internal fun authorProfileStats(profile: LiveAuthorProfile): List<Pair<String, Int>> = buildList {
+    val submissions = profile.submissionsCount.takeIf { it > 0 } ?: profile.storiesCount
+    if (submissions > 0) add("Submissions" to submissions)
+    if (profile.followersCount > 0) add("Followers" to profile.followersCount)
+    if (profile.followingsCount > 0) add("Following" to profile.followingsCount)
+    if (profile.commentsCount > 0) add("Comments" to profile.commentsCount)
+    if (profile.favoriteStoriesCount > 0) add("Fav stories" to profile.favoriteStoriesCount)
 }
 
 internal fun buildAuthorDirectoryItem(

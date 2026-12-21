@@ -1,5 +1,9 @@
 package com.litapp.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,24 +22,41 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LitLanguage
 import com.litapp.core.LiveSeriesMeta
+import com.litapp.core.authorContactUrl
+import com.litapp.core.authorFavoritesUrl
+import com.litapp.core.authorProfileStats
 import com.litapp.core.formatSeriesDate
+import com.litapp.core.sanitizeExternalHomepage
 import com.litapp.core.seriesStateLabel
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -338,11 +359,22 @@ private fun SeriesMetadataBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
+    val context = LocalContext.current
     val profile = state.liveAuthorProfile ?: return
+    var bioExpanded by rememberSaveable(profile.userId) { mutableStateOf(false) }
+    var browserMessage by remember { mutableStateOf<String?>(null) }
+    var pendingHomepage by remember { mutableStateOf<String?>(null) }
+    val stats = authorProfileStats(profile)
+    val homepage = sanitizeExternalHomepage(profile.homepage)
+    val favoritesUrl = authorFavoritesUrl(profile.username)
+    val contactUrl = authorContactUrl(profile.username)
+    val browserError = "No browser could open this link."
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -367,22 +399,33 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif,
                     )
-                    if (state.liveAuthorWorks.isNotEmpty()) {
+                    if (profile.userTitle.isNotBlank()) {
                         Text(
-                            "${state.liveAuthorWorks.size} loaded",
+                            profile.userTitle,
                             color = palette.act,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier.padding(top = 1.dp),
                         )
                     }
-                    if (profile.bio.isNotBlank()) {
-                        Text(
-                            profile.bio,
-                            color = palette.mut,
-                            fontSize = 12.5.sp,
+                    if (profile.location.isNotBlank() || profile.joinDate.isNotBlank()) {
+                        FlowRow(
                             modifier = Modifier.padding(top = 3.dp),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (profile.location.isNotBlank()) {
+                                Text(profile.location, color = palette.mut, fontSize = 12.sp)
+                            }
+                            if (profile.joinDate.isNotBlank()) {
+                                Text(
+                                    "Joined ${profile.joinDate}",
+                                    color = palette.mut,
+                                    fontSize = 12.sp,
+                                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -414,6 +457,119 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                     }
                 },
             )
+            if (stats.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    stats.forEach { (label, value) ->
+                        Column(
+                            modifier = Modifier
+                                .background(palette.panel, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
+                        ) {
+                            Text(
+                                value.toString(),
+                                color = palette.ink,
+                                fontSize = 16.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            )
+                            Text(
+                                label.uppercase(Locale.US),
+                                color = palette.mut,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+            }
+            if (profile.bio.isNotBlank()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    SectionKicker("About", palette)
+                    Text(
+                        profile.bio,
+                        color = palette.ink,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    if (profile.bio.length > 200) {
+                        TextButton(
+                            onClick = { bioExpanded = !bioExpanded },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = if (bioExpanded) "Show less biography" else "Read more biography"
+                                },
+                        ) {
+                            Text(if (bioExpanded) "Show less" else "Read more", color = palette.act)
+                        }
+                    }
+                }
+            }
+            if (profile.username.isNotBlank()) {
+                GroupedCard(palette, modifier = Modifier.padding(bottom = 4.dp)) {
+                    GroupedRow(
+                        title = "Favorites",
+                        subtitle = "Author's favorites · Pinned browser",
+                        icon = Icons.Filled.FavoriteBorder,
+                        palette = palette,
+                        showDivider = true,
+                        onClick = {
+                            browserMessage = null
+                            if (favoritesUrl == null || !openPinnedSiteBrowser(context, favoritesUrl)) {
+                                browserMessage = browserError
+                            }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Contact Author",
+                        subtitle = "Author page · Pinned browser",
+                        icon = Icons.Filled.Person,
+                        palette = palette,
+                        showDivider = homepage != null,
+                        onClick = {
+                            browserMessage = null
+                            if (contactUrl == null || !openPinnedSiteBrowser(context, contactUrl)) {
+                                browserMessage = browserError
+                            }
+                        },
+                    )
+                    if (homepage != null) {
+                        GroupedRow(
+                            title = "Homepage",
+                            subtitle = "External browser · $homepage",
+                            icon = LitIcons.BookOpen,
+                            palette = palette,
+                            showDivider = false,
+                            onClick = {
+                                browserMessage = null
+                                pendingHomepage = homepage
+                            },
+                        )
+                    }
+                }
+                if (browserMessage != null) {
+                    Text(
+                        browserMessage.orEmpty(),
+                        color = palette.acc,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            SectionKicker("Works", palette, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
         }
         if (state.liveAuthorLoading && state.liveAuthorWorks.isEmpty()) {
             item { Text("Loading author works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
@@ -436,5 +592,53 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    val pendingUrl = pendingHomepage
+    if (pendingUrl != null) {
+        AlertDialog(
+            onDismissRequest = { pendingHomepage = null },
+            title = {
+                Text(
+                    "Open external homepage?",
+                    color = palette.ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(pendingUrl, color = palette.mut, fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingHomepage = null
+                        val opened = try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(pendingUrl))
+                                    .addCategory(Intent.CATEGORY_BROWSABLE),
+                            )
+                            true
+                        } catch (_: ActivityNotFoundException) {
+                            false
+                        } catch (_: SecurityException) {
+                            false
+                        }
+                        browserMessage = if (opened) null else browserError
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Open external browser", color = palette.act, fontSize = 15.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingHomepage = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Cancel", color = palette.mut, fontSize = 15.sp)
+                }
+            },
+        )
     }
 }
