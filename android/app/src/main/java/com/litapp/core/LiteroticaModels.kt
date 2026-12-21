@@ -1,6 +1,10 @@
 package com.litapp.core
 
 import com.litapp.data.Work
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -299,6 +303,91 @@ data class LiveStoryPage(
     val paragraphs: List<String>,
 )
 
+data class LiveComment(
+    val id: Int,
+    val dateEpochSec: Long,
+    val rate: Int,
+    val text: String,
+    val title: String,
+    val authorName: String,
+    val authorId: Int,
+) {
+    val displayAuthor: String get() = authorName.ifBlank { "Anonymous" }
+    val hasProfile: Boolean get() = authorId > 0
+
+    companion object {
+        fun from(json: JSONObject): LiveComment {
+            val authorObj = json.optJSONObject("author")
+            val rawText = json.optString("text").takeIf { it != "null" }.orEmpty()
+            return buildLiveComment(
+                id = parseFlexibleInt(json.opt("id")),
+                dateEpochSec = parseFlexibleLong(json.opt("date")),
+                rate = parseFlexibleInt(json.opt("rate")),
+                text = LiteroticaApiClient.stripHtml(rawText).trim(),
+                title = json.optString("title").takeIf { it != "null" }.orEmpty().trim(),
+                rawAuthorName = authorObj?.optString("username"),
+                rawAuthorId = authorObj?.opt("userid"),
+            )
+        }
+    }
+}
+
+internal fun buildLiveComment(
+    id: Int,
+    dateEpochSec: Long,
+    rate: Int,
+    text: String,
+    title: String,
+    rawAuthorName: String?,
+    rawAuthorId: Any?,
+): LiveComment {
+    val trimmedName = rawAuthorName?.trim().orEmpty()
+    val authorName = if (trimmedName.isEmpty() || trimmedName.equals("null", ignoreCase = true)) {
+        "Anonymous"
+    } else {
+        trimmedName
+    }
+    return LiveComment(
+        id = id,
+        dateEpochSec = dateEpochSec,
+        rate = rate,
+        text = text,
+        title = title,
+        authorName = authorName,
+        authorId = parseFlexibleInt(rawAuthorId).coerceAtLeast(0),
+    )
+}
+
+data class LivePagedComments(
+    val items: List<LiveComment>,
+    val page: Int,
+    val lastPage: Int,
+    val total: Int,
+    val perPage: Int,
+)
+
+enum class CommentSort(val label: String) {
+    OldestFirst("Oldest First"),
+    NewestFirst("Newest First"),
+}
+
+internal fun sortComments(comments: List<LiveComment>, sort: CommentSort): List<LiveComment> =
+    when (sort) {
+        CommentSort.OldestFirst -> comments.sortedWith(
+            compareBy<LiveComment> { it.dateEpochSec }.thenBy { it.id },
+        )
+        CommentSort.NewestFirst -> comments.sortedWith(
+            compareByDescending<LiveComment> { it.dateEpochSec }.thenByDescending { it.id },
+        )
+    }
+
+private val COMMENT_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+internal fun formatCommentDate(epochSec: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (epochSec <= 0L) return ""
+    return Instant.ofEpochSecond(epochSec).atZone(zone).format(COMMENT_DATE_FORMATTER)
+}
+
 data class LiveActivityRow(
     val id: String,
     val timestampSec: Long,
@@ -337,6 +426,12 @@ internal fun parseFlexibleInt(value: Any?): Int = when (value) {
     is Number -> value.toInt()
     is String -> value.trim().toIntOrNull() ?: 0
     else -> 0
+}
+
+internal fun parseFlexibleLong(value: Any?): Long = when (value) {
+    is Number -> value.toLong()
+    is String -> value.trim().toLongOrNull() ?: 0L
+    else -> 0L
 }
 
 internal fun parseSubmissionCount(value: Any?): Int = parseFlexibleInt(value).coerceAtLeast(0)

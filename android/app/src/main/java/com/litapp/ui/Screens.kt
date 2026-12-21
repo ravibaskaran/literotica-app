@@ -150,7 +150,7 @@ fun AppRoot(state: AppState) {
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings,
                 Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
-                Route.CloudflareVerify,
+                Route.CloudflareVerify, Route.StoryComments,
             ) || state.tab in LIBRARY_CHILDREN,
         onBack = back,
     )
@@ -201,6 +201,7 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
                 state.tab == Route.Appearance -> AppearanceScreen(state, palette)
                 state.tab == Route.Details -> DetailsScreen(state, palette, scope)
+                state.tab == Route.StoryComments -> StoryCommentsScreen(state, palette)
                 state.tab == Route.Reader -> ReaderScreen(state, palette, scope)
                 state.tab == Route.Contents -> ContentsScreen(state, palette)
                 state.tab == Route.Find -> FindScreen(state, palette)
@@ -1313,7 +1314,18 @@ private fun ReaderScreen(
                 showQuickSheet = false
                 scope.launch { state.openLiveAuthor(id, name, from = Route.Reader) }
             },
-            onOpenComments = null,
+            onOpenComments = if (quickSheetSlug.isNotBlank()) {
+                {
+                    showQuickSheet = false
+                    scope.launch {
+                        state.openStoryComments(
+                            slug = quickSheetSlug,
+                            storyTitle = submission?.title ?: reader.work.title,
+                            from = Route.Reader,
+                        )
+                    }
+                }
+            } else null,
         )
     }
 }

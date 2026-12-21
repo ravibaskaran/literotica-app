@@ -667,6 +667,25 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
+    fun fetchStoryComments(slug: String, page: Int = 1): LiveResult<LivePagedComments> {
+        val cleanSlug = slug.trim().trim('/')
+        if (cleanSlug.isEmpty()) return LiveResult.NotFound("Requested story or item was not found.")
+        val safePage = page.coerceAtLeast(1)
+        val paramsJson = JSONObject().put("page", safePage).toString()
+        val url = "${config.apiV3BaseUrl}stories/$cleanSlug/comments?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                LiveResult.Ok(parseStoryCommentsResponse(res.value, safePage))
+            }.getOrElse { LiveResult.Unavailable("Could not read comments.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
     fun fetchAuthorProfile(userId: Int): LiveResult<LiveAuthorProfile> {
         val url = "${config.apiV3BaseUrl}authors/$userId"
         return when (val res = executeGet(publicClient, url)) {
@@ -1002,6 +1021,27 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 arr.optJSONObject(idx)?.let(LiveSubmission::from)
             }
             return buildNewStoriesPage(submissions, page, total)
+        }
+
+        internal fun parseStoryCommentsResponse(raw: String, requestedPage: Int = 1): LivePagedComments {
+            val json = JSONObject(raw)
+            val meta = json.optJSONObject("meta")
+            val page = parseFlexibleInt(meta?.opt("current_page")).takeIf { it > 0 }
+                ?: requestedPage.coerceAtLeast(1)
+            val lastPage = parseFlexibleInt(meta?.opt("last_page")).coerceAtLeast(1)
+            val total = parseFlexibleInt(meta?.opt("total")).coerceAtLeast(0)
+            val perPage = parseFlexibleInt(meta?.opt("per_page")).coerceAtLeast(0)
+            val arr = json.optJSONArray("data") ?: JSONArray()
+            val items = (0 until arr.length()).mapNotNull { idx ->
+                arr.optJSONObject(idx)?.let(LiveComment::from)
+            }.distinctBy { it.id }
+            return LivePagedComments(
+                items = items,
+                page = page,
+                lastPage = lastPage,
+                total = total,
+                perPage = perPage,
+            )
         }
 
         internal fun validatePageJump(raw: String, totalPages: Int): Int? {

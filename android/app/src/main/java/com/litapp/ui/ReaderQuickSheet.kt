@@ -579,6 +579,7 @@ private fun QuickActionButton(
             },
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

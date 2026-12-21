@@ -3,11 +3,13 @@ package com.litapp.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.litapp.core.CommentSort
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveAuthorDirectoryItem
 import com.litapp.core.LiveAuthorProfile
 import com.litapp.core.LiveCategory
+import com.litapp.core.LiveComment
 import com.litapp.core.LiveFeedOrder
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveResult
@@ -57,7 +59,7 @@ enum class Route {
     Details, Reader, Appearance, Contents, Find, History, Privacy,
     ReaderSettings, SaveDestination, DeviceLists, Offline,
     CategoryFeed, Series, Author,
-    TagsHub, Contests, AuthorsHub, NewStories,
+    TagsHub, Contests, AuthorsHub, NewStories, StoryComments,
 }
 
 internal fun maySaveProsePosition(
@@ -396,6 +398,31 @@ class AppState(
         private set
     private var newStoriesGeneration = 0L
 
+    // Phase 4 P4-04: Read-only Story Comments
+    var commentsStorySlug by mutableStateOf("")
+        private set
+    var commentsStoryTitle by mutableStateOf("")
+        private set
+    var commentsItems by mutableStateOf<List<LiveComment>>(emptyList())
+        private set
+    var commentsPage by mutableStateOf(1)
+        private set
+    var commentsLastPage by mutableStateOf(1)
+        private set
+    var commentsTotal by mutableStateOf(0)
+        private set
+    var commentsSort by mutableStateOf(CommentSort.OldestFirst)
+        private set
+    var commentsLoading by mutableStateOf(false)
+        private set
+    var commentsError by mutableStateOf<String?>(null)
+        private set
+    var commentsChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private var storyCommentsFrom by mutableStateOf(Route.Details)
+    private var commentsGeneration = 0L
+    private var commentsPendingRequest: Pair<Int, Boolean> = 1 to false
+
     fun authorOriginRoute(): Route = authorFrom
     fun liveSeriesOriginRoute(): Route = liveSeriesReturnTo
 
@@ -447,6 +474,83 @@ class AppState(
             is LiveResult.Unavailable -> newStoriesError = res.message
         }
         newStoriesLoading = false
+    }
+
+    suspend fun openStoryComments(slug: String, storyTitle: String, from: Route = tab) {
+        val cleanSlug = slug.trim().trim('/')
+        if (cleanSlug.isEmpty()) return
+        commentsStorySlug = cleanSlug
+        commentsStoryTitle = storyTitle.trim()
+        storyCommentsFrom = from
+        commentsSort = CommentSort.OldestFirst
+        commentsItems = emptyList()
+        commentsPage = 1
+        commentsLastPage = 1
+        commentsTotal = 0
+        commentsError = null
+        commentsChallengeUrl = null
+        commentsPendingRequest = 1 to false
+        tab = Route.StoryComments
+        loadStoryCommentsPage(1, append = false)
+    }
+
+    suspend fun loadStoryCommentsPage(page: Int, append: Boolean) {
+        val client = apiClient ?: return
+        val slug = commentsStorySlug
+        if (slug.isBlank()) return
+        val safePage = page.coerceAtLeast(1)
+        val gen = ++commentsGeneration
+        commentsPendingRequest = safePage to append
+        commentsLoading = true
+        commentsError = null
+        commentsChallengeUrl = null
+        val res = withContext(Dispatchers.IO) { client.fetchStoryComments(slug, safePage) }
+        if (gen != commentsGeneration) return
+        when (res) {
+            is LiveResult.Ok -> {
+                commentsItems = if (append) {
+                    (commentsItems + res.value.items).distinctBy { it.id }
+                } else {
+                    res.value.items
+                }
+                commentsPage = res.value.page
+                commentsLastPage = res.value.lastPage
+                commentsTotal = res.value.total
+            }
+            is LiveResult.ChallengeRequired -> {
+                commentsChallengeUrl = res.verifyUrl
+                commentsError = res.message
+            }
+            is LiveResult.Offline -> commentsError = res.message
+            is LiveResult.Unauthorized -> commentsError = res.message
+            is LiveResult.RateLimited -> commentsError = res.message
+            is LiveResult.NotFound -> commentsError = res.message
+            is LiveResult.Unavailable -> commentsError = res.message
+        }
+        commentsLoading = false
+    }
+
+    suspend fun loadMoreStoryComments() {
+        if (commentsLoading || commentsPage >= commentsLastPage || commentsStorySlug.isBlank()) return
+        loadStoryCommentsPage(commentsPage + 1, append = true)
+    }
+
+    suspend fun retryStoryComments() {
+        if (commentsLoading || commentsStorySlug.isBlank()) return
+        val (page, append) = when {
+            commentsItems.isEmpty() -> 1 to false
+            commentsPage < commentsLastPage -> {
+                val pending = commentsPendingRequest
+                if (pending.second && pending.first == commentsPage + 1) pending
+                else (commentsPage + 1) to true
+            }
+            else -> 1 to false
+        }
+        loadStoryCommentsPage(page, append)
+    }
+
+    fun setCommentSort(sort: CommentSort) {
+        commentsSort = sort
     }
 
     suspend fun openTopStories() {
@@ -1774,6 +1878,7 @@ class AppState(
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
             Route.SaveDestination -> saveFrom
             Route.CloudflareVerify -> cloudflareVerifyReturnTo
+            Route.StoryComments -> storyCommentsFrom
             else -> tab
         }
     }
