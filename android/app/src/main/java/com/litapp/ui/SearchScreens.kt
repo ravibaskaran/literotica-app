@@ -527,15 +527,15 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 ) {
-                    FlowChip("Popular", draft.popular, palette) {
+                    FlowChip("Popular", draft.popular, palette, onClick = {
                         state.editSearchFilters(draft.copy(popular = !draft.popular))
-                    }
-                    FlowChip("Contest winners", draft.winner, palette) {
+                    })
+                    FlowChip("Contest winners", draft.winner, palette, onClick = {
                         state.editSearchFilters(draft.copy(winner = !draft.winner))
-                    }
-                    FlowChip("Editor's choice", draft.editorsChoice, palette) {
+                    })
+                    FlowChip("Editor's choice", draft.editorsChoice, palette, onClick = {
                         state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
-                    }
+                    })
                 }
 
                 if (categories.isNotEmpty()) {
