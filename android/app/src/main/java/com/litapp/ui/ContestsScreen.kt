@@ -1,7 +1,11 @@
 package com.litapp.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,18 +16,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LiveSearchSort
@@ -31,6 +46,7 @@ import kotlinx.coroutines.launch
 
 private const val CONTESTS_URL = "https://www.literotica.com/contests/"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ContestsScreen(
     state: AppState,
@@ -39,71 +55,116 @@ internal fun ContestsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val density = LocalDensityTokens.current
+    val dark = LocalIsDarkTheme.current
+    var showCategorySheet by remember { mutableStateOf(false) }
     val sortChoices = listOf(
         LiveSearchSort.DateDesc to "Newest",
-        LiveSearchSort.DateAsc to "Oldest",
         LiveSearchSort.VoteDesc to "Votes",
         LiveSearchSort.CommentsDesc to "Comments",
+        LiveSearchSort.DateAsc to "Oldest",
     )
+    val selectedCategoryName = state.liveCategories.firstOrNull { it.id == state.contestsCategoryId }?.name ?: "All"
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            Text(
-                "Contests",
-                color = palette.ink,
-                fontSize = 36.sp,
-                fontFamily = FontFamily.Serif,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Text(
-                "Browse published contest winners natively, or open Literotica for active contest rules and entries.",
-                color = palette.mut,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
-            )
-            OutlinedButton(
-                onClick = { openPinnedSiteBrowser(context, CONTESTS_URL) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 12.dp),
-                shape = RoundedCornerShape(10.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Open contests on Literotica", color = palette.act)
+                Text(
+                    "Contests",
+                    color = palette.ink,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    "WINNERS",
+                    color = ChickletPalettes.goldText(dark),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.1.sp,
+                )
             }
-            Text(
-                "Contest winners",
-                color = palette.ink,
-                fontSize = 22.sp,
-                fontFamily = FontFamily.Serif,
+
+            // Compact featured browser-handoff banner card
+            val bannerShape = RoundedCornerShape(14.dp)
+            val bannerBg = if (dark) Color(0xFF2E2520) else Color(0xFFF4E9DF)
+            val bannerBorder = if (dark) Color(0x38DFC78F) else Color(0x3897452E)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .background(bannerBg, bannerShape)
+                    .border(1.dp, bannerBorder, bannerShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "LIVE ON LITEROTICA",
+                        color = ChickletPalettes.goldText(dark),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp,
+                    )
+                    Text(
+                        "Active rules & entries",
+                        color = palette.ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Text(
+                        "Read current themes in browser",
+                        color = palette.mut,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (dark) ChickletPalettes.GoldDark else ChickletPalettes.contests(false).fill)
+                        .clickable(role = Role.Button) { openPinnedSiteBrowser(context, CONTESTS_URL) }
+                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Open ↗",
+                        color = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            EditorialTabRow(
+                labels = sortChoices.map { it.second },
+                selectedIndex = sortChoices.indexOfFirst { it.first == state.contestsSort }.coerceAtLeast(0),
+                palette = palette,
+                onSelect = { idx -> scope.launch { state.setContestsSort(sortChoices[idx].first) } },
                 modifier = Modifier.padding(bottom = 8.dp),
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-            ) {
-                sortChoices.forEach { (sort, label) ->
-                    SelectableChip(label, state.contestsSort == sort, palette) {
-                        scope.launch { state.setContestsSort(sort) }
-                    }
-                }
-            }
+
             if (state.liveCategories.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                ) {
-                    SelectableChip("All categories", state.contestsCategoryId == null, palette) {
-                        scope.launch { state.setContestsCategory(null) }
-                    }
-                    state.liveCategories.forEach { category ->
-                        SelectableChip(category.name, state.contestsCategoryId == category.id, palette) {
-                            scope.launch { state.setContestsCategory(category.id) }
-                        }
-                    }
-                }
+                FlowChip(
+                    label = "Category: $selectedCategoryName ▾",
+                    selected = state.contestsCategoryId != null,
+                    palette = palette,
+                    onClick = { showCategorySheet = true },
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
             }
+
             LiveStoryLoadingNotice(
                 loading = state.liveReaderLoading,
                 error = state.liveReaderError,
@@ -124,11 +185,16 @@ internal fun ContestsScreen(
         }
         if (state.contestsLoading && state.contestsItems.isEmpty()) {
             item {
-                Text("Loading contest winners…", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 18.dp))
+                Text("Loading contest winners…", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(vertical = 18.dp))
             }
         } else if (state.contestsItems.isEmpty() && state.contestsError == null && state.contestsChallengeUrl == null) {
             item {
-                Text("No contest winners found for this filter.", color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(vertical = 18.dp))
+                EmptyStateIllustration(
+                    icon = LitIcons.Trophy,
+                    title = "No contest winners",
+                    body = "No winners matched this category filter.",
+                    palette = palette,
+                )
             }
         }
         items(state.contestsItems, key = { it.workId }) { winner ->
@@ -139,19 +205,69 @@ internal fun ContestsScreen(
                 OutlinedButton(
                     onClick = { scope.launch { state.loadMoreContests() } },
                     enabled = !state.contestsLoading,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 12.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, tint = palette.act)
                     Text(
                         if (state.contestsLoading) "Loading…" else "More winners",
                         color = palette.act,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showCategorySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showCategorySheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.bg,
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item {
+                    Text(
+                        "Filter by category",
+                        color = palette.ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                item {
+                    FlowChip(
+                        label = "All categories",
+                        selected = state.contestsCategoryId == null,
+                        palette = palette,
+                        onClick = {
+                            showCategorySheet = false
+                            scope.launch { state.setContestsCategory(null) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                items(state.liveCategories, key = { it.id }) { category ->
+                    FlowChip(
+                        label = category.name,
+                        selected = state.contestsCategoryId == category.id,
+                        palette = palette,
+                        onClick = {
+                            showCategorySheet = false
+                            scope.launch { state.setContestsCategory(category.id) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item { Spacer(Modifier.height(20.dp)) }
+            }
+        }
     }
 }

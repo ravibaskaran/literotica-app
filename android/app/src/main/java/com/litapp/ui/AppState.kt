@@ -430,6 +430,10 @@ class AppState(
         if (!tagsHubMultiSelect) tagsHubSelectedTags = emptySet()
     }
 
+    fun clearSelectedTags() {
+        tagsHubSelectedTags = emptySet()
+    }
+
     fun toggleTagSelection(tag: String) {
         tagsHubSelectedTags = if (tag in tagsHubSelectedTags) {
             tagsHubSelectedTags - tag

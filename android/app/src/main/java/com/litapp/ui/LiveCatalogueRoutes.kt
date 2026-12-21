@@ -1,24 +1,35 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 internal val liveCatalogueRoutes = setOf(
@@ -69,6 +80,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 onOpenTagsHub = if (state.isLiveEnabled) ({ scope.launch { state.openTagsHub() } }) else null,
                 onOpenContests = if (state.isLiveEnabled) ({ scope.launch { state.openContests() } }) else null,
                 onOpenAuthorsHub = if (state.isLiveEnabled) ({ scope.launch { state.openAuthorsHub() } }) else null,
+                onOpenFilters = state::openSearchFilters,
                 browseLoading = state.liveCategoriesLoading,
                 browseError = state.liveCategoriesError,
                 browseChallengeUrl = state.liveBrowseChallengeUrl,
@@ -114,13 +126,21 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
 @Composable
 private fun LiveSeriesScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensityTokens.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            Text("SERIES", color = palette.acc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(state.liveSeriesTitle.ifBlank { "Series" }, color = palette.ink, fontSize = 32.sp, fontFamily = FontFamily.Serif)
+            SectionKicker("Series", palette, modifier = Modifier.padding(top = 4.dp))
+            Text(
+                state.liveSeriesTitle.ifBlank { "Series" },
+                color = palette.ink,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+            )
             LiveStoryLoadingNotice(
                 loading = state.liveReaderLoading,
                 error = state.liveReaderError,
@@ -143,12 +163,26 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
             )
         }
         if (state.liveSeriesLoading) {
-            item { Text("Loading series works…", color = palette.mut) }
+            item { Text("Loading series works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         } else if (state.liveSeriesWorks.isEmpty() && state.liveSeriesError == null) {
-            item { Text("No works returned in this series.", color = palette.mut) }
+            item { Text("No works returned in this series.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         }
-        items(state.liveSeriesWorks, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+        itemsIndexed(state.liveSeriesWorks, key = { _, sub -> sub.workId }) { idx, sub ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    String.format(Locale.US, "%02d", idx + 1),
+                    color = if (idx == 0) palette.acc else palette.mut,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.width(28.dp),
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+                }
+            }
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
@@ -157,16 +191,50 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
 @Composable
 private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensityTokens.current
     val profile = state.liveAuthorProfile ?: return
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            Text("AUTHOR", color = palette.acc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(profile.username, color = palette.ink, fontSize = 32.sp, fontFamily = FontFamily.Serif)
-            if (profile.bio.isNotBlank()) {
-                Text(profile.bio, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 12.dp)
+                    .background(palette.panel, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MonogramAvatar(name = profile.username, size = 54.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    SectionKicker("Author", palette)
+                    Text(
+                        profile.username,
+                        color = palette.ink,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    if (state.liveAuthorWorks.isNotEmpty()) {
+                        Text(
+                            "${state.liveAuthorWorks.size} loaded",
+                            color = palette.act,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    }
+                    if (profile.bio.isNotBlank()) {
+                        Text(
+                            profile.bio,
+                            color = palette.mut,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                }
             }
             LiveStoryLoadingNotice(
                 loading = state.liveReaderLoading,
@@ -188,9 +256,9 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             )
         }
         if (state.liveAuthorLoading && state.liveAuthorWorks.isEmpty()) {
-            item { Text("Loading author works…", color = palette.mut) }
+            item { Text("Loading author works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         } else if (state.liveAuthorWorks.isEmpty() && state.liveAuthorError == null) {
-            item { Text("No stories found for this author.", color = palette.mut) }
+            item { Text("No stories found for this author.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->
             LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
@@ -200,7 +268,8 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 OutlinedButton(
                     onClick = { scope.launch { state.loadMoreLiveAuthorWorks() } },
                     enabled = !state.liveAuthorLoading,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 10.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(if (state.liveAuthorLoading) "Loading…" else "More works", color = palette.act)
                 }
