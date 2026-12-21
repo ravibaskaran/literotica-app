@@ -199,6 +199,8 @@ class AppState(
 
     var themeMode by mutableStateOf(themeStore.mode)
         private set
+    var layoutDensity by mutableStateOf(themeStore.density)
+        private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
 
@@ -745,6 +747,11 @@ class AppState(
     fun chooseTheme(mode: ThemeMode) {
         themeMode = mode
         themeStore.mode = mode
+    }
+
+    fun chooseLayoutDensity(density: LayoutDensity) {
+        layoutDensity = density
+        themeStore.density = density
     }
 
     fun applyReaderSettings(settings: ReaderSettings) {

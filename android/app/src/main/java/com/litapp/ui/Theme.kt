@@ -1,11 +1,176 @@
 package com.litapp.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /** One app-wide appearance setting supplies every native colour role. */
 enum class ThemeMode { System, Light, Dark }
+
+/** User-settable layout density across Browse, Search, Lists, Hubs, and Library. */
+enum class LayoutDensity { Compact, Spacious }
+
+/** Spacing and sizing tokens derived from `docs/design/UI-BASELINE.md`. */
+data class DensityTokens(
+    val density: LayoutDensity,
+    val gutter: Dp,
+    val sectionGap: Dp,
+    val rowVerticalPad: Dp,
+    val gridGap: Dp,
+    val jacketWidth: Dp,
+    val jacketHeight: Dp,
+    val minTouchTarget: Dp = 48.dp,
+)
+
+val CompactDensityTokens = DensityTokens(
+    density = LayoutDensity.Compact,
+    gutter = 16.dp,
+    sectionGap = 12.dp,
+    rowVerticalPad = 8.dp,
+    gridGap = 8.dp,
+    jacketWidth = 36.dp,
+    jacketHeight = 48.dp,
+    minTouchTarget = 48.dp,
+)
+
+val SpaciousDensityTokens = DensityTokens(
+    density = LayoutDensity.Spacious,
+    gutter = 20.dp,
+    sectionGap = 20.dp,
+    rowVerticalPad = 14.dp,
+    gridGap = 12.dp,
+    jacketWidth = 46.dp,
+    jacketHeight = 62.dp,
+    minTouchTarget = 48.dp,
+)
+
+fun densityTokensFor(density: LayoutDensity): DensityTokens = when (density) {
+    LayoutDensity.Compact -> CompactDensityTokens
+    LayoutDensity.Spacious -> SpaciousDensityTokens
+}
+
+fun parseLayoutDensity(raw: String?): LayoutDensity =
+    LayoutDensity.entries.firstOrNull { it.name == raw } ?: LayoutDensity.Compact
+
+val LocalDensityTokens = staticCompositionLocalOf { CompactDensityTokens }
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
+const val TABULAR_NUMS = "tnum"
+
+/** High-contrast tactile chicklet surface tokens (fill, bottom lip edge, ink). */
+data class ChickletTone(val fill: Color, val lip: Color, val ink: Color)
+
+object ChickletPalettes {
+    val GoldLight = Color(0xFF6E5312)
+    val GoldSoftLight = Color(0x3CD5BD88)
+    val GoldDark = Color(0xFFDFC78F)
+    val GoldSoftDark = Color(0x28DFC78F)
+
+    fun cardSurface(dark: Boolean): Color = if (dark) Color(0xFF243A32) else Color(0xFFFFFDF7)
+    fun cardLip(dark: Boolean): Color = if (dark) Color(0xFF0A1412) else Color(0x2E182E2C)
+    fun cardBorder(dark: Boolean): Color = if (dark) Color(0x33C4DDC2) else Color(0x29182E2C)
+
+    fun topStories(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFF26594D), Color(0xFF122E27), Color(0xFFFFF9E8))
+    } else {
+        ChickletTone(Color(0xFF183D35), Color(0xFF0D241F), Color(0xFFFFF9E8))
+    }
+
+    fun contests(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFFA8523A), Color(0xFF5C2819), Color(0xFFFFF9E8))
+    } else {
+        ChickletTone(Color(0xFF97452E), Color(0xFF662A19), Color(0xFFFFF9E8))
+    }
+
+    fun topTags(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFF415F73), Color(0xFF21323D), Color(0xFFFFF9E8))
+    } else {
+        ChickletTone(Color(0xFF334C5C), Color(0xFF1F303B), Color(0xFFFFF9E8))
+    }
+
+    fun authors(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFF5D663E), Color(0xFF363B23), Color(0xFFFFF9E8))
+    } else {
+        ChickletTone(Color(0xFF525937), Color(0xFF353A22), Color(0xFFFFF9E8))
+    }
+
+    fun hotPrimary(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFFC4DDC2), Color(0xFF7E9F7C), Color(0xFF122B24))
+    } else {
+        ChickletTone(Color(0xFF183D35), Color(0xFF0D241F), Color(0xFFFFF9E8))
+    }
+
+    fun hotSecondary(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFFF0A382), Color(0xFFB3694C), Color(0xFF2D160F))
+    } else {
+        ChickletTone(Color(0xFF97452E), Color(0xFF662A19), Color(0xFFFFF9E8))
+    }
+
+    fun selectedTag(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFFC4DDC2), Color(0xFF7E9F7C), Color(0xFF122B24))
+    } else {
+        ChickletTone(Color(0xFF183D35), Color(0xFF0D241F), Color(0xFFFFF9E8))
+    }
+
+    fun normalTag(dark: Boolean): ChickletTone = ChickletTone(
+        fill = cardSurface(dark),
+        lip = cardLip(dark),
+        ink = if (dark) Color(0xFFF2EEE0) else Color(0xFF182E2C),
+    )
+
+    private val LightSpines = listOf(
+        Color(0xFF183D35),
+        Color(0xFF97452E),
+        Color(0xFF334C5C),
+        Color(0xFF525937),
+        Color(0xFF4B3A56),
+    )
+    private val DarkSpines = listOf(
+        Color(0xFF568C79),
+        Color(0xFFD97B5D),
+        Color(0xFF7A98AA),
+        Color(0xFFA6AA74),
+        Color(0xFF9D88AD),
+    )
+
+    fun spineColorForKey(key: String, dark: Boolean): Color {
+        val list = if (dark) DarkSpines else LightSpines
+        return list[abs(key.lowercase().hashCode()) % list.size]
+    }
+
+    fun avatarFillForKey(key: String): Color {
+        val fills = listOf(
+            Color(0xFF1E4B41),
+            Color(0xFF97452E),
+            Color(0xFF384B58),
+            Color(0xFF564262),
+            Color(0xFF5F6242),
+        )
+        return fills[abs(key.lowercase().hashCode()) % fills.size]
+    }
+
+    fun goldText(dark: Boolean): Color = if (dark) GoldDark else GoldLight
+    fun goldSoft(dark: Boolean): Color = if (dark) GoldSoftDark else GoldSoftLight
+    fun alertWarmSurface(dark: Boolean): Color = if (dark) Color(0xFF31241E) else Color(0xFFF4E9DF)
+    fun verifyWarmSurface(dark: Boolean): Color = if (dark) Color(0xFF2E2A1E) else Color(0xFFF7F0DC)
+    fun accentBarGold(dark: Boolean): Color = if (dark) Color(0xFFDFC78F) else Color(0xFFB58C35)
+}
+
+/** Deterministic 2-character uppercase initials for monogram author avatars. */
+fun authorInitials(name: String): String {
+    val clean = name.trim()
+    if (clean.isEmpty()) return "?"
+    val parts = clean.split(Regex("[\\s._-]+")).filter { it.isNotEmpty() }
+    return if (parts.size >= 2) {
+        "${parts[0][0]}${parts[1][0]}".uppercase()
+    } else {
+        clean.filter { it.isLetterOrDigit() }.take(2).ifEmpty { clean.take(2) }.uppercase()
+    }
+}
 
 /** The nine native roles from `exports/design-tokens.json`. */
 data class Palette(

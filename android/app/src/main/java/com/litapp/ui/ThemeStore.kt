@@ -17,7 +17,14 @@ class ThemeStore(context: Context) {
             prefs.edit().putString(KEY, value.name).apply()
         }
 
+    var density: LayoutDensity
+        get() = parseLayoutDensity(prefs.getString(DENSITY_KEY, LayoutDensity.Compact.name))
+        set(value) {
+            prefs.edit().putString(DENSITY_KEY, value.name).apply()
+        }
+
     private companion object {
         const val KEY = "theme_mode"
+        const val DENSITY_KEY = "layout_density"
     }
 }

@@ -26,12 +26,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -151,6 +152,11 @@ fun AppRoot(state: AppState) {
     LaunchedEffect(Unit) { state.load() }
     SideEffect { activity?.let { applyWindowColors(it, palette) } }
 
+    val densityTokens = densityTokensFor(state.layoutDensity)
+    CompositionLocalProvider(
+        LocalDensityTokens provides densityTokens,
+        LocalIsDarkTheme provides dark,
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -211,6 +217,7 @@ fun AppRoot(state: AppState) {
             })
         }
     }
+    }
 }
 
 @Composable
@@ -240,14 +247,12 @@ private fun WordmarkBar(state: AppState, palette: Palette) {
 
 @Composable
 internal fun SubScreenBar(palette: Palette, onBack: () -> Unit) {
-    // The baseline shows an overflow menu at the right of every sub-screen. This
-    // build has no overflow actions, so the control is omitted rather than dead.
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = palette.ink)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.ink)
         }
     }
 }
@@ -257,16 +262,17 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
     val items = listOf(
         Triple(Route.Browse, "Browse", Icons.Filled.Home),
         Triple(Route.Search, "Search", Icons.Filled.Search),
-        Triple(Route.Library, "Library", Icons.Filled.List),
+        Triple(Route.Library, "Library", Icons.AutoMirrored.Filled.List),
         Triple(Route.LiveAccount, "Account", Icons.Filled.Person),
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.panel)
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().background(palette.bg)) {
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
         items.forEach { (route, label, icon) ->
             val selected = route == current ||
                 (route == Route.Library && current in LIBRARY_CHILDREN)
@@ -304,6 +310,7 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
                     softWrap = false,
                 )
             }
+        }
         }
     }
 }
@@ -377,7 +384,7 @@ private fun ContinueCard(work: Work, palette: Palette, onResume: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Icon(
-                    Icons.Filled.KeyboardArrowRight,
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = palette.act,
                     modifier = Modifier.padding(start = 6.dp),
@@ -569,7 +576,7 @@ private fun DetailsScreen(
                     DetailRow(
                         title = series.title.ifBlank { "Series" },
                         detail = "View series works",
-                        icon = Icons.Filled.List,
+                        icon = Icons.AutoMirrored.Filled.List,
                         palette = palette,
                         onClick = { scope.launch { state.openLiveSeries(series.id, series.title) } },
                     )
@@ -693,7 +700,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             StoredRow(work, palette) { scope.launch { state.openReader(work) } }
         }
         item {
-            DetailRow("Reading lists", "", Icons.Filled.List, palette,
+            DetailRow("Reading lists", "", Icons.AutoMirrored.Filled.List, palette,
                 onClick = { state.tab = Route.DeviceLists })
             DetailRow("Reading history", "", Icons.Filled.DateRange, palette,
                 onClick = { state.tab = Route.History })
@@ -741,7 +748,7 @@ internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 
@@ -893,14 +900,14 @@ private fun ReaderScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             IconButton(onClick = { state.closeReader() }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = readerPalette.text)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = readerPalette.text)
             }
             Row {
                 IconButton(
                     onClick = { scope.launch { state.openContents(reader.work) } },
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.Filled.List, contentDescription = "Contents", tint = readerPalette.text)
+                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Contents", tint = readerPalette.text)
                 }
                 IconButton(
                     onClick = { state.tab = Route.ReaderSettings },
@@ -1128,7 +1135,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
             DetailRow(
                 title = label,
                 detail = if (state.themeMode == mode) "Selected" else "Follow the device theme when set to System",
-                icon = if (state.themeMode == mode) Icons.Filled.Star else Icons.Filled.KeyboardArrowRight,
+                icon = if (state.themeMode == mode) Icons.Filled.Star else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 palette = palette,
                 onClick = { state.chooseTheme(mode) },
             )
