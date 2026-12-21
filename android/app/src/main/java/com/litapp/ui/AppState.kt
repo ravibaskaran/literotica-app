@@ -11,6 +11,7 @@ import com.litapp.core.LiveAuthorProfile
 import com.litapp.core.LiveCategory
 import com.litapp.core.LiveComment
 import com.litapp.core.LiveFeedOrder
+import com.litapp.core.LivePagedAuthors
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveResult
 import com.litapp.core.LiveSearchSort
@@ -23,6 +24,7 @@ import com.litapp.core.MemberSession
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
+import com.litapp.core.normalizeRandomAuthors
 import com.litapp.core.sortPopularSubmissions
 import com.litapp.core.toLiveSort
 import com.litapp.data.Anchor
@@ -262,6 +264,13 @@ class AppState(
         private set
     var liveReaderChallengeUrl by mutableStateOf<String?>(null)
         private set
+
+    // Phase 4 P4-06: Story Spinner (session-only seen works, retry target)
+    var spinnerBusy by mutableStateOf(false)
+        private set
+    private val spinnerSeenWorkIds = mutableSetOf<String>()
+    private var spinnerRetryCategory: LiveCategory? = null
+    private var spinnerGeneration = 0L
 
     // Live Details: Similar stories, Series, Author, and Download state
     private val detailsStack = mutableListOf<Pair<Work, Route>>()
@@ -683,6 +692,11 @@ class AppState(
         fetchAuthorsHubPage(page = authorsHubPage + 1, append = true)
     }
 
+    suspend fun loadMoreRandomAuthors() {
+        if (authorsHubTab != AuthorsHubTab.Random || authorsHubLoading) return
+        fetchAuthorsHubPage(page = 1, append = true)
+    }
+
     private suspend fun fetchAuthorsHubPage(page: Int, append: Boolean) {
         val client = apiClient ?: return
         if (authorsHubTab == AuthorsHubTab.Search && authorsHubQuery.isBlank()) {
@@ -700,6 +714,25 @@ class AppState(
             when (authorsHubTab) {
                 AuthorsHubTab.Top -> client.fetchTopAuthors(authorsHubPeriod, page)
                 AuthorsHubTab.New -> client.fetchNewAuthors(page = page, limit = 25)
+                AuthorsHubTab.Random -> when (val res = client.fetchRandomAuthors()) {
+                    is LiveResult.Ok -> {
+                        val items = normalizeRandomAuthors(res.value)
+                        LiveResult.Ok(
+                            LivePagedAuthors(
+                                items = items,
+                                page = 1,
+                                totalPages = 1,
+                                total = items.size,
+                            ),
+                        )
+                    }
+                    is LiveResult.ChallengeRequired -> res
+                    is LiveResult.Offline -> res
+                    is LiveResult.Unauthorized -> res
+                    is LiveResult.RateLimited -> res
+                    is LiveResult.NotFound -> res
+                    is LiveResult.Unavailable -> res
+                }
                 AuthorsHubTab.Search -> client.searchAuthors(
                     query = authorsHubQuery,
                     genders = authorsHubGender?.let(::setOf).orEmpty(),
@@ -1901,7 +1934,81 @@ class AppState(
     }
 
     suspend fun retryLastLiveSubmission() {
-        lastAttemptedLiveSubmission?.let { openLiveSubmission(it) }
+        val attempted = lastAttemptedLiveSubmission
+        if (attempted != null) {
+            openLiveSubmission(attempted)
+            return
+        }
+        spinnerRetryCategory?.let { spinRandomStory(it) }
+    }
+
+    suspend fun spinRandomStory(category: LiveCategory) {
+        val client = apiClient ?: return
+        if (category.id <= 0 || spinnerBusy) return
+        val gen = ++spinnerGeneration
+        spinnerBusy = true
+        liveReaderLoading = true
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        lastAttemptedLiveSubmission = null
+        spinnerRetryCategory = category
+        var chosen: LiveSubmission? = null
+        var challengeUrl: String? = null
+        var errorMessage: String? = null
+        var attempts = 0
+        while (attempts < 3 && chosen == null) {
+            attempts++
+            val res = withContext(Dispatchers.IO) {
+                client.fetchCategoryFeed(category.id, LiveFeedOrder.Random, page = 1, limit = 25)
+            }
+            if (gen != spinnerGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    val openWorkId = reader?.work?.id
+                    chosen = res.value.items.firstOrNull { sub ->
+                        sub.workId !in spinnerSeenWorkIds && sub.workId != openWorkId
+                    }
+                }
+                is LiveResult.ChallengeRequired -> {
+                    challengeUrl = res.verifyUrl
+                    errorMessage = res.message
+                    break
+                }
+                is LiveResult.Offline -> {
+                    errorMessage = res.message
+                    break
+                }
+                is LiveResult.Unauthorized -> {
+                    errorMessage = res.message
+                    break
+                }
+                is LiveResult.RateLimited -> {
+                    errorMessage = res.message
+                    break
+                }
+                is LiveResult.NotFound -> {
+                    errorMessage = res.message
+                    break
+                }
+                is LiveResult.Unavailable -> {
+                    errorMessage = res.message
+                    break
+                }
+            }
+        }
+        if (gen != spinnerGeneration) return
+        spinnerBusy = false
+        liveReaderLoading = false
+        val pick = chosen
+        if (pick != null) {
+            spinnerSeenWorkIds += pick.workId
+            spinnerRetryCategory = null
+            openLiveSubmission(pick)
+        } else {
+            liveReaderChallengeUrl = challengeUrl
+            liveReaderError = errorMessage ?: "No fresh story found. Try the spinner again."
+            spinnerRetryCategory = category
+        }
     }
 
     fun openCloudflareVerify(url: String, onRetry: (suspend () -> Unit)? = null) {

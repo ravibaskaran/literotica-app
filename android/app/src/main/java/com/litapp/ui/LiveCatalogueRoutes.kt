@@ -124,6 +124,10 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 onDismissReaderError = state::dismissLiveReaderError,
                 onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
                 onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
+                onSpinStory = if (state.isLiveEnabled && liveCat.id > 0) {
+                    { scope.launch { state.spinRandomStory(liveCat) } }
+                } else null,
+                spinnerBusy = state.spinnerBusy,
                 mixedLanguageCaveat = state.language != LitLanguage.English,
                 palette = palette,
             )

@@ -471,6 +471,26 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
     }
 
+    fun fetchRandomAuthors(): LiveResult<List<LiveAuthorDirectoryItem>> {
+        val paramsJson = JSONObject().put("page", 1).toString()
+        val url = "${config.apiV3BaseUrl}authors/random?params=${encodeParam(paramsJson)}"
+        return when (val res = executeGet(publicClient, url)) {
+            is LiveResult.Ok -> runCatching {
+                val arr = JSONArray(res.value)
+                val items = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let(LiveAuthorDirectoryItem::from)
+                }
+                LiveResult.Ok(normalizeRandomAuthors(items))
+            }.getOrElse { LiveResult.Unavailable("Could not read random authors.") }
+            is LiveResult.ChallengeRequired -> res
+            is LiveResult.Offline -> res
+            is LiveResult.Unauthorized -> res
+            is LiveResult.RateLimited -> res
+            is LiveResult.NotFound -> res
+            is LiveResult.Unavailable -> res
+        }
+    }
+
     fun searchAuthors(
         query: String,
         genders: Set<String> = emptySet(),

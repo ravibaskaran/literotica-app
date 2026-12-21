@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 enum class AuthorsHubTab(val label: String) {
     Top("Top"),
     New("New"),
+    Random("Random"),
     Search("Find authors"),
 }
 
@@ -143,6 +144,14 @@ internal fun AuthorsHubScreen(
                     }
                 }
                 AuthorsHubTab.New -> Unit
+                AuthorsHubTab.Random -> {
+                    Text(
+                        "Random author profiles. Tap More Random Authors for another batch.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
             }
             LiveStatusBanner(
                 error = state.authorsHubError,
@@ -183,7 +192,25 @@ internal fun AuthorsHubScreen(
                 scope.launch { state.openLiveAuthor(author.userId, author.username, from = Route.AuthorsHub) }
             }
         }
-        if (state.authorsHubPage < state.authorsHubTotalPages) {
+        if (state.authorsHubTab == AuthorsHubTab.Random) {
+            item {
+                OutlinedButton(
+                    onClick = { scope.launch { state.loadMoreRandomAuthors() } },
+                    enabled = !state.authorsHubLoading,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = palette.act)
+                    Text(
+                        if (state.authorsHubLoading) "Loading…" else "More Random Authors",
+                        color = palette.act,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        } else if (state.authorsHubPage < state.authorsHubTotalPages) {
             item {
                 OutlinedButton(
                     onClick = { scope.launch { state.loadMoreAuthorsHub() } },

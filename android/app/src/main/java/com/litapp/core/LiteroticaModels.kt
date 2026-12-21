@@ -189,6 +189,57 @@ data class LiveAuthorProfile(
     val followersCount: Int = 0,
 )
 
+private fun cleanAuthorString(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    return if (trimmed.equals("null", ignoreCase = true)) "" else trimmed
+}
+
+internal fun buildAuthorDirectoryItem(
+    userId: Int,
+    username: String?,
+    userTitle: String?,
+    bio: String?,
+    storiesCount: Int,
+    followersCount: Int,
+    favoriteStoriesCount: Int,
+    joinDate: String?,
+    lastUpdate: String?,
+): LiveAuthorDirectoryItem = LiveAuthorDirectoryItem(
+    userId = userId,
+    username = cleanAuthorString(username),
+    userTitle = cleanAuthorString(userTitle),
+    bio = cleanAuthorString(bio),
+    storiesCount = storiesCount.coerceAtLeast(0),
+    followersCount = followersCount.coerceAtLeast(0),
+    favoriteStoriesCount = favoriteStoriesCount.coerceAtLeast(0),
+    joinDate = cleanAuthorString(joinDate),
+    lastUpdate = cleanAuthorString(lastUpdate),
+)
+
+internal fun normalizeRandomAuthors(items: List<LiveAuthorDirectoryItem>): List<LiveAuthorDirectoryItem> {
+    val seen = mutableSetOf<Any>()
+    val out = mutableListOf<LiveAuthorDirectoryItem>()
+    items.forEach { item ->
+        val name = item.username.trim()
+        if (name.isEmpty()) return@forEach
+        val cleaned = if (name != item.username) item.copy(username = name) else item
+        val key: Any = cleaned.userId.takeIf { it > 0 } ?: name.lowercase(Locale.US)
+        if (seen.add(key)) out.add(cleaned)
+    }
+    return out
+}
+
+internal fun formatCompactCount(count: Int): String {
+    if (count <= 0) return "0"
+    if (count < 1_000) return count.toString()
+    if (count < 999_950) {
+        val thousands = String.format(Locale.US, "%.1f", count / 1_000.0).removeSuffix(".0")
+        return "${thousands}k"
+    }
+    val millions = String.format(Locale.US, "%.1f", count / 1_000_000.0).removeSuffix(".0")
+    return "${millions}m"
+}
+
 data class LiveAuthorDirectoryItem(
     val userId: Int,
     val username: String,
@@ -210,16 +261,16 @@ data class LiveAuthorDirectoryItem(
             val stories = parseFlexibleInt(json.opt("stories_count")).takeIf { it > 0 }
                 ?: parseFlexibleInt(json.opt("stories_and_series_count")).takeIf { it > 0 }
                 ?: parseFlexibleInt(json.opt("submissions_count"))
-            return LiveAuthorDirectoryItem(
+            return buildAuthorDirectoryItem(
                 userId = uid,
-                username = json.optString("username").trim(),
-                userTitle = json.optString("usertitle").takeIf { it != "null" }.orEmpty().trim(),
-                bio = bioText.trim(),
+                username = json.optString("username"),
+                userTitle = json.optString("usertitle"),
+                bio = bioText,
                 storiesCount = stories,
                 followersCount = parseFlexibleInt(json.opt("followers_count")),
                 favoriteStoriesCount = parseFlexibleInt(json.opt("favorite_stories_count")),
-                joinDate = json.optString("joindate").takeIf { it != "null" }.orEmpty().trim(),
-                lastUpdate = json.optString("last_update").takeIf { it != "null" }.orEmpty().trim(),
+                joinDate = json.optString("joindate"),
+                lastUpdate = json.optString("last_update"),
             )
         }
     }

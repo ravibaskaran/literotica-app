@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LiveCategory
@@ -53,6 +54,7 @@ import com.litapp.core.LiveFeedOrder
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
+import com.litapp.core.formatCompactCount
 import java.util.Locale
 
 private data class AlphaGroup(val label: String, val items: List<LiveCategory>)
@@ -361,6 +363,8 @@ internal fun LiveCategoryFeedScreen(
     onDismissReaderError: () -> Unit,
     onRetryReader: (() -> Unit)? = null,
     onVerifyReader: ((String) -> Unit)? = null,
+    onSpinStory: (() -> Unit)? = null,
+    spinnerBusy: Boolean = false,
     mixedLanguageCaveat: Boolean = false,
     palette: Palette,
     listState: LazyListState = rememberLazyListState(),
@@ -417,6 +421,25 @@ internal fun LiveCategoryFeedScreen(
                     fontSize = 11.5.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
+            }
+            if (category.id > 0 && onSpinStory != null) {
+                OutlinedButton(
+                    onClick = onSpinStory,
+                    enabled = !spinnerBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Open a random story in this category" },
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        if (spinnerBusy) "Spinning…" else "Story Spinner",
+                        color = if (spinnerBusy) palette.mut else palette.act,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             LiveStoryLoadingNotice(
                 loading = readerLoading,
@@ -545,13 +568,21 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
     val spineColor = ChickletPalettes.spineColorForKey(category.name, dark)
+    val hasCount = category.submissionCount > 0
+    val countLabel = if (hasCount) formatCompactCount(category.submissionCount) else ""
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = density.minTouchTarget)
                 .clickable { onOpen(category) }
-                .semantics(mergeDescendants = true) { contentDescription = "Open ${category.name} category" }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (hasCount) {
+                        "Open ${category.name} category, $countLabel stories"
+                    } else {
+                        "Open ${category.name} category"
+                    }
+                }
                 .padding(vertical = density.rowVerticalPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -568,7 +599,20 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
                     color = palette.ink,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+            if (hasCount) {
+                Text(
+                    countLabel,
+                    color = palette.mut,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.padding(end = 10.dp),
                 )
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
