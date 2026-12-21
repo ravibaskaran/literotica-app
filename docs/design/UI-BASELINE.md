@@ -66,9 +66,9 @@ All Phase 3 items (`UI-01`–`UI-07` in [Backlog](../delivery/BACKLOG.md)) are i
   - **Live Account:** Trailing eye visibility toggle inside the tonal password field.
   - **Status / Cloudflare Banners:** `4dp` terracotta (error) or antique gold (verification needed) left accent bar with leading icon.
 
-## Phase 4 feature-completeness baseline (owner-approved 2026-12-21, pending Compose implementation)
+## Phase 4 feature-completeness baseline (host-implemented at `2fb5a42` / code `34d037d`; handset check open)
 
-Approved target visuals (`p4-sheet1-discovery-hubs.png`, `p4-sheet2-pulse-category-authors.png`, `p4-sheet3-reader-comments-profile.png`, `p4-sheet4-contests-help-languages.png`, `392 x 816 dp`, grounded in `dxe-ui-research` + `impeccable`) for `P4-01`–`P4-09` in [Backlog](../delivery/BACKLOG.md). Backend contracts are strictly constrained by [Public source](../delivery/PUBLIC-FOCUS-SOURCE.md); features without public JSON APIs use honest pinned-browser cards (zero HTML scraping).
+All Phase 4 items (`P4-01`–`P4-09` in [Backlog](../delivery/BACKLOG.md)) are implemented in Compose, unit-tested (`86/86` across 22 suites, lint `0` errors), and signed (`3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`, `3,919,678` bytes / `3.74 MB`). Approved target visuals (`p4-sheet1-discovery-hubs.png`, `p4-sheet2-pulse-category-authors.png`, `p4-sheet3-reader-comments-profile.png`, `p4-sheet4-contests-help-languages.png`, `392 x 816 dp`, grounded in `dxe-ui-research` + `impeccable`) guide handset visual verification, which remains open. Backend contracts are strictly constrained by [Public source](../delivery/PUBLIC-FOCUS-SOURCE.md); features without public JSON APIs use honest pinned-browser cards (zero HTML scraping).
 
 - **8-Language Picker Sheet (Global):** Native-script-first modal sheet (`EN` English, `ES` Español, `DE` Deutsch, `FR` Français, `NL` Nederlands, `IT` Italiano, `RO` Română, `PT` Português) switching catalogue content language (`1..8`), persisted synchronously.
 - **Discovery Hubs:** Global **New Stories Hub** (`api/3/stories/new` with numeric **Page # jump**), **Favorites Hub** (period bar + `Most Favorited` slice + quick link to Authors), **Category Sub-Nav** (`Story Spinner` random story button + localized `submission_count`), and **Expanded Authors Hub** (adds `Random` authors tab + `More Random Authors`).
