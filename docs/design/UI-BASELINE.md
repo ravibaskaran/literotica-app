@@ -37,6 +37,35 @@ Use the [native member screen map](NATIVE-READER-ACCOUNT-FLOWS.md) and review re
 
 For inspection at other sizes, use the [native guest source](mockups/native-guest.html), [gated Focus source](mockups/focused-live.html) or [gated native account/tools source](mockups/native-site.html) (`?tools` for tools, `dark` for the dark theme). The named PNG pair remains the fixed review reference.
 
+## Layout density contract (owner-approved, 2026-12-21)
+
+LitApp supports a user-settable **Layout density** option in **App appearance** (`Compact` default, `Spacious` optional) applied across Browse, Search, Lists, Hubs, and Library. Reader typography (font size, line spacing, page margin) stays independent inside **Reader -> Aa**.
+
+| Token | Compact (default) | Spacious |
+|---|---|---|
+| Screen horizontal gutter | `16dp` | `20dp` |
+| Section vertical gap | `12dp` | `20dp` |
+| Row vertical padding | `8dp` | `14dp` |
+| Card / chip grid gap | `8dp` | `12dp` |
+| List jacket size | `36 x 48 dp` | `46 x 62 dp` |
+| Minimum touch target | `48 x 48 dp` | `48 x 48 dp` |
+
+## Editorial redesign baseline (owner-approved 2026-12-21, pending Compose implementation)
+
+All items below are **approved targets** for Phase 3 (`UI-01`–`UI-07` in [Backlog](../delivery/BACKLOG.md)). Implementation and `392 x 816 dp` handset verification remain open.
+
+- **Global tokens & hygiene:** Strict `4/8-pt` spacing scaled by **Layout density** (`Compact` default / `Spacious` optional), `60/30/10` palette balance (`Theme.kt` tokens, no new dependencies), tabular digits (`fontFeatureSettings = "tnum"`) on counts/ranks/metrics/progress, `BottomBar` `1dp` top hairline divider matching `palette.bg`, minimum `48 x 48 dp` touch targets, `AutoMirrored` icons, and `200%` font / landscape safety.
+- **Browse & Category Rankings (`FOCUS-BROWSE` / `NATIVE-GUEST`):** Borderless tonal search bar (`Filters` badge inside); 2x2 solid `CoverPalettes` **chicklet** hub deck (`Top Stories` Deep Pine, `Contests` Terracotta, `Top Tags` Slate, `Authors` Olive) with crisp cream text, `3dp` tactile bottom edge, and `1-2dp` press depression; high-contrast `Popular tags` **chicklets** (top 2 trending in solid Pine/Terracotta, light sage/peach in dark mode); alpha-grouped A-Z categories with color spines and **zero fabricated counts** when endpoints omit totals. Category Rankings separate underline mode tabs (**what**) from segmented period bar (**when**) and serif `tnum` rank numerals.
+- **Advanced Search & Search Results (`STORY-SEARCH`):** Unified `44dp` borderless tonal inputs, paired Tags/Author row, wrapping `FlowRow` chips for Sort/Highlights/Categories (`+ N more` **modal bottom sheet**), pinned `Reset` / `Search stories` bottom bar. Search Results move submit to IME + compact trailing icon button, show dismissible active-filter chicklets, density-aware row badges, and minimal monochrome empty-state vector.
+- **Hubs (`TagsHub`, `AuthorsHub`, `Contests`, `Author`, `Series`):** Top Tags Hub 2-column tactile chicklet grid (selected items invert to solid Pine + cream text) with pinned `Clear` / `Search N tags` bar; Authors Hub underline tabs + segmented period + deterministic `CoverPalettes` monogram avatars (reused as Author Profile header card); Contests Hub compact featured banner + underline sort tabs + category bottom sheet; Series `01` / `02` part badges.
+- **Core screens (`LOCAL-READ` / `LOCAL-LIBRARY` / `LOCAL-WORK` / `NATIVE-ACCOUNT` / `RECOVERY`):**
+  - **Story Details:** Paired `Read` / `Resume` primary + tactile `Save` / `Saved` button (real download icon, not calendar/star), `tnum` metadata chicklets, grouped Reading list / Author / Series card with leading icons and right chevrons.
+  - **Library:** Split into **Downloaded offline** (inline terracotta progress bars + empty-state vector & Browse CTA) and grouped **Local tools** card (leading icons + right chevrons); deterministic `CoverPalettes` color spines on device reading lists.
+  - **Reader:** `Bookmark` glyph (replacing heart), `MoreVert` vector (replacing `"…"`), `AutoMirrored` list icon, and left/right `tnum` progress footer.
+  - **App Appearance:** Segmented `System` / `Light` / `Dark` bar + live wireframe `Compact` (default) / `Spacious` density cards (dropping repeated System subtitle and Star selection icon).
+  - **Live Account:** Trailing eye visibility toggle inside the tonal password field.
+  - **Status / Cloudflare Banners:** `3.5dp` terracotta (error) or antique gold (verification needed) left accent bar with leading icon so alerts never blend into neutral panels.
+
 - Before coding, record the route ID or registry row and both applicable theme files in the story. Current device references and native target references are not interchangeable.
 - For visual acceptance, inspect the app-owned frame at 392 × 816 dp where practical, in both themes, with large text and TalkBack as appropriate. Record the compared pair, build, environment and observed differences. A static mock, a browser screenshot, or inspection of source code is not an Android visual pass.
 - Keep site availability, sign-in, account/retention permissions, and visual acceptance separate. [Readiness](../delivery/READINESS.md) and [Backlog](../delivery/BACKLOG.md) determine what can start.

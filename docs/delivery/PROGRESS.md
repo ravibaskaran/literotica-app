@@ -131,3 +131,9 @@ See [Readiness](READINESS.md) for gates and [Backlog](BACKLOG.md) for story stat
   - `git diff --check` passed.
 - **Open handset checks for Phase 2:** Install/upgrade smoke check, live handset exercise of **Top stories**, ranked category periods, **Tags Hub** (multi-tag), **Authors Hub**, and **Contests**, plus `392 x 816 dp` light/dark/`200%`/landscape/TalkBack visual verification.
 
+## 2026-12-21 · Phase 3 Editorial UI Redesign & doc drift alignment (`UI-01`–`UI-07` planned)
+
+- **Owner-approved design scope (no Compose code changed yet):** Approved the v2 tactile **chicklet** deck and **Popular tags** / **Top Tags Hub** design, **`LayoutDensity`** (`Compact` default / `Spacious` optional) persisted user setting, **zero fabricated counts** when endpoints omit totals, `+ N more` **modal bottom sheet** for Advanced Search categories, all **8 Pass-2 audit fixes** (Details, Library, Reader, Appearance, Search Results, Author/Series, Account, Status Banners), and optional extras (`1-2dp` press depression on chicklets, deterministic reading-list color spines, minimal monochrome empty-state vectors).
+- **Single-source-of-truth doc sync:** Updated `docs/design/UI-BASELINE.md`, `UI-GOALS.md`, `START-HERE.md`, `ARCHITECTURE.md`, and `docs/delivery/BACKLOG.md`, `IMPLEMENTATION-PLAN.md`, `READINESS.md`, `RELEASE-READINESS.md`, and `HANDOFF.md` to clear stale *"create release keystore"* / fixture wording and reflect the signed `DE-08` `arm64-v8a` APK (`8E7C0958D065DE1DDDF56D215BE4FB5BE581968CEB0D60E8BF16A5EF935A2E85`) and queued Phase 3 `UI-01`–`UI-07` work.
+- **Note:** Only documentation files were edited in this step; Kotlin/Compose implementation has not started.
+
