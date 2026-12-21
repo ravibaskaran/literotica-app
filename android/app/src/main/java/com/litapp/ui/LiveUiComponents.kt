@@ -62,69 +62,59 @@ internal fun LiveStatusBanner(
     val context = LocalContext.current
     var browserFailed by remember(challengeUrl) { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(palette.soft, RoundedCornerShape(12.dp))
-            .padding(14.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val isChallenge = challengeUrl != null
+    AccentStatusBanner(
+        isChallenge = isChallenge,
+        title = if (isChallenge) "Cloudflare verification required" else "Couldn’t complete request",
+        body = error,
+        palette = palette,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        Text(
-            if (challengeUrl != null) "Cloudflare verification required" else "Couldn’t complete request",
-            color = palette.ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        error?.let {
-            Text(it, color = palette.mut, fontSize = 14.sp)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (challengeUrl != null) {
-                if (onVerifyInApp != null) {
-                    Button(
-                        onClick = { onVerifyInApp(challengeUrl) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-                    ) {
-                        Text("Verify in app", fontSize = 14.sp)
-                    }
-                    OutlinedButton(
-                        onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text("Browser", color = palette.act, fontSize = 14.sp)
-                    }
-                } else {
-                    Button(
-                        onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-                    ) {
-                        Text("Verify in browser", fontSize = 14.sp)
-                    }
+        if (challengeUrl != null) {
+            if (onVerifyInApp != null) {
+                Button(
+                    onClick = { onVerifyInApp(challengeUrl) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+                ) {
+                    Text("Verify in app", fontSize = 13.5.sp)
                 }
-            }
-            if (onRetry != null) {
                 OutlinedButton(
-                    onClick = onRetry,
+                    onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                 ) {
-                    Text("Retry", color = palette.act, fontSize = 14.sp)
+                    Text("Browser", color = palette.act, fontSize = 13.5.sp)
+                }
+            } else {
+                Button(
+                    onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+                ) {
+                    Text("Verify in browser", fontSize = 13.5.sp)
                 }
             }
         }
-        if (browserFailed) {
-            Text(
-                "No browser could open Literotica. Check your default browser and retry.",
-                color = palette.acc,
-                fontSize = 13.sp,
-            )
+        if (onRetry != null) {
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Retry", color = palette.act, fontSize = 13.5.sp)
+            }
         }
+    }
+    if (browserFailed) {
+        Text(
+            "No browser could open Literotica. Check your default browser and retry.",
+            color = palette.acc,
+            fontSize = 12.5.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

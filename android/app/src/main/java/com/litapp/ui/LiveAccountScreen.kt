@@ -20,9 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -93,41 +94,48 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 )
             }
             item {
-                Text("Username or email", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                AccountTextField(
+                SectionKicker("Username or email", palette, modifier = Modifier.padding(bottom = 5.dp))
+                TonalField(
                     value = username,
                     onValueChange = { username = it },
                     placeholder = "Literotica username",
                     palette = palette,
-                    obscure = false,
-                    imeAction = ImeAction.Next,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    a11yLabel = "Literotica username",
+                    minHeight = 48.dp,
                 )
             }
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Password", color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    TextButton(onClick = { obscure = !obscure }) {
-                        Text(if (obscure) "Show" else "Hide", color = palette.act)
-                    }
-                }
-                AccountTextField(
+                SectionKicker("Password", palette, modifier = Modifier.padding(bottom = 5.dp))
+                TonalField(
                     value = password,
                     onValueChange = { password = it },
                     placeholder = "Password",
                     palette = palette,
-                    obscure = obscure,
-                    imeAction = ImeAction.Done,
-                    onSubmit = {
+                    visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (obscure) KeyboardType.Password else KeyboardType.Text,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
                         if (!state.memberAuthBusy && username.isNotBlank() && password.isNotBlank()) {
                             val pw = password
                             password = ""
                             scope.launch { state.signInMember(username, pw) }
                         }
+                    }),
+                    trailing = {
+                        IconButton(onClick = { obscure = !obscure }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                if (obscure) LitIcons.Visibility else LitIcons.VisibilityOff,
+                                contentDescription = if (obscure) "Show password" else "Hide password",
+                                tint = palette.act,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     },
+                    a11yLabel = "Password",
+                    minHeight = 48.dp,
                 )
             }
             item {
@@ -353,7 +361,7 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                 IconButton(onClick = state::closeMemberList) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back to lists", tint = palette.ink)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to lists", tint = palette.ink)
                 }
                 Column {
                     Text(list.title, color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 26.sp)
@@ -489,7 +497,7 @@ private fun MemberListRow(list: LiveUserList, palette: Palette, onOpen: () -> Un
                     fontSize = 13.sp,
                 )
             }
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
@@ -502,16 +510,18 @@ internal fun LiveSubmissionRow(
     extraMetric: String? = null,
     onOpen: () -> Unit,
 ) {
+    val density = LocalDensityTokens.current
+    val dark = LocalIsDarkTheme.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 76.dp)
+                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
                 .clickable(onClick = onOpen)
                 .semantics(mergeDescendants = true) {
                     contentDescription = "${submission.title} by ${submission.authorName}. Open story."
                 }
-                .padding(vertical = 8.dp),
+                .padding(vertical = density.rowVerticalPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Jacket(
@@ -519,25 +529,60 @@ internal fun LiveSubmissionRow(
                 title = submission.title,
                 category = submission.categoryName.ifBlank { "STORY" },
                 surface = palette.bg,
-                modifier = Modifier.width(44.dp).height(60.dp),
-                cornerRadius = 2.dp,
+                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                cornerRadius = 3.dp,
             )
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                Text(submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
-                val parts = buildList {
+                Text(
+                    submission.title,
+                    color = palette.ink,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                val metaParts = buildList {
                     add(submission.authorName)
                     if (submission.wordsCount > 0) add("${submission.wordsCount} words")
-                    if (!extraMetric.isNullOrBlank()) add(extraMetric)
-                    if (submission.contestWinner) add("Contest winner")
                 }
                 Text(
-                    parts.joinToString(" · "),
+                    metaParts.joinToString(" · "),
                     color = palette.mut,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                if (!extraMetric.isNullOrBlank() || submission.contestWinner) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        if (!extraMetric.isNullOrBlank()) {
+                            Text(
+                                extraMetric,
+                                color = palette.ink,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                                modifier = Modifier
+                                    .background(palette.panel, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (submission.contestWinner) {
+                            Text(
+                                "★ Winner",
+                                color = ChickletPalettes.goldText(dark),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(ChickletPalettes.goldSoft(dark), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
