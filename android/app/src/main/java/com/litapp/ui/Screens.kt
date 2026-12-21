@@ -150,7 +150,7 @@ fun AppRoot(state: AppState) {
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings,
                 Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
-                Route.CloudflareVerify, Route.StoryComments,
+                Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
             ) || state.tab in LIBRARY_CHILDREN,
         onBack = back,
     )
@@ -202,6 +202,7 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.Appearance -> AppearanceScreen(state, palette)
                 state.tab == Route.Details -> DetailsScreen(state, palette, scope)
                 state.tab == Route.StoryComments -> StoryCommentsScreen(state, palette)
+                state.tab == Route.HelpEditorial -> HelpAndEditorialScreen(palette)
                 state.tab == Route.Reader -> ReaderScreen(state, palette, scope)
                 state.tab == Route.Contents -> ContentsScreen(state, palette)
                 state.tab == Route.Find -> FindScreen(state, palette)
@@ -860,8 +861,16 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     subtitle = "Backups, cache & clearance",
                     icon = LitIcons.Lock,
                     palette = palette,
-                    showDivider = false,
+                    showDivider = true,
                     onClick = { state.tab = Route.Privacy },
+                )
+                GroupedRow(
+                    title = "Help & archives",
+                    subtitle = "Series, contests, FAQ & policies",
+                    icon = LitIcons.BookOpen,
+                    palette = palette,
+                    showDivider = false,
+                    onClick = { state.openHelpEditorial(from = Route.Library) },
                 )
             }
             Spacer(Modifier.height(16.dp))

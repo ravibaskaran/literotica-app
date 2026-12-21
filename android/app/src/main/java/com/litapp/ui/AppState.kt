@@ -62,7 +62,7 @@ enum class Route {
     Details, Reader, Appearance, Contents, Find, History, Privacy,
     ReaderSettings, SaveDestination, DeviceLists, Offline,
     CategoryFeed, Series, Author,
-    TagsHub, Contests, AuthorsHub, NewStories, StoryComments,
+    TagsHub, Contests, AuthorsHub, NewStories, StoryComments, HelpEditorial,
 }
 
 internal fun maySaveProsePosition(
@@ -435,6 +435,14 @@ class AppState(
     private var storyCommentsFrom by mutableStateOf(Route.Details)
     private var commentsGeneration = 0L
     private var commentsPendingRequest: Pair<Int, Boolean> = 1 to false
+
+    // Phase 4 P4-08: Help & editorial browser-backed hubs
+    private var helpFrom by mutableStateOf(Route.Library)
+
+    fun openHelpEditorial(from: Route = tab) {
+        helpFrom = from
+        tab = Route.HelpEditorial
+    }
 
     fun authorOriginRoute(): Route = authorFrom
     fun liveSeriesOriginRoute(): Route = liveSeriesReturnTo
@@ -1929,6 +1937,7 @@ class AppState(
             Route.SaveDestination -> saveFrom
             Route.CloudflareVerify -> cloudflareVerifyReturnTo
             Route.StoryComments -> storyCommentsFrom
+            Route.HelpEditorial -> helpFrom
             else -> tab
         }
     }

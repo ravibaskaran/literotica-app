@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -155,14 +159,33 @@ internal fun ContestsScreen(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
 
-            if (state.liveCategories.isNotEmpty()) {
-                FlowChip(
-                    label = "Category: $selectedCategoryName ▾",
-                    selected = state.contestsCategoryId != null,
-                    palette = palette,
-                    onClick = { showCategorySheet = true },
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.liveCategories.isNotEmpty()) {
+                    FlowChip(
+                        label = "Category: $selectedCategoryName ▾",
+                        selected = state.contestsCategoryId != null,
+                        palette = palette,
+                        onClick = { showCategorySheet = true },
+                    )
+                }
+                TextButton(
+                    onClick = { state.openHelpEditorial(from = Route.Contests) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "Open archives and rules" },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        "Archives & rules",
+                        color = palette.act,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             LiveStoryLoadingNotice(
