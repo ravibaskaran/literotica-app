@@ -4,7 +4,7 @@ Phases 1 to 5 have host implementation evidence. Signed-device, authorized live,
 
 ## Phase 6: Member experience and product maturity
 
-**Next: P6-00.1.** [Backlog](BACKLOG.md) owns the 38 stories. [Account coverage](../design/ACCOUNT-COVERAGE.md) separates observed navigation from permitted reads. [Acceptance](PHASE-6-ACCEPTANCE.md) owns verification and release gates. [OpenCode handoff](PHASE-6-OPENCODE.md) is the execution prompt. This is a plan, not delivered functionality.
+**Next: Wave 3 (`P6-01.1`, `P6-02.1`, `P6-06.1`, `P6-08.1`, `P6-08.3`).** P6-00.1 inventory, P6-00.2 host baseline and P6-00.3 evidence ledger are Done (baseline `a925cf0`: Rust 84, JUnit 33/158, lint 0 errors/20 warnings/25 hints). [Backlog](BACKLOG.md) owns the 38 stories. [Account coverage](../design/ACCOUNT-COVERAGE.md) separates observed navigation from permitted reads. [Acceptance](PHASE-6-ACCEPTANCE.md) owns verification and release gates. [OpenCode handoff](PHASE-6-OPENCODE.md) is the execution prompt. This is a plan, not delivered functionality.
 
 Priority: restore a valid session safely, isolate accounts, then build a reader-first Account destination. Preserve the four tabs, Downloads-first Library, existing offline eligibility and manual recovery. Do not couple public reading to member service availability. No new dependencies, native website mutations, background polling, private reading epic or redesign approval.
 

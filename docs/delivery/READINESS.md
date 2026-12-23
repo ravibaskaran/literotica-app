@@ -1,6 +1,6 @@
 # Implementation readiness
 
-**Phase 6:** P6-00.1 inventory is Done (HEAD `120bc2a`; planning edits preserved; Phase 4 and 5 signed artifacts retained; no handset attached). Host baseline P6-00.2 and evidence map P6-00.3 are next. Host baseline, native session lifecycle, capability validation and final signed checks are not yet performed for Phase 6. Use [acceptance](PHASE-6-ACCEPTANCE.md). Signed-in website navigation does not close RR-11 or any Phase 5 device gate.
+**Phase 6:** P6-00.1 inventory, P6-00.2 host baseline and P6-00.3 evidence ledger are Done (baseline at `a925cf0`: Rust 84, JUnit 33 suites/158 tests, lint 0 errors/20 warnings/25 hints, debug/release builds OK; Phase 4/5 signed artifacts retained; no handset attached). Wave 3 host work (`P6-01.1`, `P6-02.1`, `P6-06.1`, `P6-08.1`, `P6-08.3`) is next. Host baseline, native session lifecycle, capability validation and final signed checks are not yet performed for Phase 6. Use [acceptance](PHASE-6-ACCEPTANCE.md). Signed-in website navigation does not close RR-11 or any Phase 5 device gate.
 
 **Launch V1 is NOT release-ready.** Phase 5 host implementation and packaging verification are complete (`P5-06.1`), but all device/live/visual/accessibility/performance gates remain OPEN or Blocked. [Acceptance](PHASE-5-ACCEPTANCE.md) requires separate host, signed-device and real-service evidence; host checks cannot pass device or live gates. No distribution authorization is implied; distribution requires a separate owner decision and the missing mandatory evidence.
 
