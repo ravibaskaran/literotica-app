@@ -403,6 +403,33 @@ data class ReadingStateRow(
 
 typealias ReadingState = ReadingStateRow
 
+/** One persistent local reading-queue entry. */
+data class ReadingQueueItem(
+    val workId: String,
+    val slug: String,
+    val title: String,
+    val author: String,
+    val category: String,
+    val contentType: String,
+    val position: Long,
+    val addedAt: Long,
+    val updatedAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = ReadingQueueItem(
+            workId = json.getString("workId"),
+            slug = json.getString("slug"),
+            title = json.getString("title"),
+            author = json.getString("author"),
+            category = json.getString("category"),
+            contentType = json.getString("contentType"),
+            position = json.optLong("position", 0L),
+            addedAt = json.optLong("addedAt", 0L),
+            updatedAt = json.optLong("updatedAt", 0L),
+        )
+    }
+}
+
 /** Audio and poetry are retained locally but hidden from the story-first release UI. */
 fun Work.isDeferredMedia(): Boolean =
     contentType.equals("audio", ignoreCase = true) || contentType.equals("poetry", ignoreCase = true)

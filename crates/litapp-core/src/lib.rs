@@ -19,6 +19,6 @@ pub use backup::{BackupExport, BackupPreview, RestorePreview, RestoreSummary};
 pub use cover::{cover_key_for, cover_params, CoverParams};
 pub use store::{
     AppendLivePageResult, BeginPartialLiveWorkPayload, BlockRow, ChapterRow, GlobalHit, ListRow,
-    PartialReaderOpen, ReaderManifest, ReadingStateRow, SavedSearchRow, SeedPayload, StorageStats,
-    Store, WorkRow,
+    PartialReaderOpen, ReaderManifest, ReadingQueueRow, ReadingStateRow, SavedSearchRow,
+    SeedPayload, StorageStats, Store, WorkRow,
 };

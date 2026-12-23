@@ -72,6 +72,7 @@ import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
 import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingQueueItem
 import com.litapp.data.ReadingStateRow
 import com.litapp.data.ReadingStatus
 import com.litapp.data.RestorePreview
@@ -288,6 +289,10 @@ class AppState(
     var searchHiddenCount by mutableStateOf(0)
         private set
     var readingStates by mutableStateOf<Map<String, ReadingStateRow>>(emptyMap())
+        private set
+    var readingQueue by mutableStateOf<List<ReadingQueueItem>>(emptyList())
+        private set
+    var queueNotice by mutableStateOf<String?>(null)
         private set
     var savedSearches by mutableStateOf<List<SavedSearch>>(emptyList())
         private set
@@ -1194,6 +1199,7 @@ class AppState(
                 }
             }
             reloadReadingStates()
+            reloadReadingQueue()
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -3072,6 +3078,123 @@ class AppState(
             runCatching { repo.setReadingStatus(workId, "completed", "auto_end") }
         }
         refreshReadingState(workId)
+    }
+
+    private suspend fun reloadReadingQueue() {
+        readingQueue = withContext(Dispatchers.IO) {
+            runCatching { repo.listReadingQueue() }.getOrDefault(readingQueue)
+        }
+    }
+
+    fun isInReadingQueue(workId: String): Boolean = readingQueue.any { it.workId == workId }
+
+    fun dismissQueueNotice() {
+        queueNotice = null
+    }
+
+    suspend fun addLiveSubmissionToQueue(sub: LiveSubmission) {
+        if (sub.slug.isBlank() || sub.title.isBlank()) {
+            queueNotice = "This work can't be added to the reading queue."
+            return
+        }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                repo.enqueueReadingQueue(
+                    workId = sub.workId,
+                    slug = sub.slug,
+                    title = sub.title,
+                    author = sub.authorName.ifBlank { "Literotica Author" },
+                    category = sub.categoryName.ifBlank { "Story" }.uppercase(),
+                    contentType = sub.contentType,
+                )
+            }
+        }
+        queueNotice = null
+        reloadReadingQueue()
+    }
+
+    suspend fun addToReadingQueue(work: Work) {
+        val sub = liveSubmissions[work.id]
+        if (sub != null) {
+            addLiveSubmissionToQueue(sub)
+            return
+        }
+        val slug = work.id.removePrefix("lit:").takeIf { it.isNotBlank() } ?: work.coverKey
+        val title = work.title
+        if (slug.isBlank() || title.isBlank()) {
+            queueNotice = "This work can't be added to the reading queue."
+            return
+        }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                repo.enqueueReadingQueue(
+                    workId = work.id,
+                    slug = slug,
+                    title = title,
+                    author = work.author.ifBlank { "Literotica Author" },
+                    category = work.category.ifBlank { "Story" }.uppercase(),
+                    contentType = work.contentType.ifBlank { "story" },
+                )
+            }
+        }
+        queueNotice = null
+        reloadReadingQueue()
+    }
+
+    suspend fun removeFromReadingQueue(workId: String) {
+        withContext(Dispatchers.IO) { runCatching { repo.removeReadingQueue(workId) } }
+        reloadReadingQueue()
+    }
+
+    suspend fun moveReadingQueueItem(workId: String, direction: Int) {
+        if (direction != -1 && direction != 1) return
+        withContext(Dispatchers.IO) {
+            runCatching { repo.moveReadingQueue(workId, direction) }
+        }
+        reloadReadingQueue()
+    }
+
+    suspend fun openReadingQueueItem(item: ReadingQueueItem) {
+        queueNotice = null
+        val localManifest = runCatching {
+            withContext(Dispatchers.IO) { repo.openReader(item.workId) }
+        }.getOrNull()
+        val localWork = runCatching {
+            withContext(Dispatchers.IO) { repo.openWork(item.workId) }
+        }.getOrNull()
+        if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+            openReader(localWork)
+            return
+        }
+        if (apiClient == null) {
+            queueNotice = "This story isn't saved offline. Connect and try again."
+            return
+        }
+        if (item.slug.isBlank()) {
+            queueNotice = "This story can't be opened yet."
+            return
+        }
+        val cachedSubmission = liveSubmissions[item.workId]
+        lastAttemptedLiveSubmission = cachedSubmission
+        startOpenTiming("queue_open")
+        liveReaderLoading = true
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        val result = openLiveProgressive(
+            submission = cachedSubmission,
+            slug = item.slug,
+            cacheBeforeFetch = cachedSubmission != null,
+        )
+        liveReaderLoading = false
+        if (!result.opened) {
+            liveReaderChallengeUrl = result.challengeUrl
+            liveReaderError = result.message ?: "Could not open this story."
+            queueNotice = if (result.offline) {
+                "This story isn't saved offline. Connect and try again."
+            } else {
+                result.message ?: "Could not open this story."
+            }
+        }
     }
 
     fun cancelSearch() {

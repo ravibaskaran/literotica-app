@@ -1090,9 +1090,10 @@ mod tests {
              DROP TABLE saved_search;
              DROP TABLE search_pref;
              DROP TABLE work_reading_status;
+             DROP TABLE reading_queue;
              ALTER TABLE revision DROP COLUMN partial;
              ALTER TABLE revision DROP COLUMN pages_total;
-             DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
+             DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
             )
             .unwrap();
         drop(store);
@@ -1122,9 +1123,10 @@ mod tests {
                  DROP TABLE saved_search;
                  DROP TABLE search_pref;
                  DROP TABLE work_reading_status;
+                 DROP TABLE reading_queue;
                  ALTER TABLE revision DROP COLUMN partial;
                  ALTER TABLE revision DROP COLUMN pages_total;
-                 DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
+                 DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
             )
             .unwrap();
         drop(completed);

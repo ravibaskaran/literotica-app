@@ -99,10 +99,12 @@ import com.litapp.core.shouldMarkReachedEnd
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
 import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingQueueItem
 import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import com.litapp.data.readingStatusDetail
+import com.litapp.data.readingStatusLabel
 import com.litapp.data.wordCountLabel
 import android.app.Activity
 import android.app.Application
@@ -500,6 +502,7 @@ private fun DetailsScreen(
     val minutes = readingEstimate?.totalMinutes?.takeIf {
         !partialIncomplete && readingStatus != ReadingStatus.Completed
     } ?: 0
+    val inReadingQueue = state.isInReadingQueue(work.id)
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
@@ -758,6 +761,41 @@ private fun DetailsScreen(
         }
 
         item {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (inReadingQueue) {
+                    Text(
+                        "In reading queue",
+                        color = palette.mut,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 14.dp),
+                    )
+                    TextButton(
+                        onClick = { scope.launch { state.removeFromReadingQueue(work.id) } },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Remove ${work.title} from reading queue" },
+                    ) {
+                        Text("Remove from queue", color = palette.acc, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    TextButton(
+                        onClick = { scope.launch { state.addToReadingQueue(work) } },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Add ${work.title} to reading queue" },
+                    ) {
+                        Text("Add to reading queue", color = palette.act, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        item {
             GroupedCard(palette = palette) {
                 val hasAuthor = isLiveWork && liveSub != null && (liveSub.authorId > 0 || liveSub.authorName.isNotBlank())
                 val hasSeries = isLiveWork && liveSub?.series != null
@@ -1003,6 +1041,62 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 partialIncomplete = state.isPartialWork(work.id),
             )
         }
+        state.queueNotice?.let { notice ->
+            item(key = "queue-notice") {
+                AccentStatusBanner(
+                    isChallenge = false,
+                    title = "Reading queue",
+                    body = notice,
+                    palette = palette,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                ) {
+                    TextButton(
+                        onClick = state::dismissQueueNotice,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        val queue = state.readingQueue
+        val queueUnread = queue.count { state.readingStatusFor(it.workId) != ReadingStatus.Completed }
+        val queueOffline = queue.count { it.workId in state.downloadedIds }
+        item(key = "reading-queue-header") {
+            Column(modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+                SectionKicker("Reading queue", palette)
+                if (queue.isNotEmpty()) {
+                    Text(
+                        "${queue.size} queued · $queueUnread unread · $queueOffline offline",
+                        color = palette.mut,
+                        fontSize = 11.5.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+        if (queue.isEmpty()) {
+            item(key = "reading-queue-empty") {
+                Text(
+                    "Nothing queued yet. Add from Details or Reader.",
+                    color = palette.mut,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        } else {
+            items(queue, key = { "queue:${it.workId}" }) { item ->
+                ReadingQueueRow(
+                    item = item,
+                    index = queue.indexOf(item),
+                    total = queue.size,
+                    state = state,
+                    palette = palette,
+                    scope = scope,
+                )
+            }
+        }
         item {
             SectionKicker("Local tools", palette, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             GroupedCard(palette = palette) {
@@ -1046,6 +1140,108 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingQueueRow(
+    item: ReadingQueueItem,
+    index: Int,
+    total: Int,
+    state: AppState,
+    palette: Palette,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val density = LocalDensityTokens.current
+    val status = state.readingStatusFor(item.workId)
+    val offline = item.workId in state.downloadedIds
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable { scope.launch { state.openReadingQueueItem(item) } }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${item.title}. ${item.author}. ${readingStatusLabel(status)}. Resume."
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    color = palette.ink,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    "${item.author} · ${readingStatusLabel(status)}" +
+                        if (offline) " · Saved offline" else "",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.act,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            FlowChip(
+                label = "Resume",
+                selected = false,
+                palette = palette,
+                onClick = { scope.launch { state.openReadingQueueItem(item) } },
+                modifier = Modifier.heightIn(min = 48.dp),
+                a11yLabel = "Resume ${item.title}",
+            )
+            TextButton(
+                onClick = { scope.launch { state.moveReadingQueueItem(item.workId, -1) } },
+                enabled = index > 0,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Move ${item.title} up" },
+            ) {
+                Text(
+                    "Move up",
+                    color = if (index > 0) palette.act else palette.mut,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            TextButton(
+                onClick = { scope.launch { state.moveReadingQueueItem(item.workId, 1) } },
+                enabled = index < total - 1,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Move ${item.title} down" },
+            ) {
+                Text(
+                    "Move down",
+                    color = if (index < total - 1) palette.act else palette.mut,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            TextButton(
+                onClick = { scope.launch { state.removeFromReadingQueue(item.workId) } },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "Remove ${item.title} from reading queue" },
+            ) {
+                Text("Remove", color = palette.acc, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
 
@@ -1312,6 +1508,7 @@ private fun ReaderScreen(
             ?: reader.manifest.chapters.firstOrNull()
     }
     val submission = state.liveSubmissions[reader.work.id]
+    val inReaderQueue = state.isInReadingQueue(reader.work.id)
     val fetchState = state.readerFetchState?.takeIf {
         it.workId == reader.work.id && it.revisionId == reader.manifest.revisionId
     }
@@ -1572,6 +1769,28 @@ private fun ReaderScreen(
                                 showQuickSheet = true
                             },
                         )
+                        if (inReaderQueue) {
+                            DropdownMenuItem(
+                                text = { Text("In reading queue", color = readerPalette.muted) },
+                                onClick = {},
+                                enabled = false,
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remove from queue", color = readerPalette.text) },
+                                onClick = {
+                                    readerMenuExpanded = false
+                                    scope.launch { state.removeFromReadingQueue(reader.work.id) }
+                                },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Add to reading queue", color = readerPalette.text) },
+                                onClick = {
+                                    readerMenuExpanded = false
+                                    scope.launch { state.addToReadingQueue(reader.work) }
+                                },
+                            )
+                        }
                     }
                 }
             }

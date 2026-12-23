@@ -18,14 +18,16 @@ use crate::backup::{
 use crate::blocks::split_long_paragraph;
 
 mod download;
+mod reading_queue;
 mod search_prefs;
 pub use download::{
     DownloadJob, DownloadJobInput, DownloadJobRow, DownloadSpec, DownloadStorageUsage, StagedPart,
     WorkStorageUsage,
 };
+pub use reading_queue::{ReadingQueueInput, ReadingQueueRow};
 pub use search_prefs::{ReadingStateRow, SavedSearchRow};
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -1285,6 +1287,7 @@ impl Store {
             (5, download::MIGRATION_5),
             (6, download::MIGRATION_6),
             (7, search_prefs::MIGRATION_7),
+            (8, reading_queue::MIGRATION_8),
         ] {
             if current < version {
                 tx.execute_batch(migration)

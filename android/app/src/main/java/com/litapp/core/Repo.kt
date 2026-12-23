@@ -13,6 +13,7 @@ import com.litapp.data.Located
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.PartialReaderOpen
 import com.litapp.data.ReaderManifest
+import com.litapp.data.ReadingQueueItem
 import com.litapp.data.ReadingStateRow
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
@@ -427,5 +428,38 @@ class Repo(private val dbPath: String) {
     fun getReadingState(workId: String): ReadingStateRow? {
         val reply = call("get_reading_state", "workId" to workId)
         return if (reply.isNull("state")) null else ReadingStateRow.from(reply.getJSONObject("state"))
+    }
+
+    fun enqueueReadingQueue(
+        workId: String,
+        slug: String,
+        title: String,
+        author: String,
+        category: String,
+        contentType: String,
+    ): ReadingQueueItem {
+        val input = JSONObject()
+            .put("workId", workId)
+            .put("slug", slug)
+            .put("title", title)
+            .put("author", author)
+            .put("category", category)
+            .put("contentType", contentType)
+        return ReadingQueueItem.from(
+            call("enqueue_reading_queue", "input" to input).getJSONObject("item"),
+        )
+    }
+
+    fun listReadingQueue(): List<ReadingQueueItem> {
+        val items = call("list_reading_queue").optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).map { ReadingQueueItem.from(items.getJSONObject(it)) }
+    }
+
+    fun removeReadingQueue(workId: String) {
+        call("remove_reading_queue", "workId" to workId)
+    }
+
+    fun moveReadingQueue(workId: String, direction: Int) {
+        call("move_reading_queue", "workId" to workId, "direction" to direction)
     }
 }

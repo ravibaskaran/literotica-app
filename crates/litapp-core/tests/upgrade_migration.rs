@@ -253,9 +253,10 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
          DROP TABLE saved_search;
          DROP TABLE search_pref;
          DROP TABLE work_reading_status;
+         DROP TABLE reading_queue;
          ALTER TABLE revision DROP COLUMN partial;
          ALTER TABLE revision DROP COLUMN pages_total;
-         DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
+         DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
     )
     .expect("restore v3 schema shape");
     drop(conn);
@@ -389,7 +390,8 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
         "DROP TABLE saved_search;
          DROP TABLE search_pref;
          DROP TABLE work_reading_status;
-         DELETE FROM schema_migrations WHERE version = 7;",
+         DROP TABLE reading_queue;
+         DELETE FROM schema_migrations WHERE version IN (7,8);",
     )
     .expect("restore v6 schema shape");
     drop(conn);

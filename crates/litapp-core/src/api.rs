@@ -14,8 +14,8 @@ use crate::anchor::Anchor;
 use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
 use crate::store::{
-    BeginPartialLiveWorkPayload, DownloadJobInput, DownloadSpec, LiveWorkPayload, SeedPayload,
-    StagedPart, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, DownloadSpec, LiveWorkPayload,
+    ReadingQueueInput, SeedPayload, StagedPart, Store,
 };
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
@@ -360,6 +360,22 @@ fn handle(request: &str) -> Result<String, String> {
         "list_reading_states" => json!({ "items": store.list_reading_states()? }),
         "get_reading_state" => {
             json!({ "state": store.get_reading_state(&text(&req, "workId")?)? })
+        }
+        "enqueue_reading_queue" => {
+            let input: ReadingQueueInput =
+                serde_json::from_value(req.get("input").cloned().ok_or("missing input")?)
+                    .map_err(|_| "bad reading queue input")?;
+            json!({ "item": store.enqueue_reading_queue(&input)? })
+        }
+        "list_reading_queue" => json!({ "items": store.list_reading_queue()? }),
+        "remove_reading_queue" => {
+            let removed = store.remove_reading_queue(&text(&req, "workId")?)?;
+            json!({ "ok": true, "removed": removed })
+        }
+        "move_reading_queue" => {
+            let moved =
+                store.move_reading_queue(&text(&req, "workId")?, number(&req, "direction")?)?;
+            json!({ "ok": true, "moved": moved })
         }
         "list_lists" => json!({ "lists": store.list_lists()? }),
         "create_list" => json!({ "id": store.create_list(&text(&req, "name")?)? }),
