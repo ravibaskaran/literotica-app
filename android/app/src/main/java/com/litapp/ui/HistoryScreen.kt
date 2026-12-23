@@ -41,8 +41,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
+import com.litapp.data.readingStatusDetail
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -108,9 +111,11 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         item(key = "heading-$label") { SectionHeading(label, palette) }
                         items(works, key = { it.id }) { work ->
                             Column {
+                                val status = state.readingStatusFor(work.id)
+                                val estimate = state.readingEstimateFor(work.id, work.wordCount)
                                 HistoryRow(
                                     work = work,
-                                    detail = detailFor(work, zone, timeFormat),
+                                    detail = detailFor(work, zone, timeFormat, status, estimate),
                                     palette = palette,
                                     onOpen = { state.openDetails(work) },
                                 )
@@ -314,11 +319,18 @@ private fun filterHistory(works: List<Work>, query: String): List<Work> {
 private fun dayOf(work: Work, zone: ZoneId): LocalDate? =
     work.lastAccess?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }
 
-private fun detailFor(work: Work, zone: ZoneId, formatter: DateTimeFormatter): String {
-    if (work.progressPercent == 100) return "Finished · available offline"
-    val access = work.lastAccess ?: return "Opened"
-    val parts = mutableListOf(Instant.ofEpochSecond(access).atZone(zone).toLocalTime().format(formatter))
+private fun detailFor(
+    work: Work,
+    zone: ZoneId,
+    formatter: DateTimeFormatter,
+    status: ReadingStatus = ReadingStatus.Unread,
+    estimate: ReadingEstimate? = null,
+): String {
+    val parts = mutableListOf<String>()
+    work.lastAccess?.let { access ->
+        parts += Instant.ofEpochSecond(access).atZone(zone).toLocalTime().format(formatter)
+    }
     work.chapterIndex?.let { parts += "Chapter ${it + 1}" }
-    work.progressPercent?.let { parts += "$it%" }
+    parts += readingStatusDetail(status, estimate)
     return parts.joinToString(" · ")
 }

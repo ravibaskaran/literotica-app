@@ -91,8 +91,11 @@ import com.litapp.core.formatByteSize
 import com.litapp.core.isDownloadStateActive
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
+import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
+import com.litapp.data.readingStatusDetail
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -449,6 +452,8 @@ private fun DetailsScreen(
 ) {
     val work = state.selected ?: return
     val minutes = if (work.wordCount > 0) ceil(work.wordCount / 220.0).toInt() else 0
+    val readingStatus = state.readingStatusFor(work.id)
+    val readingEstimate = state.readingEstimateFor(work.id, work.wordCount)
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
@@ -509,6 +514,7 @@ private fun DetailsScreen(
             ) {
                 if (work.wordCount > 0) MetadataChicklet("${formatWords(work.wordCount)} words", palette)
                 if (minutes > 0) MetadataChicklet("$minutes min", palette)
+                MetadataChicklet(readingStatusDetail(readingStatus, readingEstimate), palette)
                 if (liveSub != null && liveSub.rateAll > 0.0) {
                     MetadataChicklet(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
                 }
@@ -683,6 +689,25 @@ private fun DetailsScreen(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+            }
+        }
+
+        item {
+            val label = if (readingStatus == ReadingStatus.Completed) "Mark as unread" else "Mark as read"
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        val target = if (state.readingStatusFor(work.id) == ReadingStatus.Completed) {
+                            ReadingStatus.Unread
+                        } else {
+                            ReadingStatus.Completed
+                        }
+                        state.markReadingStatus(work.id, target)
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+            ) {
+                Text(label, color = palette.act, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -927,6 +952,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 } else {
                     null
                 },
+                status = state.readingStatusFor(work.id),
+                estimate = state.readingEstimateFor(work.id, work.wordCount),
             )
         }
         item {
@@ -1115,10 +1142,13 @@ internal fun StoredRow(
     onOpen: () -> Unit,
     savedBytes: Long? = null,
     onRemove: (() -> Unit)? = null,
+    status: ReadingStatus? = null,
+    estimate: ReadingEstimate? = null,
 ) {
     val density = LocalDensityTokens.current
     val baseDetail = storedDetail(work)
-    val detail = if (savedBytes != null) "$baseDetail · ${formatByteSize(savedBytes)}" else baseDetail
+    val withStatus = if (status != null) "$baseDetail · ${readingStatusDetail(status, estimate)}" else baseDetail
+    val detail = if (savedBytes != null) "$withStatus · ${formatByteSize(savedBytes)}" else withStatus
     val progress = (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(

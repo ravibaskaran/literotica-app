@@ -30,7 +30,9 @@ import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
 import com.litapp.core.effectiveSearchQuery
+import com.litapp.core.isExcludedSubmission
 import com.litapp.core.normalizeRandomAuthors
+import com.litapp.core.normalizeSearchTerms
 import com.litapp.core.shouldAutoApplyDefaultPreset
 import com.litapp.core.sortPopularSubmissions
 import com.litapp.core.toLiveSort
@@ -48,6 +50,9 @@ import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
+import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingStateRow
+import com.litapp.data.ReadingStatus
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
 import com.litapp.data.SavedSearch
@@ -63,7 +68,10 @@ import com.litapp.data.SearchSourceCapabilities
 import com.litapp.data.SearchSpec
 import com.litapp.data.SearchPresetCodec
 import com.litapp.data.StorySearchRequests
+import com.litapp.data.estimateReadingMinutes
 import com.litapp.data.normalizeSearchTags
+import com.litapp.data.progressFraction
+import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
 import kotlinx.coroutines.CoroutineScope
@@ -218,6 +226,14 @@ class AppState(
     var searchDraftFilters by mutableStateOf(SearchFilters())
         private set
     var searchDraftSort by mutableStateOf(SearchSort.Title)
+        private set
+    var searchDraftError by mutableStateOf<String?>(null)
+        private set
+    var searchAdvancedExcludedTagsText by mutableStateOf("")
+        private set
+    var searchHiddenCount by mutableStateOf(0)
+        private set
+    var readingStates by mutableStateOf<Map<String, ReadingStateRow>>(emptyMap())
         private set
     var savedSearches by mutableStateOf<List<SavedSearch>>(emptyList())
         private set
@@ -792,6 +808,7 @@ class AppState(
                     query = authorsHubQuery,
                     genders = authorsHubGender?.let(::setOf).orEmpty(),
                     page = page,
+                    languageId = languageId,
                 )
             }
         }
@@ -948,6 +965,9 @@ class AppState(
                     runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) }
                 }
             }
+            readingStates = withContext(Dispatchers.IO) {
+                runCatching { repo.listReadingStates() }.getOrDefault(emptyList())
+            }.associateBy { it.workId }
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -1132,6 +1152,8 @@ class AppState(
         searchChallengeUrl = null
         searchUnsupportedConstraint = null
         searchPage = SearchPage(searchSpec, emptyList(), 0, 0, null, null)
+        searchHiddenCount = 0
+        searchDraftError = null
         searchHasSubmitted = false
         searchListPosition = SearchListPosition()
         searchAutoPresetPending = false
@@ -1746,6 +1768,8 @@ class AppState(
         searchDraftQuery = ""
         searchAdvancedQuery = ""
         searchAdvancedTagsText = clean.joinToString(", ")
+        searchAdvancedExcludedTagsText = ""
+        searchDraftError = null
         searchDraftFilters = SearchFilters(tags = clean, liveSort = "vote desc")
         searchSpec = SearchSpec(query = "", filters = searchDraftFilters)
         searchHasSubmitted = true
@@ -2186,8 +2210,10 @@ class AppState(
 
     fun removeSearchFilterChip(next: SearchFilters) {
         searchAutoPresetPending = false
+        searchDraftError = null
         searchDraftFilters = next
         searchAdvancedTagsText = next.tags.sorted().joinToString(", ")
+        searchAdvancedExcludedTagsText = next.excludedTags.sorted().joinToString(", ")
         searchSpec = searchSpec.copy(filters = next)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
@@ -2297,6 +2323,8 @@ class AppState(
         searchAdvancedQuery = payload.query
         searchDraftFilters = spec.filters
         searchAdvancedTagsText = spec.filters.tags.sorted().joinToString(", ")
+        searchAdvancedExcludedTagsText = spec.filters.excludedTags.sorted().joinToString(", ")
+        searchDraftError = null
         searchDraftSort = spec.sort
         searchSpec = spec
         searchHasSubmitted = true
@@ -2326,27 +2354,45 @@ class AppState(
         searchAdvancedQuery = searchDraftQuery
         searchDraftFilters = searchSpec.filters
         searchAdvancedTagsText = searchDraftFilters.tags.sorted().joinToString(", ")
+        searchAdvancedExcludedTagsText = searchDraftFilters.excludedTags.sorted().joinToString(", ")
         searchDraftSort = searchSpec.sort
+        searchDraftError = null
         tab = Route.AdvancedFilters
     }
 
     fun editSearchFilters(filters: SearchFilters) {
         searchDraftFilters = filters
+        searchDraftError = null
     }
 
     fun editSearchAdvancedQuery(query: String) {
         searchAdvancedQuery = query
+        searchDraftError = null
     }
 
     fun editSearchTags(input: String) {
         searchAdvancedTagsText = input
         searchDraftFilters = searchDraftFilters.copy(tags = normalizeSearchTags(input))
+        searchDraftError = null
+    }
+
+    fun editSearchExcludedTags(input: String) {
+        searchAdvancedExcludedTagsText = input
+        searchDraftFilters = searchDraftFilters.copy(excludedTags = normalizeSearchTerms(input))
+        searchDraftError = null
     }
 
     fun applySearchFilters() {
+        val error = validateSearchExclusions(searchDraftFilters)
+        if (error != null) {
+            searchDraftError = error
+            return
+        }
+        searchDraftError = null
         searchDraftQuery = searchAdvancedQuery
         searchSpec = searchSpec.copy(query = searchDraftQuery, filters = searchDraftFilters, sort = searchDraftSort)
         searchHasSubmitted = true
+        searchAutoPresetPending = false
         requestSearch(resetPosition = true)
         tab = Route.Search
     }
@@ -2354,7 +2400,9 @@ class AppState(
     fun resetSearchFilters() {
         searchDraftFilters = SearchFilters()
         searchAdvancedTagsText = ""
+        searchAdvancedExcludedTagsText = ""
         searchDraftSort = SearchSort.Title
+        searchDraftError = null
     }
 
     fun clearSearchFilters() {
@@ -2365,6 +2413,7 @@ class AppState(
 
     fun editSearchSort(sort: SearchSort) {
         searchDraftSort = sort
+        searchDraftError = null
     }
 
     fun searchPage(cursor: SearchCursor) {
@@ -2387,6 +2436,7 @@ class AppState(
             searchFailure = null
             searchChallengeUrl = null
             searchUnsupportedConstraint = unsupported
+            searchHiddenCount = 0
             return
         }
         if (cursor != null && cursor.spec != spec) {
@@ -2397,11 +2447,13 @@ class AppState(
             searchFailure = "Search changed. Apply the current filters before paging."
             searchChallengeUrl = null
             searchUnsupportedConstraint = null
+            searchHiddenCount = 0
             return
         }
 
         requestedSearchCursor = cursor
         if (resetPosition) searchListPosition = SearchListPosition()
+        searchHiddenCount = 0
         searchPending = true
         searchCancelled = false
         searchFailure = null
@@ -2453,7 +2505,13 @@ class AppState(
                     when (val live = result as LiveResult<com.litapp.core.LivePagedSubmissions>) {
                         is LiveResult.Ok -> {
                             cacheLiveSubmissions(live.value.items)
-                            val worksList = live.value.items.map { it.toWork() }
+                            val filters = spec.filters
+                            val filteredItems = live.value.items.filterNot { sub ->
+                                isExcludedSubmission(sub, filters) ||
+                                    (filters.hideRead && readingStatusFor(sub.workId) == ReadingStatus.Completed)
+                            }
+                            searchHiddenCount = live.value.items.size - filteredItems.size
+                            val worksList = filteredItems.map { it.toWork() }
                             val offset = (live.value.page - 1) * 25
                             searchPage = com.litapp.data.SearchPage(
                                 spec = spec,
@@ -2483,6 +2541,41 @@ class AppState(
             },
         )
         searchGeneration = request.generation
+    }
+
+    fun readingStatusFor(workId: String): ReadingStatus =
+        readingStates[workId]?.let(::readingStatusFromRow) ?: ReadingStatus.Unread
+
+    fun readingEstimateFor(workId: String, wordCount: Long): ReadingEstimate? {
+        val row = readingStates[workId]
+        return estimateReadingMinutes(wordCount, row?.let(::progressFraction))
+    }
+
+    private suspend fun refreshReadingState(workId: String) {
+        val row = withContext(Dispatchers.IO) {
+            runCatching { repo.getReadingState(workId) }.getOrNull()
+        }
+        if (row != null) readingStates = readingStates + (workId to row)
+    }
+
+    suspend fun markReadingStatus(workId: String, explicitStatus: ReadingStatus) {
+        val status = when (explicitStatus) {
+            ReadingStatus.Completed -> "completed"
+            ReadingStatus.Unread -> "unread"
+            ReadingStatus.InProgress -> return
+        }
+        withContext(Dispatchers.IO) {
+            runCatching { repo.setReadingStatus(workId, status, "explicit") }
+        }
+        refreshReadingState(workId)
+    }
+
+    suspend fun markReachedEnd(workId: String) {
+        if (readingStatusFor(workId) == ReadingStatus.Completed) return
+        withContext(Dispatchers.IO) {
+            runCatching { repo.setReadingStatus(workId, "completed", "auto_end") }
+        }
+        refreshReadingState(workId)
     }
 
     fun cancelSearch() {
@@ -2736,6 +2829,9 @@ class AppState(
                     !maySaveProsePosition(workId, revisionId, epoch, it.work.id, it.manifest.revisionId, it.epoch, it.work.contentType)
                 } == true) return false
             repo.savePosition(workId, anchor)
+            runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
+                readingStates = readingStates + (workId to row)
+            }
             if (readerEpoch == epoch) {
                 reader = reader?.takeIf { it.epoch == epoch }?.copy(
                     passivePosition = ReaderPositionTarget(ordinal, anchor.utf16Offset),
@@ -2761,6 +2857,11 @@ class AppState(
     }
 
     fun closeReader() {
+        reader?.work?.id?.let { workId ->
+            runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
+                readingStates = readingStates + (workId to row)
+            }
+        }
         reader = null
         tab = readerFrom
     }

@@ -64,8 +64,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.hasLocalResultFilters
+import com.litapp.data.ReadingEstimate
+import com.litapp.data.ReadingStatus
 import com.litapp.data.SearchFilters
 import com.litapp.data.Work
+import com.litapp.data.searchRowReadingText
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -231,7 +234,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
-            if (state.searchHasSubmitted && state.searchPage.works.isNotEmpty()) {
+            if (state.searchHasSubmitted && (state.searchPage.works.isNotEmpty() || state.searchHiddenCount > 0)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -239,13 +242,22 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 ) {
                     Text("Results", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                     if (state.searchPage.total > 0) {
+                        val serverPageSize = state.searchPage.works.size + state.searchHiddenCount
                         Text(
-                            "${state.searchPage.offset + 1}–${state.searchPage.offset + state.searchPage.works.size} of ${state.searchPage.total}",
+                            "${state.searchPage.offset + 1}–${state.searchPage.offset + serverPageSize} of ${state.searchPage.total}",
                             color = palette.mut,
                             fontSize = 12.sp,
                             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                         )
                     }
+                }
+                if (state.searchHiddenCount > 0) {
+                    Text(
+                        "${state.searchHiddenCount} hidden on this page",
+                        color = palette.mut,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
                 }
             }
         }
@@ -275,7 +287,16 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
+                SearchResultRow(
+                    work = work,
+                    palette = palette,
+                    saved = work.id in state.downloadedIds,
+                    status = state.readingStatusFor(work.id),
+                    estimate = state.readingEstimateFor(
+                        work.id,
+                        state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
+                    ),
+                ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -297,7 +318,16 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
+                SearchResultRow(
+                    work = work,
+                    palette = palette,
+                    saved = work.id in state.downloadedIds,
+                    status = state.readingStatusFor(work.id),
+                    estimate = state.readingEstimateFor(
+                        work.id,
+                        state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
+                    ),
+                ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -315,6 +345,33 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     onCta = state::openSearchFilters,
                 )
             }
+        } else if (state.searchPage.works.isEmpty() && state.searchHiddenCount > 0) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "All results on this page were hidden by your local filters.",
+                        color = palette.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "${state.searchHiddenCount} hidden on this page. Excluded tags/categories and Hide read apply to loaded results only.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    OutlinedButton(
+                        onClick = state::openSearchFilters,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Edit filters", color = palette.act)
+                    }
+                }
+            }
         } else if (state.searchPage.works.isEmpty()) {
             item {
                 EmptySearchResults(
@@ -325,7 +382,16 @@ fun SearchScreen(state: AppState, palette: Palette) {
             }
         } else {
             items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
+                SearchResultRow(
+                    work = work,
+                    palette = palette,
+                    saved = work.id in state.downloadedIds,
+                    status = state.readingStatusFor(work.id),
+                    estimate = state.readingEstimateFor(
+                        work.id,
+                        state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
+                    ),
+                ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -333,7 +399,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 }
             }
         }
-        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && state.searchPage.works.isNotEmpty()) {
+        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && (state.searchPage.works.isNotEmpty() || state.searchPage.total > 0 || state.searchHiddenCount > 0)) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -341,20 +407,23 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.searchPage.previous != null) {
-                        OutlinedButton(onClick = { state.searchPage(state.searchPage.previous!!) }, shape = RoundedCornerShape(10.dp)) {
+                        OutlinedButton(onClick = { state.searchPage(state.searchPage.previous!!) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = palette.act)
                             Text("Prev", color = palette.act)
                         }
                     } else Spacer(Modifier.width(1.dp))
                     Text(
                         if (state.searchPage.total == 0) "${state.searchPage.works.size} results"
-                        else "${state.searchPage.offset + 1}–${state.searchPage.offset + state.searchPage.works.size} of ${state.searchPage.total}",
+                        else {
+                            val serverPageSize = state.searchPage.works.size + state.searchHiddenCount
+                            "${state.searchPage.offset + 1}–${state.searchPage.offset + serverPageSize} of ${state.searchPage.total}"
+                        },
                         color = palette.mut,
                         fontSize = 12.5.sp,
                         style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                     )
                     if (state.searchPage.next != null) {
-                        OutlinedButton(onClick = { state.searchPage(state.searchPage.next!!) }, shape = RoundedCornerShape(10.dp)) {
+                        OutlinedButton(onClick = { state.searchPage(state.searchPage.next!!) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("Next", color = palette.act)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
                         }
@@ -396,7 +465,14 @@ private fun activeFilterChips(active: SearchFilters): List<Pair<String, (SearchF
 }
 
 @Composable
-private fun SearchResultRow(work: Work, palette: Palette, saved: Boolean = false, onOpen: () -> Unit) {
+private fun SearchResultRow(
+    work: Work,
+    palette: Palette,
+    saved: Boolean = false,
+    status: ReadingStatus = ReadingStatus.Unread,
+    estimate: ReadingEstimate? = null,
+    onOpen: () -> Unit,
+) {
     val density = LocalDensityTokens.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -431,6 +507,7 @@ private fun SearchResultRow(work: Work, palette: Palette, saved: Boolean = false
                         add(work.author)
                         if (work.category.isNotBlank()) add(work.category)
                         if (work.wordCount > 0) add("${work.wordCount} words")
+                        searchRowReadingText(status, estimate)?.let(::add)
                         if (saved) add("Saved")
                     }.joinToString(" · "),
                     color = palette.mut,
@@ -452,6 +529,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
     val categories = remember(state.liveCategories) { state.liveCategories.map { it.name }.sorted() }
     val draft = state.searchDraftFilters
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
+    var excludeCategoryMode by remember { mutableStateOf(false) }
     var showSavedSearches by remember { mutableStateOf(false) }
 
     val sortChoices = listOf(
@@ -462,12 +540,16 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
         "date asc" to "Oldest",
     )
     val activeCount = draft.categories.size +
+        draft.excludedCategories.size +
         (if (state.searchAdvancedTagsText.isNotBlank()) 1 else 0) +
+        (if (state.searchAdvancedExcludedTagsText.isNotBlank()) 1 else 0) +
         (if (!draft.author.isNullOrBlank()) 1 else 0) +
         (if (draft.liveSort != null) 1 else 0) +
         (if (draft.popular) 1 else 0) +
         (if (draft.winner) 1 else 0) +
-        (if (draft.editorsChoice) 1 else 0)
+        (if (draft.editorsChoice) 1 else 0) +
+        (if (draft.hideRead) 1 else 0) +
+        (if (draft.exactPhrase) 1 else 0)
 
     val inlineLimit = 11
     val inlineCategories = categories.take(inlineLimit)
@@ -562,6 +644,17 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     }
                 }
 
+                SectionKicker("Excluded tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                TonalField(
+                    value = state.searchAdvancedExcludedTagsText,
+                    onValueChange = state::editSearchExcludedTags,
+                    placeholder = "outdoor, horror",
+                    palette = palette,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                    a11yLabel = "Excluded tags, comma-separated",
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+
                 SectionKicker("Sort by", palette, modifier = Modifier.padding(bottom = 4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -574,6 +667,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             selected = draft.liveSort == value,
                             palette = palette,
                             onClick = { state.editSearchFilters(draft.copy(liveSort = value)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -586,13 +680,19 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                 ) {
                     FlowChip("Popular", draft.popular, palette, onClick = {
                         state.editSearchFilters(draft.copy(popular = !draft.popular))
-                    })
+                    }, modifier = Modifier.heightIn(min = 48.dp))
                     FlowChip("Contest winners", draft.winner, palette, onClick = {
                         state.editSearchFilters(draft.copy(winner = !draft.winner))
-                    })
+                    }, modifier = Modifier.heightIn(min = 48.dp))
                     FlowChip("Editor's choice", draft.editorsChoice, palette, onClick = {
                         state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
-                    })
+                    }, modifier = Modifier.heightIn(min = 48.dp))
+                    FlowChip("Exact phrase", draft.exactPhrase, palette, onClick = {
+                        state.editSearchFilters(draft.copy(exactPhrase = !draft.exactPhrase))
+                    }, modifier = Modifier.heightIn(min = 48.dp))
+                    FlowChip("Hide read", draft.hideRead, palette, onClick = {
+                        state.editSearchFilters(draft.copy(hideRead = !draft.hideRead))
+                    }, modifier = Modifier.heightIn(min = 48.dp))
                 }
 
                 if (categories.isNotEmpty()) {
@@ -600,7 +700,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     ) {
                         inlineCategories.forEach { category ->
                             FlowChip(
@@ -611,6 +711,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                                     val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
                                     state.editSearchFilters(draft.copy(categories = selected))
                                 },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         if (extraCount > 0) {
@@ -620,13 +721,59 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                                 accent = true,
                                 palette = palette,
                                 a11yLabel = "Show $extraCount more categories",
-                                onClick = { showAllCategoriesSheet = true },
+                                onClick = {
+                                    excludeCategoryMode = false
+                                    showAllCategoriesSheet = true
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                excludeCategoryMode = true
+                                showAllCategoriesSheet = true
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Exclude categories" },
+                        ) {
+                            Text("Exclude categories", color = palette.act, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (draft.excludedCategories.isNotEmpty()) {
+                            Text(
+                                "${draft.excludedCategories.size} excluded",
+                                color = palette.mut,
+                                fontSize = 11.5.sp,
+                                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            )
+                        }
+                    }
+                    if (draft.excludedCategories.isNotEmpty()) {
+                        Text(
+                            "Excluded: ${draft.excludedCategories.sorted().joinToString(", ")}",
+                            color = palette.mut,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
             }
+        }
+        state.searchDraftError?.let { error ->
+            Text(
+                error,
+                color = palette.acc,
+                fontSize = 12.5.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = density.gutter, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         StickyActionBar(
             palette = palette,
@@ -650,15 +797,35 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "All categories",
+                        if (excludeCategoryMode) "Exclude categories" else "All categories",
                         color = palette.ink,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif,
                     )
-                    TextButton(onClick = { showAllCategoriesSheet = false }) {
+                    TextButton(onClick = { showAllCategoriesSheet = false }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
                     }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    FlowChip(
+                        label = "Include",
+                        selected = !excludeCategoryMode,
+                        palette = palette,
+                        onClick = { excludeCategoryMode = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                    FlowChip(
+                        label = "Exclude",
+                        selected = excludeCategoryMode,
+                        palette = palette,
+                        onClick = { excludeCategoryMode = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
                 }
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     item {
@@ -668,14 +835,22 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
                         ) {
                             categories.forEach { category ->
+                                val selectedSet = if (excludeCategoryMode) draft.excludedCategories else draft.categories
                                 FlowChip(
                                     label = category,
-                                    selected = category in draft.categories,
+                                    selected = category in selectedSet,
                                     palette = palette,
                                     onClick = {
-                                        val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
-                                        state.editSearchFilters(draft.copy(categories = selected))
+                                        val updated = if (category in selectedSet) selectedSet - category else selectedSet + category
+                                        state.editSearchFilters(
+                                            if (excludeCategoryMode) {
+                                                draft.copy(excludedCategories = updated)
+                                            } else {
+                                                draft.copy(categories = updated)
+                                            },
+                                        )
                                     },
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 )
                             }
                         }

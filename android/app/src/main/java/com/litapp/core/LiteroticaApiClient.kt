@@ -502,6 +502,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         query: String,
         genders: Set<String> = emptySet(),
         page: Int = 1,
+        languageId: Int = config.languageId,
     ): LiveResult<LivePagedAuthors> {
         if (!isAuthorSearchQueryValid(query)) {
             return LiveResult.Unavailable("Enter an author name to search.")
@@ -510,7 +511,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         val params = JSONObject()
             .put("q", query.trim())
             .put("page", safePage)
-            .put("languages", JSONArray().put(config.languageId))
+            .put("languages", JSONArray().put(languageId))
             .put("user_type", "authors")
         if (genders.isNotEmpty()) {
             val sexArr = JSONArray()
