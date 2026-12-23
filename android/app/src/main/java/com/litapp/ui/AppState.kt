@@ -20,9 +20,12 @@ import com.litapp.core.LivePagedAuthors
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveResult
 import com.litapp.core.LiveSearchSort
+import com.litapp.core.LiveSeriesInfo
+import com.litapp.core.LiveSeriesItem
 import com.litapp.core.LiveSeriesMeta
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
+import com.litapp.core.seriesWorkId
 import com.litapp.core.LiveUserList
 import com.litapp.core.LitLanguage
 import com.litapp.core.MemberSession
@@ -168,6 +171,13 @@ private data class ProgressiveOpenResult(
     val offline: Boolean = false,
     val challengeUrl: String? = null,
     val message: String? = null,
+)
+
+data class SeriesInfoLoadState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val offline: Boolean = false,
+    val error: String? = null,
 )
 
 /**
@@ -432,6 +442,162 @@ class AppState(
         private set
     var liveSeriesChallengeUrl by mutableStateOf<String?>(null)
         private set
+    var seriesInfoCache by mutableStateOf<Map<Int, LiveSeriesInfo>>(emptyMap())
+        private set
+    var seriesInfoStates by mutableStateOf<Map<Int, SeriesInfoLoadState>>(emptyMap())
+        private set
+
+    fun seriesInfoFor(seriesId: Int): LiveSeriesInfo? = seriesInfoCache[seriesId]
+
+    fun seriesInfoStateFor(seriesId: Int): SeriesInfoLoadState? = seriesInfoStates[seriesId]
+
+    suspend fun loadSeriesInfo(
+        seriesId: Int,
+        title: String,
+        seed: LiveSeriesInfo? = null,
+        force: Boolean = false,
+    ) {
+        if (seriesId <= 0) return
+        val existingState = seriesInfoStates[seriesId]
+        if (!force && (existingState?.loading == true || existingState?.loaded == true)) return
+        val cached = seriesInfoCache[seriesId]
+        val client = apiClient
+        if (client == null) {
+            if (cached == null) {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(
+                        offline = true,
+                        error = "Series details unavailable offline.",
+                    )
+                )
+            }
+            return
+        }
+        seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loading = true))
+        val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
+        val base = seed?.takeIf { it.id == seriesId }
+            ?: cached
+            ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
+                sub.series?.takeIf { it.id == seriesId }
+            }
+        when (res) {
+            is LiveResult.Ok -> {
+                cacheLiveSubmissions(res.value)
+                val worksItems = res.value.map { sub ->
+                    LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
+                }
+                val items = (worksItems + base?.items.orEmpty())
+                    .filter { it.id > 0 && it.slug.isNotBlank() }
+                    .distinctBy { it.id }
+                val merged = LiveSeriesInfo(
+                    id = seriesId,
+                    title = title.ifBlank { base?.title.orEmpty() },
+                    url = base?.url.orEmpty(),
+                    order = base?.order.orEmpty(),
+                    items = items,
+                )
+                seriesInfoCache = seriesInfoCache + (seriesId to merged)
+                seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
+            }
+            is LiveResult.ChallengeRequired -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(error = res.message)
+                )
+            }
+            is LiveResult.Offline -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(
+                        offline = true,
+                        error = if (cached == null) "Series details unavailable offline." else null,
+                    )
+                )
+            }
+            is LiveResult.Unauthorized -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(error = res.message)
+                )
+            }
+            is LiveResult.RateLimited -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(error = res.message)
+                )
+            }
+            is LiveResult.NotFound -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(error = res.message)
+                )
+            }
+            is LiveResult.Unavailable -> {
+                seriesInfoStates = seriesInfoStates + (
+                    seriesId to SeriesInfoLoadState(error = res.message)
+                )
+            }
+        }
+    }
+
+    fun currentLiveSeriesInfo(): LiveSeriesInfo? {
+        val id = liveSeriesId ?: return null
+        val cached = seriesInfoCache[id]
+        val known = liveSubmissions.values.firstNotNullOfOrNull { sub ->
+            sub.series?.takeIf { it.id == id }
+        }
+        val selectedSeries = selected?.let { liveSubmissions[it.id]?.series }
+            ?.takeIf { it.id == id }
+        val order = listOfNotNull(
+            selectedSeries?.order?.takeIf { it.isNotEmpty() },
+            cached?.order?.takeIf { it.isNotEmpty() },
+            known?.order?.takeIf { it.isNotEmpty() },
+            liveSeriesFallbackOrder.takeIf { it.isNotEmpty() },
+        ).firstOrNull().orEmpty()
+        val items = (
+            liveSeriesWorks.map { LiveSeriesItem(it.id, it.title, it.slug) } +
+                cached?.items.orEmpty() +
+                known?.items.orEmpty() +
+                selectedSeries?.items.orEmpty()
+            ).filter { it.id > 0 && it.slug.isNotBlank() }.distinctBy { it.id }
+        return LiveSeriesInfo(
+            id = id,
+            title = liveSeriesTitle.ifBlank { liveSeriesMeta?.title.orEmpty() }
+                .ifBlank { cached?.title.orEmpty() }
+                .ifBlank { known?.title.orEmpty() },
+            url = cached?.url.orEmpty().ifBlank { known?.url.orEmpty() },
+            order = order,
+            items = items,
+        )
+    }
+
+    suspend fun openSeriesItem(item: LiveSeriesItem) {
+        val workId = seriesWorkId(item)
+        liveSubmissions[workId]?.let { cachedSubmission ->
+            openLiveSubmission(cachedSubmission)
+            return
+        }
+        val localManifest = runCatching {
+            withContext(Dispatchers.IO) { repo.openReader(workId) }
+        }.getOrNull()
+        val localWork = runCatching {
+            withContext(Dispatchers.IO) { repo.openWork(workId) }
+        }.getOrNull()
+        if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+            openReader(localWork)
+            return
+        }
+        if (apiClient == null || item.slug.isBlank()) {
+            liveReaderChallengeUrl = null
+            liveReaderError = "This part isn't saved offline. Connect and try again."
+            return
+        }
+        startOpenTiming("series_part")
+        liveReaderLoading = true
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        val result = openLiveProgressive(null, item.slug, cacheBeforeFetch = false)
+        liveReaderLoading = false
+        if (!result.opened) {
+            liveReaderChallengeUrl = result.challengeUrl
+            liveReaderError = result.message ?: "Could not open this story."
+        }
+    }
 
     var liveAuthorProfile by mutableStateOf<LiveAuthorProfile?>(null)
         private set
@@ -1868,9 +2034,32 @@ class AppState(
         when (worksRes) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(worksRes.value)
-                val order = selected?.let { liveSubmissions[it.id]?.series }
-                    ?.takeIf { it.id == seriesId }?.order.orEmpty()
+                val selectedSeries = selected?.let { liveSubmissions[it.id]?.series }
+                    ?.takeIf { it.id == seriesId }
+                val base = seriesInfoCache[seriesId]
+                    ?: selectedSeries
+                    ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
+                        sub.series?.takeIf { it.id == seriesId }
+                    }
+                val order = selectedSeries?.order.orEmpty()
                     .ifEmpty { effectiveFallback }
+                    .ifEmpty { base?.order.orEmpty() }
+                val worksItems = worksRes.value.map { sub ->
+                    LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
+                }
+                val mergedItems = (worksItems + base?.items.orEmpty())
+                    .filter { it.id > 0 && it.slug.isNotBlank() }
+                    .distinctBy { it.id }
+                seriesInfoCache = seriesInfoCache + (
+                    seriesId to LiveSeriesInfo(
+                        id = seriesId,
+                        title = seriesTitle.ifBlank { base?.title.orEmpty() },
+                        url = base?.url.orEmpty(),
+                        order = order,
+                        items = mergedItems,
+                    )
+                )
+                seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
                 liveSeriesWorks = if (order.isNotEmpty()) {
                     worksRes.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
                 } else worksRes.value

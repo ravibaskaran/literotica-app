@@ -1819,6 +1819,30 @@ private fun ReaderScreen(
                     }
                 }
             } else null,
+            seriesInfo = submission?.series?.let { state.seriesInfoFor(it.id) },
+            seriesLoading = submission?.series?.let { state.seriesInfoStateFor(it.id)?.loading } == true,
+            seriesError = submission?.series?.let { state.seriesInfoStateFor(it.id)?.error },
+            seriesOffline = submission?.series?.let { state.seriesInfoStateFor(it.id)?.offline } == true,
+            savedOfflineIds = state.downloadedIds,
+            statusForWorkId = { workId -> state.readingStatusFor(workId) },
+            onLoadSeries = { series ->
+                scope.launch { state.loadSeriesInfo(series.id, series.title, seed = series) }
+            },
+            onRetrySeries = { series ->
+                scope.launch { state.loadSeriesInfo(series.id, series.title, seed = series, force = true) }
+            },
+            onOpenNextUnread = { part ->
+                showQuickSheet = false
+                val base = submission
+                if (base != null) {
+                    scope.launch {
+                        state.openLiveSubmission(
+                            base.copy(id = part.id, title = part.title, slug = part.slug),
+                            cacheBeforeFetch = false,
+                        )
+                    }
+                }
+            },
         )
     }
 }

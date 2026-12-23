@@ -57,7 +57,10 @@ import com.litapp.core.authorFavoritesUrl
 import com.litapp.core.authorProfileStats
 import com.litapp.core.formatSeriesDate
 import com.litapp.core.sanitizeExternalHomepage
+import com.litapp.core.seriesProgress
 import com.litapp.core.seriesStateLabel
+import com.litapp.core.seriesWorkId
+import com.litapp.data.readingStatusLabel
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -168,6 +171,15 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
 private fun LiveSeriesScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
+    val seriesInfo = state.currentLiveSeriesInfo()
+    val progress = seriesInfo?.let { info ->
+        seriesProgress(
+            series = info,
+            statusByWorkId = { workId -> state.readingStatusFor(workId) },
+            savedIds = state.downloadedIds,
+            currentId = null,
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -226,6 +238,53 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }
+            if (progress != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (progress.confirmedOrder) {
+                        Text(
+                            "${progress.partsCompleted} of ${progress.partsTotal} parts completed",
+                            color = palette.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                        progress.missingPartNumber?.let { missing ->
+                            Text("Part $missing missing", color = palette.acc, fontSize = 12.5.sp)
+                        }
+                        val next = progress.nextUnread
+                        when {
+                            next != null && progress.nextUnreadPartNumber != null -> {
+                                val saved = seriesWorkId(next) in state.downloadedIds
+                                OutlinedButton(
+                                    onClick = { scope.launch { state.openSeriesItem(next) } },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        "Next unread: Part ${progress.nextUnreadPartNumber}",
+                                        color = palette.act,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                                    )
+                                }
+                                Text(
+                                    "Next: ${next.title} · ${if (saved) "Saved offline" else "Not saved offline"}",
+                                    color = palette.mut,
+                                    fontSize = 12.5.sp,
+                                )
+                            }
+                            progress.complete -> Text("Series complete", color = palette.mut, fontSize = 13.sp)
+                            progress.missingPartNumber != null -> Unit
+                            else -> Text("No unread parts in this series", color = palette.mut, fontSize = 13.sp)
+                        }
+                    } else {
+                        Text("Series order unavailable", color = palette.mut, fontSize = 13.sp)
+                    }
+                }
+            }
         }
         if (state.liveSeriesLoading) {
             item { Text("Loading series works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
@@ -245,8 +304,30 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.width(28.dp),
                 )
                 Box(modifier = Modifier.weight(1f)) {
-                    LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
-                        scope.launch { state.openLiveSubmission(sub) }
+                    Column {
+                        val partState = progress?.parts?.firstOrNull { it.item.id == sub.id }
+                        val status = partState?.status ?: state.readingStatusFor(sub.workId)
+                        val saved = partState?.savedOffline ?: (sub.workId in state.downloadedIds)
+                        LiveSubmissionRow(sub, palette, isSaved = saved) {
+                            scope.launch { state.openLiveSubmission(sub) }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                readingStatusLabel(status),
+                                color = palette.act,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                if (saved) "Saved offline" else "Not saved offline",
+                                color = palette.mut,
+                                fontSize = 11.5.sp,
+                            )
+                        }
                     }
                 }
             }

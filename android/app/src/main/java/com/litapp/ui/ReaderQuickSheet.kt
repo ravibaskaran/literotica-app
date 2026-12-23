@@ -29,6 +29,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,9 +56,18 @@ import com.litapp.core.LiveSeriesInfo
 import com.litapp.core.LiveSeriesItem
 import com.litapp.core.LiveSubmission
 import com.litapp.core.canonicalStoryUrl
+import com.litapp.core.confirmedSeriesPartNumber
+import com.litapp.core.effectiveSeriesInfo
+import com.litapp.core.hasConfirmedSeriesOrder
 import com.litapp.core.quickSheetPageLabel
-import com.litapp.data.wordCountLabel
+import com.litapp.core.seriesNextPart
+import com.litapp.core.seriesNextUnread
+import com.litapp.core.seriesProgress
+import com.litapp.core.seriesWorkId
+import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
+import com.litapp.data.readingStatusLabel
+import com.litapp.data.wordCountLabel
 import java.util.Locale
 
 private val QUICK_SHEET_TABS = listOf("Info", "Tags", "Series", "Share")
@@ -82,6 +92,15 @@ internal fun ReaderQuickSheet(
     onOpenNextPart: (LiveSeriesItem) -> Unit,
     onOpenAuthor: (Int, String) -> Unit,
     onOpenComments: (() -> Unit)? = null,
+    seriesInfo: LiveSeriesInfo? = null,
+    seriesLoading: Boolean = false,
+    seriesError: String? = null,
+    seriesOffline: Boolean = false,
+    savedOfflineIds: Set<String> = emptySet(),
+    statusForWorkId: (String) -> ReadingStatus = { ReadingStatus.Unread },
+    onLoadSeries: (LiveSeriesInfo) -> Unit = {},
+    onRetrySeries: (LiveSeriesInfo) -> Unit = {},
+    onOpenNextUnread: (LiveSeriesItem) -> Unit = {},
 ) {
     val density = LocalDensityTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -156,8 +175,17 @@ internal fun ReaderQuickSheet(
                 2 -> QuickSeriesTab(
                     submission = submission,
                     palette = palette,
+                    seriesInfo = seriesInfo,
+                    seriesLoading = seriesLoading,
+                    seriesError = seriesError,
+                    seriesOffline = seriesOffline,
+                    savedOfflineIds = savedOfflineIds,
+                    statusForWorkId = statusForWorkId,
+                    onLoadSeries = onLoadSeries,
+                    onRetrySeries = onRetrySeries,
                     onOpenSeries = onOpenSeries,
                     onOpenNextPart = onOpenNextPart,
+                    onOpenNextUnread = onOpenNextUnread,
                 )
                 else -> QuickShareTab(slug = slug, title = displayTitle, palette = palette)
             }
@@ -418,8 +446,17 @@ private fun QuickTagsTab(
 private fun QuickSeriesTab(
     submission: LiveSubmission?,
     palette: Palette,
+    seriesInfo: LiveSeriesInfo?,
+    seriesLoading: Boolean,
+    seriesError: String?,
+    seriesOffline: Boolean,
+    savedOfflineIds: Set<String>,
+    statusForWorkId: (String) -> ReadingStatus,
+    onLoadSeries: (LiveSeriesInfo) -> Unit,
+    onRetrySeries: (LiveSeriesInfo) -> Unit,
     onOpenSeries: (LiveSeriesInfo) -> Unit,
     onOpenNextPart: (LiveSeriesItem) -> Unit,
+    onOpenNextUnread: (LiveSeriesItem) -> Unit,
 ) {
     val sub = submission
     val series = sub?.series
@@ -427,16 +464,25 @@ private fun QuickSeriesTab(
         Text("This story isn't part of a series.", color = palette.mut, fontSize = 13.5.sp)
         return
     }
-    val partNumber = series.partNumberFor(sub.id)
+    LaunchedEffect(series.id) { onLoadSeries(series) }
+    val info = effectiveSeriesInfo(series, seriesInfo)
+    val confirmed = hasConfirmedSeriesOrder(info)
+    val progress = seriesProgress(info, statusForWorkId, savedOfflineIds, sub.id)
+    val partNumber = confirmedSeriesPartNumber(info, sub.id)
     val partLine = when {
-        partNumber != null && series.partCount > 0 -> "Part $partNumber of ${series.partCount}"
-        series.partCount > 0 -> "${series.partCount} parts"
+        confirmed && partNumber != null && progress.partsTotal > 0 -> "Part $partNumber of ${progress.partsTotal}"
+        confirmed && progress.partsTotal > 0 -> "${progress.partsTotal} parts"
         else -> ""
     }
-    val next = series.nextPart(sub.id)
+    val next = seriesNextPart(info, sub.id)
+    val unreadProgress = seriesNextUnread(info, sub.id, statusForWorkId, savedOfflineIds)
+    val nextUnread = unreadProgress.nextUnread
+    val nextUnreadNumber = unreadProgress.nextUnreadPartNumber
+    val currentWorkId = seriesWorkId(LiveSeriesItem(sub.id, sub.title, sub.slug))
+    val currentSaved = currentWorkId in savedOfflineIds
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            series.title.ifBlank { "Series" },
+            info.title.ifBlank { "Series" },
             color = palette.ink,
             fontSize = 19.sp,
             fontFamily = FontFamily.Serif,
@@ -451,10 +497,79 @@ private fun QuickSeriesTab(
                 style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
             )
         }
-        if (next != null) {
-            Text("Next: ${next.title}", color = palette.ink, fontSize = 13.5.sp)
-        } else if (partLine.isNotBlank()) {
-            Text("Last part", color = palette.mut, fontSize = 13.sp)
+        if (seriesLoading && seriesInfo == null) {
+            Text("Loading series details…", color = palette.mut, fontSize = 12.5.sp)
+        }
+        if (seriesOffline && seriesInfo == null && seriesError.isNullOrBlank()) {
+            Text("Series details unavailable offline.", color = palette.mut, fontSize = 12.5.sp)
+        }
+        if (!seriesError.isNullOrBlank()) {
+            Text(seriesError, color = palette.acc, fontSize = 12.5.sp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickActionButton(
+                    label = "Retry",
+                    palette = palette,
+                    primary = false,
+                    onClick = { onRetrySeries(series) },
+                )
+            }
+        }
+        if (!confirmed || progress.unknown) {
+            Text("Series order unavailable", color = palette.mut, fontSize = 13.sp)
+        } else {
+            Text(
+                "${progress.partsCompleted} of ${progress.partsTotal} parts completed",
+                color = palette.ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            )
+            progress.missingPartNumber?.let { missing ->
+                Text("Part $missing missing", color = palette.acc, fontSize = 12.5.sp)
+            }
+            progress.parts.firstOrNull { it.item.id == sub.id }?.let { part ->
+                Text(
+                    "This part: ${readingStatusLabel(part.status)}",
+                    color = palette.mut,
+                    fontSize = 12.5.sp,
+                )
+            }
+            when {
+                next != null -> Text("Next: ${next.title}", color = palette.ink, fontSize = 13.5.sp)
+                progress.missingPartNumber != null -> Text(
+                    "Part ${progress.missingPartNumber} missing",
+                    color = palette.acc,
+                    fontSize = 12.5.sp,
+                )
+                else -> Text("Last part", color = palette.mut, fontSize = 13.sp)
+            }
+        }
+        Text(
+            if (currentSaved) "This part is saved offline." else "This part is not saved offline.",
+            color = palette.mut,
+            fontSize = 12.5.sp,
+        )
+        if (nextUnread != null && nextUnreadNumber != null) {
+            val saved = seriesWorkId(nextUnread) in savedOfflineIds
+            Text(
+                if (saved) "Next unread is saved offline." else "Next unread is not saved offline.",
+                color = palette.mut,
+                fontSize = 12.5.sp,
+            )
+        } else if (confirmed && !unreadProgress.unknown) {
+            when {
+                unreadProgress.missingPartNumber != null -> Text(
+                    "Part ${unreadProgress.missingPartNumber} missing",
+                    color = palette.acc,
+                    fontSize = 12.5.sp,
+                )
+                unreadProgress.complete -> Text("Series complete", color = palette.mut, fontSize = 12.5.sp)
+                else -> Text("No unread parts after this one", color = palette.mut, fontSize = 12.5.sp)
+            }
         }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -467,11 +582,19 @@ private fun QuickSeriesTab(
                 enabled = next != null,
                 onClick = { next?.let(onOpenNextPart) },
             )
+            if (nextUnread != null && nextUnreadNumber != null) {
+                QuickActionButton(
+                    label = "Next unread: Part $nextUnreadNumber",
+                    palette = palette,
+                    primary = false,
+                    onClick = { onOpenNextUnread(nextUnread) },
+                )
+            }
             QuickActionButton(
                 label = "Series Info",
                 palette = palette,
                 primary = false,
-                onClick = { onOpenSeries(series) },
+                onClick = { onOpenSeries(info) },
             )
         }
     }
