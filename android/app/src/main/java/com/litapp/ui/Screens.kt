@@ -70,8 +70,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -186,6 +188,35 @@ fun AppRoot(state: AppState) {
                 state.tab == Route.Search && state.searchFromBrowse -> SubScreenBar(palette, back)
                 state.tab in TOP_LEVEL -> WordmarkBar(state, palette, onOpenLanguage = { showLanguageSheet = true })
                 else -> SubScreenBar(palette, back)
+            }
+        }
+        if (state.sharedStoryOpening) {
+            Text(
+                "Opening shared story…",
+                color = palette.mut,
+                fontSize = 12.5.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        state.sharedStoryNotice?.let { notice ->
+            AccentStatusBanner(
+                isChallenge = false,
+                title = "Shared story",
+                body = notice,
+                palette = palette,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                TextButton(
+                    onClick = state::dismissSharedStoryNotice,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+                }
             }
         }
 

@@ -35,10 +35,12 @@ import com.litapp.core.SearchDraftState
 import com.litapp.core.activeSearchConstraints
 import com.litapp.core.effectiveSearchQuery
 import com.litapp.core.isExcludedSubmission
-import com.litapp.core.removeConstraint
 import com.litapp.core.normalizeRandomAuthors
 import com.litapp.core.normalizeSearchTerms
+import com.litapp.core.parseSharedStorySlug
+import com.litapp.core.removeConstraint
 import com.litapp.core.shouldAutoApplyDefaultPreset
+import com.litapp.core.shouldIgnoreSharedOpen
 import com.litapp.core.sortPopularSubmissions
 import com.litapp.core.toLiveSort
 import com.litapp.core.validateSearchExclusions
@@ -252,8 +254,20 @@ class AppState(
         private set
     private var searchExplicitIncomingQuery = false
 
+    // Phase 5 P5-02.4: incoming shared official story links
+    var sharedStoryNotice by mutableStateOf<String?>(null)
+        private set
+    var sharedStoryOpening by mutableStateOf(false)
+        private set
+    var sharedStoryOpenSlug by mutableStateOf<String?>(null)
+        private set
+
     companion object {
         private const val PINNED_SEARCH_PREF_KEY = "default_search_preset"
+        private const val SHARED_STORY_UNAVAILABLE =
+            "Couldn't open that shared story. Check your connection and try again."
+        private const val SHARED_STORY_INVALID =
+            "That shared text isn't a single official Literotica story link."
     }
 
     var themeMode by mutableStateOf(themeStore.mode)
@@ -2704,6 +2718,67 @@ class AppState(
             return
         }
         spinnerRetryCategory?.let { spinRandomStory(it) }
+    }
+
+    fun dismissSharedStoryNotice() {
+        sharedStoryNotice = null
+    }
+
+    suspend fun handleSharedText(raw: String) {
+        val slug = parseSharedStorySlug(raw)
+        if (slug == null) {
+            sharedStoryNotice = SHARED_STORY_INVALID
+            return
+        }
+        val readerWorkId = reader?.work?.id
+        val detailsWorkId = if (tab == Route.Details) selected?.id else null
+        if (shouldIgnoreSharedOpen(slug, sharedStoryOpenSlug, readerWorkId, detailsWorkId)) return
+        sharedStoryNotice = null
+        sharedStoryOpenSlug = slug
+        sharedStoryOpening = true
+        try {
+            val workId = "lit:$slug"
+            val localWork = runCatching { withContext(Dispatchers.IO) { repo.openWork(workId) } }.getOrNull()
+            val localManifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(workId) } }.getOrNull()
+            if (localWork != null && localManifest != null && localManifest.blockCount > 0L) {
+                openReader(localWork)
+                return
+            }
+            val client = apiClient
+            if (client == null) {
+                sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+                return
+            }
+            when (val res = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, 1) }) {
+                is LiveResult.Ok -> {
+                    val page = res.value
+                    val problem = validateFetchedPage(slug, 1, page)
+                    if (problem != null) {
+                        sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+                        return
+                    }
+                    openLiveSubmission(page.submission, cacheBeforeFetch = true)
+                    if (reader?.work?.id != workId) {
+                        sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+                    } else {
+                        sharedStoryNotice = null
+                    }
+                }
+                is LiveResult.ChallengeRequired,
+                is LiveResult.Offline,
+                is LiveResult.Unauthorized,
+                is LiveResult.RateLimited,
+                is LiveResult.NotFound,
+                is LiveResult.Unavailable -> sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+        } finally {
+            sharedStoryOpening = false
+            sharedStoryOpenSlug = null
+        }
     }
 
     suspend fun spinRandomStory(category: LiveCategory) {

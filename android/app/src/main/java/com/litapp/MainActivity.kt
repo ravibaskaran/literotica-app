@@ -2,6 +2,7 @@ package com.litapp
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.net.ConnectivityManager
 import android.net.Network
@@ -12,7 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.flow.filterNotNull
 import com.litapp.core.DownloadConnection
 import com.litapp.core.EndpointConfig
 import com.litapp.core.LiteroticaApiClient
@@ -35,9 +41,19 @@ import java.util.concurrent.atomic.AtomicReference
  * before any content is composed, so a cold start never flashes the wrong
  * palette.
  */
+private data class SharedStoryIntent(val id: Long, val text: String)
+
 class MainActivity : ComponentActivity() {
+    private var sharedStoryCounter = 0L
+    private val sharedStoryIntent = mutableStateOf<SharedStoryIntent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            sharedTextFromIntent(intent)?.let { text ->
+                sharedStoryIntent.value = SharedStoryIntent(++sharedStoryCounter, text)
+            }
+        }
 
         val themeStore = ThemeStore(this)
         val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -103,9 +119,36 @@ class MainActivity : ComponentActivity() {
             val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
             val route = if (debuggable) intent?.getStringExtra("route") else null
             com.litapp.ui.DebugRouteEffect(state, route)
+            val handledSharedId = remember { mutableStateOf(0L) }
+            LaunchedEffect(state.ready) {
+                if (!state.ready) return@LaunchedEffect
+                snapshotFlow { sharedStoryIntent.value }
+                    .filterNotNull()
+                    .collect { event ->
+                        if (event.id != handledSharedId.value) {
+                            handledSharedId.value = event.id
+                            state.handleSharedText(event.text)
+                        }
+                    }
+            }
             AppRoot(state)
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedTextFromIntent(intent)?.let { text ->
+            sharedStoryIntent.value = SharedStoryIntent(++sharedStoryCounter, text)
+        }
+    }
+}
+
+private fun sharedTextFromIntent(intent: Intent?): String? {
+    if (intent?.action != Intent.ACTION_SEND) return null
+    val mime = intent.type?.lowercase().orEmpty()
+    if (!mime.startsWith("text/plain")) return null
+    return intent.getStringExtra(Intent.EXTRA_TEXT)
 }
 
 private fun currentDownloadConnection(context: Context): DownloadConnection {
