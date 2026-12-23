@@ -271,4 +271,24 @@ class ProgressiveReadingTest {
         assertTrue(offline!!.startsWith("Offline. Loaded pages are still available."))
         assertTrue(offline.contains("page 3 of 5"))
     }
+
+    @Test
+    fun partialLabelsUseLoadedAndTotalWordingWithoutWholeWorkClaims() {
+        assertEquals(
+            "Page 2 of 9 · 3 loaded",
+            partialFooterLeft(currentPage = 2, pagesLoaded = 3, pagesTotal = 9),
+        )
+        assertEquals(
+            "Page 2 of 9 · 3 loaded",
+            quickSheetPageLabel(currentPage = 2, totalPages = 9, pagesLoaded = 3, partial = true),
+        )
+        assertEquals(
+            "Page 2 of 9",
+            quickSheetPageLabel(currentPage = 2, totalPages = 9, pagesLoaded = 9, partial = false),
+        )
+        val coverage = findCoverageLabel(partial = true, pagesLoaded = 3, pagesTotal = 9)
+        assertTrue(coverage!!.startsWith("Searching loaded pages only (3 of 9 loaded)."))
+        assertNull(findCoverageLabel(partial = false, pagesLoaded = 9, pagesTotal = 9))
+        assertNull(findCoverageLabel(partial = true, pagesLoaded = 9, pagesTotal = 9))
+    }
 }

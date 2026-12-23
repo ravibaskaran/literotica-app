@@ -3573,6 +3573,9 @@ class AppState(
             chapters = chapters,
             bookmarks = repo.listBookmarks(work.id),
             anchorOrdinal = located?.ordinal,
+            partial = manifest.partial,
+            pagesLoaded = manifest.pagesDone,
+            pagesTotal = manifest.pagesTotal,
         )
         contentsTab = startTab
         readerFrom = readerReturnRoute(tab, readerFrom)

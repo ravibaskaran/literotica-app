@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.findCoverageLabel
 import com.litapp.data.SearchHit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,6 +68,9 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
     var searched by remember { mutableStateOf(state.findQuery) }
     var lastOpened by remember { mutableStateOf(-1) }
     val reader = state.reader?.takeIf { it.work.id == state.findWork?.id }
+    val coverageLabel = reader?.manifest?.let {
+        findCoverageLabel(it.partial, it.pagesDone, it.pagesTotal)
+    }
     val chapterTitles: Map<Long, String> = remember(reader?.manifest, reader?.blocks, state.findHits) {
         val manifest = reader?.manifest
         val blocks = reader?.blocks
@@ -123,6 +127,16 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
             onQueryChange = { state.findQuery = it },
             palette = palette,
         )
+
+        if (coverageLabel != null) {
+            Text(
+                coverageLabel,
+                color = palette.mut,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
 
         when {
             query.isBlank() -> Text(

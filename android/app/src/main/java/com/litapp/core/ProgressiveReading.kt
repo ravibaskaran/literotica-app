@@ -182,6 +182,37 @@ internal fun resolveReaderStart(
 internal fun pageNumberForOrdinal(chapters: List<Chapter>, ordinal: Long): Int =
     (chapters.lastOrNull { it.firstOrdinal <= ordinal }?.index ?: 0L).toInt() + 1
 
+/** Honest footer label for a partial session: loaded/total wording, no whole-work percent. */
+internal fun partialFooterLeft(currentPage: Int, pagesLoaded: Int, pagesTotal: Int): String =
+    "Page $currentPage of $pagesTotal · $pagesLoaded loaded"
+
+/** Quick Sheet page label; partial sessions never present loaded pages as the whole work. */
+internal fun quickSheetPageLabel(
+    currentPage: Int,
+    totalPages: Int,
+    pagesLoaded: Int,
+    partial: Boolean,
+): String {
+    val maxPage = totalPages.coerceAtLeast(1)
+    val safeCurrent = currentPage.coerceIn(1, maxPage)
+    return if (partial) {
+        "Page $safeCurrent of $maxPage · $pagesLoaded loaded"
+    } else {
+        "Page $safeCurrent of $maxPage"
+    }
+}
+
+/**
+ * Find-in-story coverage disclosure. Search runs only over loaded blocks; no
+ * approved full-story search endpoint exists for partial sessions.
+ */
+internal fun findCoverageLabel(partial: Boolean, pagesLoaded: Int, pagesTotal: Int): String? =
+    if (isPartialPageRevision(partial, pagesLoaded, pagesTotal)) {
+        "Searching loaded pages only ($pagesLoaded of $pagesTotal loaded). Full-story search isn't available until all pages are loaded."
+    } else {
+        null
+    }
+
 /**
  * Inline footer message for a partial reading session. Loading, failure and
  * offline states never pretend the story is complete or a failed page loaded.

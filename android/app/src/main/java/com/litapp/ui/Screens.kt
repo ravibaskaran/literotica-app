@@ -91,7 +91,9 @@ import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.formatByteSize
 import com.litapp.core.isDownloadStateActive
+import com.litapp.core.isPartialPageRevision
 import com.litapp.core.pageNumberForOrdinal
+import com.litapp.core.partialFooterLeft
 import com.litapp.core.readerFetchFooterText
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
@@ -1303,10 +1305,25 @@ private fun ReaderScreen(
     val quickSheetSlug = submission?.slug?.takeIf { it.isNotBlank() }
         ?: reader.work.id.removePrefix("lit:").takeIf { reader.work.id.startsWith("lit:") }
         ?: ""
+    val partialIncomplete = isPartialPageRevision(
+        reader.manifest.partial,
+        reader.manifest.pagesDone,
+        reader.manifest.pagesTotal,
+    )
+    val pagesLoaded = reader.manifest.pagesDone
+    val pagesTotal = reader.manifest.pagesTotal
+    val currentPage = pageNumberForOrdinal(
+        reader.manifest.chapters,
+        focusOrdinal ?: 0L,
+    ).coerceAtLeast(1)
     val quickSheetPageIndex = if (reader.manifest.chapters.isEmpty()) 0 else {
         reader.manifest.chapters.indexOfLast { it.firstOrdinal <= (focusOrdinal ?: 0L) }.coerceAtLeast(0)
     }
-    val quickSheetPageCount = reader.manifest.chapters.size.coerceAtLeast(1)
+    val quickSheetPageCount = if (partialIncomplete && pagesTotal > 0) {
+        pagesTotal
+    } else {
+        reader.manifest.chapters.size.coerceAtLeast(1)
+    }
     val wordsLeft = remember(reader.blocks, reader.manifest, reader.window, focusOrdinal) {
         val from = focusOrdinal ?: 0L
         if (reader.window != null) {
@@ -1317,7 +1334,7 @@ private fun ReaderScreen(
         }
     }
     val minutesLeft = ceil(wordsLeft / 220.0).toInt()
-    val percent = if (reader.manifest.blockCount > 0) {
+    val percent = if (!partialIncomplete && reader.manifest.blockCount > 0) {
         (((focusOrdinal ?: 0L) + 1) * 100 / reader.manifest.blockCount).toInt().coerceIn(0, 100)
     } else {
         0
@@ -1649,38 +1666,46 @@ private fun ReaderScreen(
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(readerPalette.rule, RoundedCornerShape(2.dp)),
-            ) {
+            if (!partialIncomplete) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(percent / 100f)
+                        .fillMaxWidth()
                         .height(3.dp)
-                        .background(readerPalette.accent, RoundedCornerShape(2.dp)),
-                )
+                        .background(readerPalette.rule, RoundedCornerShape(2.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(percent / 100f)
+                            .height(3.dp)
+                            .background(readerPalette.accent, RoundedCornerShape(2.dp)),
+                    )
+                }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = if (partialIncomplete) 0.dp else 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Chapter ${(chapter?.index ?: 0) + 1} of ${reader.manifest.chapters.size}",
+                    if (partialIncomplete) {
+                        partialFooterLeft(currentPage, pagesLoaded, pagesTotal)
+                    } else {
+                        "Chapter ${(chapter?.index ?: 0) + 1} of ${reader.manifest.chapters.size}"
+                    },
                     color = readerPalette.muted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                 )
-                Text(
-                    "$percent% · $minutesLeft min left",
-                    color = readerPalette.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                )
+                if (!partialIncomplete) {
+                    Text(
+                        "$percent% · $minutesLeft min left",
+                        color = readerPalette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
             }
         }
     }
@@ -1692,6 +1717,8 @@ private fun ReaderScreen(
             slug = quickSheetSlug,
             pagesCount = quickSheetPageCount,
             currentPageIndex = quickSheetPageIndex,
+            partial = partialIncomplete,
+            pagesLoaded = pagesLoaded,
             authorProfile = state.quickSheetAuthor?.takeIf { it.userId == submission?.authorId },
             palette = palette,
             onDismiss = { showQuickSheet = false },

@@ -55,6 +55,7 @@ import com.litapp.core.LiveSeriesInfo
 import com.litapp.core.LiveSeriesItem
 import com.litapp.core.LiveSubmission
 import com.litapp.core.canonicalStoryUrl
+import com.litapp.core.quickSheetPageLabel
 import com.litapp.data.Work
 import java.util.Locale
 
@@ -68,6 +69,8 @@ internal fun ReaderQuickSheet(
     slug: String,
     pagesCount: Int,
     currentPageIndex: Int,
+    partial: Boolean = false,
+    pagesLoaded: Int = pagesCount,
     authorProfile: LiveAuthorProfile?,
     palette: Palette,
     onDismiss: () -> Unit,
@@ -138,6 +141,8 @@ internal fun ReaderQuickSheet(
                     authorProfile = authorProfile,
                     pagesCount = pagesCount,
                     currentPageIndex = currentPageIndex,
+                    partial = partial,
+                    pagesLoaded = pagesLoaded,
                     palette = palette,
                     onDismiss = onDismiss,
                     onJumpToPage = onJumpToPage,
@@ -192,6 +197,8 @@ private fun QuickInfoTab(
     authorProfile: LiveAuthorProfile?,
     pagesCount: Int,
     currentPageIndex: Int,
+    partial: Boolean,
+    pagesLoaded: Int,
     palette: Palette,
     onDismiss: () -> Unit,
     onJumpToPage: (Int) -> Unit,
@@ -297,13 +304,25 @@ private fun QuickInfoTab(
         var pageInput by rememberSaveable { mutableStateOf("") }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "Page $currentPage of $maxPage",
+                quickSheetPageLabel(
+                    currentPage = currentPage,
+                    totalPages = maxPage,
+                    pagesLoaded = pagesLoaded,
+                    partial = partial,
+                ),
                 color = palette.ink,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
             )
             if (maxPage > 1) {
+                if (partial) {
+                    Text(
+                        "Pages load as you reach them.",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                    )
+                }
                 val parsed = LiteroticaApiClient.validatePageJump(pageInput, maxPage)
                 val submit = {
                     val page = LiteroticaApiClient.validatePageJump(pageInput, maxPage)

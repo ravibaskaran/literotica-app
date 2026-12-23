@@ -134,12 +134,22 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
                 },
             )
         } else {
-            ChapterList(
-                modifier = Modifier.weight(1f),
-                contents = contents,
-                palette = palette,
-                onOpen = { chapter -> scope.launch { state.openChapter(contents.work, chapter.index) } },
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                if (contents.partial && contents.pagesTotal > 0 && contents.pagesLoaded < contents.pagesTotal) {
+                    Text(
+                        "Loading remaining pages (${contents.pagesLoaded} of ${contents.pagesTotal} loaded).",
+                        color = palette.mut,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
+                ChapterList(
+                    modifier = Modifier.weight(1f),
+                    contents = contents,
+                    palette = palette,
+                    onOpen = { chapter -> scope.launch { state.openChapter(contents.work, chapter.index) } },
+                )
+            }
         }
     }
 
