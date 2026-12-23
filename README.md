@@ -1,6 +1,6 @@
 # LitApp
 
-LitApp is an unofficial native Android story reader for Literotica. Browse, Search, Reader and the Downloads-first Library remain available to guests. The signed 0.2.1 beta locks native member views because identity verification is unavailable. Multi-page offline saving requires verified returned positions.
+LitApp is an unofficial native Android story reader for Literotica. Browse, Search, Reader and the Downloads-first Library remain available to guests. The 0.2.2 beta locks native member views because identity verification is unavailable. Multi-page offline saving requires verified returned positions.
 
 **Current: Phase 6.2, native membership and multi-page downloads.** [Investigation](docs/delivery/PHASE-6.2-CONTRACTS.md) · [Plan](docs/delivery/IMPLEMENTATION-PLAN.md) · [Stories](docs/delivery/BACKLOG.md) · [OpenCode handoff](docs/delivery/PHASE-6.2-OPENCODE.md).
 

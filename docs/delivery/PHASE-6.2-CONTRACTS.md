@@ -51,7 +51,7 @@ Record reference, approval, scope, date, tested build, outcome and residual limi
 
 ## Implementation checkpoint, 2026-12-23
 
-Tested build: local `238707a` on `main`, candidate version 0.2.2 / versionCode 4 (no new signed candidate yet). Host evidence: JVM JUnit 52 suites / 448 tests passing after integration and review fixes; Rust unchanged at 84 tests (final full host chain pending). No handset, live account, network probe or story acquisition was run.
+Tested build: `main` at `238707a` plus version bump `0820e2c`, signed candidate 0.2.2 / versionCode 4 (`.cache/release/phase6.2-litapp-arm64-v8a-signed.apk`, SHA-256 `A1D07A7F200AA26B6D46318C11EB1C13C8454F2F5FA41E7EA2FA8E7D30954B9C`). Host evidence: Rust 84 tests passed; JVM JUnit 52 suites / 448 tests passing; full offline debug/release/R8 chain BUILD SUCCESSFUL; lint 0 errors / 28 warnings / 33 hints; independent reviews with fixes and PASS rechecks. No handset, live account, network probe or story acquisition was run.
 
 | Gate | Reference / approval | Scope | Tested path / outcome | Residual limitation |
 |---|---|---|---|---|
