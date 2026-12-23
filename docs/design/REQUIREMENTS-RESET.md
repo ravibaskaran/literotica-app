@@ -2,6 +2,10 @@
 
 LitApp is a native Android story reader. This reset replaces the old functional intent with a traceable contract and keeps the existing Android architecture and visual baseline. [Product intent](intent.reset.md) is the short version.
 
+## Phase 6.2 clarification
+
+Keep native member access and complete eligible multi-page downloads in scope. Verify fresh native sign-in and cold restoration independently. When verification is unavailable, prevent futile credential collection. Do not claim a saved copy when only a count or partial text exists. Browser handoff and online Reader are interim alternatives, not acceptance. [Decision gates](../delivery/PHASE-6.2-CONTRACTS.md) and [stories](../delivery/BACKLOG.md) apply.
+
 ## Phase 6 follow-on contract (planned)
 
 Returning members should resume a valid app session without needless prompts, distinguish temporary unavailability from expiry and return safely to their intended destination. Never expose another member's data. Connect supported website collections and publication events to existing Reader, device lists, queue and eligible offline actions. Preserve guest use and four-tab navigation. Website settings, mutations and unsupported reads stay in the browser.

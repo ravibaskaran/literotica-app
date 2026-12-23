@@ -2,6 +2,8 @@
 
 **Do not run against the fixture build or an unauthorized source.** Confirm the intended signed build, owner/device availability, verified source contracts, scoped test identities and required approvals. Run [device-only checks](DEVICE-TEST-CHECKLIST.md) separately. Use no private content, identifiers, cookies or tokens in evidence.
 
+For Phase 6.2 use [the acceptance matrix](PHASE-6.2-ACCEPTANCE.md). Only test login with an approved verifier, and page evidence on an approved eligible work. Record structural outcomes, not personal account information or content.
+
 For Phase 5 pair this checklist with the [acceptance matrix](PHASE-5-ACCEPTANCE.md). Confirm an approved, discoverable download-eligible work before testing acquisition. Treat permission denial, a challenge, a filtered page and a genuine no-match response separately. No substitute content counts as a live pass.
 
 1. **Public journeys (RR-10):** From Browse and bottom Search, test real categories, Top/New/Random, Popular tags, word/tag/category combinations and approved sort/filter semantics across pages. Opening a result reads complete attributed text natively; Back restores context. Similar, series and author lists resolve to usable story identities.

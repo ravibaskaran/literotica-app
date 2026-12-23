@@ -1,6 +1,6 @@
 # Account coverage
 
-**Phase 6.1 correction:** the 0.2.0 implementation uses a list response for verification. This is not independent proof of identity. H-02 requires an authorized identity contract or an explicit unresolved gate. H-03 to H-06 cover durable logout, request ordering, route recovery and isolated retries. Do not expand permissions to satisfy these tests. See the [hardening matrix](../delivery/PHASE-6.1-ACCEPTANCE.md).
+**Phase 6.2 correction:** 0.2.1 accepts credentials but always ends in IdentityLocked. The private surfaces described below are not accessible in that build. Until independent confirmation is implemented, A-02 must prevent credential collection and offer website access. Verify fresh login and cold restore separately per the [decision gates](../delivery/PHASE-6.2-CONTRACTS.md).
 
 ## Phase 6 authenticated walkthrough and delivery contract
 

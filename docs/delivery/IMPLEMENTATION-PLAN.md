@@ -1,10 +1,29 @@
 # Implementation plan
 
-Phases 1 to 6 have host evidence. Signed candidate 0.2.0 is for manual beta testing, not release clearance. [Readiness](READINESS.md) tracks candidate gates. [Requirements](../design/REQUIREMENTS-RESET.md) and the [UI baseline](../design/UI-BASELINE.md) still apply.
+Baseline 0.2.1 is a signed beta, not a release approval. The [requirements](../design/REQUIREMENTS-RESET.md), [UI baseline](../design/UI-BASELINE.md) and [readiness gates](READINESS.md) remain in force.
 
-## Phase 6.1: Release hardening
+## Phase 6.2: Native login and multi-page recovery
 
-**Current work: H-01 to H-09.** Fix the seven audit findings in the shipped paths, not just the policy helpers. [Backlog](BACKLOG.md) owns dependencies and status. [Acceptance matrix](PHASE-6.1-ACCEPTANCE.md) owns evidence. [OpenCode handoff](PHASE-6.1-OPENCODE.md) owns orchestration. The Phase 6 schedule below is history, not the current queue.
+**Current priority:** unblock the two original journeys without treating a disabled feature as a fix. [12 stories](BACKLOG.md) · [Technical investigation and decision gates](PHASE-6.2-CONTRACTS.md) · [Acceptance](PHASE-6.2-ACCEPTANCE.md) · [OpenCode execution prompt](PHASE-6.2-OPENCODE.md).
+
+Preflight: preserve all existing work and candidates, verify current state, establish host baseline and assign file owners. Check previous evidence before requesting anything. Use the table as a work queue, not a global barrier. A blocked account track must not stall downloads, or vice versa.
+
+| Wave | Eligible work | Integration check |
+|---|---|---|
+| 1 | A-01, V-01, D-01 | Three independent workers: auth evidence, process-scoped ownership, page evidence. Freeze interfaces and agree on non-sensitive outcome types. |
+| 2 | A-02, D-02, D-04 | Ship-safe Account guard, isolated parser and recovery UI. Coordinator integrates shared files. Unknown server capabilities stay disabled. |
+| 3 | A-03, D-03, Q-01 | Activate each production adapter only after its own evidence gate. Run independent negative-path and wiring review regardless of external blockers. |
+| 4 | A-04 | Restore and reauthenticate using only supported mechanisms. In parallel verify download persistence, isolation and regression cases. |
+| 5 | Q-02 | Run approved candidate tests for available tracks separately; require both for completion. |
+| 6 | Q-03 | Reconcile the tested artifact and report go/no-go. Preserve blocked rows, no implicit distribution. |
+
+**Ownership:** coordinator owns AppState.kt, MainActivity.kt, LiteroticaApiClient.kt, LiveAccountScreen.kt, shared models, navigation, build/config, evidence, Git and physical device. Workers own assigned non-overlapping policy, coordinator, resolver and test files only. Workers submit proposed integration edits for shared paths. Serialize builds, account sessions and device testing. Reviewers must not sign off their own changes.
+
+**Dependencies:** a completed investigation can conclude unknown. That permits guardrails, recovery, production seams and tests, not turning on an unverified adapter. Record a specific provider question or decision, continue all other work and prepare a provisional host report. Phase 6.1 H-02 and H-03, H-08, H-09 stay subject to these gates. No new dependencies, credentials in logs, website writes, guessed routes, refresh assumptions or unapproved scope change.
+
+## Phase 6.1: Release hardening (historical schedule)
+
+Earlier [Phase 6.1 regression matrix](PHASE-6.1-ACCEPTANCE.md) and historical schedule follow. Do not restart old waves.
 
 **Preflight:** inspect Git and pending edits, establish a read-only baseline at the current revision, identify the saved 0.2.0 candidate and preserve all existing APKs before builds. Start a test ledger and agree on the session generation, identity outcome, vault invalidation and request ownership interfaces before parallel edits. Use existing dependencies and UI references. No feature expansion, new transport, redesign, configuration change or signing authority is implied.
 

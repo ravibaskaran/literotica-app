@@ -2,6 +2,8 @@
 
 Launch V1 requires eligible live offline downloads. Owner approval for RR-09 was granted on 2026-12-14 and implemented in code; live handset verification of an eligible downloadable work remains open under RR-12.
 
+**Phase 6.2:** the reference pattern below does not prove returned page order. Keep 0.2.1 integrity checks until verified equivalent evidence exists. Test single-page and multi-page acquisition separately, including cold offline search and final-page reading. See [decision table](../delivery/PHASE-6.2-CONTRACTS.md).
+
 ## Flutter download pattern (from `lib/models/submission.dart`, `lib/screens/story.dart`, `lib/classes/db_functions.dart`)
 
 - `Submission` exposes an `allow_download` integer field (`allowDownload`), alongside `url`, `title`, `author`, `category`, `words_count`, `tags`, and `series`.

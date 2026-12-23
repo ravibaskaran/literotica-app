@@ -1,5 +1,7 @@
 # Current verification
 
+**Phase 6.2 planning checkpoint:** inspected production authentication, session ownership and page sequence logic and rechecked the Flutter reference via local ghx. The reference consumes total page count and checks a cookie-bound session; it does not establish independent identity, token-only restore or returned page numbering. [Evidence and decision log](PHASE-6.2-CONTRACTS.md). No live account, device, new build or implementation evidence in this planning change.
+
 **2026-12-23, Phase 6.1 release candidate and cleanup (owner-approved version bump 0.2.1 / versionCode 3):**
 - **Version:** `android/app/build.gradle.kts` versionCode `3`, versionName `0.2.1`; signing config/keystore untouched.
 - **Cleanup:** removed obsolete legacy `CollectedStoryPage`/`validateCollectedStoryPages` validator and its 4 tests from `DownloadPolicyAndValidationTest.kt` (production uses `StoryDownloadSequence`); removed dead test-only vault helpers `canRestoreAfterInvalidation`/`shouldWriteVault` and rewrote their assertions against production ordering helpers. Removed `android/app/build`, `android/.gradle`, `.gradle`, `.kotlin`, `.cache/tmp`, `.cache/checks`, `.cache/captures`, scratch logs and `.idsig`; retained `.cache/gradle`, `.cache/cargo-target`, `.cache/android`, native `liblitapp_ffi.so`, signing material, `local.properties`, docs and all signed APK history.
