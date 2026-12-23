@@ -484,17 +484,18 @@ class DownloadIntegrityTest {
     }
 
     @Test
-    fun sequenceSeamAcceptsAbsentPositionsDistinctBodiesAsDocumentedUnsupported() {
+    fun sequenceSeamFailsClosedOnAbsentPositionsForMultiPageSequences() {
         val sequence = StoryDownloadSequence("story-slug")
         assertNull(sequence.accept(page(1, pagesCount = 2, paragraphs = listOf("One."))))
         assertNull(sequence.accept(page(2, pagesCount = 2, paragraphs = listOf("Two."))))
+        assertFalse(sequence.isComplete())
         val result = sequence.finish()
-        assertTrue(result is SequenceIntegrity.Complete)
-        result as SequenceIntegrity.Complete
-        assertFalse(result.positionVerified)
-        assertEquals(listOf(PageIntegrityProblem.UnsupportedCase), result.unsupported)
-        assertEquals(listOf(1, 2), result.pages.map { it.requestedPage })
-        assertNull(sequence.finishError())
+        assertTrue(result is SequenceIntegrity.Unverifiable)
+        assertEquals(
+            PageIntegrityProblem.UnsupportedCase,
+            (result as SequenceIntegrity.Unverifiable).reason,
+        )
+        assertEquals(PageIntegrityProblem.UnsupportedCase.message(), sequence.finishError())
     }
 
     @Test

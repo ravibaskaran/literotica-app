@@ -25,6 +25,7 @@ import com.litapp.account.PendingMemberRoute
 import com.litapp.account.SeenMarkerSnapshot
 import com.litapp.account.SeenMarkerStore
 import com.litapp.account.VaultClearOutcome
+import com.litapp.account.VaultFailureReason
 import com.litapp.account.VaultOperationToken
 import com.litapp.account.VaultOrderingDecision
 import com.litapp.account.VaultReadOutcome
@@ -32,7 +33,6 @@ import com.litapp.account.VaultWriteOutcome
 import com.litapp.account.isDurableSuccess
 import com.litapp.account.logoutWarningForClear
 import com.litapp.account.orderingDecision
-import com.litapp.account.shouldClearVault
 import com.litapp.account.activityEmptyMessage
 import com.litapp.account.applyDeliberateOpen
 import com.litapp.account.canUseMemberCredentials
@@ -47,7 +47,6 @@ import com.litapp.account.persistenceWarningForWrite
 import com.litapp.account.resetForLogout
 import com.litapp.account.sanitizeSeenIds
 import com.litapp.account.shouldOfferLoadMore
-import com.litapp.account.shouldResumePendingRoute
 import com.litapp.core.PageIdentity
 import com.litapp.core.StoryDownloadSequence
 import com.litapp.core.message
@@ -672,7 +671,7 @@ class AppState(
         lastSeriesRetryItem = item
         val workId = seriesWorkId(item)
         liveSubmissions[workId]?.let { cachedSubmission ->
-            openLiveSubmission(cachedSubmission)
+            openStoryFromSubmission(cachedSubmission)
             return
         }
         val localManifest = runCatching {
@@ -685,7 +684,7 @@ class AppState(
             liveReaderError = null
             liveReaderChallengeUrl = null
             lastSeriesRetryItem = null
-            openReader(localWork)
+            openStoryFromWork(localWork)
             return
         }
         if (apiClient == null || item.slug.isBlank()) {
@@ -1244,6 +1243,8 @@ class AppState(
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
     private val memberVaultMutex = Mutex()
+    private var memberVaultEpoch = 0L
+    private var memberVaultPendingEpoch: Long? = null
     private var memberRestoreAttempted = false
     var memberVaultClearPending by mutableStateOf(false)
         private set
@@ -1340,6 +1341,7 @@ class AppState(
     private val memberActivityOps = LatestOperation()
     private val memberListsOps = LatestOperation()
     private val memberListItemsOps = LatestOperation()
+    private val memberAuthOps = LatestOperation()
     private var memberActivityRequestContext: MemberActivityRequestContext? = null
     private var memberListRequestContext: MemberListRequestContext? = null
     private var memberActivityRetryLoadMore = false
@@ -2002,7 +2004,11 @@ class AppState(
                             }.isSuccess
                         }
                         refreshDownloadJobs()
-                        if (!progressSaved || !loopIsCurrent(workId, generation)) return
+                        if (!loopIsCurrent(workId, generation)) return
+                        if (!progressSaved) {
+                            failDownloadJobAndReport(workId, generation, "Couldn't save download progress. Try again.")
+                            return
+                        }
                         if (pageNumber >= totalPages) break
                         pageNumber++
                     }
@@ -2116,6 +2122,14 @@ class AppState(
     }
 
     suspend fun resumeDownloadJob(workId: String) {
+        val work = selected?.takeIf { it.id == workId }
+            ?: works.firstOrNull { it.id == workId }
+            ?: offline.firstOrNull { it.id == workId }
+        if (work != null && !storyActionStatesFor(null, work).download.enabled) {
+            if (selected?.id == workId) detailsDownloadError = "Download is unavailable right now."
+            refreshDownloadJobs()
+            return
+        }
         val resumed = withContext(Dispatchers.IO) {
             runCatching { repo.resumeDownloadJob(workId) }.getOrNull()
         }
@@ -2820,6 +2834,7 @@ class AppState(
         memberPersistenceWarning = null
         memberPendingRoute = null
         memberResumedRoute = null
+        memberAuthOps.cancel()
         memberAuthBusy = false
         memberAuthError = null
         memberChallengeUrl = null
@@ -2830,8 +2845,7 @@ class AppState(
 
     private suspend fun clearMemberSessionAfterConfirmedRejection() {
         clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
-        val clearGeneration = memberCoordinator.generation
-        val outcome = clearMemberVaultIfCurrent(clearGeneration)
+        val outcome = invalidateMemberVault()
         withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
         val warning = outcome?.let(::logoutWarningForClear)
         memberPersistenceWarning = warning
@@ -2839,21 +2853,46 @@ class AppState(
         memberAuthError = warning ?: "Session expired. Please sign in again."
     }
 
-    private suspend fun clearMemberVaultIfCurrent(clearGeneration: Long): VaultClearOutcome? {
-        val vault = tokenVault ?: return null
+    /**
+     * Serializes every vault invalidation on a vault epoch rather than the session generation,
+     * so a new sign-in attempt cannot skip clearing account A, while a successful save of B
+     * advances the epoch so an old retry cannot erase B.
+     */
+    private suspend fun invalidateMemberVault(): VaultClearOutcome? {
+        val vault = tokenVault
         return withContext(Dispatchers.IO) {
             memberVaultMutex.withLock {
-                if (!shouldClearVault(clearGeneration, memberCoordinator.generation)) {
+                val epoch = ++memberVaultEpoch
+                if (vault == null) {
+                    memberVaultPendingEpoch = null
                     null
                 } else {
-                    vault.clearDurably()
+                    val outcome = vault.clearDurably()
+                    memberVaultPendingEpoch = if (outcome.isDurableSuccess()) null else epoch
+                    outcome
                 }
             }
         }
     }
 
     suspend fun retryMemberVaultClear() {
-        val outcome = clearMemberVaultIfCurrent(memberCoordinator.generation) ?: return
+        val outcome = withContext(Dispatchers.IO) {
+            memberVaultMutex.withLock {
+                val vault = tokenVault ?: return@withLock null
+                val pending = memberVaultPendingEpoch ?: return@withLock null
+                if (pending != memberVaultEpoch) {
+                    memberVaultPendingEpoch = null
+                    return@withLock null
+                }
+                val cleared = vault.clearDurably()
+                memberVaultPendingEpoch = if (cleared.isDurableSuccess()) null else pending
+                cleared
+            }
+        }
+        if (outcome == null) {
+            memberVaultClearPending = false
+            return
+        }
         val warning = logoutWarningForClear(outcome)
         memberPersistenceWarning = warning
         memberVaultClearPending = !outcome.isDurableSuccess()
@@ -2869,8 +2908,13 @@ class AppState(
         if (memberRestoreAttempted && !force) return
         memberRestoreAttempted = true
         val vault = tokenVault ?: return
+        val restoreGeneration = memberCoordinator.generation
         memberSessionStatus = MemberSessionStatus.Restoring
-        val outcome = withContext(Dispatchers.IO) { vault.read() }
+        val outcome = withContext(Dispatchers.IO) {
+            memberVaultMutex.withLock { vault.read() }
+        }
+        // A sign-in or invalidation that started while the read was in flight wins.
+        if (memberCoordinator.generation != restoreGeneration) return
         when (outcome) {
             VaultReadOutcome.Absent -> {
                 memberSession = null
@@ -2891,7 +2935,7 @@ class AppState(
                     memberAuthError = null
                     memberChallengeUrl = null
                     memberSessionStatus = MemberSessionStatus.Verifying
-                    memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
+                    memberScope.launch { verifyMemberSession(generation) }
                 }
             }
             is VaultReadOutcome.TransientFailure -> {
@@ -2907,47 +2951,37 @@ class AppState(
         }
     }
 
-    private suspend fun verifyMemberSession(generation: Long, clearOnUnauthorized: Boolean = true) {
+    private suspend fun verifyMemberSession(generation: Long) {
         if (!memberCoordinator.beginVerification(generation)) return
         val session = memberSession ?: run {
             memberCoordinator.finishVerification(generation)
             memberSessionStatus = MemberSessionStatus.SignedOut
             return
         }
+        // A list response, decoded JWT claims or the sign-in response alone are not independent
+        // identity confirmation. No approved independent verifier is wired in this build, so
+        // fail closed and keep private member UI locked with the unconfirmed credential quarantined.
         val contract = identityContractAvailability()
-        if (!hasApprovedIndependentIdentityContract(contract)) {
-            // A list response, decoded JWT claims or the sign-in response alone are not
-            // independent identity confirmation. Until an approved contract exists, keep
-            // private member UI locked and quarantine the unconfirmed credential.
-            val decision = decideIdentity(
+        val decision = if (hasApprovedIndependentIdentityContract(contract)) {
+            // Future approved contract seam: until implemented, do not fall back to unverified data.
+            decideIdentity(IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract))
+        } else {
+            decideIdentity(
                 IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
             )
-            memberCoordinator.finishVerification(generation)
-            memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
-            memberSessionStatus = memberCoordinator.status
-            memberQuarantined = memberCoordinator.quarantined
-            memberAuthError = decision.explanation
-            memberChallengeUrl = null
-            return
         }
-        val client = apiClient
-        if (client == null) {
-            memberCoordinator.finishVerification(generation)
-            memberSessionStatus = MemberSessionStatus.Unavailable
-            memberAuthError = "Member services are unavailable."
-            return
-        }
-        // Only an approved independent contract may reach here; no approved verifier is wired
-        // in this build, so fail closed rather than falling back to list success or token claims.
-        memberVerificationRequestCount += 1
         memberCoordinator.finishVerification(generation)
         memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
-        memberAuthError = decideIdentity(
-            IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
-        ).explanation
-        if (session.userId <= 0L) memberSessionStatus = MemberSessionStatus.SignedOut
+        memberAuthError = if (session.userId > 0L) {
+            decision.explanation
+        } else {
+            memberSessionStatus = MemberSessionStatus.SignedOut
+            "Could not confirm this account. Sign in again."
+        }
+        memberChallengeUrl = null
+        syncPendingRoutesFromCoordinator()
     }
 
     private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
@@ -2955,12 +2989,9 @@ class AppState(
         val current = memberSession ?: return
         if (current.userId != session.userId || current.jwt != session.jwt) return
         if (!memberCoordinator.markRejected(generation)) return
-        memberQuarantined = memberCoordinator.quarantined
-        memberSessionStatus = memberCoordinator.status
-        memberActivityLoading = false
-        memberListsLoading = false
-        memberListItemsLoading = false
-        verifyMemberSession(generation, clearOnUnauthorized = true)
+        // Confirmed server rejection clears the local session and durably invalidates the vault;
+        // section busy flags are released by their own finally blocks as the content resets.
+        clearMemberSessionAfterConfirmedRejection()
     }
 
     /** Recheck a restored session on foreground and retry transient/expired local state once. */
@@ -2976,7 +3007,7 @@ class AppState(
         val now = System.currentTimeMillis() / 1000L
         if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
             val generation = memberCoordinator.generation
-            memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
+            memberScope.launch { verifyMemberSession(generation) }
         }
     }
 
@@ -2986,18 +3017,22 @@ class AppState(
             return
         }
         val generation = memberCoordinator.generation
-        verifyMemberSession(generation, clearOnUnauthorized = true)
+        verifyMemberSession(generation)
     }
 
     fun requestMemberRoute(section: AccountSection, listId: Int? = null) {
         memberCoordinator.requestRoute(section, listId)
-        memberPendingRoute = memberCoordinator.pendingRoute
-        memberResumedRoute = memberCoordinator.resumedRoute
+        syncPendingRoutesFromCoordinator()
     }
 
     fun discardPendingMemberRoute() {
         memberCoordinator.discardPendingRoute()
-        memberPendingRoute = null
+        syncPendingRoutesFromCoordinator()
+    }
+
+    private fun syncPendingRoutesFromCoordinator() {
+        memberPendingRoute = memberCoordinator.pendingRoute
+        memberResumedRoute = memberCoordinator.resumedRoute
     }
 
     fun selectMemberSection(section: AccountSection) {
@@ -3024,16 +3059,7 @@ class AppState(
 
     fun clearResumedMemberRoute() {
         memberCoordinator.clearResumedRoute()
-        memberResumedRoute = null
-    }
-
-    private fun consumePendingMemberRoute(session: MemberSession, generation: Long) {
-        memberPendingRoute = memberCoordinator.pendingRoute
-        memberResumedRoute = memberCoordinator.resumedRoute ?: run {
-            val pending = memberPendingRoute ?: return
-            if (shouldResumePendingRoute(pending, generation, memberCoordinator.generation, session.userId, memberSessionStatus)) pending else null
-        }
-        memberPendingRoute = null
+        syncPendingRoutesFromCoordinator()
     }
 
     private fun memberCanRequestData(): Boolean =
@@ -3042,79 +3068,91 @@ class AppState(
 
     suspend fun signInMember(username: String, password: String) {
         val client = apiClient ?: return
+        val authOp = memberAuthOps.begin()
         val generation = memberCoordinator.beginSignIn()
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
-        memberPersistenceWarning = null
+        if (!memberVaultClearPending) memberPersistenceWarning = null
         memberResumedRoute = null
-        val res = withContext(Dispatchers.IO) { client.login(username, password) }
-        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
-        when (res) {
-            is LiveResult.Ok -> {
-                val session = res.value
-                if (!isValidRestoredSession(session)) {
-                    memberAuthBusy = false
-                    memberAuthError = "Could not confirm this account. Sign in again."
-                    return
-                }
-                memberCoordinator.acceptSignedIn(session, generation)
-                clearMemberContentOnly()
-                memberSession = session
-                memberSessionStatus = MemberSessionStatus.Verifying
-                memberQuarantined = false
-                memberChallengeUrl = null
-                val token = VaultOperationToken(generation)
-                val writeOutcome = tokenVault?.let { vault ->
-                    withContext(Dispatchers.IO) {
-                        memberVaultMutex.withLock {
-                            if (orderingDecision(token, memberCoordinator.generation) != VaultOrderingDecision.Proceed) {
-                                null
-                            } else {
-                                vault.save(session)
+        try {
+            val res = withContext(Dispatchers.IO) { client.login(username, password) }
+            if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    val session = res.value
+                    if (!isValidRestoredSession(session)) {
+                        memberAuthError = "Could not confirm this account. Sign in again."
+                        return
+                    }
+                    memberCoordinator.acceptSignedIn(session, generation)
+                    clearMemberContentOnly()
+                    memberSession = session
+                    memberSessionStatus = MemberSessionStatus.Verifying
+                    memberQuarantined = false
+                    memberChallengeUrl = null
+                    val token = VaultOperationToken(generation)
+                    val writeOutcome = tokenVault?.let { vault ->
+                        withContext(Dispatchers.IO) {
+                            memberVaultMutex.withLock {
+                                if (orderingDecision(token, memberCoordinator.generation) != VaultOrderingDecision.Proceed) {
+                                    null
+                                } else {
+                                    // Resolve any prior invalidation before writing B; a failed save must
+                                    // roll back to signed_out, never to A's old encrypted record.
+                                    val pending = memberVaultPendingEpoch
+                                    if (pending != null) {
+                                        val cleared = vault.clearDurably()
+                                        if (!cleared.isDurableSuccess()) {
+                                            memberVaultPendingEpoch = pending
+                                            return@withLock VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+                                        }
+                                        memberVaultPendingEpoch = null
+                                        memberVaultEpoch += 1
+                                    }
+                                    val saved = vault.save(session)
+                                    if (saved !is VaultWriteOutcome.Failed) {
+                                        memberVaultEpoch += 1
+                                        memberVaultPendingEpoch = null
+                                    }
+                                    saved
+                                }
                             }
                         }
                     }
+                    if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
+                    val failedSave = writeOutcome is VaultWriteOutcome.Failed
+                    if (writeOutcome != null && !failedSave) {
+                        memberVaultClearPending = false
+                        memberPersistenceWarning = null
+                    } else if (failedSave && !memberVaultClearPending) {
+                        memberPersistenceWarning = persistenceWarningForWrite(true)
+                    }
+                    memberScope.launch { verifyMemberSession(generation) }
                 }
-                if (isStaleMemberResult(generation, memberCoordinator.generation)) return
-                memberVaultClearPending = false
-                memberPersistenceWarning = writeOutcome?.let { persistenceWarningForWrite(it is VaultWriteOutcome.Failed) }
-                memberAuthBusy = false
-                memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
+                is LiveResult.ChallengeRequired -> {
+                    memberChallengeUrl = res.verifyUrl
+                    memberAuthError = res.message
+                }
+                is LiveResult.Unauthorized -> memberAuthError = res.message
+                is LiveResult.Offline -> memberAuthError = res.message
+                is LiveResult.RateLimited -> memberAuthError = res.message
+                is LiveResult.NotFound -> memberAuthError = res.message
+                is LiveResult.Unavailable -> memberAuthError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                memberChallengeUrl = res.verifyUrl
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Unauthorized -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Offline -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.RateLimited -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.NotFound -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Unavailable -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (memberAuthOps.isCurrent(authOp)) memberAuthError = "Could not sign in. Try again."
+        } finally {
+            if (memberAuthOps.finish(authOp)) memberAuthBusy = false
         }
     }
 
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
-        val clearGeneration = memberCoordinator.generation
-        val outcome = clearMemberVaultIfCurrent(clearGeneration)
+        val outcome = invalidateMemberVault()
         withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
         seenMarkers = null
         val warning = outcome?.let(::logoutWarningForClear)
@@ -3201,8 +3239,7 @@ class AppState(
                 is LiveResult.Offline -> memberActivityError = res.message
                 is LiveResult.RateLimited -> memberActivityError = res.message
                 is LiveResult.NotFound -> {
-                    memberActivityHasMore = false
-                    memberActivityFeedState = memberActivityFeedState.copy(exhausted = true, cursor = null)
+                    // Preserve the existing feed and cursor so Retry retries the same operation.
                     memberActivityError = res.message
                 }
                 is LiveResult.Unavailable -> memberActivityError = res.message
@@ -4097,7 +4134,10 @@ class AppState(
 
     fun openSaveDestination(work: Work) {
         saveSheetWork = work
-        saveFrom = if (tab == Route.Reader) Route.Reader else Route.Details
+        saveFrom = when (tab) {
+            Route.Reader, Route.LiveAccount -> tab
+            else -> Route.Details
+        }
         tab = Route.SaveDestination
     }
 
@@ -4124,7 +4164,10 @@ class AppState(
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline -> Route.Library
             Route.Appearance -> Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
-            Route.SaveDestination -> saveFrom
+            Route.SaveDestination -> when {
+                saveFrom == Route.Details && selected == null -> Route.Browse
+                else -> saveFrom
+            }
             Route.CloudflareVerify -> cloudflareVerifyReturnTo
             Route.StoryComments -> storyCommentsFrom
             Route.HelpEditorial -> helpFrom
@@ -4270,7 +4313,7 @@ class AppState(
         if (pick != null) {
             spinnerSeenWorkIds += pick.workId
             spinnerRetryCategory = null
-            openLiveSubmission(pick)
+            openStoryFromSubmission(pick)
         } else {
             liveReaderChallengeUrl = challengeUrl
             liveReaderError = errorMessage ?: "No fresh story found. Try the spinner again."
@@ -5042,6 +5085,7 @@ class AppState(
             !states.read.enabled && states.details.enabled -> openDetails(work)
             states.read.enabled && work.blockCount > 0L -> openReader(work)
             states.read.enabled && submission != null -> openLiveSubmission(submission)
+            else -> openDetails(work)
         }
     }
 

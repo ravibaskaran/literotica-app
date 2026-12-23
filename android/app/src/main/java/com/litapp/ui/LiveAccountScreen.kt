@@ -122,7 +122,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     }
 
     if (session == null) {
-        var username by rememberSaveable { mutableStateOf("") }
+        var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var obscure by rememberSaveable { mutableStateOf(true) }
         LazyColumn(
@@ -248,6 +248,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         color = palette.mut,
                         fontSize = 12.sp,
                     )
+                    TextButton(
+                        onClick = state::discardPendingMemberRoute,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Cancel pending destination", color = palette.act, fontSize = 13.sp)
+                    }
                 }
             }
             browserError?.let { message -> item { BrowserErrorText(message, palette) } }
@@ -298,6 +304,21 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
             }
+            state.memberPendingRoute?.let { pending ->
+                item {
+                    Text(
+                        "Requested destination: ${pending.section.name}. It resumes only after this account is independently confirmed.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                    TextButton(
+                        onClick = state::discardPendingMemberRoute,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Cancel pending destination", color = palette.act, fontSize = 13.sp)
+                    }
+                }
+            }
             item {
                 OutlinedButton(
                     onClick = { scope.launch { state.signOutMember() } },
@@ -331,17 +352,17 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         session.userId,
         state.memberSessionStatus,
         section,
-        state.memberListsError,
-        state.memberActivityError,
     ) {
         if (state.memberSessionStatus != MemberSessionStatus.Verified) return@LaunchedEffect
         if (section in setOf(AccountSection.Home, AccountSection.Collections, AccountSection.Lists) &&
-            state.memberLists.isEmpty() && !state.memberListsLoading && !state.memberListsAreLoaded()
+            state.memberLists.isEmpty() && !state.memberListsLoading && !state.memberListsAreLoaded() &&
+            state.memberListsError == null && state.memberListsChallengeUrl == null
         ) {
             state.loadMemberLists()
         }
         if (section in setOf(AccountSection.Home, AccountSection.Activity) &&
-            state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded
+            state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded &&
+            state.memberActivityError == null && state.memberActivityChallengeUrl == null
         ) {
             state.loadMemberActivity(state.memberActivityArchived, loadMore = false)
         }
@@ -897,7 +918,7 @@ private fun MemberListContentsView(
 ) {
     val scope = rememberCoroutineScope()
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
-    var queryDraft by rememberSaveable(list.id) { mutableStateOf(state.memberListQuery) }
+    var queryDraft by remember(list.id) { mutableStateOf(state.memberListQuery) }
     val contextKey = Triple(list.id, state.memberListQuery, state.memberListPage)
     val listState = remember(contextKey) {
         LazyListState(state.memberListScrollIndex, state.memberListScrollOffset)
@@ -1185,7 +1206,7 @@ private fun MemberStoryActionRow(
                 onClick = { scope.launch { state.removeFromReadingQueue(work.id) } },
                 enabled = states.removeFromQueue.enabled,
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("In queue", color = palette.mut, fontSize = 13.sp) }
+            ) { Text("Remove from queue", color = palette.mut, fontSize = 13.sp) }
         } else if (states.addToQueue.visible) {
             TextButton(
                 onClick = { scope.launch { state.addToReadingQueue(work) } },
@@ -1199,6 +1220,12 @@ private fun MemberStoryActionRow(
                 enabled = states.addToDeviceList.enabled,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text("Save to device list", color = palette.act, fontSize = 13.sp) }
+        } else if (states.removeFromDeviceList.visible) {
+            TextButton(
+                onClick = { state.openSaveDestination(work) },
+                enabled = states.removeFromDeviceList.enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Manage device lists", color = palette.act, fontSize = 13.sp) }
         }
     }
 }

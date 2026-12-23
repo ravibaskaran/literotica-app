@@ -507,7 +507,6 @@ private fun DetailsScreen(
     val minutes = readingEstimate?.totalMinutes?.takeIf {
         !partialIncomplete && readingStatus != ReadingStatus.Completed
     } ?: 0
-    val inReadingQueue = state.isInReadingQueue(work.id)
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
@@ -636,12 +635,21 @@ private fun DetailsScreen(
                                 onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
                             )
                         }
+                    } else if (actionStates.read.visible) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            PrimaryButton(
+                                label = if (actionStates.read.reason == ActionReason.Offline) "Read offline" else "Read",
+                                palette = palette,
+                                enabled = false,
+                                onClick = {},
+                            )
+                        }
                     }
                     if (showSaveAction) {
                         val saveEnabled = !state.detailsDownloadBusy && when {
                             state.selectedIsDownloaded -> actionStates.removeDownload.enabled
-                            activeJob != null && activeJob.state in setOf("paused", "waiting", "failed") ->
-                                actionStates.download.visible
+                            // Running/paused/error jobs are controlled by DownloadJobActions only.
+                            activeJob != null -> false
                             else -> actionStates.download.enabled
                         }
                         val saveLabel = when {
@@ -672,8 +680,7 @@ private fun DetailsScreen(
                                     scope.launch {
                                         when {
                                             state.selectedIsDownloaded -> state.removeSelectedDownload()
-                                            activeJob != null && activeJob.state in setOf("paused", "waiting", "failed") ->
-                                                state.resumeDownloadJob(work.id)
+                                            activeJob != null -> Unit
                                             else -> state.downloadSelectedWork()
                                         }
                                     }
@@ -707,6 +714,21 @@ private fun DetailsScreen(
                             )
                         }
                     }
+                }
+                if (actionStates.read.visible && !canReadLocal && !canReadLive) {
+                    val readReason = when (actionStates.read.reason) {
+                        ActionReason.Offline -> "Offline. Connect to read this story; no saved copy is on this device."
+                        ActionReason.NetworkUnavailable -> "Literotica is unreachable right now. Try again when connected."
+                        ActionReason.DeferredMedia -> "This media type is not available in the native reader."
+                        ActionReason.MissingPublicIdentity -> "Story details are incomplete, so reading is unavailable."
+                        else -> "Reading is unavailable right now."
+                    }
+                    Text(
+                        readReason,
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
                 if (showSaveAction) {
                     activeJob?.let { job ->
@@ -1767,7 +1789,6 @@ private fun ReaderScreen(
             ?: reader.manifest.chapters.firstOrNull()
     }
     val submission = state.liveSubmissions[reader.work.id]
-    val inReaderQueue = state.isInReadingQueue(reader.work.id)
     val readerActionStates = state.storyActionStatesFor(submission, reader.work)
     val fetchState = state.readerFetchState?.takeIf {
         it.workId == reader.work.id && it.revisionId == reader.manifest.revisionId

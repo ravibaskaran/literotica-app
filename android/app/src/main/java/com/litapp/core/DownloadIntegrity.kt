@@ -292,8 +292,9 @@ internal class StoryDownloadSequence(requestedSlug: String) {
 
     /**
      * True only when every page in `1..totalPages` was accepted and the sequence
-     * verifies as [SequenceIntegrity.Complete] (including documented unsupported
-     * absent-position sequences).
+     * verifies as [SequenceIntegrity.Complete]. Multi-page sequences without an
+     * authoritative returned position fail closed (UnsupportedCase) rather than
+     * trusting request order; a single page needs no position to be unambiguous.
      */
     fun isComplete(): Boolean = evaluate() is SequenceIntegrity.Complete
 
@@ -340,6 +341,10 @@ internal class StoryDownloadSequence(requestedSlug: String) {
         ) {
             return SequenceIntegrity.Incomplete(PageIntegrityProblem.MissingCoverage)
         }
-        return validatePageSequence(accepted, requestedSlug)
+        val result = validatePageSequence(accepted, requestedSlug)
+        if (total > 1 && result is SequenceIntegrity.Complete && !result.positionVerified) {
+            return SequenceIntegrity.Unverifiable(PageIntegrityProblem.UnsupportedCase)
+        }
+        return result
     }
 }
