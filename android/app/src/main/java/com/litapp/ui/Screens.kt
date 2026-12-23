@@ -659,7 +659,7 @@ private fun DetailsScreen(
                             activeJob != null -> when (activeJob.state) {
                                 "paused" -> "Paused"
                                 "waiting" -> "Waiting"
-                                "failed" -> "Retry"
+                                "failed" -> "Failed"
                                 else -> "Saving…"
                             }
                             actionStates.download.reason == ActionReason.DownloadDenied -> "Locked"

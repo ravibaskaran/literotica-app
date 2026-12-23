@@ -162,6 +162,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1243,6 +1244,7 @@ class AppState(
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
     private val memberVaultMutex = Mutex()
+    private val memberVaultStateLock = Any()
     private var memberVaultEpoch = 0L
     private var memberVaultPendingEpoch: Long? = null
     private var memberRestoreAttempted = false
@@ -2122,10 +2124,15 @@ class AppState(
     }
 
     suspend fun resumeDownloadJob(workId: String) {
+        val job = downloadJobFor(workId)
         val work = selected?.takeIf { it.id == workId }
             ?: works.firstOrNull { it.id == workId }
             ?: offline.firstOrNull { it.id == workId }
-        if (work != null && !storyActionStatesFor(null, work).download.enabled) {
+        val deferred = work?.isDeferredMedia() ?: (
+            job?.contentType.equals("audio", ignoreCase = true) ||
+                job?.contentType.equals("poetry", ignoreCase = true)
+            )
+        if (job == null || !job.allowDownload || deferred) {
             if (selected?.id == workId) detailsDownloadError = "Download is unavailable right now."
             refreshDownloadJobs()
             return
@@ -2845,8 +2852,10 @@ class AppState(
 
     private suspend fun clearMemberSessionAfterConfirmedRejection() {
         clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
+        val clearGeneration = memberCoordinator.generation
         val outcome = invalidateMemberVault()
         withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+        if (memberCoordinator.generation != clearGeneration) return
         val warning = outcome?.let(::logoutWarningForClear)
         memberPersistenceWarning = warning
         memberVaultClearPending = outcome != null && !outcome.isDurableSuccess()
@@ -2860,15 +2869,30 @@ class AppState(
      */
     private suspend fun invalidateMemberVault(): VaultClearOutcome? {
         val vault = tokenVault
-        return withContext(Dispatchers.IO) {
+        // Register invalidation synchronously before any suspension so an in-flight sign-in
+        // either resolves it before saving B or skips the stale clear.
+        val epoch = synchronized(memberVaultStateLock) {
+            val next = memberVaultEpoch + 1
+            memberVaultEpoch = next
+            memberVaultPendingEpoch = next
+            next
+        }
+        return withContext(NonCancellable + Dispatchers.IO) {
             memberVaultMutex.withLock {
-                val epoch = ++memberVaultEpoch
+                val isLatest = synchronized(memberVaultStateLock) { memberVaultPendingEpoch == epoch }
+                if (!isLatest) return@withLock null
                 if (vault == null) {
-                    memberVaultPendingEpoch = null
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == epoch) memberVaultPendingEpoch = null
+                    }
                     null
                 } else {
                     val outcome = vault.clearDurably()
-                    memberVaultPendingEpoch = if (outcome.isDurableSuccess()) null else epoch
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == epoch) {
+                            memberVaultPendingEpoch = if (outcome.isDurableSuccess()) null else epoch
+                        }
+                    }
                     outcome
                 }
             }
@@ -2876,16 +2900,23 @@ class AppState(
     }
 
     suspend fun retryMemberVaultClear() {
-        val outcome = withContext(Dispatchers.IO) {
+        val outcome = withContext(NonCancellable + Dispatchers.IO) {
             memberVaultMutex.withLock {
                 val vault = tokenVault ?: return@withLock null
-                val pending = memberVaultPendingEpoch ?: return@withLock null
-                if (pending != memberVaultEpoch) {
-                    memberVaultPendingEpoch = null
+                val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch } ?: return@withLock null
+                val epoch = synchronized(memberVaultStateLock) { memberVaultEpoch }
+                if (pending != epoch) {
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = null
+                    }
                     return@withLock null
                 }
                 val cleared = vault.clearDurably()
-                memberVaultPendingEpoch = if (cleared.isDurableSuccess()) null else pending
+                synchronized(memberVaultStateLock) {
+                    if (memberVaultPendingEpoch == pending) {
+                        memberVaultPendingEpoch = if (cleared.isDurableSuccess()) null else pending
+                    }
+                }
                 cleared
             }
         }
@@ -2974,14 +3005,14 @@ class AppState(
         memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
-        memberAuthError = if (session.userId > 0L) {
-            decision.explanation
-        } else {
-            memberSessionStatus = MemberSessionStatus.SignedOut
-            "Could not confirm this account. Sign in again."
-        }
         memberChallengeUrl = null
         syncPendingRoutesFromCoordinator()
+        if (session.userId <= 0L) {
+            clearMemberPrivateState(MemberSessionStatus.SignedOut)
+            memberAuthError = "Could not confirm this account. Sign in again."
+            return
+        }
+        memberAuthError = decision.explanation
     }
 
     private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
@@ -3092,28 +3123,36 @@ class AppState(
                     memberQuarantined = false
                     memberChallengeUrl = null
                     val token = VaultOperationToken(generation)
+                    var pendingResolved = false
                     val writeOutcome = tokenVault?.let { vault ->
-                        withContext(Dispatchers.IO) {
+                        withContext(NonCancellable + Dispatchers.IO) {
                             memberVaultMutex.withLock {
                                 if (orderingDecision(token, memberCoordinator.generation) != VaultOrderingDecision.Proceed) {
                                     null
                                 } else {
                                     // Resolve any prior invalidation before writing B; a failed save must
                                     // roll back to signed_out, never to A's old encrypted record.
-                                    val pending = memberVaultPendingEpoch
+                                    val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch }
                                     if (pending != null) {
                                         val cleared = vault.clearDurably()
                                         if (!cleared.isDurableSuccess()) {
-                                            memberVaultPendingEpoch = pending
+                                            synchronized(memberVaultStateLock) {
+                                                if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = pending
+                                            }
                                             return@withLock VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
                                         }
-                                        memberVaultPendingEpoch = null
-                                        memberVaultEpoch += 1
+                                        synchronized(memberVaultStateLock) {
+                                            if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = null
+                                            memberVaultEpoch += 1
+                                        }
+                                        pendingResolved = true
                                     }
                                     val saved = vault.save(session)
                                     if (saved !is VaultWriteOutcome.Failed) {
-                                        memberVaultEpoch += 1
-                                        memberVaultPendingEpoch = null
+                                        synchronized(memberVaultStateLock) {
+                                            memberVaultEpoch += 1
+                                            memberVaultPendingEpoch = null
+                                        }
                                     }
                                     saved
                                 }
@@ -3122,10 +3161,14 @@ class AppState(
                     }
                     if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
                     val failedSave = writeOutcome is VaultWriteOutcome.Failed
+                    if (pendingResolved) {
+                        memberVaultClearPending = false
+                        memberPersistenceWarning = null
+                    }
                     if (writeOutcome != null && !failedSave) {
                         memberVaultClearPending = false
                         memberPersistenceWarning = null
-                    } else if (failedSave && !memberVaultClearPending) {
+                    } else if (failedSave && (!memberVaultClearPending || pendingResolved)) {
                         memberPersistenceWarning = persistenceWarningForWrite(true)
                     }
                     memberScope.launch { verifyMemberSession(generation) }
@@ -3152,8 +3195,10 @@ class AppState(
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
+        val clearGeneration = memberCoordinator.generation
         val outcome = invalidateMemberVault()
         withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+        if (memberCoordinator.generation != clearGeneration) return
         seenMarkers = null
         val warning = outcome?.let(::logoutWarningForClear)
         memberPersistenceWarning = warning

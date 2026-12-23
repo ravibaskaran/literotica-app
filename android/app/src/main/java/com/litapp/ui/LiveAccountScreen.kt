@@ -414,6 +414,19 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (state.liveReaderLoading || state.liveReaderError != null || state.liveReaderChallengeUrl != null) {
+            item {
+                LiveStoryLoadingNotice(
+                    loading = state.liveReaderLoading,
+                    error = state.liveReaderError,
+                    challengeUrl = state.liveReaderChallengeUrl,
+                    palette = palette,
+                    onDismiss = state::dismissLiveReaderError,
+                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
+                )
+            }
+        }
         item {
             Spacer(Modifier.height(8.dp))
             Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
