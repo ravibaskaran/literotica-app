@@ -734,6 +734,8 @@ private fun DetailsScreen(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                val detailsChallengeUrl = state.detailsDownloadChallengeUrl
+                    ?: activeJob?.let { state.downloadChallengeUrlFor(it.workId) }
                 if (showSaveAction) {
                     activeJob?.let { job ->
                         Text(
@@ -751,7 +753,17 @@ private fun DetailsScreen(
                             onResume = { scope.launch { state.resumeDownloadJob(work.id) } },
                             onRetry = { scope.launch { state.retryDownloadJob(work.id) } },
                             onCancel = { scope.launch { state.cancelDownloadJob(work.id) } },
-                            challengeHandledExternally = true,
+                            challengeHandledExternally = state.detailsDownloadError != null || detailsChallengeUrl != null,
+                            verifyUrl = detailsChallengeUrl,
+                            onVerify = { url ->
+                                state.openCloudflareVerify(url) {
+                                    if (activeJob?.state == "failed") {
+                                        state.retryDownloadJob(work.id)
+                                    } else {
+                                        state.downloadSelectedWork()
+                                    }
+                                }
+                            },
                         )
                     }
                     if (state.selectedIsDownloaded) {
@@ -778,8 +790,6 @@ private fun DetailsScreen(
                     state.detailsDownloadMessage?.let { msg ->
                         Text(msg, color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
                     }
-                    val detailsChallengeUrl = state.detailsDownloadChallengeUrl
-                        ?: activeJob?.let { state.downloadChallengeUrlFor(it.workId) }
                     val downloadFailure = state.detailsDownloadError?.let { message ->
                         classifyDownloadFailure(
                             DownloadFailureInput(

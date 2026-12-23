@@ -2283,6 +2283,8 @@ class AppState(
             saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
             history = withContext(Dispatchers.IO) { repo.listWorks("history") }
             reloadReadingStates()
+            downloadChallengeUrls = downloadChallengeUrls - work.id
+            detailsDownloadChallengeUrl = null
             selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
             selectedIsDownloaded = false
             detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
@@ -2299,6 +2301,7 @@ class AppState(
             withContext(Dispatchers.IO) { runCatching { repo.cancelDownloadJob(workId) } }
         }
         activeDownloadLoops.remove(workId)
+        downloadChallengeUrls = downloadChallengeUrls - workId
         withContext(Dispatchers.IO) { repo.removeDownload(workId) }
         works = withContext(Dispatchers.IO) { repo.listWorks("all") }
         offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
@@ -2316,6 +2319,7 @@ class AppState(
             selected = works.firstOrNull { it.id == workId }
                 ?: selected?.copy(blockCount = 0L, wordCount = 0L)
             selectedIsDownloaded = false
+            detailsDownloadChallengeUrl = null
             detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
         }
         refreshDownloadJobs()
