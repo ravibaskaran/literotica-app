@@ -2,6 +2,8 @@ package com.litapp.core
 
 import com.litapp.data.Block
 import com.litapp.data.Chapter
+import com.litapp.data.ReaderManifest
+import com.litapp.data.Work
 
 /**
  * A bounded page request keyed by work, revision version and page. The Rust
@@ -34,6 +36,44 @@ internal fun partialPageSession(
 /** True while a page-based revision still has unloaded pages. */
 internal fun isPartialPageRevision(partial: Boolean, pagesDone: Int, pagesTotal: Int): Boolean =
     partial && pagesTotal > 0 && pagesDone < pagesTotal
+
+/** Honest alias for a manifest whose revision still has unloaded pages. */
+internal fun isPartialIncomplete(partial: Boolean, pagesDone: Int, pagesTotal: Int): Boolean =
+    isPartialPageRevision(partial, pagesDone, pagesTotal)
+
+internal fun isPartialIncomplete(manifest: ReaderManifest): Boolean =
+    isPartialIncomplete(manifest.partial, manifest.pagesDone, manifest.pagesTotal)
+
+internal fun isPartialIncomplete(work: Work): Boolean =
+    isPartialIncomplete(work.partial, work.pagesDone, work.pagesTotal)
+
+/**
+ * Shared completion rule: reaching the final block of a complete revision
+ * counts as reaching the end; partial sessions never auto-complete.
+ */
+internal fun shouldMarkReachedEnd(
+    partial: Boolean,
+    pagesDone: Int,
+    pagesTotal: Int,
+    blockCount: Long,
+    visibleOrdinal: Long?,
+): Boolean =
+    blockCount > 0L &&
+        !isPartialPageRevision(partial, pagesDone, pagesTotal) &&
+        visibleOrdinal != null &&
+        visibleOrdinal == blockCount - 1
+
+/** True when a page response no longer belongs to the active reader fetch. */
+internal fun isStaleReaderPageResponse(
+    generation: Long,
+    currentGeneration: Long,
+    workId: String,
+    currentWorkId: String?,
+    revisionId: Long,
+    currentRevisionId: Long?,
+): Boolean = generation != currentGeneration ||
+    currentWorkId != workId ||
+    currentRevisionId != revisionId
 
 /** Next contiguous page to fetch, or null when complete or invalid. */
 internal fun nextPageToFetch(pagesDone: Int, pagesTotal: Int): Int? =

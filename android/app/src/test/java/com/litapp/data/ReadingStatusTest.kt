@@ -87,6 +87,25 @@ class ReadingStatusTest {
     }
 
     @Test
+    fun partialIncompleteLabelsSuppressWholeWorkEstimatesAndCounts() {
+        assertEquals(
+            "In progress · loading",
+            readingStatusDetail(ReadingStatus.InProgress, ReadingEstimate(10, 5), partialIncomplete = true),
+        )
+        assertEquals(
+            "Unread",
+            readingStatusDetail(ReadingStatus.Unread, ReadingEstimate(8, 8), partialIncomplete = true),
+        )
+        assertEquals(
+            "In progress · loading",
+            searchRowReadingText(ReadingStatus.InProgress, null, partialIncomplete = true),
+        )
+        assertNull(searchRowReadingText(ReadingStatus.Unread, ReadingEstimate(8, 8), partialIncomplete = true))
+        assertEquals("1,000 words loaded", wordCountLabel("1,000", partialIncomplete = true))
+        assertEquals("1,000 words", wordCountLabel("1,000", partialIncomplete = false))
+    }
+
+    @Test
     fun readingStateRowsDeriveStatusAndClampedProgress() {
         val completed = ReadingStateRow(
             workId = "lit:a",

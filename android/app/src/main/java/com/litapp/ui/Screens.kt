@@ -95,6 +95,7 @@ import com.litapp.core.isPartialPageRevision
 import com.litapp.core.pageNumberForOrdinal
 import com.litapp.core.partialFooterLeft
 import com.litapp.core.readerFetchFooterText
+import com.litapp.core.shouldMarkReachedEnd
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
 import com.litapp.data.ReadingEstimate
@@ -102,6 +103,7 @@ import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import com.litapp.data.readingStatusDetail
+import com.litapp.data.wordCountLabel
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -487,9 +489,15 @@ private fun DetailsScreen(
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
     val work = state.selected ?: return
-    val minutes = if (work.wordCount > 0) ceil(work.wordCount / 220.0).toInt() else 0
+    val partialIncomplete = state.isPartialWork(work.id)
+    val wordCount = if (partialIncomplete) {
+        state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount
+    } else {
+        work.wordCount
+    }
+    val minutes = if (!partialIncomplete && wordCount > 0) ceil(wordCount / 220.0).toInt() else 0
     val readingStatus = state.readingStatusFor(work.id)
-    val readingEstimate = state.readingEstimateFor(work.id, work.wordCount)
+    val readingEstimate = state.readingEstimateFor(work.id, wordCount)
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
@@ -548,9 +556,9 @@ private fun DetailsScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-                if (work.wordCount > 0) MetadataChicklet("${formatWords(work.wordCount)} words", palette)
+                if (wordCount > 0) MetadataChicklet(wordCountLabel(formatWords(wordCount), partialIncomplete), palette)
                 if (minutes > 0) MetadataChicklet("$minutes min", palette)
-                MetadataChicklet(readingStatusDetail(readingStatus, readingEstimate), palette)
+                MetadataChicklet(readingStatusDetail(readingStatus, readingEstimate, partialIncomplete), palette)
                 if (liveSub != null && liveSub.rateAll > 0.0) {
                     MetadataChicklet(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
                 }
@@ -990,6 +998,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 },
                 status = state.readingStatusFor(work.id),
                 estimate = state.readingEstimateFor(work.id, work.wordCount),
+                partialIncomplete = state.isPartialWork(work.id),
             )
         }
         item {
@@ -1180,12 +1189,15 @@ internal fun StoredRow(
     onRemove: (() -> Unit)? = null,
     status: ReadingStatus? = null,
     estimate: ReadingEstimate? = null,
+    partialIncomplete: Boolean = false,
 ) {
     val density = LocalDensityTokens.current
-    val baseDetail = storedDetail(work)
-    val withStatus = if (status != null) "$baseDetail · ${readingStatusDetail(status, estimate)}" else baseDetail
+    val baseDetail = storedDetail(work, partialIncomplete)
+    val withStatus = if (status != null) {
+        "$baseDetail · ${readingStatusDetail(status, estimate, partialIncomplete)}"
+    } else baseDetail
     val detail = if (savedBytes != null) "$withStatus · ${formatByteSize(savedBytes)}" else withStatus
-    val progress = (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
+    val progress = if (partialIncomplete) 0f else (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1260,11 +1272,11 @@ internal fun StoredRow(
     }
 }
 
-private fun storedDetail(work: Work): String {
+private fun storedDetail(work: Work, partialIncomplete: Boolean = false): String {
     val chapters = if (work.chapterCount == 1L) "1 chapter" else "${work.chapterCount} chapters"
     val words = String.format(java.util.Locale.US, "%,d", work.wordCount)
-    val size = "$chapters · $words words"
-    return work.progressPercent?.let { "$size · $it% read" } ?: size
+    val size = "$chapters · ${wordCountLabel(words, partialIncomplete)}"
+    return if (partialIncomplete) size else work.progressPercent?.let { "$size · $it% read" } ?: size
 }
 
 @Composable
@@ -1433,6 +1445,39 @@ private fun ReaderScreen(
     LaunchedEffect(showQuickSheet, submission?.authorId) {
         if (showQuickSheet && submission != null && submission.authorId > 0) {
             state.loadQuickSheetAuthor(submission.authorId, submission.authorName)
+        }
+    }
+
+    // Mark completion only after the visible block reaches the end of a complete
+    // revision, once per reader epoch. Partial sessions never auto-complete.
+    var endReported by remember(reader.epoch) { mutableStateOf(false) }
+    LaunchedEffect(reader.epoch, reader.manifest.revisionId, partialIncomplete) {
+        if (partialIncomplete) return@LaunchedEffect
+        snapshotFlow {
+            val current = state.reader ?: return@snapshotFlow null
+            if (current.epoch != reader.epoch || current.manifest.revisionId != reader.manifest.revisionId) {
+                return@snapshotFlow null
+            }
+            val info = listState.layoutInfo
+            val lastVisibleOrdinal = info.visibleItemsInfo.asSequence()
+                .filter { it.index > 0 }
+                .mapNotNull { item ->
+                    if (current.window != null) (item.index - 1).toLong()
+                    else current.blocks.getOrNull(item.index - 1)?.ordinal
+                }
+                .maxOrNull()
+            shouldMarkReachedEnd(
+                partial = current.manifest.partial,
+                pagesDone = current.manifest.pagesDone,
+                pagesTotal = current.manifest.pagesTotal,
+                blockCount = current.manifest.blockCount,
+                visibleOrdinal = lastVisibleOrdinal,
+            )
+        }.filterNotNull().distinctUntilChanged().collect { atEnd ->
+            if (atEnd && !endReported) {
+                endReported = true
+                state.markReachedEnd(reader.work.id)
+            }
         }
     }
 
@@ -1719,6 +1764,7 @@ private fun ReaderScreen(
             currentPageIndex = quickSheetPageIndex,
             partial = partialIncomplete,
             pagesLoaded = pagesLoaded,
+            loadedWords = state.loadedWordCount(reader.work.id).takeIf { it > 0 } ?: reader.work.wordCount,
             authorProfile = state.quickSheetAuthor?.takeIf { it.userId == submission?.authorId },
             palette = palette,
             onDismiss = { showQuickSheet = false },

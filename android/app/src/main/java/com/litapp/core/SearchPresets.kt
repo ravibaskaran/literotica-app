@@ -44,9 +44,9 @@ internal fun validateSearchExclusions(filters: SearchFilters): String? {
 }
 
 internal fun effectiveSearchQuery(query: String, exactPhrase: Boolean): String {
-    val trimmed = query.trim()
-    if (!exactPhrase || trimmed.isEmpty()) return trimmed
-    val raw = trimmed.removeSurrounding("\"")
+    val cleaned = cleanedQueryTerms(query)
+    if (!exactPhrase || cleaned.isEmpty()) return cleaned
+    val raw = cleaned.removeSurrounding("\"")
     return "\"$raw\""
 }
 
@@ -72,15 +72,13 @@ internal fun hasLocalResultFilters(filters: SearchFilters): Boolean =
         filters.hideRead
 
 internal fun shouldAutoApplyDefaultPreset(
-    fromBrowse: Boolean,
+    pending: Boolean,
     pinnedId: Long?,
     draftQuery: String,
-    hasSubmitted: Boolean,
     explicitQuery: Boolean,
-): Boolean = fromBrowse &&
+): Boolean = pending &&
     pinnedId != null &&
     draftQuery.isBlank() &&
-    !hasSubmitted &&
     !explicitQuery
 
 private fun sortDescription(spec: SearchSpec): String? {
@@ -101,7 +99,7 @@ private fun sortDescription(spec: SearchSpec): String? {
 
 /** Human-readable restrictions without the language entry. */
 internal fun describeSearchFilters(spec: SearchSpec): List<String> = buildList {
-    val query = spec.query.trim()
+    val query = cleanedQueryTerms(spec.query)
     if (query.isNotEmpty()) add("Query: $query")
     if (spec.filters.exactPhrase) add("Exact phrase")
     spec.filters.author?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Author: $it") }
@@ -128,7 +126,7 @@ internal fun describeSearchRestrictions(spec: SearchSpec, languageId: Int): List
     describeSearchFilters(spec) + "Language: ${LitLanguage.fromId(languageId).englishName}"
 
 internal fun describeSearchSummary(spec: SearchSpec, languageId: Int): String =
-    if (describeSearchFilters(spec).isEmpty() && spec.query.isBlank()) {
+    if (describeSearchFilters(spec).isEmpty() && cleanedQueryTerms(spec.query).isEmpty()) {
         "No filters"
     } else {
         describeSearchRestrictions(spec, languageId).joinToString(" · ")

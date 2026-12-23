@@ -78,6 +78,7 @@ import com.litapp.data.ReadingStatus
 import com.litapp.data.SearchFilters
 import com.litapp.data.Work
 import com.litapp.data.searchRowReadingText
+import com.litapp.data.wordCountLabel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -338,6 +339,8 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         work.id,
                         state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
                     ),
+                    partialIncomplete = state.isPartialWork(work.id),
+                    loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
@@ -369,6 +372,8 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         work.id,
                         state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
                     ),
+                    partialIncomplete = state.isPartialWork(work.id),
+                    loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
@@ -418,6 +423,30 @@ fun SearchScreen(state: AppState, palette: Palette) {
             item {
                 SearchRecoveryBlock(state, palette, scope)
             }
+        } else if (state.searchPage.works.isEmpty() && state.searchPage.total > 0) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "No results on this page",
+                        color = palette.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (state.searchPage.previous != null) {
+                            "The server reported ${state.searchPage.total} results, but none are on this page. Use Previous to return to earlier results."
+                        } else {
+                            "The server reported ${state.searchPage.total} results, but none are on this page."
+                        },
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
         } else if (state.searchPage.works.isEmpty()) {
             item {
                 EmptySearchResults(
@@ -437,6 +466,8 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         work.id,
                         state.liveSubmissions[work.id]?.wordsCount?.toLong() ?: work.wordCount,
                     ),
+                    partialIncomplete = state.isPartialWork(work.id),
+                    loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
@@ -517,6 +548,8 @@ private fun SearchResultRow(
     saved: Boolean = false,
     status: ReadingStatus = ReadingStatus.Unread,
     estimate: ReadingEstimate? = null,
+    partialIncomplete: Boolean = false,
+    loadedWords: Long? = null,
     onOpen: () -> Unit,
 ) {
     val density = LocalDensityTokens.current
@@ -552,8 +585,11 @@ private fun SearchResultRow(
                     buildList {
                         add(work.author)
                         if (work.category.isNotBlank()) add(work.category)
-                        if (work.wordCount > 0) add("${work.wordCount} words")
-                        searchRowReadingText(status, estimate)?.let(::add)
+                        val words = if (partialIncomplete) loadedWords ?: work.wordCount else work.wordCount
+                        if (words > 0L) {
+                            add(wordCountLabel(String.format(java.util.Locale.US, "%,d", words), partialIncomplete))
+                        }
+                        searchRowReadingText(status, estimate, partialIncomplete)?.let(::add)
                         if (saved) add("Saved")
                     }.joinToString(" · "),
                     color = palette.mut,

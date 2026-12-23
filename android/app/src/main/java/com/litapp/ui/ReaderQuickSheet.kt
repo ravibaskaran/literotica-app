@@ -56,6 +56,7 @@ import com.litapp.core.LiveSeriesItem
 import com.litapp.core.LiveSubmission
 import com.litapp.core.canonicalStoryUrl
 import com.litapp.core.quickSheetPageLabel
+import com.litapp.data.wordCountLabel
 import com.litapp.data.Work
 import java.util.Locale
 
@@ -71,6 +72,7 @@ internal fun ReaderQuickSheet(
     currentPageIndex: Int,
     partial: Boolean = false,
     pagesLoaded: Int = pagesCount,
+    loadedWords: Long = work.wordCount,
     authorProfile: LiveAuthorProfile?,
     palette: Palette,
     onDismiss: () -> Unit,
@@ -143,6 +145,7 @@ internal fun ReaderQuickSheet(
                     currentPageIndex = currentPageIndex,
                     partial = partial,
                     pagesLoaded = pagesLoaded,
+                    loadedWords = loadedWords,
                     palette = palette,
                     onDismiss = onDismiss,
                     onJumpToPage = onJumpToPage,
@@ -199,6 +202,7 @@ private fun QuickInfoTab(
     currentPageIndex: Int,
     partial: Boolean,
     pagesLoaded: Int,
+    loadedWords: Long,
     palette: Palette,
     onDismiss: () -> Unit,
     onJumpToPage: (Int) -> Unit,
@@ -218,8 +222,14 @@ private fun QuickInfoTab(
             }
             if (sub.readingListsCount > 0) add("Reading lists" to formatQuickCount(sub.readingListsCount))
         }
-        val words = sub?.wordsCount?.takeIf { it > 0 }?.toLong() ?: work.wordCount
-        if (words > 0L) add("Words" to String.format(Locale.US, "%,d", words))
+        val words = if (partial) {
+            loadedWords
+        } else {
+            sub?.wordsCount?.takeIf { it > 0 }?.toLong() ?: work.wordCount
+        }
+        if (words > 0L) {
+            add("Words" to wordCountLabel(String.format(Locale.US, "%,d", words), partial))
+        }
     }
     val synopsis = sub?.description?.let { LiteroticaApiClient.stripHtml(it) }.orEmpty()
     val authorId = sub?.authorId ?: 0

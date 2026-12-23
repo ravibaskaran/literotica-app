@@ -273,6 +273,61 @@ class ProgressiveReadingTest {
     }
 
     @Test
+    fun shouldMarkReachedEndRequiresCompleteRevisionAndFinalBlock() {
+        assertTrue(shouldMarkReachedEnd(false, 0, 0, 5, 4L))
+        assertTrue(shouldMarkReachedEnd(true, 2, 2, 5, 4L))
+        assertFalse(shouldMarkReachedEnd(true, 1, 3, 2, 1L))
+        assertFalse(shouldMarkReachedEnd(true, 0, 1, 1, 0L))
+        assertFalse(shouldMarkReachedEnd(false, 0, 0, 5, 3L))
+        assertFalse(shouldMarkReachedEnd(false, 0, 0, 5, null))
+        assertFalse(shouldMarkReachedEnd(false, 0, 0, 0, 0L))
+    }
+
+    @Test
+    fun partialIncompleteHelpersAndStaleResponseChecks() {
+        assertTrue(isPartialIncomplete(true, 1, 3))
+        assertFalse(isPartialIncomplete(true, 3, 3))
+        assertFalse(isPartialIncomplete(false, 1, 3))
+        assertTrue(
+            isPartialIncomplete(
+                com.litapp.data.ReaderManifest(
+                    workId = "lit:story",
+                    revisionId = 1,
+                    blockCount = 2,
+                    chapters = emptyList(),
+                    partial = true,
+                    pagesTotal = 3,
+                    pagesDone = 1,
+                ),
+            ),
+        )
+        assertTrue(
+            isPartialIncomplete(
+                com.litapp.data.Work(
+                    id = "lit:story",
+                    coverKey = "lit:story",
+                    title = "Story",
+                    author = "A",
+                    category = "FICTION",
+                    contentType = "story",
+                    wordCount = 10,
+                    blockCount = 2,
+                    chapterCount = 1,
+                    revisionId = 1,
+                    partial = true,
+                    pagesTotal = 3,
+                    pagesDone = 1,
+                ),
+            ),
+        )
+        assertFalse(isStaleReaderPageResponse(3, 3, "lit:a", "lit:a", 9, 9))
+        assertTrue(isStaleReaderPageResponse(2, 3, "lit:a", "lit:a", 9, 9))
+        assertTrue(isStaleReaderPageResponse(3, 3, "lit:a", "lit:b", 9, 9))
+        assertTrue(isStaleReaderPageResponse(3, 3, "lit:a", "lit:a", 8, 9))
+        assertTrue(isStaleReaderPageResponse(3, 3, "lit:a", null, 9, null))
+    }
+
+    @Test
     fun partialLabelsUseLoadedAndTotalWordingWithoutWholeWorkClaims() {
         assertEquals(
             "Page 2 of 9 · 3 loaded",

@@ -21,6 +21,12 @@ data class Work(
     val chapterTitle: String? = null,
     /** Percentage of the current chapter read, 0 to 100, when there is a position. */
     val progressPercent: Int? = null,
+    /** True while the current revision is a bounded partial page session. */
+    val partial: Boolean = false,
+    /** Page count reported for a partial session; 0 for complete/bundled copies. */
+    val pagesTotal: Int = 0,
+    /** Stored page/chapter bodies for the current revision. */
+    val pagesDone: Int = 0,
 ) {
     companion object {
         fun from(json: JSONObject) = Work(
@@ -38,6 +44,9 @@ data class Work(
             chapterIndex = if (json.isNull("chapterIndex")) null else json.getLong("chapterIndex"),
             chapterTitle = if (json.isNull("chapterTitle")) null else json.getString("chapterTitle"),
             progressPercent = if (json.isNull("progressPercent")) null else json.getInt("progressPercent"),
+            partial = json.optBoolean("partial", false),
+            pagesTotal = json.optInt("pagesTotal", 0),
+            pagesDone = json.optInt("pagesDone", 0),
         )
     }
 }

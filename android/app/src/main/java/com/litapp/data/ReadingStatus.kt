@@ -8,7 +8,11 @@ data class StoredReadingMark(val status: String, val source: String, val updated
 
 data class ReadingEstimate(val totalMinutes: Int, val remainingMinutes: Int?)
 
-/** Shared completion rule: an explicit/auto completion mark wins; newer position reopens. */
+/**
+ * Shared completion rule: a completion mark wins even if a newer position
+ * exists; an unread mark keeps a position at or before the mark unread, while
+ * a newer position reopens progress.
+ */
 internal fun deriveReadingStatus(mark: StoredReadingMark?, positionUpdatedAt: Long?): ReadingStatus {
     if (mark?.status == "completed") return ReadingStatus.Completed
     if (mark?.status == "unread" && (positionUpdatedAt == null || positionUpdatedAt <= mark.updatedAt)) {
@@ -50,16 +54,34 @@ internal fun readingStatusLabel(status: ReadingStatus): String = when (status) {
     ReadingStatus.Completed -> "Completed"
 }
 
-internal fun readingStatusDetail(status: ReadingStatus, estimate: ReadingEstimate?): String = when (status) {
+internal fun readingStatusDetail(
+    status: ReadingStatus,
+    estimate: ReadingEstimate?,
+    partialIncomplete: Boolean = false,
+): String = when (status) {
     ReadingStatus.Completed -> "Completed"
-    ReadingStatus.InProgress ->
-        estimate?.remainingMinutes?.let { "In progress · $it min left" } ?: "In progress"
-    ReadingStatus.Unread ->
-        estimate?.takeIf { it.totalMinutes > 0 }?.let { "Unread · about ${it.totalMinutes} min" } ?: "Unread"
+    ReadingStatus.InProgress -> when {
+        partialIncomplete -> "In progress · loading"
+        else -> estimate?.remainingMinutes?.let { "In progress · $it min left" } ?: "In progress"
+    }
+    ReadingStatus.Unread -> when {
+        partialIncomplete -> "Unread"
+        else -> estimate?.takeIf { it.totalMinutes > 0 }?.let { "Unread · about ${it.totalMinutes} min" } ?: "Unread"
+    }
 }
 
-internal fun searchRowReadingText(status: ReadingStatus, estimate: ReadingEstimate?): String? = when (status) {
+internal fun searchRowReadingText(
+    status: ReadingStatus,
+    estimate: ReadingEstimate?,
+    partialIncomplete: Boolean = false,
+): String? = when (status) {
     ReadingStatus.Completed -> "Completed"
-    ReadingStatus.InProgress -> readingStatusDetail(status, estimate)
-    ReadingStatus.Unread -> estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
+    ReadingStatus.InProgress -> readingStatusDetail(status, estimate, partialIncomplete)
+    ReadingStatus.Unread ->
+        if (partialIncomplete) null
+        else estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
 }
+
+/** Count label that never presents loaded-only partial words as whole-work words. */
+internal fun wordCountLabel(formattedCount: String, partialIncomplete: Boolean): String =
+    if (partialIncomplete) "$formattedCount words loaded" else "$formattedCount words"

@@ -132,15 +132,34 @@ class SearchRecoveryTest {
     }
 
     @Test
-    fun blankTermsAreDetectedAndOmittedFromDisplay() {
-        assertTrue(hasBlankTerms(SearchDraftState("", SearchSpec())))
-        assertTrue(hasBlankTerms(SearchDraftState("slow, ", SearchSpec())))
-        assertTrue(hasBlankTerms(SearchDraftState("slow, , office", SearchSpec())))
-        assertFalse(hasBlankTerms(SearchDraftState("slow, office", SearchSpec())))
+    fun clearedQueryTermsDropBlankTermsAndRecoveryDraftsUseThem() {
+        assertEquals("slow, office", cleanedQueryTerms(" slow, , office "))
+        assertEquals("slow", cleanedQueryTerms("slow, "))
+        assertEquals("", cleanedQueryTerms(" , , "))
         assertEquals(
             "slow, office",
             clearedQueryTerms(SearchDraftState(" slow, , office ", SearchSpec())),
         )
+        assertTrue(activeSearchConstraints(SearchDraftState(" , , ", SearchSpec())).isEmpty())
+        assertFalse(searchDraftHasConstraints(SearchDraftState(" , , ", SearchSpec())))
+        val raw = SearchDraftState(
+            query = " slow, , office ",
+            spec = SearchSpec(query = " slow, , office "),
+        )
+        val exact = exactPhraseDraft(raw)
+        assertTrue(exact.filters.exactPhrase)
+        assertEquals("slow, office", exact.query)
+        assertEquals("slow, office", exact.spec.query)
+        val broad = broadDraft(exact)
+        assertFalse(broad.filters.exactPhrase)
+        assertEquals("slow, office", broad.query)
+        assertEquals("slow, office", broad.spec.query)
+        val swapped = swapQueryToAuthor(raw)
+        assertEquals("", swapped.query)
+        assertEquals("slow, office", swapped.filters.author)
+        assertFalse(swapped.filters.exactPhrase)
+        val blankRaw = SearchDraftState(" , , ", raw.spec)
+        assertEquals(blankRaw, swapQueryToAuthor(blankRaw))
         assertTrue(activeSearchConstraints(SearchDraftState("  ", SearchSpec())).isEmpty())
         assertFalse(searchDraftHasConstraints(SearchDraftState("", SearchSpec())))
         assertTrue(searchDraftHasConstraints(richDraft()))

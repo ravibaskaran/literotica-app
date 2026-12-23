@@ -113,9 +113,10 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                             Column {
                                 val status = state.readingStatusFor(work.id)
                                 val estimate = state.readingEstimateFor(work.id, work.wordCount)
+                                val partialIncomplete = state.isPartialWork(work.id)
                                 HistoryRow(
                                     work = work,
-                                    detail = detailFor(work, zone, timeFormat, status, estimate),
+                                    detail = detailFor(work, zone, timeFormat, status, estimate, partialIncomplete),
                                     palette = palette,
                                     onOpen = { state.openDetails(work) },
                                 )
@@ -325,12 +326,13 @@ private fun detailFor(
     formatter: DateTimeFormatter,
     status: ReadingStatus = ReadingStatus.Unread,
     estimate: ReadingEstimate? = null,
+    partialIncomplete: Boolean = false,
 ): String {
     val parts = mutableListOf<String>()
     work.lastAccess?.let { access ->
         parts += Instant.ofEpochSecond(access).atZone(zone).toLocalTime().format(formatter)
     }
     work.chapterIndex?.let { parts += "Chapter ${it + 1}" }
-    parts += readingStatusDetail(status, estimate)
+    parts += readingStatusDetail(status, estimate, partialIncomplete)
     return parts.joinToString(" · ")
 }

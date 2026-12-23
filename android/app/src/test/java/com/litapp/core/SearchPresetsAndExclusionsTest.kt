@@ -87,6 +87,18 @@ class SearchPresetsAndExclusionsTest {
         assertEquals("\"slow office\"", effectiveSearchQuery("  slow office  ", true))
         assertEquals("\"slow office\"", effectiveSearchQuery("\"slow office\"", true))
         assertEquals("", effectiveSearchQuery("   ", true))
+        assertEquals("slow, office", effectiveSearchQuery(" slow, , office ", false))
+        assertEquals("\"slow, office\"", effectiveSearchQuery(" slow, , office ", true))
+        assertEquals("slow, office", effectiveSearchQuery("slow, office, ", false))
+        assertEquals("", effectiveSearchQuery(" , , ", true))
+    }
+
+    @Test
+    fun describeSearchRestrictionsUseCleanedQueryTerms() {
+        val spec = SearchSpec(query = " slow, , office ", filters = SearchFilters())
+        val filters = describeSearchFilters(spec)
+        assertTrue(filters.contains("Query: slow, office"))
+        assertEquals("Query: slow, office · Language: English", describeSearchSummary(spec, LitLanguage.English.id))
     }
 
     @Test
@@ -108,13 +120,14 @@ class SearchPresetsAndExclusionsTest {
     }
 
     @Test
-    fun shouldAutoApplyDefaultPresetNeverOverwritesExplicitOrExistingSearch() {
-        assertTrue(shouldAutoApplyDefaultPreset(true, 7L, "", false, false))
-        assertFalse(shouldAutoApplyDefaultPreset(false, 7L, "", false, false))
-        assertFalse(shouldAutoApplyDefaultPreset(true, null, "", false, false))
-        assertFalse(shouldAutoApplyDefaultPreset(true, 7L, "explicit", false, false))
-        assertFalse(shouldAutoApplyDefaultPreset(true, 7L, "", true, false))
-        assertFalse(shouldAutoApplyDefaultPreset(true, 7L, "", false, true))
+    fun shouldAutoApplyDefaultPresetUsesArmedPendingAndBlankDraft() {
+        assertTrue(shouldAutoApplyDefaultPreset(pending = true, pinnedId = 7L, draftQuery = "", explicitQuery = false))
+        assertFalse(shouldAutoApplyDefaultPreset(pending = true, pinnedId = 7L, draftQuery = "", explicitQuery = true))
+        assertFalse(shouldAutoApplyDefaultPreset(pending = true, pinnedId = 7L, draftQuery = "explicit", explicitQuery = false))
+        assertFalse(shouldAutoApplyDefaultPreset(pending = true, pinnedId = null, draftQuery = "", explicitQuery = false))
+        assertFalse(shouldAutoApplyDefaultPreset(pending = false, pinnedId = 7L, draftQuery = "", explicitQuery = false))
+        // Submitting does not block a later fresh entry once the draft is blank.
+        assertTrue(shouldAutoApplyDefaultPreset(pending = true, pinnedId = 7L, draftQuery = "   ", explicitQuery = false))
     }
 
     @Test

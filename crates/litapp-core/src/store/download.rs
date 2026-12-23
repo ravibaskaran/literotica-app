@@ -1035,7 +1035,10 @@ mod tests {
     use super::*;
     use crate::cover::cover_key_for;
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    static NEXT_DB_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn work() -> String {
         cover_key_for("https://fixture.invalid/story")
@@ -1137,7 +1140,9 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let folder = std::env::temp_dir().join(format!("litapp-{}-{nonce}", std::process::id()));
+        let sequence = NEXT_DB_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let folder =
+            std::env::temp_dir().join(format!("litapp-{}-{nonce}-{sequence}", std::process::id()));
         fs::create_dir_all(folder.join("staging")).unwrap();
         let path = folder.join("fixture.db");
         let store = Store::open(path.to_str().unwrap()).unwrap();

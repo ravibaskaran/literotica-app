@@ -131,7 +131,9 @@ const WORK_PROJECTION: &str = "w.id, w.cover_key, w.title, w.author, w.category,
     (SELECT c.first_ordinal FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
      ORDER BY c.first_ordinal DESC LIMIT 1),
     (SELECT c.block_count FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
-     ORDER BY c.first_ordinal DESC LIMIT 1)";
+     ORDER BY c.first_ordinal DESC LIMIT 1),
+    r.partial, r.pages_total,
+    (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id)";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkRow {
@@ -159,6 +161,11 @@ pub struct WorkRow {
     pub chapter_title: Option<String>,
     #[serde(rename = "progressPercent")]
     pub progress_percent: Option<i64>,
+    pub partial: bool,
+    #[serde(rename = "pagesTotal")]
+    pub pages_total: i64,
+    #[serde(rename = "pagesDone")]
+    pub pages_done: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -557,6 +564,9 @@ fn work_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkRow> {
         chapter_index: row.get(12)?,
         chapter_title: row.get(13)?,
         progress_percent,
+        partial: row.get::<_, i64>(16)? != 0,
+        pages_total: row.get(17)?,
+        pages_done: row.get(18)?,
     })
 }
 
@@ -2247,44 +2257,116 @@ impl Store {
     }
 
     pub fn list_bookmarks(&self, work_id: &str) -> Result<Vec<BookmarkRow>, String> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT k.id, k.work_id, k.revision_id, k.ordinal, k.text_hash, k.utf16_offset,
-                        k.lead, k.note, k.created_at, b.text, b.chapter_index, c.title
-                 FROM bookmark k
-                 LEFT JOIN block b ON b.revision_id = k.revision_id AND b.ordinal = k.ordinal
-                 LEFT JOIN chapter c ON c.revision_id = k.revision_id AND c.idx = b.chapter_index
-                 WHERE k.work_id = ?1
-                 ORDER BY k.ordinal, k.id",
-            )
-            .map_err(|e| format!("prepare bookmarks: {e}"))?;
-        let rows = stmt
-            .query_map(params![work_id], |row| {
-                let text: Option<String> = row.get(9)?;
-                let snippet = text
-                    .map(|t| t.chars().take(120).collect::<String>())
-                    .unwrap_or_default();
-                Ok(BookmarkRow {
-                    id: row.get(0)?,
-                    work_id: row.get(1)?,
-                    anchor: Anchor {
-                        revision_id: row.get(2)?,
-                        ordinal: row.get(3)?,
-                        text_hash: row.get(4)?,
-                        utf16_offset: row.get(5)?,
-                        lead: row.get(6)?,
-                    },
-                    note: row.get(7)?,
-                    snippet,
-                    chapter_index: row.get::<_, Option<i64>>(10)?.unwrap_or(0),
-                    chapter_title: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
-                    created_at: row.get(8)?,
+        struct StoredBookmark {
+            id: i64,
+            revision_id: i64,
+            ordinal: i64,
+            text_hash: String,
+            utf16_offset: i64,
+            lead: String,
+            note: Option<String>,
+            created_at: i64,
+            text: Option<String>,
+            chapter_index: Option<i64>,
+            chapter_title: Option<String>,
+        }
+        let stored = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT k.id, k.revision_id, k.ordinal, k.text_hash, k.utf16_offset,
+                            k.lead, k.note, k.created_at, b.text, b.chapter_index, c.title
+                     FROM bookmark k
+                     LEFT JOIN block b ON b.revision_id = k.revision_id AND b.ordinal = k.ordinal
+                     LEFT JOIN chapter c ON c.revision_id = k.revision_id AND c.idx = b.chapter_index
+                     WHERE k.work_id = ?1
+                     ORDER BY k.ordinal, k.id",
+                )
+                .map_err(|e| format!("prepare bookmarks: {e}"))?;
+            let rows = stmt
+                .query_map(params![work_id], |row| {
+                    Ok(StoredBookmark {
+                        id: row.get(0)?,
+                        revision_id: row.get(1)?,
+                        ordinal: row.get(2)?,
+                        text_hash: row.get(3)?,
+                        utf16_offset: row.get(4)?,
+                        lead: row.get(5)?,
+                        note: row.get(6)?,
+                        created_at: row.get(7)?,
+                        text: row.get(8)?,
+                        chapter_index: row.get(9)?,
+                        chapter_title: row.get(10)?,
+                    })
                 })
-            })
-            .map_err(|e| format!("query bookmarks: {e}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("read bookmarks: {e}"))
+                .map_err(|e| format!("query bookmarks: {e}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("read bookmarks: {e}"))?
+        };
+        let current_revision = self.current_revision(work_id)?;
+        let mut bookmarks = Vec::with_capacity(stored.len());
+        for row in stored {
+            let anchor = Anchor {
+                revision_id: row.revision_id,
+                ordinal: row.ordinal,
+                text_hash: row.text_hash,
+                utf16_offset: row.utf16_offset,
+                lead: row.lead,
+            };
+            let (text, chapter_index, chapter_title) = match row.text {
+                Some(text) => (
+                    Some(text),
+                    row.chapter_index.unwrap_or(0),
+                    row.chapter_title.unwrap_or_default(),
+                ),
+                None => match current_revision {
+                    Some(revision_id) => {
+                        let located = locate_on_conn(&self.conn, revision_id, &anchor)?;
+                        if located.resolution == Resolution::NotFound {
+                            (None, 0, String::new())
+                        } else {
+                            let text: Option<String> = self
+                                .conn
+                                .query_row(
+                                    "SELECT text FROM block WHERE revision_id = ?1 AND ordinal = ?2",
+                                    params![revision_id, located.ordinal],
+                                    |r| r.get(0),
+                                )
+                                .optional()
+                                .map_err(|e| format!("read fallback bookmark text: {e}"))?;
+                            let chapter: Option<(i64, String)> = self
+                                .conn
+                                .query_row(
+                                    "SELECT idx, title FROM chapter
+                                     WHERE revision_id = ?1 AND first_ordinal <= ?2
+                                     ORDER BY first_ordinal DESC LIMIT 1",
+                                    params![revision_id, located.ordinal],
+                                    |r| Ok((r.get(0)?, r.get(1)?)),
+                                )
+                                .optional()
+                                .map_err(|e| format!("read fallback bookmark chapter: {e}"))?;
+                            let (index, title) = chapter.unwrap_or((0, String::new()));
+                            (text, index, title)
+                        }
+                    }
+                    None => (None, 0, String::new()),
+                },
+            };
+            let snippet = text
+                .map(|t| t.chars().take(120).collect::<String>())
+                .unwrap_or_default();
+            bookmarks.push(BookmarkRow {
+                id: row.id,
+                work_id: work_id.to_string(),
+                anchor,
+                note: row.note,
+                snippet,
+                chapter_index,
+                chapter_title,
+                created_at: row.created_at,
+            });
+        }
+        Ok(bookmarks)
     }
 
     pub fn delete_bookmark(&self, id: i64) -> Result<(), String> {

@@ -53,7 +53,7 @@ internal fun removeConstraint(draft: SearchDraftState, kind: SearchConstraintKin
     }
 
 internal fun swapQueryToAuthor(draft: SearchDraftState): SearchDraftState {
-    val author = draft.query.trim()
+    val author = cleanedQueryTerms(draft.query)
     if (author.isEmpty()) return draft
     return draft.copy(
         query = "",
@@ -64,31 +64,34 @@ internal fun swapQueryToAuthor(draft: SearchDraftState): SearchDraftState {
     )
 }
 
+private fun SearchDraftState.withCleanedQuery(): SearchDraftState {
+    val cleaned = cleanedQueryTerms(query)
+    return copy(query = cleaned, spec = spec.copy(query = cleaned))
+}
+
 internal fun exactPhraseDraft(draft: SearchDraftState): SearchDraftState =
-    draft.copy(
-        spec = draft.spec.copy(
-            query = draft.query,
-            filters = draft.filters.copy(exactPhrase = true),
-        ),
-    )
+    draft.withCleanedQuery().let { clean ->
+        clean.copy(spec = clean.spec.copy(filters = clean.filters.copy(exactPhrase = true)))
+    }
 
 internal fun broadDraft(draft: SearchDraftState): SearchDraftState =
-    draft.withFilters(draft.filters.copy(exactPhrase = false))
+    draft.withCleanedQuery().let { clean ->
+        clean.copy(spec = clean.spec.copy(filters = clean.filters.copy(exactPhrase = false)))
+    }
 
 internal fun broadenSearch(draft: SearchDraftState): SearchDraftState = broadDraft(draft)
 
-/** True when the raw query contains a blank comma-separated term (or is blank). */
-internal fun hasBlankTerms(draft: SearchDraftState): Boolean =
-    draft.query.split(',').any { it.isBlank() }
+/** Trimmed query terms with blank comma-separated terms omitted. */
+internal fun cleanedQueryTerms(query: String): String =
+    query.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
 
 /** Trimmed query terms with blank comma-separated terms omitted. */
-internal fun clearedQueryTerms(draft: SearchDraftState): String =
-    draft.query.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+internal fun clearedQueryTerms(draft: SearchDraftState): String = cleanedQueryTerms(draft.query)
 
 internal fun activeSearchConstraints(draft: SearchDraftState): List<Pair<SearchConstraintKind, String>> {
     val filters = draft.filters
     return buildList {
-        if (draft.query.isNotBlank()) add(SearchConstraintKind.Query to "search term")
+        if (cleanedQueryTerms(draft.query).isNotEmpty()) add(SearchConstraintKind.Query to "search term")
         if (filters.exactPhrase) add(SearchConstraintKind.ExactPhrase to "exact phrase")
         if (!filters.author.isNullOrBlank()) add(SearchConstraintKind.Author to "author")
         if (filters.tags.isNotEmpty()) add(SearchConstraintKind.IncludedTags to "included tags")

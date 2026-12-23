@@ -41,7 +41,10 @@ import com.litapp.core.LiveStoryPage
 import com.litapp.core.ReaderFetchStatus
 import com.litapp.core.ReaderOpenMetrics
 import com.litapp.core.canAppendStoryPage
+import com.litapp.core.cleanedQueryTerms
+import com.litapp.core.isPartialIncomplete
 import com.litapp.core.isPartialPageRevision
+import com.litapp.core.isStaleReaderPageResponse
 import com.litapp.core.mergeAppendedBlocks
 import com.litapp.core.nextPageToFetch
 import com.litapp.core.parseSharedStorySlug
@@ -201,6 +204,9 @@ class AppState(
     var lastReaderOpenMetrics by mutableStateOf<ReaderOpenMetrics?>(null)
         private set
     var storyPageFetchCount by mutableStateOf(0L)
+        private set
+    /** Reader page requests (open page one plus adjacent prefetch), without content. */
+    var readerPageFetchCount by mutableStateOf(0L)
         private set
     var contents by mutableStateOf<ContentsState?>(null)
         private set
@@ -1021,9 +1027,7 @@ class AppState(
                     runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) }
                 }
             }
-            readingStates = withContext(Dispatchers.IO) {
-                runCatching { repo.listReadingStates() }.getOrDefault(emptyList())
-            }.associateBy { it.workId }
+            reloadReadingStates()
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -1632,6 +1636,7 @@ class AppState(
         offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
         saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
         history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+        reloadReadingStates()
         selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
         selectedIsDownloaded = false
         detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
@@ -1651,6 +1656,7 @@ class AppState(
         offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
         saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
         history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+        reloadReadingStates()
         lists = withContext(Dispatchers.IO) { repo.lists() }
         selectedList?.let { list ->
             val refreshed = lists.firstOrNull { it.id == list.id }
@@ -2007,6 +2013,7 @@ class AppState(
         page: Int,
     ): LiveResult<LiveStoryPage> {
         storyPageFetchCount += 1
+        readerPageFetchCount += 1
         return withContext(Dispatchers.IO) { client.fetchStoryPage(slug, page) }
     }
 
@@ -2164,6 +2171,39 @@ class AppState(
         readerFetchJob?.cancel()
         readerFetchJob = null
         readerFetchState = null
+    }
+
+    private fun activeReaderFetchState(
+        generation: Long,
+        workId: String,
+        revisionId: Long,
+        epoch: Long,
+    ): ReaderFetchStatus? {
+        val currentReader = reader ?: return null
+        if (currentReader.epoch != epoch ||
+            currentReader.work.id != workId ||
+            currentReader.manifest.revisionId != revisionId
+        ) return null
+        val state = readerFetchState ?: return null
+        if (isStaleReaderPageResponse(
+                generation = generation,
+                currentGeneration = readerFetchGeneration,
+                workId = workId,
+                currentWorkId = state.workId,
+                revisionId = revisionId,
+                currentRevisionId = state.revisionId,
+            )
+        ) return null
+        if (isStaleReaderPageResponse(
+                generation = generation,
+                currentGeneration = readerFetchGeneration,
+                workId = workId,
+                currentWorkId = currentReader.work.id,
+                revisionId = revisionId,
+                currentRevisionId = currentReader.manifest.revisionId,
+            )
+        ) return null
+        return state
     }
 
     fun dismissLiveReaderError() {
@@ -2361,7 +2401,7 @@ class AppState(
         searchOrigin = if (fromBrowse) tab else null
         searchEntryFocusRequested = fromBrowse
         searchExplicitIncomingQuery = explicitQuery
-        searchAutoPresetPending = fromBrowse
+        searchAutoPresetPending = true
         lastRemovedSearchConstraint = null
         tab = Route.Search
     }
@@ -2377,7 +2417,9 @@ class AppState(
     fun submitSearch() {
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
-        searchSpec = searchSpec.copy(query = searchDraftQuery)
+        val query = cleanedQueryTerms(searchDraftQuery)
+        searchDraftQuery = query
+        searchSpec = searchSpec.copy(query = query)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
     }
@@ -2415,7 +2457,7 @@ class AppState(
             return false
         }
         val fromFilters = tab == Route.AdvancedFilters
-        val query = (if (fromFilters) searchAdvancedQuery else searchDraftQuery).trim()
+        val query = cleanedQueryTerms(if (fromFilters) searchAdvancedQuery else searchDraftQuery)
         val filters = if (fromFilters) searchDraftFilters else searchSpec.filters
         val sort = if (fromFilters) searchDraftSort else searchSpec.sort
         validateSearchExclusions(filters)?.let { error ->
@@ -2503,9 +2545,10 @@ class AppState(
         if (payload.languageId != languageId) {
             chooseLanguage(LitLanguage.fromId(payload.languageId))
         }
-        val spec = payload.spec.copy(query = payload.query)
-        searchDraftQuery = payload.query
-        searchAdvancedQuery = payload.query
+        val query = cleanedQueryTerms(payload.query)
+        val spec = payload.spec.copy(query = query)
+        searchDraftQuery = query
+        searchAdvancedQuery = query
         searchDraftFilters = spec.filters
         searchAdvancedTagsText = spec.filters.tags.sorted().joinToString(", ")
         searchAdvancedExcludedTagsText = spec.filters.excludedTags.sorted().joinToString(", ")
@@ -2522,13 +2565,12 @@ class AppState(
     }
 
     suspend fun applyPendingDefaultPreset() {
-        if (!searchAutoPresetPending) return
+        val pending = searchAutoPresetPending
         searchAutoPresetPending = false
         if (!shouldAutoApplyDefaultPreset(
-                fromBrowse = searchFromBrowse,
+                pending = pending,
                 pinnedId = pinnedSavedSearchId,
                 draftQuery = searchDraftQuery,
-                hasSubmitted = searchHasSubmitted,
                 explicitQuery = searchExplicitIncomingQuery,
             )
         ) return
@@ -2575,8 +2617,10 @@ class AppState(
             return
         }
         searchDraftError = null
-        searchDraftQuery = searchAdvancedQuery
-        searchSpec = searchSpec.copy(query = searchDraftQuery, filters = searchDraftFilters, sort = searchDraftSort)
+        val query = cleanedQueryTerms(searchAdvancedQuery)
+        searchDraftQuery = query
+        searchAdvancedQuery = query
+        searchSpec = searchSpec.copy(query = query, filters = searchDraftFilters, sort = searchDraftSort)
         searchHasSubmitted = true
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
@@ -2604,13 +2648,13 @@ class AppState(
     }
 
     private fun currentSearchDraftState(): SearchDraftState {
-        val query = searchSpec.query
+        val query = cleanedQueryTerms(searchSpec.query)
         return SearchDraftState(query = query, spec = searchSpec.copy(query = query))
     }
 
     private fun applySearchDraftState(draft: SearchDraftState, keepUndo: Boolean) {
         if (!keepUndo) lastRemovedSearchConstraint = null
-        val query = draft.query.trim()
+        val query = cleanedQueryTerms(draft.query)
         searchAutoPresetPending = false
         searchDraftQuery = query
         searchAdvancedQuery = query
@@ -2654,7 +2698,8 @@ class AppState(
     }
 
     private fun requestSearch(cursor: SearchCursor? = null, resetPosition: Boolean = false) {
-        val spec = searchSpec
+        val spec = searchSpec.copy(query = cleanedQueryTerms(searchSpec.query))
+        if (spec != searchSpec) searchSpec = spec
         val client = apiClient
         val capabilities = SearchSourceCapabilities(
             setOf(SearchConstraint.Words, SearchConstraint.Tags, SearchConstraint.Categories),
@@ -2669,7 +2714,6 @@ class AppState(
             searchFailure = null
             searchChallengeUrl = null
             searchUnsupportedConstraint = unsupported
-            searchHiddenCount = 0
             return
         }
         if (cursor != null && cursor.spec != spec) {
@@ -2680,13 +2724,11 @@ class AppState(
             searchFailure = "Search changed. Apply the current filters before paging."
             searchChallengeUrl = null
             searchUnsupportedConstraint = null
-            searchHiddenCount = 0
             return
         }
 
         requestedSearchCursor = cursor
         if (resetPosition) searchListPosition = SearchListPosition()
-        searchHiddenCount = 0
         searchPending = true
         searchCancelled = false
         searchFailure = null
@@ -2730,7 +2772,10 @@ class AppState(
             onResult = { result ->
                 if (result is SearchOutcome) {
                     when (result) {
-                        is SearchOutcome.Results -> searchPage = result.page
+                        is SearchOutcome.Results -> {
+                            searchHiddenCount = 0
+                            searchPage = result.page
+                        }
                         is SearchOutcome.Unsupported -> searchUnsupportedConstraint = result.constraint
                     }
                 } else if (result is LiveResult<*>) {
@@ -2776,12 +2821,37 @@ class AppState(
         searchGeneration = request.generation
     }
 
+    fun isPartialWork(workId: String): Boolean {
+        val currentReader = reader
+        if (currentReader != null && currentReader.work.id == workId) {
+            return isPartialIncomplete(currentReader.manifest)
+        }
+        val work = works.firstOrNull { it.id == workId }
+            ?: selected?.takeIf { it.id == workId }
+            ?: saved.firstOrNull { it.id == workId }
+            ?: history.firstOrNull { it.id == workId }
+            ?: offline.firstOrNull { it.id == workId }
+        return work != null && isPartialIncomplete(work)
+    }
+
+    fun loadedWordCount(workId: String): Long =
+        works.firstOrNull { it.id == workId }?.wordCount
+            ?: reader?.takeIf { it.work.id == workId }?.work?.wordCount
+            ?: 0L
+
     fun readingStatusFor(workId: String): ReadingStatus =
         readingStates[workId]?.let(::readingStatusFromRow) ?: ReadingStatus.Unread
 
     fun readingEstimateFor(workId: String, wordCount: Long): ReadingEstimate? {
+        if (isPartialWork(workId)) return null
         val row = readingStates[workId]
         return estimateReadingMinutes(wordCount, row?.let(::progressFraction))
+    }
+
+    private suspend fun reloadReadingStates() {
+        readingStates = withContext(Dispatchers.IO) {
+            runCatching { repo.listReadingStates() }.getOrDefault(readingStates.values.toList())
+        }.associateBy { it.workId }
     }
 
     private suspend fun refreshReadingState(workId: String) {
@@ -3258,6 +3328,7 @@ class AppState(
             } catch (error: Exception) {
                 markPartialFetchFailed(
                     generation,
+                    epoch,
                     workId,
                     revisionId,
                     expectedPage,
@@ -3273,6 +3344,7 @@ class AppState(
 
     private fun markPartialFetchFailed(
         generation: Long,
+        epoch: Long,
         workId: String,
         revisionId: Long,
         failedPage: Int,
@@ -3280,9 +3352,7 @@ class AppState(
         challengeUrl: String? = null,
         offline: Boolean = false,
     ) {
-        if (generation != readerFetchGeneration) return
-        val current = readerFetchState ?: return
-        if (current.workId != workId || current.revisionId != revisionId) return
+        val current = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
         readerFetchState = current.copy(
             loading = false,
             loadingPage = null,
@@ -3305,16 +3375,12 @@ class AppState(
     ) {
         var pageNumber = startPage
         while (true) {
-            if (generation != readerFetchGeneration) return
-            val currentReader = reader ?: return
-            if (currentReader.epoch != epoch || currentReader.work.id != workId ||
-                currentReader.manifest.revisionId != revisionId
-            ) return
-            val state = readerFetchState ?: return
-            if (!state.loading || state.workId != workId || state.revisionId != revisionId) return
+            val state = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
+            if (!state.loading) return
             if (pageNumber !in 1..state.pagesTotal) return
             val res = fetchStoryPageCounted(client, slug, pageNumber)
-            if (generation != readerFetchGeneration) return
+            val currentState = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
+            val currentReader = reader ?: return
             when (res) {
                 is LiveResult.Ok -> {
                     val page = res.value
@@ -3325,7 +3391,7 @@ class AppState(
                             isPartial = currentReader.manifest.partial,
                             isDownloaded = false,
                             expectedPage = pageNumber,
-                            pagesTotal = state.pagesTotal,
+                            pagesTotal = currentState.pagesTotal,
                             responsePage = pageNumber,
                             responsePagesCount = page.pagesCount,
                             responseParagraphs = page.paragraphs,
@@ -3333,6 +3399,7 @@ class AppState(
                     if (problem != null) {
                         markPartialFetchFailed(
                             generation,
+                            epoch,
                             workId,
                             revisionId,
                             pageNumber,
@@ -3347,6 +3414,7 @@ class AppState(
                     }.getOrElse { error ->
                         markPartialFetchFailed(
                             generation,
+                            epoch,
                             workId,
                             revisionId,
                             pageNumber,
@@ -3354,7 +3422,7 @@ class AppState(
                         )
                         return
                     }
-                    if (generation != readerFetchGeneration) return
+                    activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
                     val updatedReader = reader
                     if (updatedReader != null && updatedReader.epoch == epoch &&
                         updatedReader.work.id == workId &&
@@ -3389,6 +3457,7 @@ class AppState(
                         }
                     }
                     refreshWorkAfterAppend(workId)
+                    val afterRefresh = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
                     val completeNow = !isPartialPageRevision(
                         appended.manifest.partial,
                         appended.manifest.pagesDone,
@@ -3402,11 +3471,11 @@ class AppState(
                     }
                     val nextPage = nextPageToFetch(
                         appended.manifest.pagesDone,
-                        state.pagesTotal,
+                        afterRefresh.pagesTotal,
                     )
                     if (targetPage != null && nextPage != null && nextPage <= targetPage) {
                         pageNumber = nextPage
-                        readerFetchState = readerFetchState?.copy(
+                        readerFetchState = afterRefresh.copy(
                             pagesLoaded = appended.manifest.pagesDone,
                             loading = true,
                             loadingPage = nextPage,
@@ -3418,7 +3487,7 @@ class AppState(
                         )
                         continue
                     }
-                    readerFetchState = readerFetchState?.copy(
+                    readerFetchState = afterRefresh.copy(
                         pagesLoaded = appended.manifest.pagesDone,
                         loading = false,
                         loadingPage = null,
@@ -3433,6 +3502,7 @@ class AppState(
                 is LiveResult.ChallengeRequired -> {
                     markPartialFetchFailed(
                         generation,
+                        epoch,
                         workId,
                         revisionId,
                         pageNumber,
@@ -3444,6 +3514,7 @@ class AppState(
                 is LiveResult.Offline -> {
                     markPartialFetchFailed(
                         generation,
+                        epoch,
                         workId,
                         revisionId,
                         pageNumber,
@@ -3453,19 +3524,19 @@ class AppState(
                     return
                 }
                 is LiveResult.Unauthorized -> {
-                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    markPartialFetchFailed(generation, epoch, workId, revisionId, pageNumber, res.message)
                     return
                 }
                 is LiveResult.RateLimited -> {
-                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    markPartialFetchFailed(generation, epoch, workId, revisionId, pageNumber, res.message)
                     return
                 }
                 is LiveResult.NotFound -> {
-                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    markPartialFetchFailed(generation, epoch, workId, revisionId, pageNumber, res.message)
                     return
                 }
                 is LiveResult.Unavailable -> {
-                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    markPartialFetchFailed(generation, epoch, workId, revisionId, pageNumber, res.message)
                     return
                 }
             }
@@ -3638,6 +3709,7 @@ class AppState(
     suspend fun clearHistory() {
         repo.clearHistory()
         history = repo.listWorks("history")
+        reloadReadingStates()
     }
 
     suspend fun refreshStorageStats() {
@@ -3666,6 +3738,7 @@ class AppState(
             withContext(Dispatchers.IO) { repo.listItems(list.id) }
         }.orEmpty()
         val updatedStats = withContext(Dispatchers.IO) { repo.storageStats() }
+        reloadReadingStates()
         works = updatedWorks
         saved = updatedSaved
         history = updatedHistory

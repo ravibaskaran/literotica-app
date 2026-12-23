@@ -1,7 +1,7 @@
 //! Phase 5 P5-04.1: bounded partial page sessions are readable and resumable
 //! but never promoted to saved copies, offline lists or offline search.
 
-use litapp_core::anchor::{anchor_for, Anchor, Resolution};
+use litapp_core::anchor::{anchor_for, Resolution};
 use litapp_core::api::dispatch;
 use litapp_core::store::{
     BeginPartialLiveWorkPayload, LiveWorkPayload, SeedChapter, Store,
@@ -570,4 +570,87 @@ fn anchor_round_trip_still_uses_current_revision_after_append() {
     let blocks = store.read_blocks(revision_id, 0, 10, i64::MAX).unwrap();
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[1].text, "Second block text.");
+}
+
+#[test]
+fn bookmarks_keep_snippet_and_chapter_when_their_revision_body_is_evicted() {
+    let db = temp_db("bookmark-fallback");
+    let mut store = Store::open(&db).unwrap();
+    let work_id = "lit:partial-bookmark-fallback";
+    let surviving_text = "Anchor sentence survives in the current revision.";
+    let old = store
+        .begin_partial_live_work(&payload(work_id, 2, &[surviving_text]))
+        .unwrap();
+    let old_anchor = anchor_for(old.manifest.revision_id, 0, surviving_text, 7);
+    store.save_position(work_id, &old_anchor).unwrap();
+    store
+        .add_bookmark(work_id, &old_anchor, Some("Keep me"))
+        .unwrap();
+    let old_revision = old.manifest.revision_id;
+
+    let current = store
+        .begin_partial_live_work(&payload(work_id, 2, &[surviving_text]))
+        .unwrap();
+    assert_ne!(current.manifest.revision_id, old_revision);
+    let completed = store
+        .append_live_page(
+            work_id,
+            current.manifest.revision_id,
+            2,
+            &page(&["Second page closes it."]),
+        )
+        .unwrap();
+    assert!(completed.complete);
+
+    let old_time = 1_000i64;
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute(
+            "UPDATE revision SET created_at = ?2 WHERE id = ?1",
+            rusqlite::params![old_revision, old_time],
+        )
+        .unwrap();
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert_eq!(store.evict_stale_partial_revisions(now - 60).unwrap(), 1);
+
+    let bookmarks = store.list_bookmarks(work_id).unwrap();
+    assert_eq!(bookmarks.len(), 1);
+    assert_eq!(bookmarks[0].note.as_deref(), Some("Keep me"));
+    assert_eq!(bookmarks[0].anchor.revision_id, old_revision);
+    assert!(bookmarks[0].snippet.contains("Anchor sentence survives"));
+    assert_eq!(bookmarks[0].chapter_title, "Page 1");
+    let located = store.locate(work_id, &bookmarks[0].anchor).unwrap();
+    assert_eq!(located.resolution, Resolution::Exact);
+    assert_eq!(store.get_position(work_id).unwrap().unwrap().ordinal, 0);
+
+    let changed_work = "lit:partial-bookmark-changed";
+    let changed = store
+        .begin_partial_live_work(&payload(changed_work, 2, &["Original bookmark text."]))
+        .unwrap();
+    let changed_anchor = anchor_for(
+        changed.manifest.revision_id,
+        0,
+        "Original bookmark text.",
+        2,
+    );
+    store
+        .add_bookmark(changed_work, &changed_anchor, None)
+        .unwrap();
+    let replacement = store
+        .begin_partial_live_work(&payload(changed_work, 2, &["Replacement current text."]))
+        .unwrap();
+    assert_ne!(
+        replacement.manifest.revision_id,
+        changed.manifest.revision_id
+    );
+    let located_changed = store.locate(changed_work, &changed_anchor).unwrap();
+    assert_eq!(located_changed.resolution, Resolution::Clamped);
+    let changed_bookmarks = store.list_bookmarks(changed_work).unwrap();
+    assert_eq!(changed_bookmarks.len(), 1);
+    assert_eq!(changed_bookmarks[0].snippet, "Replacement current text.");
+    assert_eq!(changed_bookmarks[0].chapter_title, "Page 1");
 }
