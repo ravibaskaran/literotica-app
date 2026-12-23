@@ -1672,6 +1672,9 @@ class AppState(
             for (job in jobs) {
                 if (job.state != "waiting" && job.state != "queued") continue
                 if (!job.allowDownload) continue
+                if (job.contentType.equals("audio", ignoreCase = true) ||
+                    job.contentType.equals("poetry", ignoreCase = true)
+                ) continue
                 if (activeDownloadLoops[job.workId] == job.generation) continue
                 val resumed = withContext(Dispatchers.IO) {
                     runCatching { repo.resumeDownloadJob(job.workId) }.getOrNull()
@@ -1910,7 +1913,12 @@ class AppState(
     }
 
     private suspend fun runDownloadJob(initial: DownloadJob) {
-        val client = apiClient ?: return
+        val client = apiClient
+        if (client == null) {
+            if (selected?.id == initial.workId) detailsDownloadBusy = false
+            refreshDownloadJobs()
+            return
+        }
         val workId = initial.workId
         val generation = initial.generation
         val slug = initial.slug.trim().trim('/')
@@ -2132,7 +2140,7 @@ class AppState(
             job?.contentType.equals("audio", ignoreCase = true) ||
                 job?.contentType.equals("poetry", ignoreCase = true)
             )
-        if (job == null || !job.allowDownload || deferred) {
+        if (job == null || !job.allowDownload || deferred || apiClient == null) {
             if (selected?.id == workId) detailsDownloadError = "Download is unavailable right now."
             refreshDownloadJobs()
             return
@@ -3136,25 +3144,21 @@ class AppState(
                                     if (pending != null) {
                                         val cleared = vault.clearDurably()
                                         if (!cleared.isDurableSuccess()) {
-                                            synchronized(memberVaultStateLock) {
-                                                if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = pending
-                                            }
                                             return@withLock VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
                                         }
                                         synchronized(memberVaultStateLock) {
-                                            if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = null
-                                            memberVaultEpoch += 1
-                                        }
-                                        pendingResolved = true
-                                    }
-                                    val saved = vault.save(session)
-                                    if (saved !is VaultWriteOutcome.Failed) {
-                                        synchronized(memberVaultStateLock) {
-                                            memberVaultEpoch += 1
-                                            memberVaultPendingEpoch = null
+                                            // Only resolve the epoch this sign-in actually cleared; a logout
+                                            // registered while the clear/save ran stays pending and will
+                                            // clear the new session instead of being skipped.
+                                            if (memberVaultPendingEpoch == pending) {
+                                                memberVaultPendingEpoch = null
+                                                pendingResolved = true
+                                            }
                                         }
                                     }
-                                    saved
+                                    // Never clear or advance a pending invalidation registered after the
+                                    // save started: that newer logout must still clear the new session.
+                                    vault.save(session)
                                 }
                             }
                         }
