@@ -91,6 +91,8 @@ import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.formatByteSize
 import com.litapp.core.isDownloadStateActive
+import com.litapp.core.pageNumberForOrdinal
+import com.litapp.core.readerFetchFooterText
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
 import com.litapp.data.ReadingEstimate
@@ -103,6 +105,7 @@ import android.app.Application
 import android.os.Bundle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
@@ -1293,6 +1296,10 @@ private fun ReaderScreen(
             ?: reader.manifest.chapters.firstOrNull()
     }
     val submission = state.liveSubmissions[reader.work.id]
+    val fetchState = state.readerFetchState?.takeIf {
+        it.workId == reader.work.id && it.revisionId == reader.manifest.revisionId
+    }
+    val fetchFooterMessage = readerFetchFooterText(fetchState)
     val quickSheetSlug = submission?.slug?.takeIf { it.isNotBlank() }
         ?: reader.work.id.removePrefix("lit:").takeIf { reader.work.id.startsWith("lit:") }
         ?: ""
@@ -1409,6 +1416,27 @@ private fun ReaderScreen(
     LaunchedEffect(showQuickSheet, submission?.authorId) {
         if (showQuickSheet && submission != null && submission.authorId > 0) {
             state.loadQuickSheetAuthor(submission.authorId, submission.authorName)
+        }
+    }
+
+    // Report the visible page so a partial session prefetches at most the next
+    // adjacent page when the reader reaches the last loaded page.
+    LaunchedEffect(reader.epoch, reader.manifest.revisionId) {
+        snapshotFlow {
+            val current = state.reader ?: return@snapshotFlow null
+            if (current.epoch != reader.epoch || current.manifest.revisionId != reader.manifest.revisionId) {
+                return@snapshotFlow null
+            }
+            val info = listState.layoutInfo
+            val firstItem = info.visibleItemsInfo.firstOrNull { it.index > 0 } ?: return@snapshotFlow null
+            val ordinal = if (current.window != null) {
+                (firstItem.index - 1).toLong()
+            } else {
+                current.blocks.getOrNull(firstItem.index - 1)?.ordinal ?: return@snapshotFlow null
+            }
+            pageNumberForOrdinal(current.manifest.chapters, ordinal)
+        }.filterNotNull().distinctUntilChanged().collect { page ->
+            state.onReaderPageVisible(reader.work.id, reader.manifest.revisionId, reader.epoch, page)
         }
     }
 
@@ -1560,6 +1588,64 @@ private fun ReaderScreen(
                     )
                 }
             }
+
+            if (fetchFooterMessage != null) {
+                item(key = "reader-fetch-footer") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 24.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = fetchFooterMessage,
+                            color = readerPalette.muted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                        val failedPage = fetchState?.failedPage
+                        val challengeUrl = fetchState?.challengeUrl
+                        if (failedPage != null || challengeUrl != null) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (failedPage != null) {
+                                    TextButton(
+                                        onClick = { scope.launch { state.retryPartialReaderFetch() } },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(
+                                            "Retry",
+                                            color = readerPalette.accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                if (challengeUrl != null) {
+                                    TextButton(
+                                        onClick = {
+                                            state.openCloudflareVerify(challengeUrl) {
+                                                state.retryPartialReaderFetch()
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(
+                                            "Verify in app",
+                                            color = readerPalette.accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -1615,14 +1701,8 @@ private fun ReaderScreen(
             },
             onJumpToPage = { index ->
                 showQuickSheet = false
-                reader.manifest.chapters.getOrNull(index)?.let { targetChapter ->
-                    scope.launch {
-                        state.openReader(
-                            reader.work,
-                            startOrdinal = targetChapter.firstOrdinal,
-                            startOffset = 0L,
-                        )
-                    }
+                scope.launch {
+                    state.openReaderPage(reader.work, index + 1)
                 }
             },
             onOpenSeries = { series ->

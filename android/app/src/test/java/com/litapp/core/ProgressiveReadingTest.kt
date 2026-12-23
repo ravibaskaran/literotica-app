@@ -209,4 +209,66 @@ class ProgressiveReadingTest {
         assertEquals(2, pageNumberForOrdinal(chapters, 8))
         assertEquals(1, pageNumberForOrdinal(emptyList(), 0))
     }
+
+    @Test
+    fun readerFetchFooterTextNamesLoadingMissingAndOfflinePages() {
+        assertNull(readerFetchFooterText(null))
+        assertNull(
+            readerFetchFooterText(
+                ReaderFetchStatus("lit:story", 1, pagesLoaded = 2, pagesTotal = 5),
+            ),
+        )
+        val loading = readerFetchFooterText(
+            ReaderFetchStatus(
+                "lit:story",
+                1,
+                pagesLoaded = 2,
+                pagesTotal = 5,
+                loading = true,
+                loadingPage = 3,
+            ),
+        )
+        assertEquals("Loading page 3 of 5…", loading)
+        val jumpLoading = readerFetchFooterText(
+            ReaderFetchStatus(
+                "lit:story",
+                1,
+                pagesLoaded = 2,
+                pagesTotal = 5,
+                loading = true,
+                loadingPage = 3,
+                targetPage = 4,
+            ),
+        )
+        assertTrue(jumpLoading!!.contains("Loading page 4 of 5"))
+        assertTrue(jumpLoading.contains("2 loaded"))
+
+        val failed = readerFetchFooterText(
+            ReaderFetchStatus(
+                "lit:story",
+                1,
+                pagesLoaded = 2,
+                pagesTotal = 5,
+                failedPage = 3,
+                error = "Story page count changed between pages.",
+            ),
+        )
+        assertEquals(
+            "Couldn't load page 3 of 5. Story page count changed between pages.",
+            failed,
+        )
+        val offline = readerFetchFooterText(
+            ReaderFetchStatus(
+                "lit:story",
+                1,
+                pagesLoaded = 2,
+                pagesTotal = 5,
+                failedPage = 3,
+                offline = true,
+                error = "No connection.",
+            ),
+        )
+        assertTrue(offline!!.startsWith("Offline. Loaded pages are still available."))
+        assertTrue(offline.contains("page 3 of 5"))
+    }
 }

@@ -40,7 +40,10 @@ import com.litapp.core.normalizeSearchTerms
 import com.litapp.core.LiveStoryPage
 import com.litapp.core.ReaderFetchStatus
 import com.litapp.core.ReaderOpenMetrics
+import com.litapp.core.canAppendStoryPage
 import com.litapp.core.isPartialPageRevision
+import com.litapp.core.mergeAppendedBlocks
+import com.litapp.core.nextPageToFetch
 import com.litapp.core.parseSharedStorySlug
 import com.litapp.core.removeConstraint
 import com.litapp.core.resolveReaderStart
@@ -1422,6 +1425,7 @@ class AppState(
                         return
                     }
                 }
+                storyPageFetchCount += 1
                 val res = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, pageNumber) }
                 when (res) {
                     is LiveResult.Ok -> {
@@ -3097,6 +3101,376 @@ class AppState(
                 repo.readBlocks(window.manifest.revisionId, from, limit, budget)
             }
         }
+
+    private suspend fun refreshWorkAfterAppend(workId: String) {
+        val updated = withContext(Dispatchers.IO) {
+            runCatching { repo.openWork(workId) }.getOrNull()
+        } ?: return
+        works = works.map { if (it.id == workId) updated else it }
+        saved = saved.map { if (it.id == workId) updated else it }
+        history = history.map { if (it.id == workId) updated else it }
+        if (selected?.id == workId) selected = updated
+    }
+
+    /**
+     * Called by ReaderScreen as the visible page changes. At most one adjacent
+     * page (the next missing page) is prefetched, and only when the reader has
+     * reached the last loaded page. Failed or challenged pages never auto-retry.
+     */
+    fun onReaderPageVisible(workId: String, revisionId: Long, epoch: Long, page: Int) {
+        val current = reader ?: return
+        if (current.work.id != workId || current.manifest.revisionId != revisionId ||
+            current.epoch != epoch
+        ) return
+        val state = readerFetchState ?: return
+        if (state.workId != workId || state.revisionId != revisionId) return
+        if (!isPartialPageRevision(current.manifest.partial, current.manifest.pagesDone, current.manifest.pagesTotal)) {
+            return
+        }
+        if (state.loading || state.failedPage != null || state.challengeUrl != null) return
+        if (readerFetchJob?.isActive == true) return
+        val next = nextPageToFetch(current.manifest.pagesDone, current.manifest.pagesTotal) ?: return
+        if (page >= current.manifest.pagesDone) {
+            startPartialPageFetch(workId, revisionId, epoch, next, targetPage = null)
+        }
+    }
+
+    /** User-triggered retry of the failed page without moving the visible paragraph. */
+    suspend fun retryPartialReaderFetch() {
+        val current = reader ?: return
+        val state = readerFetchState ?: return
+        if (state.workId != current.work.id || state.revisionId != current.manifest.revisionId) return
+        if (state.loading || readerFetchJob?.isActive == true) return
+        if (!isPartialPageRevision(current.manifest.partial, current.manifest.pagesDone, current.manifest.pagesTotal)) {
+            return
+        }
+        val next = nextPageToFetch(current.manifest.pagesDone, current.manifest.pagesTotal) ?: return
+        val pageToLoad = state.failedPage ?: next
+        val target = state.targetPage?.takeIf { it > current.manifest.pagesDone }
+        startPartialPageFetch(
+            workId = current.work.id,
+            revisionId = current.manifest.revisionId,
+            epoch = current.epoch,
+            expectedPage = pageToLoad,
+            targetPage = target,
+        )
+    }
+
+    /** Jumps to a 1-based page; loads missing pages sequentially with inline state. */
+    suspend fun openReaderPage(work: Work, page: Int) {
+        if (page < 1) return
+        val manifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(work.id) } }
+            .getOrNull() ?: return
+        if (!isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)) {
+            val chapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() } ?: return
+            openReader(work, chapter.firstOrdinal, 0L)
+            return
+        }
+        val loadedChapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() }
+        if (loadedChapter != null) {
+            val current = reader?.takeIf {
+                it.work.id == work.id && it.manifest.revisionId == manifest.revisionId
+            }
+            if (current != null) {
+                reader = current.copy(
+                    selectedOrdinal = loadedChapter.firstOrdinal,
+                    selectedOffset = 0L,
+                    focusOrdinal = loadedChapter.firstOrdinal,
+                    restored = null,
+                    restoredAnchor = null,
+                    message = null,
+                    passivePosition = null,
+                )
+            } else {
+                openReader(work, loadedChapter.firstOrdinal, 0L)
+            }
+            return
+        }
+        if (page > manifest.pagesTotal) return
+        val current = reader?.takeIf {
+            it.work.id == work.id && it.manifest.revisionId == manifest.revisionId
+        } ?: run {
+            openReader(work)
+            reader
+        }
+        if (current == null || current.work.id != work.id) return
+        val state = readerFetchState ?: ReaderFetchStatus(
+            workId = current.work.id,
+            revisionId = current.manifest.revisionId,
+            pagesLoaded = current.manifest.pagesDone,
+            pagesTotal = current.manifest.pagesTotal,
+        )
+        if (state.loading || readerFetchJob?.isActive == true) return
+        val next = nextPageToFetch(current.manifest.pagesDone, current.manifest.pagesTotal) ?: return
+        startPartialPageFetch(
+            workId = current.work.id,
+            revisionId = current.manifest.revisionId,
+            epoch = current.epoch,
+            expectedPage = next,
+            targetPage = page,
+        )
+    }
+
+    private fun startPartialPageFetch(
+        workId: String,
+        revisionId: Long,
+        epoch: Long,
+        expectedPage: Int,
+        targetPage: Int?,
+    ) {
+        if (readerFetchJob?.isActive == true) return
+        val client = apiClient ?: return
+        val current = reader ?: return
+        val state = readerFetchState ?: return
+        if (current.work.id != workId || current.manifest.revisionId != revisionId ||
+            current.epoch != epoch
+        ) return
+        if (state.workId != workId || state.revisionId != revisionId) return
+        if (expectedPage !in 1..state.pagesTotal) return
+        val slug = liveSubmissions[workId]?.slug?.takeIf { it.isNotBlank() }
+            ?: workId.removePrefix("lit:")
+        if (slug.isBlank()) return
+        val effectiveTarget = targetPage?.takeIf { it in expectedPage..state.pagesTotal }
+        val generation = ++readerFetchGeneration
+        readerFetchState = state.copy(
+            loading = true,
+            loadingPage = expectedPage,
+            targetPage = effectiveTarget,
+            failedPage = null,
+            error = null,
+            challengeUrl = null,
+            offline = false,
+        )
+        readerFetchJob = readerScope.launch {
+            try {
+                runPartialPageFetch(
+                    client = client,
+                    slug = slug,
+                    workId = workId,
+                    revisionId = revisionId,
+                    epoch = epoch,
+                    generation = generation,
+                    startPage = expectedPage,
+                    targetPage = effectiveTarget,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                markPartialFetchFailed(
+                    generation,
+                    workId,
+                    revisionId,
+                    expectedPage,
+                    error.message ?: "Could not load this page.",
+                )
+            } finally {
+                if (generation == readerFetchGeneration) {
+                    readerFetchJob = null
+                }
+            }
+        }
+    }
+
+    private fun markPartialFetchFailed(
+        generation: Long,
+        workId: String,
+        revisionId: Long,
+        failedPage: Int,
+        message: String,
+        challengeUrl: String? = null,
+        offline: Boolean = false,
+    ) {
+        if (generation != readerFetchGeneration) return
+        val current = readerFetchState ?: return
+        if (current.workId != workId || current.revisionId != revisionId) return
+        readerFetchState = current.copy(
+            loading = false,
+            loadingPage = null,
+            failedPage = failedPage,
+            error = message,
+            challengeUrl = challengeUrl,
+            offline = offline,
+        )
+    }
+
+    private suspend fun runPartialPageFetch(
+        client: LiteroticaApiClient,
+        slug: String,
+        workId: String,
+        revisionId: Long,
+        epoch: Long,
+        generation: Long,
+        startPage: Int,
+        targetPage: Int?,
+    ) {
+        var pageNumber = startPage
+        while (true) {
+            if (generation != readerFetchGeneration) return
+            val currentReader = reader ?: return
+            if (currentReader.epoch != epoch || currentReader.work.id != workId ||
+                currentReader.manifest.revisionId != revisionId
+            ) return
+            val state = readerFetchState ?: return
+            if (!state.loading || state.workId != workId || state.revisionId != revisionId) return
+            if (pageNumber !in 1..state.pagesTotal) return
+            val res = fetchStoryPageCounted(client, slug, pageNumber)
+            if (generation != readerFetchGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    val page = res.value
+                    val problem = validateFetchedPage(slug, pageNumber, page)
+                        ?: canAppendStoryPage(
+                            revisionId = revisionId,
+                            currentRevisionId = currentReader.manifest.revisionId,
+                            isPartial = currentReader.manifest.partial,
+                            isDownloaded = false,
+                            expectedPage = pageNumber,
+                            pagesTotal = state.pagesTotal,
+                            responsePage = pageNumber,
+                            responsePagesCount = page.pagesCount,
+                            responseParagraphs = page.paragraphs,
+                        )
+                    if (problem != null) {
+                        markPartialFetchFailed(
+                            generation,
+                            workId,
+                            revisionId,
+                            pageNumber,
+                            problem,
+                        )
+                        return
+                    }
+                    val appended = runCatching {
+                        withContext(Dispatchers.IO) {
+                            repo.appendLivePage(workId, revisionId, pageNumber, page.paragraphs)
+                        }
+                    }.getOrElse { error ->
+                        markPartialFetchFailed(
+                            generation,
+                            workId,
+                            revisionId,
+                            pageNumber,
+                            error.message ?: "Could not save page $pageNumber.",
+                        )
+                        return
+                    }
+                    if (generation != readerFetchGeneration) return
+                    val updatedReader = reader
+                    if (updatedReader != null && updatedReader.epoch == epoch &&
+                        updatedReader.work.id == workId &&
+                        updatedReader.manifest.revisionId == revisionId
+                    ) {
+                        val targetChapter = targetPage?.let { target ->
+                            appended.manifest.chapters.firstOrNull {
+                                it.index == (target - 1).toLong()
+                            }
+                        }
+                        val reachedTarget = targetPage != null &&
+                            appended.manifest.pagesDone >= targetPage &&
+                            targetChapter != null
+                        val mergedBlocks = mergeAppendedBlocks(updatedReader.blocks, appended.blocks)
+                        reader = if (reachedTarget && targetChapter != null) {
+                            updatedReader.copy(
+                                manifest = appended.manifest,
+                                blocks = mergedBlocks,
+                                selectedOrdinal = targetChapter.firstOrdinal,
+                                selectedOffset = 0L,
+                                focusOrdinal = targetChapter.firstOrdinal,
+                                restored = null,
+                                restoredAnchor = null,
+                                message = null,
+                                passivePosition = null,
+                            )
+                        } else {
+                            updatedReader.copy(
+                                manifest = appended.manifest,
+                                blocks = mergedBlocks,
+                            )
+                        }
+                    }
+                    refreshWorkAfterAppend(workId)
+                    val completeNow = !isPartialPageRevision(
+                        appended.manifest.partial,
+                        appended.manifest.pagesDone,
+                        appended.manifest.pagesTotal,
+                    )
+                    val reachedTarget = targetPage != null &&
+                        appended.manifest.pagesDone >= targetPage
+                    if (completeNow) {
+                        readerFetchState = null
+                        return
+                    }
+                    val nextPage = nextPageToFetch(
+                        appended.manifest.pagesDone,
+                        state.pagesTotal,
+                    )
+                    if (targetPage != null && nextPage != null && nextPage <= targetPage) {
+                        pageNumber = nextPage
+                        readerFetchState = readerFetchState?.copy(
+                            pagesLoaded = appended.manifest.pagesDone,
+                            loading = true,
+                            loadingPage = nextPage,
+                            targetPage = targetPage,
+                            failedPage = null,
+                            error = null,
+                            challengeUrl = null,
+                            offline = false,
+                        )
+                        continue
+                    }
+                    readerFetchState = readerFetchState?.copy(
+                        pagesLoaded = appended.manifest.pagesDone,
+                        loading = false,
+                        loadingPage = null,
+                        targetPage = if (reachedTarget) null else targetPage,
+                        failedPage = null,
+                        error = null,
+                        challengeUrl = null,
+                        offline = false,
+                    )
+                    return
+                }
+                is LiveResult.ChallengeRequired -> {
+                    markPartialFetchFailed(
+                        generation,
+                        workId,
+                        revisionId,
+                        pageNumber,
+                        res.message,
+                        challengeUrl = res.verifyUrl,
+                    )
+                    return
+                }
+                is LiveResult.Offline -> {
+                    markPartialFetchFailed(
+                        generation,
+                        workId,
+                        revisionId,
+                        pageNumber,
+                        res.message,
+                        offline = true,
+                    )
+                    return
+                }
+                is LiveResult.Unauthorized -> {
+                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    return
+                }
+                is LiveResult.RateLimited -> {
+                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    return
+                }
+                is LiveResult.NotFound -> {
+                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    return
+                }
+                is LiveResult.Unavailable -> {
+                    markPartialFetchFailed(generation, workId, revisionId, pageNumber, res.message)
+                    return
+                }
+            }
+        }
+    }
 
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return

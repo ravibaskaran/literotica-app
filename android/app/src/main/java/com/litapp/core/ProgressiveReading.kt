@@ -181,3 +181,29 @@ internal fun resolveReaderStart(
 /** 1-based page number for a block ordinal using the loaded chapter rows. */
 internal fun pageNumberForOrdinal(chapters: List<Chapter>, ordinal: Long): Int =
     (chapters.lastOrNull { it.firstOrdinal <= ordinal }?.index ?: 0L).toInt() + 1
+
+/**
+ * Inline footer message for a partial reading session. Loading, failure and
+ * offline states never pretend the story is complete or a failed page loaded.
+ */
+internal fun readerFetchFooterText(state: ReaderFetchStatus?): String? {
+    if (state == null) return null
+    val failed = state.failedPage
+    if (failed != null) {
+        return if (state.offline) {
+            "Offline. Loaded pages are still available. Reconnect and retry to load page $failed of ${state.pagesTotal}."
+        } else {
+            val detail = state.error?.trim()?.takeIf { it.isNotEmpty() } ?: "Try again."
+            "Couldn't load page $failed of ${state.pagesTotal}. $detail"
+        }
+    }
+    if (state.loading) {
+        val target = state.targetPage
+        return if (target != null && target > state.pagesLoaded) {
+            "Loading page $target of ${state.pagesTotal}… (${state.pagesLoaded} loaded)"
+        } else {
+            "Loading page ${state.loadingPage ?: (state.pagesLoaded + 1)} of ${state.pagesTotal}…"
+        }
+    }
+    return null
+}
