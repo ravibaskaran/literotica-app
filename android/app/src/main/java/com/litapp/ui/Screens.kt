@@ -91,6 +91,7 @@ import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.formatByteSize
 import com.litapp.core.isDownloadStateActive
+import com.litapp.core.ActionReason
 import com.litapp.core.isPartialPageRevision
 import com.litapp.core.pageNumberForOrdinal
 import com.litapp.core.partialFooterLeft
@@ -510,6 +511,7 @@ private fun DetailsScreen(
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
+    val actionStates = state.storyActionStatesFor(liveSub, work)
     LaunchedEffect(work.id) {
         state.loadDetailsSimilarIfNeeded()
     }
@@ -607,11 +609,11 @@ private fun DetailsScreen(
         }
 
         item {
-            val canReadLocal = work.blockCount > 0 && !work.isDeferredMedia()
-            val canReadLive = isLiveWork && !work.isDeferredMedia() && liveSub != null
-            val downloadAllowed = liveSub?.allowDownload ?: true
-            val showSaveAction = isLiveWork && !work.isDeferredMedia()
-            if (canReadLocal || canReadLive || showSaveAction) {
+            val canReadLocal = work.blockCount > 0 && actionStates.read.enabled
+            val canReadLive = !canReadLocal && liveSub != null && actionStates.read.enabled && !work.isDeferredMedia()
+            val downloadAllowed = actionStates.download.enabled || state.selectedIsDownloaded
+            val showSaveAction = actionStates.download.visible || actionStates.removeDownload.visible
+            if (actionStates.read.visible || showSaveAction) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -636,7 +638,12 @@ private fun DetailsScreen(
                         }
                     }
                     if (showSaveAction) {
-                        val saveEnabled = (state.selectedIsDownloaded || downloadAllowed) && !state.detailsDownloadBusy
+                        val saveEnabled = !state.detailsDownloadBusy && when {
+                            state.selectedIsDownloaded -> actionStates.removeDownload.enabled
+                            activeJob != null && activeJob.state in setOf("paused", "waiting", "failed") ->
+                                actionStates.download.visible
+                            else -> actionStates.download.enabled
+                        }
                         val saveLabel = when {
                             state.detailsDownloadBusy && state.selectedIsDownloaded -> "Removing…"
                             state.detailsDownloadBusy -> "Saving…"
@@ -647,8 +654,10 @@ private fun DetailsScreen(
                                 "failed" -> "Retry"
                                 else -> "Saving…"
                             }
-                            downloadAllowed -> "Save"
-                            else -> "Locked"
+                            actionStates.download.reason == ActionReason.DownloadDenied -> "Locked"
+                            actionStates.download.reason == ActionReason.Offline -> "Offline"
+                            actionStates.download.enabled -> "Save"
+                            else -> "Unavailable"
                         }
                         Row(
                             modifier = Modifier
@@ -770,7 +779,7 @@ private fun DetailsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (inReadingQueue) {
+                if (actionStates.removeFromQueue.visible) {
                     Text(
                         "In reading queue",
                         color = palette.mut,
@@ -780,15 +789,17 @@ private fun DetailsScreen(
                     )
                     TextButton(
                         onClick = { scope.launch { state.removeFromReadingQueue(work.id) } },
+                        enabled = actionStates.removeFromQueue.enabled,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .semantics { contentDescription = "Remove ${work.title} from reading queue" },
                     ) {
                         Text("Remove from queue", color = palette.acc, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     }
-                } else {
+                } else if (actionStates.addToQueue.visible) {
                     TextButton(
                         onClick = { scope.launch { state.addToReadingQueue(work) } },
+                        enabled = actionStates.addToQueue.enabled,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .semantics { contentDescription = "Add ${work.title} to reading queue" },
@@ -801,8 +812,8 @@ private fun DetailsScreen(
 
         item {
             GroupedCard(palette = palette) {
-                val hasAuthor = isLiveWork && liveSub != null && (liveSub.authorId > 0 || liveSub.authorName.isNotBlank())
-                val hasSeries = isLiveWork && liveSub?.series != null
+                val hasAuthor = actionStates.openAuthor.visible || (isLiveWork && liveSub != null && liveSub.authorId > 0)
+                val hasSeries = actionStates.openSeries.visible
                 GroupedRow(
                     title = "Save to reading list",
                     subtitle = "Device reading lists",
