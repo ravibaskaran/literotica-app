@@ -77,6 +77,12 @@ data class ReaderManifest(
     val revisionId: Long,
     val blockCount: Long,
     val chapters: List<Chapter>,
+    /** True while this is a bounded partial page session rather than a complete copy. */
+    val partial: Boolean = false,
+    /** Page count reported by the page API; 0 for bundled or saved copies. */
+    val pagesTotal: Int = 0,
+    /** Stored page/chapter bodies loaded into this revision. */
+    val pagesDone: Int = 0,
 ) {
     companion object {
         fun from(json: JSONObject): ReaderManifest {
@@ -86,6 +92,43 @@ data class ReaderManifest(
                 revisionId = json.getLong("revisionId"),
                 blockCount = json.getLong("blockCount"),
                 chapters = (0 until chapters.length()).map { Chapter.from(chapters.getJSONObject(it)) },
+                partial = json.optBoolean("partial", false),
+                pagesTotal = json.optInt("pagesTotal", 0),
+                pagesDone = json.optInt("pagesDone", 0),
+            )
+        }
+    }
+}
+
+data class PartialReaderOpen(
+    val work: Work,
+    val manifest: ReaderManifest,
+    val blocks: List<Block>,
+) {
+    companion object {
+        fun from(json: JSONObject): PartialReaderOpen {
+            val items = json.optJSONArray("blocks") ?: JSONArray()
+            return PartialReaderOpen(
+                work = Work.from(json.getJSONObject("work")),
+                manifest = ReaderManifest.from(json.getJSONObject("manifest")),
+                blocks = (0 until items.length()).map { Block.from(items.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class AppendLivePageResult(
+    val manifest: ReaderManifest,
+    val blocks: List<Block>,
+    val complete: Boolean,
+) {
+    companion object {
+        fun from(json: JSONObject): AppendLivePageResult {
+            val items = json.optJSONArray("blocks") ?: JSONArray()
+            return AppendLivePageResult(
+                manifest = ReaderManifest.from(json.getJSONObject("manifest")),
+                blocks = (0 until items.length()).map { Block.from(items.getJSONObject(it)) },
+                complete = json.optBoolean("complete", false),
             )
         }
     }
@@ -261,6 +304,9 @@ data class ContentsState(
     val chapters: List<ChapterProgress>,
     val bookmarks: List<Bookmark>,
     val anchorOrdinal: Long?,
+    val partial: Boolean = false,
+    val pagesLoaded: Int = 0,
+    val pagesTotal: Int = 0,
 )
 
 data class SearchHit(

@@ -201,6 +201,10 @@ pub struct SearchRow {
     pub snippet: String,
 }
 
+/// Reader payload for the current revision. `partial` and `pages_total` come
+/// from the revision row; `pages_done` is the number of stored page/chapter
+/// bodies for that revision. Seeded and downloaded revisions have
+/// `partial=false`, `pages_total=0` and `pages_done=chapter count`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReaderManifest {
     #[serde(rename = "workId")]
@@ -210,6 +214,11 @@ pub struct ReaderManifest {
     #[serde(rename = "blockCount")]
     pub block_count: i64,
     pub chapters: Vec<ChapterRow>,
+    pub partial: bool,
+    #[serde(rename = "pagesTotal")]
+    pub pages_total: i64,
+    #[serde(rename = "pagesDone")]
+    pub pages_done: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -260,8 +269,129 @@ pub struct LiveWorkPayload {
     pub download_generation: Option<i64>,
 }
 
+/// A bounded partial-reading session is one `revision` row keyed by work,
+/// revision version and page (`chapter.idx`); it is never written to
+/// `downloaded_revision`, offline listings, offline search or full-text backup
+/// export. Inactive partial revisions older than this retention window are
+/// pruned opportunistically, never the current or downloaded revision.
+pub const PARTIAL_SESSION_RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// Begins a partial live reading session with page one. Bounded by 1..=200
+/// pages and `MAX_LIVE_BLOCKS` total blocks.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeginPartialLiveWorkPayload {
+    pub work_id: String,
+    pub cover_key: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    pub content_type: String,
+    pub source_id: String,
+    pub pages_total: i64,
+    pub first_page: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PartialReaderOpen {
+    pub work: WorkRow,
+    pub manifest: ReaderManifest,
+    pub blocks: Vec<BlockRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppendLivePageResult {
+    pub manifest: ReaderManifest,
+    pub blocks: Vec<BlockRow>,
+    pub complete: bool,
+}
+
 const MAX_LIVE_CHAPTERS: usize = 200;
 const MAX_LIVE_BLOCKS: usize = 50_000;
+
+fn validate_partial_metadata(payload: &BeginPartialLiveWorkPayload) -> Result<(), String> {
+    if payload.work_id.trim().is_empty()
+        || payload.title.trim().is_empty()
+        || payload.cover_key.trim().is_empty()
+    {
+        return Err("partial live work is missing required metadata".into());
+    }
+    if !(1..=MAX_LIVE_CHAPTERS as i64).contains(&payload.pages_total) {
+        return Err("partial live work must have between 1 and 200 pages".into());
+    }
+    Ok(())
+}
+
+/// Splits one page's paragraphs into block texts. Rejects an empty page and
+/// blank paragraphs; never inserts placeholder prose.
+fn split_page_blocks(paragraphs: &[String]) -> Result<Vec<String>, String> {
+    if paragraphs.is_empty() {
+        return Err("live page has no paragraphs".into());
+    }
+    let mut blocks = Vec::new();
+    for paragraph in paragraphs {
+        if paragraph.trim().is_empty() {
+            return Err("live page contains an empty paragraph".into());
+        }
+        for piece in split_long_paragraph(paragraph) {
+            blocks.push(piece);
+            if blocks.len() > MAX_LIVE_BLOCKS {
+                return Err("live work exceeds the block limit".into());
+            }
+        }
+    }
+    Ok(blocks)
+}
+
+fn blocks_word_count(blocks: &[String]) -> i64 {
+    blocks
+        .iter()
+        .map(|text| text.split_whitespace().count() as i64)
+        .sum()
+}
+
+fn evict_stale_partial_revisions_on(
+    conn: &Connection,
+    cutoff_created_at: i64,
+) -> Result<i64, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT r.id FROM revision r
+             WHERE r.partial = 1 AND r.is_current = 0 AND r.created_at < ?1
+               AND NOT EXISTS (
+                 SELECT 1 FROM downloaded_revision d
+                 WHERE d.work_id = r.work_id AND d.revision_id = r.id
+               )",
+        )
+        .map_err(|e| format!("prepare partial eviction: {e}"))?;
+    let ids = stmt
+        .query_map(params![cutoff_created_at], |row| row.get::<_, i64>(0))
+        .map_err(|e| format!("query partial eviction: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("read partial eviction: {e}"))?;
+    let mut removed = 0i64;
+    for revision_id in ids {
+        conn.execute(
+            "DELETE FROM block_fts WHERE revision_id = ?1",
+            params![revision_id],
+        )
+        .map_err(|e| format!("evict partial fts: {e}"))?;
+        conn.execute(
+            "DELETE FROM chapter WHERE revision_id = ?1",
+            params![revision_id],
+        )
+        .map_err(|e| format!("evict partial chapters: {e}"))?;
+        conn.execute(
+            "DELETE FROM block WHERE revision_id = ?1",
+            params![revision_id],
+        )
+        .map_err(|e| format!("evict partial blocks: {e}"))?;
+        removed += conn
+            .execute("DELETE FROM revision WHERE id = ?1", params![revision_id])
+            .map_err(|e| format!("evict partial revision: {e}"))? as i64;
+    }
+    Ok(removed)
+}
 
 fn validate_live_payload(payload: &LiveWorkPayload) -> Result<(), String> {
     if payload.work_id.trim().is_empty()
@@ -1636,12 +1766,352 @@ impl Store {
                 |r| r.get(0),
             )
             .map_err(|e| format!("count blocks: {e}"))?;
+        let (partial, pages_total): (i64, i64) = self
+            .conn
+            .query_row(
+                "SELECT partial, pages_total FROM revision WHERE id = ?1",
+                params![revision_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| format!("read revision page state: {e}"))?;
+        let chapters = self.chapters(revision_id)?;
+        let pages_done = chapters.len() as i64;
         Ok(Some(ReaderManifest {
             work_id: work_id.to_string(),
             revision_id,
             block_count,
-            chapters: self.chapters(revision_id)?,
+            chapters,
+            partial: partial != 0,
+            pages_total,
+            pages_done,
         }))
+    }
+
+    fn blocks_for_revision(&self, revision_id: i64) -> Result<Vec<BlockRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT ordinal, chapter_index, text FROM block
+                 WHERE revision_id = ?1 ORDER BY ordinal",
+            )
+            .map_err(|e| format!("prepare revision blocks: {e}"))?;
+        let rows = stmt
+            .query_map(params![revision_id], |row| {
+                Ok(BlockRow {
+                    ordinal: row.get(0)?,
+                    chapter_index: row.get(1)?,
+                    text: row.get(2)?,
+                })
+            })
+            .map_err(|e| format!("query revision blocks: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read revision blocks: {e}"))
+    }
+
+    /// Removes stale, inactive partial live revisions older than
+    /// `cutoff_created_at`. The current revision and any revision registered
+    /// in `downloaded_revision` are never removed, so saved copies and anchors
+    /// that resolve against the current revision stay intact.
+    pub fn evict_stale_partial_revisions(&mut self, cutoff_created_at: i64) -> Result<i64, String> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin partial eviction: {e}"))?;
+        let removed = evict_stale_partial_revisions_on(&tx, cutoff_created_at)?;
+        tx.commit()
+            .map_err(|e| format!("commit partial eviction: {e}"))?;
+        Ok(removed)
+    }
+
+    /// Creates a new current partial revision from page one. A downloaded copy
+    /// is never overwritten: the existing work, manifest and blocks are
+    /// returned unchanged instead.
+    pub fn begin_partial_live_work(
+        &mut self,
+        payload: &BeginPartialLiveWorkPayload,
+    ) -> Result<PartialReaderOpen, String> {
+        validate_partial_metadata(payload)?;
+        let first_blocks = split_page_blocks(&payload.first_page)?;
+        let first_words = blocks_word_count(&first_blocks);
+        let partial = if payload.pages_total == 1 { 0 } else { 1 };
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin partial live work: {e}"))?;
+
+        let existing_downloaded: Option<i64> = tx
+            .query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                params![payload.work_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("check downloaded revision: {e}"))?;
+        if existing_downloaded.is_some() {
+            drop(tx);
+            let work = self
+                .open_work(&payload.work_id)?
+                .ok_or_else(|| "downloaded work disappeared after check".to_string())?;
+            let manifest = self
+                .open_reader(&payload.work_id)?
+                .ok_or_else(|| "downloaded work has no reader manifest".to_string())?;
+            let blocks = self.blocks_for_revision(manifest.revision_id)?;
+            return Ok(PartialReaderOpen {
+                work,
+                manifest,
+                blocks,
+            });
+        }
+
+        tx.execute(
+            "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               author = excluded.author,
+               category = excluded.category,
+               content_type = excluded.content_type,
+               source_id = excluded.source_id,
+               word_count = excluded.word_count",
+            params![
+                payload.work_id,
+                payload.cover_key,
+                payload.title,
+                payload.author,
+                payload.category,
+                payload.content_type,
+                payload.source_id,
+                first_words
+            ],
+        )
+        .map_err(|e| format!("upsert partial live work: {e}"))?;
+
+        let next_ordinal: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM revision WHERE work_id = ?1",
+                params![payload.work_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read partial revision ordinal: {e}"))?;
+        tx.execute(
+            "UPDATE revision SET is_current = 0 WHERE work_id = ?1",
+            params![payload.work_id],
+        )
+        .map_err(|e| format!("clear current revision: {e}"))?;
+        tx.execute(
+            "INSERT INTO revision(work_id, ordinal, created_at, is_current, partial, pages_total)
+             VALUES (?1, ?2, ?3, 1, ?4, ?5)",
+            params![
+                payload.work_id,
+                next_ordinal,
+                now_seconds(),
+                partial,
+                payload.pages_total
+            ],
+        )
+        .map_err(|e| format!("insert partial revision: {e}"))?;
+        let revision_id = tx.last_insert_rowid();
+
+        let chapter_title = if payload.pages_total == 1 {
+            payload.title.clone()
+        } else {
+            "Page 1".to_string()
+        };
+        tx.execute(
+            "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+             VALUES (?1, 0, ?2, 0, ?3)",
+            params![revision_id, chapter_title, first_blocks.len() as i64],
+        )
+        .map_err(|e| format!("insert partial chapter: {e}"))?;
+        for (ordinal, text) in first_blocks.iter().enumerate() {
+            let ordinal = ordinal as i64;
+            tx.execute(
+                "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+                 VALUES (?1, ?2, 0, ?3, ?4)",
+                params![revision_id, ordinal, text, text_hash(text)],
+            )
+            .map_err(|e| format!("insert partial block: {e}"))?;
+            tx.execute(
+                "INSERT INTO block_fts(text, work_id, revision_id, ordinal)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![text, payload.work_id, revision_id, ordinal],
+            )
+            .map_err(|e| format!("index partial block: {e}"))?;
+        }
+        cleanup_inactive_work_bodies(&tx, &payload.work_id)?;
+        evict_stale_partial_revisions_on(
+            &tx,
+            now_seconds().saturating_sub(PARTIAL_SESSION_RETENTION_SECONDS),
+        )?;
+        tx.commit()
+            .map_err(|e| format!("commit partial live work: {e}"))?;
+
+        let work = self
+            .open_work(&payload.work_id)?
+            .ok_or_else(|| "partial live work disappeared after save".to_string())?;
+        let manifest = self
+            .open_reader(&payload.work_id)?
+            .ok_or_else(|| "partial live work has no reader manifest".to_string())?;
+        let blocks = first_blocks
+            .into_iter()
+            .enumerate()
+            .map(|(ordinal, text)| BlockRow {
+                ordinal: ordinal as i64,
+                chapter_index: 0,
+                text,
+            })
+            .collect();
+        Ok(PartialReaderOpen {
+            work,
+            manifest,
+            blocks,
+        })
+    }
+
+    /// Appends the next page to the current partial live revision in one
+    /// immediate transaction. Out-of-order, stale, complete or downloaded
+    /// revisions are rejected without changing stored content.
+    pub fn append_live_page(
+        &mut self,
+        work_id: &str,
+        revision_id: i64,
+        page_number: i64,
+        paragraphs: &[String],
+    ) -> Result<AppendLivePageResult, String> {
+        if work_id.trim().is_empty() || page_number < 1 {
+            return Err("live page request is invalid".into());
+        }
+        let page_blocks = split_page_blocks(paragraphs)?;
+        let added_words = blocks_word_count(&page_blocks);
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin append live page: {e}"))?;
+
+        let current_revision: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM revision WHERE work_id = ?1 AND is_current = 1
+                 ORDER BY ordinal DESC LIMIT 1",
+                params![work_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("read current revision: {e}"))?;
+        if current_revision != Some(revision_id) {
+            return Err("story revision is no longer current".into());
+        }
+        let (partial, pages_total): (i64, i64) = tx
+            .query_row(
+                "SELECT partial, pages_total FROM revision WHERE id = ?1 AND work_id = ?2",
+                params![revision_id, work_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("read revision page state: {e}"))?
+            .ok_or_else(|| "story revision is missing".to_string())?;
+        if partial == 0 {
+            return Err("story revision is already complete".into());
+        }
+        if !(1..=MAX_LIVE_CHAPTERS as i64).contains(&pages_total) {
+            return Err("story revision has an invalid page count".into());
+        }
+        let downloaded: bool = tx
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM downloaded_revision
+                   WHERE work_id = ?1 OR revision_id = ?2
+                 )",
+                params![work_id, revision_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("check downloaded revision: {e}"))?;
+        if downloaded {
+            return Err("saved copy cannot be appended".into());
+        }
+        let chapters_done: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM chapter WHERE revision_id = ?1",
+                params![revision_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("count partial chapters: {e}"))?;
+        if page_number != chapters_done + 1 {
+            return Err("story page is out of order".into());
+        }
+        if page_number > pages_total {
+            return Err("story page is beyond the page count".into());
+        }
+        let current_blocks: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM block WHERE revision_id = ?1",
+                params![revision_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("count partial blocks: {e}"))?;
+        if current_blocks < 0 || current_blocks as usize + page_blocks.len() > MAX_LIVE_BLOCKS {
+            return Err("live work exceeds the block limit".into());
+        }
+
+        let chapter_index = page_number - 1;
+        tx.execute(
+            "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                revision_id,
+                chapter_index,
+                format!("Page {page_number}"),
+                current_blocks,
+                page_blocks.len() as i64
+            ],
+        )
+        .map_err(|e| format!("insert live page chapter: {e}"))?;
+
+        let mut inserted = Vec::with_capacity(page_blocks.len());
+        for (offset, text) in page_blocks.into_iter().enumerate() {
+            let ordinal = current_blocks + offset as i64;
+            tx.execute(
+                "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![revision_id, ordinal, chapter_index, text, text_hash(&text)],
+            )
+            .map_err(|e| format!("insert live page block: {e}"))?;
+            tx.execute(
+                "INSERT INTO block_fts(text, work_id, revision_id, ordinal)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![text, work_id, revision_id, ordinal],
+            )
+            .map_err(|e| format!("index live page block: {e}"))?;
+            inserted.push(BlockRow {
+                ordinal,
+                chapter_index,
+                text,
+            });
+        }
+        tx.execute(
+            "UPDATE work SET word_count = word_count + ?2 WHERE id = ?1",
+            params![work_id, added_words],
+        )
+        .map_err(|e| format!("update live word count: {e}"))?;
+        let complete = page_number >= pages_total;
+        if complete {
+            tx.execute(
+                "UPDATE revision SET partial = 0 WHERE id = ?1",
+                params![revision_id],
+            )
+            .map_err(|e| format!("complete live revision: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("commit live page: {e}"))?;
+
+        let manifest = self
+            .open_reader(work_id)?
+            .ok_or_else(|| "live work has no reader manifest".to_string())?;
+        Ok(AppendLivePageResult {
+            manifest,
+            blocks: inserted,
+            complete,
+        })
     }
 
     /// Reads a window of blocks. The byte budget applies to whole blocks: a

@@ -14,7 +14,8 @@ use crate::anchor::Anchor;
 use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
 use crate::store::{
-    DownloadJobInput, DownloadSpec, LiveWorkPayload, SeedPayload, StagedPart, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, DownloadSpec, LiveWorkPayload, SeedPayload,
+    StagedPart, Store,
 };
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
@@ -201,6 +202,21 @@ fn handle(request: &str) -> Result<String, String> {
                     .map_err(|e| format!("bad live work payload: {e}"))?;
             json!({ "work": store.upsert_live_work(&payload)? })
         }
+        "begin_partial_live_work" => {
+            let payload: BeginPartialLiveWorkPayload =
+                serde_json::from_value(req.get("payload").cloned().ok_or("missing payload")?)
+                    .map_err(|e| format!("bad partial live work payload: {e}"))?;
+            json!(store.begin_partial_live_work(&payload)?)
+        }
+        "append_live_page" => json!(store.append_live_page(
+            &text(&req, "workId")?,
+            number(&req, "revisionId")?,
+            number(&req, "pageNumber")?,
+            &paragraphs(&req)?,
+        )?),
+        "evict_partial_sessions" => json!({
+            "removed": store.evict_stale_partial_revisions(number(&req, "cutoffCreatedAt")?)?
+        }),
         "list_works" => {
             let collection = req
                 .get("collection")
@@ -413,6 +429,21 @@ fn number(req: &Value, key: &str) -> Result<i64, String> {
     req.get(key)
         .and_then(Value::as_i64)
         .ok_or_else(|| format!("missing {key}"))
+}
+
+fn paragraphs(req: &Value) -> Result<Vec<String>, String> {
+    let items = req
+        .get("paragraphs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing paragraphs".to_string())?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "paragraphs must be strings".to_string())
+        })
+        .collect()
 }
 
 fn anchor(req: &Value) -> Result<Anchor, String> {

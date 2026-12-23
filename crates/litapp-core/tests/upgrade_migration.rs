@@ -149,6 +149,11 @@ fn v1_upgrade_preserves_every_core_record_and_adds_new_empty_tables() {
             .as_deref(),
         Some("keep this note")
     );
+    let legacy_manifest = store.open_reader("work:legacy").unwrap().unwrap();
+    assert!(!legacy_manifest.partial);
+    assert_eq!(legacy_manifest.pages_total, 0);
+    assert_eq!(legacy_manifest.pages_done, 1);
+    assert_eq!(store.list_works("offline").unwrap().len(), 1);
     let position = store
         .get_position("work:legacy")
         .unwrap()
@@ -295,6 +300,184 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
         .contains("This verified part must survive the upgrade."));
     assert!(folder.join("staging/checkpoint-8-0.json").is_file());
     drop(conn);
+
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
+    use litapp_core::store::{BeginPartialLiveWorkPayload, LiveWorkPayload, SeedChapter};
+
+    let folder = temp_folder("upgrade-v6-p5-04");
+    fs::create_dir_all(folder.join("staging")).expect("make staging directory");
+    let path = folder.join("library.db");
+    let db = path.to_str().unwrap().to_string();
+
+    let (partial_revision, partial_anchor) = {
+        let mut store = Store::open(&db).expect("create current store");
+        let partial_id = "lit:partial-session";
+        let opened = store
+            .begin_partial_live_work(&BeginPartialLiveWorkPayload {
+                work_id: partial_id.into(),
+                cover_key: partial_id.into(),
+                title: "Partial Session".into(),
+                author: "A. Reed".into(),
+                category: "FICTION".into(),
+                content_type: "story".into(),
+                source_id: "partial-session".into(),
+                pages_total: 3,
+                first_page: vec!["Partial first paragraph.".into()],
+            })
+            .unwrap();
+        let partial_text = "Partial first paragraph.";
+        let partial_anchor = Anchor {
+            revision_id: opened.manifest.revision_id,
+            ordinal: 0,
+            text_hash: text_hash(partial_text),
+            utf16_offset: 4,
+            lead: partial_text.chars().take(48).collect(),
+        };
+        store.save_position(partial_id, &partial_anchor).unwrap();
+
+        let cache_id = "lit:complete-cache";
+        let cache_opened = store
+            .begin_partial_live_work(&BeginPartialLiveWorkPayload {
+                work_id: cache_id.into(),
+                cover_key: cache_id.into(),
+                title: "Complete Cache".into(),
+                author: "A. Reed".into(),
+                category: "FICTION".into(),
+                content_type: "story".into(),
+                source_id: "complete-cache".into(),
+                pages_total: 2,
+                first_page: vec!["Cache first page.".into()],
+            })
+            .unwrap();
+        store
+            .append_live_page(
+                cache_id,
+                cache_opened.manifest.revision_id,
+                2,
+                &["Cache second page.".to_string()],
+            )
+            .unwrap();
+
+        let saved_id = "lit:saved-copy";
+        store
+            .upsert_live_work(&LiveWorkPayload {
+                work_id: saved_id.into(),
+                cover_key: saved_id.into(),
+                title: "Saved Copy".into(),
+                author: "A. Reed".into(),
+                category: "FICTION".into(),
+                content_type: "story".into(),
+                source_id: "saved-copy".into(),
+                chapters: vec![SeedChapter {
+                    title: "Part one".into(),
+                    paragraphs: vec!["Saved copy paragraph.".into()],
+                }],
+                mark_downloaded: true,
+                download_generation: None,
+            })
+            .unwrap();
+        (opened.manifest.revision_id, partial_anchor)
+    };
+
+    // Downgrade the schema shape to v6 (pre-migration-7, Phase 5 P5-01).
+    let conn = rusqlite::Connection::open(&path).expect("open v6 shape");
+    conn.execute_batch(
+        "DROP TABLE saved_search;
+         DROP TABLE search_pref;
+         DROP TABLE work_reading_status;
+         DELETE FROM schema_migrations WHERE version = 7;",
+    )
+    .expect("restore v6 schema shape");
+    drop(conn);
+
+    let mut upgraded = Store::open(&db).expect("upgrade v6 to current schema");
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
+
+    let partial = upgraded
+        .open_reader("lit:partial-session")
+        .unwrap()
+        .unwrap();
+    assert_eq!(partial.revision_id, partial_revision);
+    assert!(partial.partial);
+    assert_eq!(partial.pages_total, 3);
+    assert_eq!(partial.pages_done, 1);
+    let cache = upgraded.open_reader("lit:complete-cache").unwrap().unwrap();
+    assert!(!cache.partial);
+    assert_eq!(cache.pages_total, 2);
+    assert_eq!(cache.pages_done, 2);
+    let saved = upgraded.open_reader("lit:saved-copy").unwrap().unwrap();
+    assert!(!saved.partial);
+    assert_eq!(saved.pages_total, 0);
+    assert_eq!(saved.pages_done, 1);
+
+    let offline_ids: Vec<String> = upgraded
+        .list_works("offline")
+        .unwrap()
+        .into_iter()
+        .map(|work| work.id)
+        .collect();
+    assert_eq!(offline_ids, vec!["lit:saved-copy".to_string()]);
+    assert!(!upgraded.has_downloaded_copy("lit:partial-session").unwrap());
+    assert!(!upgraded.has_downloaded_copy("lit:complete-cache").unwrap());
+    assert!(upgraded.has_downloaded_copy("lit:saved-copy").unwrap());
+    assert!(upgraded
+        .search_all("Partial", 10)
+        .unwrap()
+        .iter()
+        .all(|hit| hit.work_id != "lit:partial-session"));
+    assert!(upgraded
+        .search_all("Cache", 10)
+        .unwrap()
+        .iter()
+        .all(|hit| hit.work_id != "lit:complete-cache"));
+    assert_eq!(upgraded.search_all("Saved", 10).unwrap().len(), 1);
+
+    let storage = upgraded.download_storage().unwrap();
+    assert_eq!(
+        storage
+            .works
+            .iter()
+            .map(|work| work.work_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["lit:saved-copy"]
+    );
+    assert_eq!(storage.saved_bytes, "Saved copy paragraph.".len() as i64);
+    assert!(storage.cache_bytes > 0);
+
+    let backup = upgraded.export_local_metadata_backup().unwrap();
+    assert!(backup.backup_json.contains("lit:saved-copy"));
+    assert!(backup.backup_json.contains("Saved copy paragraph."));
+    assert!(!backup.backup_json.contains("Partial first paragraph."));
+    assert!(!backup.backup_json.contains("Cache first page."));
+
+    assert_eq!(
+        upgraded.get_position("lit:partial-session").unwrap(),
+        Some(partial_anchor.clone())
+    );
+    assert_eq!(
+        upgraded
+            .locate("lit:partial-session", &partial_anchor)
+            .unwrap()
+            .resolution,
+        litapp_core::anchor::Resolution::Exact
+    );
+
+    // The partial session can still be continued after the upgrade.
+    let appended = upgraded
+        .append_live_page(
+            "lit:partial-session",
+            partial_revision,
+            2,
+            &["Partial second page.".to_string()],
+        )
+        .unwrap();
+    assert_eq!(appended.manifest.pages_done, 2);
+    assert!(!appended.complete);
+    drop(upgraded);
 
     fs::remove_dir_all(folder).unwrap();
 }

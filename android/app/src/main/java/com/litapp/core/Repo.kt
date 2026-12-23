@@ -1,6 +1,7 @@
 package com.litapp.core
 
 import com.litapp.data.Anchor
+import com.litapp.data.AppendLivePageResult
 import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
@@ -10,6 +11,7 @@ import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
+import com.litapp.data.PartialReaderOpen
 import com.litapp.data.ReaderManifest
 import com.litapp.data.ReadingStateRow
 import com.litapp.data.RestorePreview
@@ -253,6 +255,54 @@ class Repo(private val dbPath: String) {
         }
         return Work.from(call("upsert_live_work", "payload" to payload).getJSONObject("work"))
     }
+
+    fun beginPartialLiveWork(
+        workId: String,
+        coverKey: String,
+        title: String,
+        author: String,
+        category: String,
+        contentType: String,
+        sourceId: String,
+        pagesTotal: Int,
+        firstPage: List<String>,
+    ): PartialReaderOpen {
+        val firstPageArray = JSONArray()
+        firstPage.forEach(firstPageArray::put)
+        val payload = JSONObject()
+            .put("workId", workId)
+            .put("coverKey", coverKey)
+            .put("title", title)
+            .put("author", author)
+            .put("category", category)
+            .put("contentType", contentType)
+            .put("sourceId", sourceId)
+            .put("pagesTotal", pagesTotal)
+            .put("firstPage", firstPageArray)
+        return PartialReaderOpen.from(call("begin_partial_live_work", "payload" to payload))
+    }
+
+    fun appendLivePage(
+        workId: String,
+        revisionId: Long,
+        pageNumber: Int,
+        paragraphs: List<String>,
+    ): AppendLivePageResult {
+        val array = JSONArray()
+        paragraphs.forEach(array::put)
+        return AppendLivePageResult.from(
+            call(
+                "append_live_page",
+                "workId" to workId,
+                "revisionId" to revisionId,
+                "pageNumber" to pageNumber,
+                "paragraphs" to array,
+            ),
+        )
+    }
+
+    fun evictStalePartialSessions(cutoffCreatedAt: Long): Long =
+        call("evict_partial_sessions", "cutoffCreatedAt" to cutoffCreatedAt).optLong("removed", 0L)
 
     fun hasDownloadedCopy(workId: String): Boolean {
         val reply = call("download_status", "downloadId" to workId)
