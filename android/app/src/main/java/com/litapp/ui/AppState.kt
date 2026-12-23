@@ -86,9 +86,9 @@ import com.litapp.data.SearchSourceCapabilities
 import com.litapp.data.SearchSpec
 import com.litapp.data.SearchPresetCodec
 import com.litapp.data.StorySearchRequests
-import com.litapp.data.estimateReadingMinutes
 import com.litapp.data.normalizeSearchTags
 import com.litapp.data.progressFraction
+import com.litapp.data.readingEstimateForStatus
 import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
@@ -2843,9 +2843,13 @@ class AppState(
         readingStates[workId]?.let(::readingStatusFromRow) ?: ReadingStatus.Unread
 
     fun readingEstimateFor(workId: String, wordCount: Long): ReadingEstimate? {
-        if (isPartialWork(workId)) return null
         val row = readingStates[workId]
-        return estimateReadingMinutes(wordCount, row?.let(::progressFraction))
+        return readingEstimateForStatus(
+            status = readingStatusFor(workId),
+            wordCount = wordCount,
+            progressFraction = row?.let(::progressFraction),
+            partialIncomplete = isPartialWork(workId),
+        )
     }
 
     private suspend fun reloadReadingStates() {

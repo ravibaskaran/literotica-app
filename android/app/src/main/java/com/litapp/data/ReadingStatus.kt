@@ -34,6 +34,17 @@ internal fun estimateReadingMinutes(wordCount: Long, progressFraction: Double?):
     return ReadingEstimate(totalMinutes = total, remainingMinutes = remaining)
 }
 
+/** Completed or partial-incomplete works never show a whole-work minute estimate. */
+internal fun readingEstimateForStatus(
+    status: ReadingStatus,
+    wordCount: Long,
+    progressFraction: Double?,
+    partialIncomplete: Boolean = false,
+): ReadingEstimate? {
+    if (partialIncomplete || status == ReadingStatus.Completed) return null
+    return estimateReadingMinutes(wordCount, progressFraction)
+}
+
 internal fun progressFraction(row: ReadingStateRow): Double? {
     val ordinal = row.positionOrdinal ?: return null
     val blockCount = row.positionBlockCount ?: return null

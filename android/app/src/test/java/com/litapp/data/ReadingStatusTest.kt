@@ -106,6 +106,34 @@ class ReadingStatusTest {
     }
 
     @Test
+    fun readingEstimateForStatusRequiresCredibleCountsAndProgress() {
+        assertNull(readingEstimateForStatus(ReadingStatus.Unread, 0, null))
+        assertNull(readingEstimateForStatus(ReadingStatus.InProgress, 0, 0.5))
+        assertNull(readingEstimateForStatus(ReadingStatus.InProgress, -5, 0.5))
+        assertNull(readingEstimateForStatus(ReadingStatus.Completed, 2200, 0.5))
+        assertNull(readingEstimateForStatus(ReadingStatus.Unread, 2200, 0.5, partialIncomplete = true))
+
+        val unread = readingEstimateForStatus(ReadingStatus.Unread, 2200, null)
+        assertEquals(10, unread?.totalMinutes)
+        assertNull(unread?.remainingMinutes)
+
+        val inProgress = readingEstimateForStatus(ReadingStatus.InProgress, 2200, 0.25)
+        assertEquals(10, inProgress?.totalMinutes)
+        assertEquals(8, inProgress?.remainingMinutes)
+
+        val clampedHigh = readingEstimateForStatus(ReadingStatus.InProgress, 2200, 1.5)
+        assertEquals(10, clampedHigh?.totalMinutes)
+        assertNull(clampedHigh?.remainingMinutes)
+
+        val clampedLow = readingEstimateForStatus(ReadingStatus.InProgress, 2200, -0.25)
+        assertEquals(10, clampedLow?.totalMinutes)
+        assertNull(clampedLow?.remainingMinutes)
+
+        val completeProgress = readingEstimateForStatus(ReadingStatus.InProgress, 2200, 1.0)
+        assertEquals(0, completeProgress?.remainingMinutes)
+    }
+
+    @Test
     fun readingStateRowsDeriveStatusAndClampedProgress() {
         val completed = ReadingStateRow(
             workId = "lit:a",

@@ -495,9 +495,11 @@ private fun DetailsScreen(
     } else {
         work.wordCount
     }
-    val minutes = if (!partialIncomplete && wordCount > 0) ceil(wordCount / 220.0).toInt() else 0
     val readingStatus = state.readingStatusFor(work.id)
     val readingEstimate = state.readingEstimateFor(work.id, wordCount)
+    val minutes = readingEstimate?.totalMinutes?.takeIf {
+        !partialIncomplete && readingStatus != ReadingStatus.Completed
+    } ?: 0
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
     val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }

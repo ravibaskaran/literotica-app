@@ -485,6 +485,77 @@ mod tests {
     }
 
     #[test]
+    fn reading_marks_preserve_position_bookmarks_lists_and_history_across_restart() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "litapp-reading-marks-{}-{nonce}.db",
+            std::process::id()
+        ));
+        let db = path.to_str().unwrap().to_string();
+        let text = "A marked story keeps its place and notes.";
+        let anchor = {
+            let mut store = Store::open(&db).unwrap();
+            seed_work(&mut store, "work:marks", text);
+            let manifest = store.open_reader("work:marks").unwrap().unwrap();
+            let anchor = Anchor {
+                revision_id: manifest.revision_id,
+                ordinal: 0,
+                text_hash: text_hash(text),
+                utf16_offset: 7,
+                lead: text.chars().take(48).collect(),
+            };
+            store.save_position("work:marks", &anchor).unwrap();
+            store
+                .add_bookmark("work:marks", &anchor, Some("keep this note"))
+                .unwrap();
+            store.touch_history("work:marks").unwrap();
+            let list = store.create_list("Keep list").unwrap();
+            store.add_to_list(list, "work:marks").unwrap();
+            anchor
+        };
+
+        let mut store = Store::open(&db).unwrap();
+        store
+            .set_reading_status_at("work:marks", "completed", "auto_end", 500)
+            .unwrap();
+        let completed = store.get_reading_state("work:marks").unwrap().unwrap();
+        assert_eq!(completed.status.as_deref(), Some("completed"));
+        assert_eq!(completed.source.as_deref(), Some("auto_end"));
+        assert_eq!(completed.position_ordinal, Some(0));
+
+        let position_updated = completed.position_updated_at.unwrap_or(1);
+        store
+            .set_reading_status_at("work:marks", "unread", "explicit", position_updated + 1)
+            .unwrap();
+        drop(store);
+
+        let reopened = Store::open(&db).unwrap();
+        assert_eq!(
+            reopened.get_position("work:marks").unwrap(),
+            Some(anchor.clone())
+        );
+        let bookmarks = reopened.list_bookmarks("work:marks").unwrap();
+        assert_eq!(bookmarks.len(), 1);
+        assert_eq!(bookmarks[0].note.as_deref(), Some("keep this note"));
+        assert_eq!(reopened.list_works("history").unwrap().len(), 1);
+        let list = &reopened.list_lists().unwrap()[0];
+        assert_eq!(list.name, "Keep list");
+        assert_eq!(
+            reopened.list_items(list.id).unwrap()[0].id,
+            "work:marks".to_string()
+        );
+        let state = reopened.get_reading_state("work:marks").unwrap().unwrap();
+        assert_eq!(state.status.as_deref(), Some("unread"));
+        assert_eq!(state.source.as_deref(), Some("explicit"));
+        assert_eq!(state.position_ordinal, Some(0));
+        assert_eq!(reopened.list_reading_states().unwrap().len(), 1);
+        assert!(reopened.get_reading_state("work:absent").unwrap().is_none());
+    }
+
+    #[test]
     fn reading_status_validation_rejects_unknown_values() {
         let mut store = temp_store();
         assert!(store
