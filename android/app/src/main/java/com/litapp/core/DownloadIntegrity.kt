@@ -79,6 +79,13 @@ internal fun pageCountMismatch(expectedPagesCount: Int?, returnedPagesCount: Int
         expectedPagesCount != returnedPagesCount
 
 /**
+ * A multi-page download needs a returned position on every page; without one
+ * the acquisition is unsupported and should stop before fetching more pages.
+ */
+internal fun shouldAbortMultiPageDownload(totalPages: Int, returnedPosition: Int?): Boolean =
+    totalPages > 1 && returnedPosition == null
+
+/**
  * Remaining pages that still need coverage, or -1 when the totals are invalid.
  */
 internal fun pageCoverage(pagesTotal: Int, pagesDone: Int): Int {

@@ -2,6 +2,10 @@
 
 Compose owns UI and navigation; Rust owns domain logic and local persistence; SQLite owns durable reading data. [Requirements Reset](REQUIREMENTS-RESET.md) defines Launch V1; [Readiness](../delivery/READINESS.md) distinguishes build behavior from unapproved integration targets.
 
+## Phase 6.2 planned boundaries
+
+Use a process-scoped owner for vault ordering and session invalidation, without holding an Activity. Keep the verifier capability independent of login transport; a supported sign-in path does not prove restoration. Bind confirmation to the active generation and expected principal. Separate temporary credentials from verified persisted sessions. For downloads distinguish requested page, returned evidence and total. Carry the same verified sequence decision into both publication paths. See [contract investigation](../delivery/PHASE-6.2-CONTRACTS.md).
+
 ## Phase 6.1 invariants (required, not yet verified)
 
 - The queue and full-story path must enforce the same coverage decision before publishing an offline revision. Keep requested and returned positions distinct and protect the last complete copy.

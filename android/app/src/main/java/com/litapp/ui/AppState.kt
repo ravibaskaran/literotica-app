@@ -13,6 +13,14 @@ import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.MemberLoginPolicy
+import com.litapp.account.MemberVaultOwner
+import com.litapp.account.MemberVaultReadResult
+import com.litapp.account.MemberVaultSaveResult
+import com.litapp.account.memberLoginGate
+import com.litapp.account.memberSignInAllowed
+import com.litapp.account.memberTokenSaveAllowed
 import com.litapp.account.shouldClearBusy
 import com.litapp.account.shouldPublishSectionResult
 import com.litapp.account.decideIdentity
@@ -26,13 +34,9 @@ import com.litapp.account.SeenMarkerSnapshot
 import com.litapp.account.SeenMarkerStore
 import com.litapp.account.VaultClearOutcome
 import com.litapp.account.VaultFailureReason
-import com.litapp.account.VaultOperationToken
-import com.litapp.account.VaultOrderingDecision
 import com.litapp.account.VaultReadOutcome
-import com.litapp.account.VaultWriteOutcome
 import com.litapp.account.isDurableSuccess
 import com.litapp.account.logoutWarningForClear
-import com.litapp.account.orderingDecision
 import com.litapp.account.activityEmptyMessage
 import com.litapp.account.applyDeliberateOpen
 import com.litapp.account.canUseMemberCredentials
@@ -48,11 +52,16 @@ import com.litapp.account.resetForLogout
 import com.litapp.account.sanitizeSeenIds
 import com.litapp.account.shouldOfferLoadMore
 import com.litapp.core.PageIdentity
+import com.litapp.core.PageIntegrityProblem
 import com.litapp.core.StoryDownloadSequence
+import com.litapp.core.shouldAbortMultiPageDownload
 import com.litapp.core.message
 import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
 import com.litapp.core.DownloadEligibility
+import com.litapp.core.DownloadFailureCategory
+import com.litapp.core.DownloadFailureInput
+import com.litapp.core.classifyDownloadFailure
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.StoryActionContext
 import com.litapp.core.StoryActionPolicy
@@ -82,7 +91,6 @@ import com.litapp.core.MemberSession
 import com.litapp.core.ReadingSuggestion
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
-import com.litapp.core.TokenVault
 import com.litapp.core.buildLocalSuggestions
 import com.litapp.core.ContinueOpenDecision
 import com.litapp.core.LiveRetryTarget
@@ -162,10 +170,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Route {
@@ -267,7 +272,7 @@ class AppState(
     private val themeStore: ThemeStore,
     private val readerSettingsStore: ReaderSettingsStore,
     private val apiClient: LiteroticaApiClient? = null,
-    private val tokenVault: TokenVault? = null,
+    private val vaultOwner: MemberVaultOwner? = null,
     private val seenMarkerStore: SeenMarkerStore? = null,
     private val networkStatus: () -> DownloadConnection = { DownloadConnection.Wifi },
 ) {
@@ -507,6 +512,10 @@ class AppState(
     // Phase 5 P5-01.2/P5-01.4: durable download jobs and storage breakdown
     var downloadJobs by mutableStateOf<List<DownloadJob>>(emptyList())
         private set
+    private var downloadChallengeUrls by mutableStateOf<Map<String, String>>(emptyMap())
+
+    fun downloadChallengeUrlFor(workId: String): String? = downloadChallengeUrls[workId]
+
     var downloadStorage by mutableStateOf<DownloadStorageUsage?>(null)
         private set
     val activeDownloadJobs: List<DownloadJob>
@@ -1243,13 +1252,13 @@ class AppState(
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
-    private val memberVaultMutex = Mutex()
-    private val memberVaultStateLock = Any()
-    private var memberVaultEpoch = 0L
-    private var memberVaultPendingEpoch: Long? = null
+    /** A usable approved verifier adapter is not wired in this build (A-03 blocked). */
+    private val identityVerifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED
     private var memberRestoreAttempted = false
-    var memberVaultClearPending by mutableStateOf(false)
+    var memberVaultClearPending by mutableStateOf(vaultOwner?.hasPendingClear() == true)
         private set
+    val memberLoginPolicy: MemberLoginPolicy
+        get() = memberLoginGate(identityContractAvailability(), identityVerifierInstalled)
     private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
         private set
@@ -1384,6 +1393,11 @@ class AppState(
             )
             reloadReadingStates()
             reloadReadingQueue()
+            if (vaultOwner?.hasPendingClear() == true) {
+                memberPersistenceWarning = logoutWarningForClear(
+                    VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible),
+                )
+            }
             restoreMemberSessionOnce()
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
@@ -1762,6 +1776,7 @@ class AppState(
         detailsDownloadMessage = null
         detailsDownloadError = null
         detailsDownloadChallengeUrl = null
+        detailsDownloadBusy = false
         selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
         tab = Route.Details
     }
@@ -1858,14 +1873,52 @@ class AppState(
             refreshDownloadJobs()
             return
         }
+        val job = downloadJobFor(workId)
+        val work = selected?.takeIf { it.id == workId }
+            ?: works.firstOrNull { it.id == workId }
+            ?: offline.firstOrNull { it.id == workId }
+        val failure = classifyDownloadFailure(
+            DownloadFailureInput(
+                lastError = message,
+                challengeUrl = challengeUrl,
+                connection = networkStatus(),
+                jobState = "failed",
+                pagesDone = job?.pagesDone ?: 0,
+                pagesTotal = job?.pagesTotal ?: 0,
+                allowDownload = job?.allowDownload,
+                onlineReadingAvailable = work == null || (!work.isDeferredMedia() && hasSiteIdentity(work)),
+            ),
+        )
+        val canonicalMessage = failure.message
         withContext(Dispatchers.IO) {
-            runCatching { repo.failDownloadJob(workId, generation, message.take(300)) }
+            runCatching {
+                if (failure.category == DownloadFailureCategory.Connectivity) {
+                    repo.waitDownloadJob(workId, generation, canonicalMessage.take(300))
+                } else {
+                    repo.failDownloadJob(workId, generation, canonicalMessage.take(300))
+                }
+            }
+        }
+        if (failure.category == DownloadFailureCategory.Challenge && failure.challengeUrl != null) {
+            downloadChallengeUrls = downloadChallengeUrls + (workId to failure.challengeUrl)
+        } else {
+            downloadChallengeUrls = downloadChallengeUrls - workId
         }
         refreshDownloadJobs()
         if (loopIsCurrent(workId, generation) && selected?.id == workId) {
-            detailsDownloadError = message
-            detailsDownloadChallengeUrl = challengeUrl
-            detailsDownloadMessage = null
+            if (failure.category == DownloadFailureCategory.Connectivity) {
+                detailsDownloadError = null
+                detailsDownloadChallengeUrl = null
+                detailsDownloadMessage = null
+            } else {
+                detailsDownloadError = canonicalMessage
+                detailsDownloadChallengeUrl = if (failure.category == DownloadFailureCategory.Challenge) {
+                    failure.challengeUrl
+                } else {
+                    null
+                }
+                detailsDownloadMessage = null
+            }
         }
     }
 
@@ -1878,7 +1931,13 @@ class AppState(
         }
         val submission = liveSubmissions[work.id]
         if (submission != null && !submission.allowDownload) {
-            detailsDownloadError = "Author disabled offline download for this story."
+            detailsDownloadError = classifyDownloadFailure(
+                DownloadFailureInput(
+                    lastError = "Author disabled offline download for this story.",
+                    allowDownload = false,
+                    onlineReadingAvailable = true,
+                ),
+            ).message
             return
         }
         if (selectedIsDownloaded || runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)) {
@@ -1890,6 +1949,7 @@ class AppState(
         detailsDownloadError = null
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
+        downloadChallengeUrls = downloadChallengeUrls - work.id
         val job = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueDownloadJob(
@@ -1988,6 +2048,14 @@ class AppState(
                                 workId,
                                 generation,
                                 "Author disabled offline download for this story.",
+                            )
+                            return
+                        }
+                        if (shouldAbortMultiPageDownload(totalPages, page.returnedPosition)) {
+                            failDownloadJobAndReport(
+                                workId,
+                                generation,
+                                PageIntegrityProblem.UnsupportedCase.message(),
                             )
                             return
                         }
@@ -2094,6 +2162,7 @@ class AppState(
             offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
             saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
             history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+            downloadChallengeUrls = downloadChallengeUrls - workId
             if (selected?.id == savedWork.id) {
                 selected = savedWork
                 selectedIsDownloaded = true
@@ -2145,6 +2214,25 @@ class AppState(
             refreshDownloadJobs()
             return
         }
+        if (job.state == "failed") {
+            val failure = classifyDownloadFailure(
+                DownloadFailureInput(
+                    lastError = job.lastError,
+                    jobState = job.state,
+                    pagesDone = job.pagesDone,
+                    pagesTotal = job.pagesTotal,
+                    allowDownload = job.allowDownload,
+                ),
+            )
+            if (!failure.retryable && failure.category != DownloadFailureCategory.Challenge) {
+                if (selected?.id == workId) {
+                    detailsDownloadError = failure.message
+                    detailsDownloadChallengeUrl = null
+                }
+                refreshDownloadJobs()
+                return
+            }
+        }
         val resumed = withContext(Dispatchers.IO) {
             runCatching { repo.resumeDownloadJob(workId) }.getOrNull()
         }
@@ -2152,6 +2240,7 @@ class AppState(
             refreshDownloadJobs()
             return
         }
+        downloadChallengeUrls = downloadChallengeUrls - workId
         if (selected?.id == workId) {
             detailsDownloadError = null
             detailsDownloadChallengeUrl = null
@@ -2171,6 +2260,7 @@ class AppState(
             runCatching { repo.cancelDownloadJob(workId) }
         }
         activeDownloadLoops.remove(workId)
+        downloadChallengeUrls = downloadChallengeUrls - workId
         refreshDownloadJobs()
         if (selected?.id == workId) {
             detailsDownloadBusy = false
@@ -2186,18 +2276,23 @@ class AppState(
         detailsDownloadError = null
         detailsDownloadMessage = null
         activeDownloadLoops.remove(work.id)
-        withContext(Dispatchers.IO) { repo.removeDownload(work.id) }
-        works = withContext(Dispatchers.IO) { repo.listWorks("all") }
-        offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
-        saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
-        history = withContext(Dispatchers.IO) { repo.listWorks("history") }
-        reloadReadingStates()
-        selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
-        selectedIsDownloaded = false
-        detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
-        refreshDownloadJobs()
-        refreshDownloadStorage()
-        detailsDownloadBusy = false
+        try {
+            withContext(Dispatchers.IO) { repo.removeDownload(work.id) }
+            works = withContext(Dispatchers.IO) { repo.listWorks("all") }
+            offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+            saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+            history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+            reloadReadingStates()
+            downloadChallengeUrls = downloadChallengeUrls - work.id
+            detailsDownloadChallengeUrl = null
+            selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
+            selectedIsDownloaded = false
+            detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
+            refreshDownloadJobs()
+            refreshDownloadStorage()
+        } finally {
+            detailsDownloadBusy = false
+        }
     }
 
     suspend fun removeDownloadedCopy(workId: String) {
@@ -2206,6 +2301,7 @@ class AppState(
             withContext(Dispatchers.IO) { runCatching { repo.cancelDownloadJob(workId) } }
         }
         activeDownloadLoops.remove(workId)
+        downloadChallengeUrls = downloadChallengeUrls - workId
         withContext(Dispatchers.IO) { repo.removeDownload(workId) }
         works = withContext(Dispatchers.IO) { repo.listWorks("all") }
         offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
@@ -2223,6 +2319,7 @@ class AppState(
             selected = works.firstOrNull { it.id == workId }
                 ?: selected?.copy(blockCount = 0L, wordCount = 0L)
             selectedIsDownloaded = false
+            detailsDownloadChallengeUrl = null
             detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
         }
         refreshDownloadJobs()
@@ -2866,75 +2963,19 @@ class AppState(
         if (memberCoordinator.generation != clearGeneration) return
         val warning = outcome?.let(::logoutWarningForClear)
         memberPersistenceWarning = warning
-        memberVaultClearPending = outcome != null && !outcome.isDurableSuccess()
+        memberVaultClearPending = vaultOwner?.hasPendingClear() == true
         memberAuthError = warning ?: "Session expired. Please sign in again."
     }
 
-    /**
-     * Serializes every vault invalidation on a vault epoch rather than the session generation,
-     * so a new sign-in attempt cannot skip clearing account A, while a successful save of B
-     * advances the epoch so an old retry cannot erase B.
-     */
-    private suspend fun invalidateMemberVault(): VaultClearOutcome? {
-        val vault = tokenVault
-        // Register invalidation synchronously before any suspension so an in-flight sign-in
-        // either resolves it before saving B or skips the stale clear.
-        val epoch = synchronized(memberVaultStateLock) {
-            val next = memberVaultEpoch + 1
-            memberVaultEpoch = next
-            memberVaultPendingEpoch = next
-            next
-        }
-        return withContext(NonCancellable + Dispatchers.IO) {
-            memberVaultMutex.withLock {
-                val isLatest = synchronized(memberVaultStateLock) { memberVaultPendingEpoch == epoch }
-                if (!isLatest) return@withLock null
-                if (vault == null) {
-                    synchronized(memberVaultStateLock) {
-                        if (memberVaultPendingEpoch == epoch) memberVaultPendingEpoch = null
-                    }
-                    null
-                } else {
-                    val outcome = vault.clearDurably()
-                    synchronized(memberVaultStateLock) {
-                        if (memberVaultPendingEpoch == epoch) {
-                            memberVaultPendingEpoch = if (outcome.isDurableSuccess()) null else epoch
-                        }
-                    }
-                    outcome
-                }
-            }
-        }
-    }
+    private suspend fun invalidateMemberVault(): VaultClearOutcome? = vaultOwner?.invalidate()
 
     suspend fun retryMemberVaultClear() {
-        val outcome = withContext(NonCancellable + Dispatchers.IO) {
-            memberVaultMutex.withLock {
-                val vault = tokenVault ?: return@withLock null
-                val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch } ?: return@withLock null
-                val epoch = synchronized(memberVaultStateLock) { memberVaultEpoch }
-                if (pending != epoch) {
-                    synchronized(memberVaultStateLock) {
-                        if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = null
-                    }
-                    return@withLock null
-                }
-                val cleared = vault.clearDurably()
-                synchronized(memberVaultStateLock) {
-                    if (memberVaultPendingEpoch == pending) {
-                        memberVaultPendingEpoch = if (cleared.isDurableSuccess()) null else pending
-                    }
-                }
-                cleared
-            }
-        }
-        if (outcome == null) {
-            memberVaultClearPending = false
-            return
-        }
+        val outcome = vaultOwner?.retryPendingClear()
+        val pending = vaultOwner?.hasPendingClear() == true
+        memberVaultClearPending = pending
+        if (outcome == null) return
         val warning = logoutWarningForClear(outcome)
         memberPersistenceWarning = warning
-        memberVaultClearPending = !outcome.isDurableSuccess()
         memberAuthError = if (outcome.isDurableSuccess()) {
             memberAuthError?.takeUnless { it == warning || it.startsWith("Signed out on this device") }
         } else {
@@ -2946,14 +2987,16 @@ class AppState(
     private suspend fun restoreMemberSessionOnce(force: Boolean = false) {
         if (memberRestoreAttempted && !force) return
         memberRestoreAttempted = true
-        val vault = tokenVault ?: return
+        val owner = vaultOwner ?: return
         val restoreGeneration = memberCoordinator.generation
         memberSessionStatus = MemberSessionStatus.Restoring
-        val outcome = withContext(Dispatchers.IO) {
-            memberVaultMutex.withLock { vault.read() }
-        }
+        val readResult = owner.read(owner.beginAttempt())
         // A sign-in or invalidation that started while the read was in flight wins.
         if (memberCoordinator.generation != restoreGeneration) return
+        val outcome = when (readResult) {
+            MemberVaultReadResult.Stale -> return
+            is MemberVaultReadResult.Fresh -> readResult.outcome
+        }
         when (outcome) {
             VaultReadOutcome.Absent -> {
                 memberSession = null
@@ -3037,7 +3080,7 @@ class AppState(
     fun onAppForeground() {
         val session = memberSession
         if (session == null) {
-            if (tokenVault != null && memberSessionStatus == MemberSessionStatus.Unavailable) {
+            if (vaultOwner?.isAvailable == true && memberSessionStatus == MemberSessionStatus.Unavailable) {
                 memberScope.launch { restoreMemberSessionOnce(force = true) }
             }
             return
@@ -3052,7 +3095,7 @@ class AppState(
 
     suspend fun retryMemberSession() {
         if (memberSession == null) {
-            if (tokenVault != null) restoreMemberSessionOnce(force = true)
+            if (vaultOwner?.isAvailable == true) restoreMemberSessionOnce(force = true)
             return
         }
         val generation = memberCoordinator.generation
@@ -3106,9 +3149,15 @@ class AppState(
             memberSession != null && apiClient != null
 
     suspend fun signInMember(username: String, password: String) {
+        val loginPolicy = memberLoginPolicy
+        if (!memberSignInAllowed(identityContractAvailability(), identityVerifierInstalled)) {
+            memberAuthError = loginPolicy.explanation
+            return
+        }
         val client = apiClient ?: return
         val authOp = memberAuthOps.begin()
         val generation = memberCoordinator.beginSignIn()
+        val vaultToken = vaultOwner?.beginAttempt()
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
@@ -3117,6 +3166,7 @@ class AppState(
         try {
             val res = withContext(Dispatchers.IO) { client.login(username, password) }
             if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
+            if (vaultOwner != null && vaultToken != null && !vaultOwner.isCurrent(vaultToken)) return
             when (res) {
                 is LiveResult.Ok -> {
                     val session = res.value
@@ -3130,50 +3180,29 @@ class AppState(
                     memberSessionStatus = MemberSessionStatus.Verifying
                     memberQuarantined = false
                     memberChallengeUrl = null
-                    val token = VaultOperationToken(generation)
-                    var pendingResolved = false
-                    val writeOutcome = tokenVault?.let { vault ->
-                        withContext(NonCancellable + Dispatchers.IO) {
-                            memberVaultMutex.withLock {
-                                if (orderingDecision(token, memberCoordinator.generation) != VaultOrderingDecision.Proceed) {
-                                    null
-                                } else {
-                                    // Resolve any prior invalidation before writing B; a failed save must
-                                    // roll back to signed_out, never to A's old encrypted record.
-                                    val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch }
-                                    if (pending != null) {
-                                        val cleared = vault.clearDurably()
-                                        if (!cleared.isDurableSuccess()) {
-                                            return@withLock VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
-                                        }
-                                        synchronized(memberVaultStateLock) {
-                                            // Only resolve the epoch this sign-in actually cleared; a logout
-                                            // registered while the clear/save ran stays pending and will
-                                            // clear the new session instead of being skipped.
-                                            if (memberVaultPendingEpoch == pending) {
-                                                memberVaultPendingEpoch = null
-                                                pendingResolved = true
-                                            }
-                                        }
-                                    }
-                                    // Never clear or advance a pending invalidation registered after the
-                                    // save started: that newer logout must still clear the new session.
-                                    vault.save(session)
-                                }
-                            }
-                        }
+                    if (!memberTokenSaveAllowed(identityContractAvailability(), identityVerifierInstalled)) {
+                        memberAuthError = memberLoginPolicy.explanation
+                        return
+                    }
+                    val saveResult = if (vaultOwner != null && vaultToken != null) {
+                        vaultOwner.save(session, vaultToken)
+                    } else {
+                        null
                     }
                     if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
-                    val failedSave = writeOutcome is VaultWriteOutcome.Failed
-                    if (pendingResolved) {
-                        memberVaultClearPending = false
-                        memberPersistenceWarning = null
-                    }
-                    if (writeOutcome != null && !failedSave) {
-                        memberVaultClearPending = false
-                        memberPersistenceWarning = null
-                    } else if (failedSave && (!memberVaultClearPending || pendingResolved)) {
-                        memberPersistenceWarning = persistenceWarningForWrite(true)
+                    if (vaultOwner != null && vaultToken != null && !vaultOwner.isCurrent(vaultToken)) return
+                    when (saveResult) {
+                        is MemberVaultSaveResult.Saved -> {
+                            memberVaultClearPending = vaultOwner?.hasPendingClear() == true
+                            memberPersistenceWarning = null
+                        }
+                        is MemberVaultSaveResult.Failed -> {
+                            memberVaultClearPending = vaultOwner?.hasPendingClear() == true
+                            if (!memberVaultClearPending || saveResult.pendingClearResolved) {
+                                memberPersistenceWarning = persistenceWarningForWrite(true)
+                            }
+                        }
+                        MemberVaultSaveResult.Skipped, null -> Unit
                     }
                     memberScope.launch { verifyMemberSession(generation) }
                 }
@@ -3206,7 +3235,7 @@ class AppState(
         seenMarkers = null
         val warning = outcome?.let(::logoutWarningForClear)
         memberPersistenceWarning = warning
-        memberVaultClearPending = outcome != null && !outcome.isDurableSuccess()
+        memberVaultClearPending = vaultOwner?.hasPendingClear() == true
         if (warning != null) memberAuthError = warning
         if (!jwt.isNullOrBlank() && apiClient != null) {
             memberScope.launch {
@@ -4201,6 +4230,8 @@ class AppState(
                     similarError = null
                     detailsDownloadMessage = null
                     detailsDownloadError = null
+                    detailsDownloadChallengeUrl = null
+                    detailsDownloadBusy = false
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
                 } else {

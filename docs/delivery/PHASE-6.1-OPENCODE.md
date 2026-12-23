@@ -1,5 +1,7 @@
 # OpenCode execution prompt: LitApp Phase 6.1
 
+**Historical only:** start with [Phase 6.2 OpenCode](PHASE-6.2-OPENCODE.md). Do not rerun this queue.
+
 Act as implementation coordinator and QA lead in E:\tmp\literotica-app. Use the selected DeepSeek 4.1 Flash model for yourself and available subagents. Implement H-01 through H-09, not another plan. Work continuously through eligible tasks. Do not restart Phase 6 or expand scope.
 
 ## Preflight

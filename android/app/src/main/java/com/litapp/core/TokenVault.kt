@@ -5,6 +5,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.MemberVaultBackend
+import com.litapp.account.identityContractAvailability
+import com.litapp.account.memberTokenSaveAllowed
 import com.litapp.account.VAULT_SESSION_STATE_KEY
 import com.litapp.account.VAULT_SESSION_STATE_SIGNED_OUT
 import com.litapp.account.VaultClearOutcome
@@ -50,15 +54,23 @@ data class MemberSession(
  * Persists only the session JWT and user handle using AndroidKeyStore AES-GCM.
  * Passwords are never saved to disk.
  */
-class TokenVault(context: Context) {
+class TokenVault(context: Context) : MemberVaultBackend {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
 
-    fun save(session: MemberSession): VaultWriteOutcome = synchronized(lock) {
+    override fun save(session: MemberSession): VaultWriteOutcome = synchronized(lock) {
         saveLocked(session)
     }
 
     private fun saveLocked(session: MemberSession): VaultWriteOutcome {
+        // A-02 defense in depth: no approved verifier means no credential persistence.
+        if (!memberTokenSaveAllowed(
+                identityContractAvailability(),
+                verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED,
+            )
+        ) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        }
         val payload = try {
             JSONObject()
                 .put("jwt", session.jwt)
@@ -127,7 +139,7 @@ class TokenVault(context: Context) {
         return vaultWriteOutcome(false)
     }
 
-    fun read(): VaultReadOutcome = synchronized(lock) {
+    override fun read(): VaultReadOutcome = synchronized(lock) {
         try {
             readInternal()
         } catch (e: Exception) {
@@ -250,7 +262,7 @@ class TokenVault(context: Context) {
      * If that commit fails, a marker-only fallback is attempted so a stale record
      * cannot restore after restart. Never throws.
      */
-    fun clearDurably(): VaultClearOutcome = synchronized(lock) {
+    override fun clearDurably(): VaultClearOutcome = synchronized(lock) {
         if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
         val marked = try {
             prefs.edit()

@@ -2,6 +2,8 @@
 
 **Approved by owner (2026-12-14) and wired in code; live handset verification open under RR-10.** Endpoint defaults live in `android/app/src/main/assets/literotica_endpoints.json` and can be overridden at runtime via `filesDir/literotica_endpoints.json`.
 
+**Phase 6.2:** story meta.pages_count is a total, not a returned position. Do not borrow pagination semantics from other routes. See the [page evidence decision table](PHASE-6.2-CONTRACTS.md).
+
 ## Documented public endpoint pattern (from Flutter `lib/classes/api.dart` and `lib/env/consts.dart`)
 
 Flutter uses Literotica's JSON endpoints rather than scraping HTML pages, with plain HTTP client requests (`Dio`, status < 500 accepted) and no built-in Cloudflare solver:

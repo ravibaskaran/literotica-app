@@ -2,6 +2,8 @@
 
 **Approved by owner (2026-12-14) and wired in code; live handset verification open under RR-11.** Implemented in `TokenVault.kt`, `LiteroticaApiClient.kt`, `AppState.kt`, and `LiveAccountScreen.kt` per `AGENTS.md`.
 
+**Phase 6.2 clarification:** the pattern below establishes authentication transport, not an independent identity assertion, refresh grant or cold restore. Member views remain locked in 0.2.1. Record authoritative evidence in the [contract log](PHASE-6.2-CONTRACTS.md) before native activation.
+
 ## Documented member pattern (from Flutter `lib/classes/api.dart` and `lib/controllers/login_controller.dart`)
 
 Flutter authenticates via `https://auth.literotica.com/` and calls `https://literotica.com/api/3/` with an `Authorization` header carrying a raw JWT:

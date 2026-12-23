@@ -1,6 +1,11 @@
 package com.litapp.core
 
 import android.util.Base64
+import android.util.Log
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.identityContractAvailability
+import com.litapp.account.memberLoginGate
+import com.litapp.account.memberSignInAllowed
 import com.litapp.data.SearchSort
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -106,7 +111,17 @@ internal fun sortPopularSubmissions(
  * endpoint pattern on pinned Literotica origins. Never bypasses Cloudflare
  * challenges or scrapes browser cookies.
  */
-class LiteroticaApiClient(private val config: EndpointConfig) {
+class LiteroticaApiClient(
+    private val config: EndpointConfig,
+    private val diagnosticsAllowed: Boolean = false,
+) {
+
+    private val storyPageDiagnostics = StoryPageDiagnosticsObserver()
+
+    /** Debug builds only, opt-in; no-op in release builds. */
+    fun setStoryPageDiagnosticsEnabled(enabled: Boolean) {
+        if (diagnosticsAllowed) storyPageDiagnostics.setEnabled(enabled)
+    }
 
     private class MemoryCookieJar : CookieJar {
         private val store = mutableListOf<Cookie>()
@@ -634,7 +649,27 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 if (paragraphs.isEmpty()) {
                     return LiveResult.Unavailable("Story page $safePage has no readable text.")
                 }
-                val returnedPosition = parseReturnedPagePosition(meta)
+                val metaMap = StoryMetaCandidate.entries.associate { candidate ->
+                    candidate.key to classifyStoryMetaValue(
+                        present = meta != null && meta.has(candidate.key),
+                        isNull = meta == null || meta.isNull(candidate.key),
+                        raw = meta?.opt(candidate.key),
+                    )
+                }
+                if (diagnosticsAllowed && storyPageDiagnostics.enabled) {
+                    storyPageDiagnostics.observe(safePage, metaMap)?.let { report ->
+                        Log.d("LitAppPageStructure", report.render())
+                    }
+                }
+                val returnedPosition = when (val resolved = resolveStoryPagePosition(metaMap, safePage, totalPages)) {
+                    is StoryPagePositionResult.Resolved -> resolved.position
+                    StoryPagePositionResult.Missing -> null
+                    StoryPagePositionResult.Malformed,
+                    StoryPagePositionResult.Conflicting,
+                    StoryPagePositionResult.OutOfRange,
+                    StoryPagePositionResult.WrongForRequest,
+                    -> return LiveResult.Unavailable(resolved.message())
+                }
                 val problem = validatePageIdentity(
                     requestedSlug = cleanSlug,
                     requestedPage = safePage,
@@ -671,6 +706,9 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         if (!validateStoryPageCount(total)) {
             return LiveResult.Unavailable("Story page count is missing or unsupported.")
         }
+        if (!first.submission.allowDownload) {
+            return LiveResult.Unavailable("Author disabled offline download for this story.")
+        }
         val sequence = StoryDownloadSequence(cleanSlug)
         val firstProblem = sequence.accept(
             PageIdentity(
@@ -682,12 +720,21 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
             ),
         )
         if (firstProblem != null) return LiveResult.Unavailable(firstProblem.message(1))
+        if (shouldAbortMultiPageDownload(total, first.returnedPosition)) {
+            return LiveResult.Unavailable(PageIntegrityProblem.UnsupportedCase.message())
+        }
         for (pageNum in 2..total) {
             when (val nextPage = fetchStoryPage(cleanSlug, pageNum)) {
                 is LiveResult.Ok -> {
                     val page = nextPage.value
                     if (page.pagesCount != total) {
                         return LiveResult.Unavailable("Story page count changed between pages.")
+                    }
+                    if (!page.submission.allowDownload) {
+                        return LiveResult.Unavailable("Author disabled offline download for this story.")
+                    }
+                    if (shouldAbortMultiPageDownload(total, page.returnedPosition)) {
+                        return LiveResult.Unavailable(PageIntegrityProblem.UnsupportedCase.message())
                     }
                     val problem = sequence.accept(
                         PageIdentity(
@@ -840,35 +887,45 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     }
 
     fun login(username: String, password: String): LiveResult<MemberSession> {
-        authCookies.clear()
-        val loginUrl = "${config.authBaseUrl}login"
-        val body = JSONObject()
-            .put("login", username.trim())
-            .put("password", password)
-            .toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        when (val loginRes = executePost(authClient, loginUrl, body)) {
-            is LiveResult.Ok -> Unit
-            is LiveResult.ChallengeRequired -> return loginRes
-            is LiveResult.Offline -> return loginRes
-            is LiveResult.Unauthorized -> return loginRes
-            is LiveResult.RateLimited -> return loginRes
-            is LiveResult.NotFound -> return LiveResult.Unauthorized("Invalid username or password.")
-            is LiveResult.Unavailable -> return loginRes
+        val contract = identityContractAvailability()
+        if (!memberSignInAllowed(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED)) {
+            return LiveResult.Unavailable(
+                memberLoginGate(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED).explanation,
+            )
         }
-        val checkUrl = "${config.authBaseUrl}check?timestamp=${System.currentTimeMillis() / 1000L}"
-        val tokenRes = executeGet(authClient, checkUrl)
         authCookies.clear()
-        return when (tokenRes) {
-            is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), username.trim())
-                ?.let { LiveResult.Ok(it) }
-                ?: LiveResult.Unauthorized("Could not verify member token.")
-            is LiveResult.ChallengeRequired -> tokenRes
-            is LiveResult.Offline -> tokenRes
-            is LiveResult.Unauthorized -> tokenRes
-            is LiveResult.RateLimited -> tokenRes
-            is LiveResult.NotFound -> LiveResult.Unauthorized("Could not verify member token.")
-            is LiveResult.Unavailable -> tokenRes
+        return try {
+            val loginUrl = "${config.authBaseUrl}login"
+            val body = JSONObject()
+                .put("login", username.trim())
+                .put("password", password)
+                .toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            when (val loginRes = executePost(authClient, loginUrl, body)) {
+                is LiveResult.Ok -> Unit
+                is LiveResult.ChallengeRequired -> return loginRes
+                is LiveResult.Offline -> return loginRes
+                is LiveResult.Unauthorized -> return loginRes
+                is LiveResult.RateLimited -> return loginRes
+                is LiveResult.NotFound -> return LiveResult.Unauthorized("Invalid username or password.")
+                is LiveResult.Unavailable -> return loginRes
+            }
+            val checkUrl = "${config.authBaseUrl}check?timestamp=${System.currentTimeMillis() / 1000L}"
+            val tokenRes = executeGet(authClient, checkUrl)
+            when (tokenRes) {
+                is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), username.trim())
+                    ?.let { LiveResult.Ok(it) }
+                    ?: LiveResult.Unauthorized("Could not verify member token.")
+                is LiveResult.ChallengeRequired -> tokenRes
+                is LiveResult.Offline -> tokenRes
+                is LiveResult.Unauthorized -> tokenRes
+                is LiveResult.RateLimited -> tokenRes
+                is LiveResult.NotFound -> LiveResult.Unauthorized("Could not verify member token.")
+                is LiveResult.Unavailable -> tokenRes
+            }
+        } finally {
+            // Short-lived login cookies never outlive the attempt, including every failure path.
+            authCookies.clear()
         }
     }
 
@@ -1223,25 +1280,6 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 }
                 MemberSession(jwt, userId, name, exp)
             }.getOrNull()
-        }
-
-        private fun parseReturnedPagePosition(meta: JSONObject?): Int? {
-            if (meta == null) return null
-            val key = when {
-                meta.has("current_page") && !meta.isNull("current_page") -> "current_page"
-                meta.has("content_page") && !meta.isNull("content_page") -> "content_page"
-                else -> return null
-            }
-            return when (val raw = meta.opt(key)) {
-                is Number -> {
-                    val value = raw.toDouble()
-                    if (value.isFinite() && value == Math.floor(value) &&
-                        value >= Int.MIN_VALUE.toDouble() && value <= Int.MAX_VALUE.toDouble()
-                    ) value.toInt() else -1
-                }
-                is String -> raw.trim().toIntOrNull() ?: -1
-                else -> -1
-            }
         }
 
         internal fun parseStoryPageText(raw: String): List<String> {
