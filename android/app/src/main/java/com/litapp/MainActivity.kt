@@ -1,13 +1,19 @@
 package com.litapp
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.drawable.ColorDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.WindowCompat
+import com.litapp.core.DownloadConnection
 import com.litapp.core.EndpointConfig
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.Repo
@@ -22,6 +28,7 @@ import com.litapp.ui.ThemeMode
 import com.litapp.ui.ThemeStore
 import com.litapp.ui.luminance
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The theme override is read once, synchronously, and applied to the window
@@ -46,6 +53,7 @@ class MainActivity : ComponentActivity() {
         val endpointConfig = EndpointConfig.load(this)
         val apiClient = LiteroticaApiClient(endpointConfig)
         val tokenVault = TokenVault(this)
+        val connectionRef = AtomicReference(currentDownloadConnection(this))
 
         setContent {
             val state = androidx.compose.runtime.remember {
@@ -55,10 +63,37 @@ class MainActivity : ComponentActivity() {
                     readerSettingsStore = ReaderSettingsStore(this),
                     apiClient = apiClient,
                     tokenVault = tokenVault,
+                    networkStatus = { connectionRef.get() },
                 )
             }
             DisposableEffect(state) {
+                val connectivityManager =
+                    getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    private fun refresh() {
+                        connectionRef.set(currentDownloadConnection(this@MainActivity))
+                        runOnUiThread { state.onNetworkChanged() }
+                    }
+
+                    override fun onAvailable(network: Network) = refresh()
+                    override fun onLost(network: Network) = refresh()
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        networkCapabilities: NetworkCapabilities,
+                    ) = refresh()
+                }
+                val registered = connectivityManager != null && runCatching {
+                    connectivityManager.registerNetworkCallback(
+                        NetworkRequest.Builder()
+                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            .build(),
+                        callback,
+                    )
+                }.isSuccess
                 onDispose {
+                    if (registered) {
+                        runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+                    }
                     state.close()
                     state.closeSearch()
                 }
@@ -70,6 +105,24 @@ class MainActivity : ComponentActivity() {
             com.litapp.ui.DebugRouteEffect(state, route)
             AppRoot(state)
         }
+    }
+}
+
+private fun currentDownloadConnection(context: Context): DownloadConnection {
+    val connectivityManager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return DownloadConnection.Offline
+    val network = connectivityManager.activeNetwork ?: return DownloadConnection.Offline
+    val capabilities = connectivityManager.getNetworkCapabilities(network)
+        ?: return DownloadConnection.Offline
+    if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+        return DownloadConnection.Offline
+    }
+    return when {
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> DownloadConnection.Wifi
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> DownloadConnection.Metered
+        else -> DownloadConnection.Offline
     }
 }
 

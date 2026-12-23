@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.litapp.core.CollectedStoryPage
 import com.litapp.core.CommentSort
+import com.litapp.core.DownloadConnection
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.downloadJobStatusText
+import com.litapp.core.downloadNetworkBlockReason
 import com.litapp.core.isDownloadStateActive
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveAuthorDirectoryItem
@@ -129,6 +131,7 @@ class AppState(
     private val readerSettingsStore: ReaderSettingsStore,
     private val apiClient: LiteroticaApiClient? = null,
     private val tokenVault: TokenVault? = null,
+    private val networkStatus: () -> DownloadConnection = { DownloadConnection.Wifi },
 ) {
     var ready by mutableStateOf(false)
         private set
@@ -218,6 +221,8 @@ class AppState(
     var language by mutableStateOf(themeStore.language)
         private set
     val languageId: Int get() = language.id
+    private var wifiOnlyDownloadsState by mutableStateOf(themeStore.wifiOnlyDownloads)
+    val wifiOnlyDownloads: Boolean get() = wifiOnlyDownloadsState
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
 
@@ -916,7 +921,10 @@ class AppState(
             }
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
-            if (apiClient != null) loadLiveBrowse()
+            if (apiClient != null) {
+                loadLiveBrowse()
+                resumeEligibleDownloads()
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1006,6 +1014,40 @@ class AppState(
     fun chooseLayoutDensity(density: LayoutDensity) {
         layoutDensity = density
         themeStore.density = density
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        if (wifiOnlyDownloadsState == enabled) return
+        wifiOnlyDownloadsState = enabled
+        themeStore.wifiOnlyDownloads = enabled
+        if (!enabled) resumeEligibleDownloads()
+    }
+
+    fun onNetworkChanged() {
+        if (apiClient == null) return
+        if (downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads) != null) return
+        resumeEligibleDownloads()
+    }
+
+    fun resumeEligibleDownloads() {
+        if (apiClient == null) return
+        if (downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads) != null) return
+        downloadScope.launch {
+            val jobs = withContext(Dispatchers.IO) {
+                runCatching { repo.listDownloadJobs() }.getOrDefault(emptyList())
+            }
+            downloadJobs = jobs
+            for (job in jobs) {
+                if (job.state != "waiting" && job.state != "queued") continue
+                if (!job.allowDownload) continue
+                if (activeDownloadLoops[job.workId] == job.generation) continue
+                val resumed = withContext(Dispatchers.IO) {
+                    runCatching { repo.resumeDownloadJob(job.workId) }.getOrNull()
+                } ?: continue
+                refreshDownloadJobs()
+                launchDownloadJob(resumed)
+            }
+        }
     }
 
     suspend fun chooseLanguage(lang: LitLanguage) {
@@ -1145,6 +1187,22 @@ class AppState(
         return null
     }
 
+    private suspend fun waitDownloadJobAndReport(workId: String, generation: Long, reason: String) {
+        if (!loopIsCurrent(workId, generation)) {
+            refreshDownloadJobs()
+            return
+        }
+        withContext(Dispatchers.IO) {
+            runCatching { repo.waitDownloadJob(workId, generation, reason.take(300)) }
+        }
+        refreshDownloadJobs()
+        if (loopIsCurrent(workId, generation) && selected?.id == workId) {
+            detailsDownloadMessage = null
+            detailsDownloadError = null
+            detailsDownloadChallengeUrl = null
+        }
+    }
+
     private suspend fun failDownloadJobAndReport(
         workId: String,
         generation: Long,
@@ -1230,6 +1288,11 @@ class AppState(
             var pageNumber = 1
             while (true) {
                 if (!loopIsCurrent(workId, generation)) return
+                val blockReason = downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads)
+                if (blockReason != null) {
+                    waitDownloadJobAndReport(workId, generation, blockReason)
+                    return
+                }
                 if (pageNumber > 1) {
                     val persisted = withContext(Dispatchers.IO) {
                         runCatching { repo.getDownloadJob(workId) }.getOrNull()
@@ -1320,6 +1383,11 @@ class AppState(
             val problem = LiteroticaApiClient.validateCollectedStoryPages(slug, collected)
             if (problem != null) {
                 failDownloadJobAndReport(workId, generation, problem)
+                return
+            }
+            val publishBlock = downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads)
+            if (publishBlock != null) {
+                waitDownloadJobAndReport(workId, generation, publishBlock)
                 return
             }
             val persisted = withContext(Dispatchers.IO) {

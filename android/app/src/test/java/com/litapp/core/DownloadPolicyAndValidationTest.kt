@@ -142,6 +142,16 @@ class DownloadPolicyAndValidationTest {
     }
 
     @Test
+    fun downloadNetworkBlockReasonCoversAllConnectionAndPreferenceCombinations() {
+        assertEquals("Waiting for connection", downloadNetworkBlockReason(DownloadConnection.Offline, false))
+        assertEquals("Waiting for connection", downloadNetworkBlockReason(DownloadConnection.Offline, true))
+        assertEquals("Waiting for Wi-Fi", downloadNetworkBlockReason(DownloadConnection.Metered, true))
+        assertNull(downloadNetworkBlockReason(DownloadConnection.Metered, false))
+        assertNull(downloadNetworkBlockReason(DownloadConnection.Wifi, false))
+        assertNull(downloadNetworkBlockReason(DownloadConnection.Wifi, true))
+    }
+
+    @Test
     fun downloadJobStatusLabelsShowProgressAndWaitingReasons() {
         assertEquals("Downloading 2 of 7 pages", downloadJobStatusText(job("running", done = 2, total = 7)))
         assertEquals("Downloading", downloadJobStatusText(job("running")))

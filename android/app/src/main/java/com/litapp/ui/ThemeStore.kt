@@ -30,9 +30,16 @@ class ThemeStore(context: Context) {
             prefs.edit().putInt(LANGUAGE_KEY, value.id).apply()
         }
 
+    var wifiOnlyDownloads: Boolean
+        get() = prefs.getBoolean(WIFI_ONLY_KEY, false)
+        set(value) {
+            prefs.edit().putBoolean(WIFI_ONLY_KEY, value).apply()
+        }
+
     private companion object {
         const val KEY = "theme_mode"
         const val DENSITY_KEY = "layout_density"
         const val LANGUAGE_KEY = "language_id"
+        const val WIFI_ONLY_KEY = "wifi_only_downloads"
     }
 }

@@ -2,6 +2,14 @@ package com.litapp.core
 
 import com.litapp.data.DownloadJob
 
+enum class DownloadConnection { Wifi, Metered, Offline }
+
+internal fun downloadNetworkBlockReason(connection: DownloadConnection, wifiOnly: Boolean): String? = when {
+    connection == DownloadConnection.Offline -> "Waiting for connection"
+    wifiOnly && connection == DownloadConnection.Metered -> "Waiting for Wi-Fi"
+    else -> null
+}
+
 internal fun isDownloadStateActive(state: String): Boolean = when (state) {
     "queued", "running", "waiting", "paused", "failed" -> true
     else -> false

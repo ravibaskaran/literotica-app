@@ -73,6 +73,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
@@ -842,6 +843,28 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 fontFamily = FontFamily.Serif,
                 modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
             )
+        }
+        item {
+            Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                FlowChip(
+                    label = "Wi-Fi only downloads",
+                    selected = state.wifiOnlyDownloads,
+                    palette = palette,
+                    onClick = { state.setWifiOnlyDownloads(!state.wifiOnlyDownloads) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            stateDescription = if (state.wifiOnlyDownloads) "On" else "Off"
+                        },
+                    a11yLabel = "Wi-Fi only downloads, ${if (state.wifiOnlyDownloads) "on" else "off"}",
+                )
+                Text(
+                    "Reading online is never restricted.",
+                    color = palette.mut,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
         if (state.activeDownloadJobs.isNotEmpty()) {
             item {
