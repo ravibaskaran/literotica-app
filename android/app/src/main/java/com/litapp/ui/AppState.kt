@@ -7,6 +7,8 @@ import com.litapp.account.AccountSection
 import com.litapp.account.ActivityFeedPage
 import com.litapp.account.ActivityFeedState
 import com.litapp.account.MemberListSort
+import com.litapp.account.MemberSessionCoordinator
+import com.litapp.account.MemberSectionRequestCounts
 import com.litapp.account.MemberSessionStatus
 import com.litapp.account.PendingMemberRoute
 import com.litapp.account.SeenMarkerSnapshot
@@ -1214,7 +1216,7 @@ class AppState(
 
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var memberGeneration = 0L
+    private val memberCoordinator = MemberSessionCoordinator()
     private var memberVerificationInFlight = false
     private var memberVerificationGeneration = -1L
     private var memberListsLoadedGeneration = -1L
@@ -1250,6 +1252,21 @@ class AppState(
         private set
     var memberActivityNewIds by mutableStateOf<Set<String>>(emptySet())
         private set
+    var memberVerificationRequestCount by mutableStateOf(0)
+        private set
+    var memberActivityRequestCount by mutableStateOf(0)
+        private set
+    var memberListIndexRequestCount by mutableStateOf(0)
+        private set
+    var memberListItemsRequestCount by mutableStateOf(0)
+        private set
+    val memberSectionRequestCounts: MemberSectionRequestCounts
+        get() = MemberSectionRequestCounts(
+            verificationChecks = memberVerificationRequestCount,
+            activityPages = memberActivityRequestCount,
+            listIndexLoads = memberListIndexRequestCount,
+            listItemPages = memberListItemsRequestCount,
+        )
     private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
     private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
     var memberLists by mutableStateOf<List<LiveUserList>>(emptyList())
@@ -2732,11 +2749,12 @@ class AppState(
         memberChallengeUrl = null
         memberVerificationInFlight = false
         memberVerificationGeneration = -1L
+        memberCoordinator.markCleared(status)
         clearMemberContentOnly()
     }
 
     private suspend fun clearMemberSessionAfterConfirmedRejection() {
-        memberGeneration += 1
+        memberCoordinator.nextGeneration()
         clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
         withContext(Dispatchers.IO) { tokenVault?.clear() }
         seenMarkerStore?.clear()
@@ -2763,7 +2781,7 @@ class AppState(
                     memberSessionStatus = MemberSessionStatus.SignedOut
                     memberAuthError = "Saved login couldn't be read. Sign in again."
                 } else {
-                    val generation = ++memberGeneration
+                    val generation = memberCoordinator.beginRestore(restored) ?: memberCoordinator.nextGeneration()
                     clearMemberContentOnly()
                     memberSession = restored
                     memberQuarantined = false
@@ -2787,7 +2805,7 @@ class AppState(
     }
 
     private suspend fun verifyMemberSession(generation: Long, clearOnUnauthorized: Boolean = true) {
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         val session = memberSession ?: run {
             memberSessionStatus = MemberSessionStatus.SignedOut
             return
@@ -2803,12 +2821,13 @@ class AppState(
         memberVerificationGeneration = generation
         memberSessionStatus = MemberSessionStatus.Verifying
         memberAuthError = null
+        memberVerificationRequestCount += 1
         val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
         if (memberVerificationGeneration == generation) {
             memberVerificationInFlight = false
             memberVerificationGeneration = -1L
         }
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
                 memberLists = res.value
@@ -2861,7 +2880,7 @@ class AppState(
     }
 
     private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         val current = memberSession ?: return
         if (current.userId != session.userId || current.jwt != session.jwt) return
         memberQuarantined = true
@@ -2884,7 +2903,7 @@ class AppState(
         if (memberVerificationInFlight) return
         val now = System.currentTimeMillis() / 1000L
         if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
-            val generation = memberGeneration
+            val generation = memberCoordinator.generation
             memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
         }
     }
@@ -2894,7 +2913,7 @@ class AppState(
             if (tokenVault != null) restoreMemberSessionOnce(force = true)
             return
         }
-        val generation = memberGeneration
+        val generation = memberCoordinator.generation
         verifyMemberSession(generation, clearOnUnauthorized = true)
     }
 
@@ -2940,7 +2959,7 @@ class AppState(
     private fun consumePendingMemberRoute(session: MemberSession, generation: Long) {
         val pending = memberPendingRoute ?: return
         memberPendingRoute = null
-        if (shouldResumePendingRoute(pending, generation, memberGeneration, session.userId, memberSessionStatus)) {
+        if (shouldResumePendingRoute(pending, generation, memberCoordinator.generation, session.userId, memberSessionStatus)) {
             memberResumedRoute = pending
         }
     }
@@ -2951,7 +2970,7 @@ class AppState(
 
     suspend fun signInMember(username: String, password: String) {
         val client = apiClient ?: return
-        val generation = ++memberGeneration
+        val generation = memberCoordinator.beginSignIn()
         memberVerificationInFlight = false
         memberVerificationGeneration = -1L
         memberAuthBusy = true
@@ -2960,7 +2979,7 @@ class AppState(
         memberPersistenceWarning = null
         memberResumedRoute = null
         val res = withContext(Dispatchers.IO) { client.login(username, password) }
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
                 val session = res.value
@@ -2969,6 +2988,7 @@ class AppState(
                     memberAuthError = "Could not confirm this account. Sign in again."
                     return
                 }
+                memberCoordinator.acceptSignedIn(session, generation)
                 clearMemberContentOnly()
                 memberSession = session
                 memberSessionStatus = MemberSessionStatus.Verifying
@@ -2977,7 +2997,7 @@ class AppState(
                 val writeOutcome = tokenVault?.let { vault ->
                     withContext(Dispatchers.IO) { vault.save(session) }
                 }
-                if (isStaleMemberResult(generation, memberGeneration)) return
+                if (isStaleMemberResult(generation, memberCoordinator.generation)) return
                 memberPersistenceWarning = persistenceWarningForWrite(writeOutcome is VaultWriteOutcome.Failed)
                 memberAuthBusy = false
                 memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
@@ -3012,7 +3032,7 @@ class AppState(
 
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
-        memberGeneration += 1
+        memberCoordinator.nextGeneration()
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
         withContext(Dispatchers.IO) {
             tokenVault?.clear()
@@ -3035,14 +3055,15 @@ class AppState(
         if (loadMore && !shouldOfferLoadMore(memberActivityFeedState)) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        val generation = memberGeneration
+        val generation = memberCoordinator.generation
         memberActivityArchived = archived
         memberActivityLoading = true
         memberActivityError = null
         memberChallengeUrl = null
         val cursor = if (loadMore) memberActivityFeedState.cursor else null
+        memberActivityRequestCount += 1
         val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
                 if (memberQuarantined) return
@@ -3132,13 +3153,14 @@ class AppState(
         if (memberListsLoading) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        val generation = memberGeneration
+        val generation = memberCoordinator.generation
         if (!force && memberListsLoadedGeneration == generation) return
         memberListsLoading = true
         memberListsError = null
         memberChallengeUrl = null
+        memberListIndexRequestCount += 1
         val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
                 if (memberQuarantined) return
@@ -3165,7 +3187,7 @@ class AppState(
         if (!memberCanRequestData()) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        val generation = memberGeneration
+        val generation = memberCoordinator.generation
         val changedContext = memberSelectedList?.id != list.id || memberListQuery != query || memberListPage != page
         if (changedContext) {
             memberListScrollIndex = 0
@@ -3176,10 +3198,11 @@ class AppState(
         memberListItemsLoading = true
         memberListItemsError = null
         memberChallengeUrl = null
+        memberListItemsRequestCount += 1
         val res = withContext(Dispatchers.IO) {
             client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, page)
         }
-        if (isStaleMemberResult(generation, memberGeneration)) return
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
                 if (memberQuarantined) return
@@ -4822,3 +4845,4 @@ class AppState(
 
     private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }
+
