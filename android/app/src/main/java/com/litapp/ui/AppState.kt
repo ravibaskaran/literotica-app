@@ -3,6 +3,17 @@ package com.litapp.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.litapp.account.AccountSection
+import com.litapp.account.MemberSessionStatus
+import com.litapp.account.PendingMemberRoute
+import com.litapp.account.VaultReadOutcome
+import com.litapp.account.VaultWriteOutcome
+import com.litapp.account.canUseMemberCredentials
+import com.litapp.account.isStaleMemberResult
+import com.litapp.account.isValidRestoredSession
+import com.litapp.account.needsVerificationBeforeUse
+import com.litapp.account.persistenceWarningForWrite
+import com.litapp.account.shouldResumePendingRoute
 import com.litapp.core.CollectedStoryPage
 import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
@@ -1183,8 +1194,23 @@ class AppState(
         contestsLoading = false
     }
 
-    // Member Account, Activity, and read-only Lists (RR-08, RR-11)
+    // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
+    private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var memberGeneration = 0L
+    private var memberVerificationInFlight = false
+    private var memberVerificationGeneration = -1L
+    private var memberListsLoadedGeneration = -1L
+    private var memberRestoreAttempted = false
+    private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
+        private set
+    var memberSessionStatus by mutableStateOf(MemberSessionStatus.SignedOut)
+        private set
+    var memberPersistenceWarning by mutableStateOf<String?>(null)
+        private set
+    var memberPendingRoute by mutableStateOf<PendingMemberRoute?>(null)
+        private set
+    var memberResumedRoute by mutableStateOf<PendingMemberRoute?>(null)
         private set
     var memberAuthBusy by mutableStateOf(false)
         private set
@@ -1258,13 +1284,7 @@ class AppState(
             )
             reloadReadingStates()
             reloadReadingQueue()
-            val storedSession = tokenVault?.load()
-            if (storedSession != null && !storedSession.isExpired()) {
-                memberSession = storedSession
-            } else {
-                tokenVault?.clear()
-                memberSession = null
-            }
+            restoreMemberSessionOnce()
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
             if (apiClient != null) {
@@ -2625,18 +2645,273 @@ class AppState(
         liveReaderChallengeUrl = null
     }
 
+    private fun memberVaultFailureMessage(reason: com.litapp.account.VaultFailureReason): String = when (reason) {
+        com.litapp.account.VaultFailureReason.StorageInaccessible,
+        com.litapp.account.VaultFailureReason.KeyStoreUnavailable,
+        -> "Couldn't access saved login storage. Your login was not erased; try again."
+        com.litapp.account.VaultFailureReason.KeyMissing,
+        com.litapp.account.VaultFailureReason.CorruptRecord,
+        -> "Saved login couldn't be read. Sign in again."
+        else -> "Saved login couldn't be read. Sign in again."
+    }
+
+    private fun clearMemberContentOnly() {
+        memberActivity = emptyList()
+        memberActivityArchived = false
+        memberActivityLoading = false
+        memberActivityError = null
+        memberActivityHasMore = false
+        memberLists = emptyList()
+        memberListsLoading = false
+        memberListsError = null
+        memberSelectedList = null
+        memberListItems = emptyList()
+        memberListQuery = ""
+        memberListPage = 1
+        memberListLastPage = 1
+        memberListItemsLoading = false
+        memberListItemsError = null
+        memberListsLoadedGeneration = -1L
+    }
+
+    private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
+        memberSession = null
+        memberSessionStatus = status
+        memberQuarantined = false
+        memberPersistenceWarning = null
+        memberPendingRoute = null
+        memberResumedRoute = null
+        memberAuthBusy = false
+        memberAuthError = null
+        memberChallengeUrl = null
+        memberVerificationInFlight = false
+        memberVerificationGeneration = -1L
+        clearMemberContentOnly()
+    }
+
+    private suspend fun clearMemberSessionAfterConfirmedRejection() {
+        memberGeneration += 1
+        clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
+        withContext(Dispatchers.IO) { tokenVault?.clear() }
+        memberAuthError = "Session expired. Please sign in again."
+    }
+
+    /** Restores once per cold process and verifies through an authorized read, never claims alone. */
+    private suspend fun restoreMemberSessionOnce(force: Boolean = false) {
+        if (memberRestoreAttempted && !force) return
+        memberRestoreAttempted = true
+        val vault = tokenVault ?: return
+        memberSessionStatus = MemberSessionStatus.Restoring
+        val outcome = withContext(Dispatchers.IO) { vault.read() }
+        when (outcome) {
+            VaultReadOutcome.Absent -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.SignedOut
+                memberAuthError = null
+            }
+            is VaultReadOutcome.Restored -> {
+                val restored = outcome.session
+                if (!isValidRestoredSession(restored)) {
+                    memberSession = null
+                    memberSessionStatus = MemberSessionStatus.SignedOut
+                    memberAuthError = "Saved login couldn't be read. Sign in again."
+                } else {
+                    val generation = ++memberGeneration
+                    clearMemberContentOnly()
+                    memberSession = restored
+                    memberQuarantined = false
+                    memberAuthError = null
+                    memberChallengeUrl = null
+                    memberSessionStatus = MemberSessionStatus.Verifying
+                    memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
+                }
+            }
+            is VaultReadOutcome.TransientFailure -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.Unavailable
+                memberAuthError = memberVaultFailureMessage(outcome.reason)
+            }
+            is VaultReadOutcome.Unrecoverable -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.SignedOut
+                memberAuthError = memberVaultFailureMessage(outcome.reason)
+            }
+        }
+    }
+
+    private suspend fun verifyMemberSession(generation: Long, clearOnUnauthorized: Boolean = true) {
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        val session = memberSession ?: run {
+            memberSessionStatus = MemberSessionStatus.SignedOut
+            return
+        }
+        val client = apiClient
+        if (client == null) {
+            memberSessionStatus = MemberSessionStatus.Unavailable
+            memberAuthError = "Member services are unavailable."
+            return
+        }
+        if (memberVerificationInFlight && memberVerificationGeneration == generation) return
+        memberVerificationInFlight = true
+        memberVerificationGeneration = generation
+        memberSessionStatus = MemberSessionStatus.Verifying
+        memberAuthError = null
+        val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
+        if (memberVerificationGeneration == generation) {
+            memberVerificationInFlight = false
+            memberVerificationGeneration = -1L
+        }
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        when (res) {
+            is LiveResult.Ok -> {
+                memberLists = res.value
+                memberListsLoadedGeneration = generation
+                memberSessionStatus = MemberSessionStatus.Verified
+                memberQuarantined = false
+                memberAuthError = null
+                memberChallengeUrl = null
+                memberActivityError = null
+                memberListsError = null
+                memberListItemsError = null
+                consumePendingMemberRoute(session, generation)
+            }
+            is LiveResult.Unauthorized -> {
+                if (clearOnUnauthorized) {
+                    clearMemberSessionAfterConfirmedRejection()
+                } else {
+                    memberSessionStatus = MemberSessionStatus.ExpiredOrRevoked
+                    memberQuarantined = true
+                    memberAuthError = "Session expired. Please sign in again."
+                }
+            }
+            is LiveResult.ChallengeRequired -> {
+                memberSessionStatus = MemberSessionStatus.ChallengeRequired
+                memberQuarantined = true
+                memberChallengeUrl = res.verifyUrl
+                memberAuthError = res.message
+            }
+            is LiveResult.Offline -> {
+                memberSessionStatus = MemberSessionStatus.Unavailable
+                memberQuarantined = true
+                memberAuthError = res.message
+            }
+            is LiveResult.RateLimited -> {
+                memberSessionStatus = MemberSessionStatus.RateLimited
+                memberQuarantined = true
+                memberAuthError = res.message
+            }
+            is LiveResult.NotFound -> {
+                memberSessionStatus = MemberSessionStatus.Unavailable
+                memberQuarantined = true
+                memberAuthError = res.message
+            }
+            is LiveResult.Unavailable -> {
+                memberSessionStatus = MemberSessionStatus.Unavailable
+                memberQuarantined = true
+                memberAuthError = res.message
+            }
+        }
+    }
+
+    private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        val current = memberSession ?: return
+        if (current.userId != session.userId || current.jwt != session.jwt) return
+        memberQuarantined = true
+        memberSessionStatus = MemberSessionStatus.Verifying
+        memberActivityLoading = false
+        memberListsLoading = false
+        memberListItemsLoading = false
+        verifyMemberSession(generation, clearOnUnauthorized = true)
+    }
+
+    /** Recheck a restored session on foreground and retry transient/expired local state once. */
+    fun onAppForeground() {
+        val session = memberSession
+        if (session == null) {
+            if (tokenVault != null && memberSessionStatus == MemberSessionStatus.Unavailable) {
+                memberScope.launch { restoreMemberSessionOnce(force = true) }
+            }
+            return
+        }
+        if (memberVerificationInFlight) return
+        val now = System.currentTimeMillis() / 1000L
+        if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
+            val generation = memberGeneration
+            memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
+        }
+    }
+
+    suspend fun retryMemberSession() {
+        if (memberSession == null) {
+            if (tokenVault != null) restoreMemberSessionOnce(force = true)
+            return
+        }
+        val generation = memberGeneration
+        verifyMemberSession(generation, clearOnUnauthorized = true)
+    }
+
+    fun requestMemberRoute(section: AccountSection, listId: Int? = null) {
+        val pending = PendingMemberRoute(section, memberSession?.userId, listId)
+        if (memberCanRequestData()) {
+            memberResumedRoute = pending
+        } else {
+            memberPendingRoute = pending
+        }
+    }
+
+    fun discardPendingMemberRoute() {
+        memberPendingRoute = null
+    }
+
+    fun clearResumedMemberRoute() {
+        memberResumedRoute = null
+    }
+
+    private fun consumePendingMemberRoute(session: MemberSession, generation: Long) {
+        val pending = memberPendingRoute ?: return
+        memberPendingRoute = null
+        if (shouldResumePendingRoute(pending, generation, memberGeneration, session.userId, memberSessionStatus)) {
+            memberResumedRoute = pending
+        }
+    }
+
+    private fun memberCanRequestData(): Boolean =
+        canUseMemberCredentials(memberSessionStatus, memberQuarantined) &&
+            memberSession != null && apiClient != null
+
     suspend fun signInMember(username: String, password: String) {
         val client = apiClient ?: return
+        val generation = ++memberGeneration
+        memberVerificationInFlight = false
+        memberVerificationGeneration = -1L
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.login(username, password) }) {
+        memberPersistenceWarning = null
+        memberResumedRoute = null
+        val res = withContext(Dispatchers.IO) { client.login(username, password) }
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        when (res) {
             is LiveResult.Ok -> {
-                memberSession = res.value
-                tokenVault?.save(res.value)
+                val session = res.value
+                if (!isValidRestoredSession(session)) {
+                    memberAuthBusy = false
+                    memberAuthError = "Could not confirm this account. Sign in again."
+                    return
+                }
+                clearMemberContentOnly()
+                memberSession = session
+                memberSessionStatus = MemberSessionStatus.Verifying
+                memberQuarantined = false
+                memberChallengeUrl = null
+                val writeOutcome = tokenVault?.let { vault ->
+                    withContext(Dispatchers.IO) { vault.save(session) }
+                }
+                if (isStaleMemberResult(generation, memberGeneration)) return
+                memberPersistenceWarning = persistenceWarningForWrite(writeOutcome is VaultWriteOutcome.Failed)
                 memberAuthBusy = false
-                loadMemberActivity(archived = false, loadMore = false)
-                loadMemberLists()
+                memberScope.launch { verifyMemberSession(generation, clearOnUnauthorized = true) }
             }
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
@@ -2668,40 +2943,31 @@ class AppState(
 
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
-        clearMemberPrivateState()
+        memberGeneration += 1
+        clearMemberPrivateState(MemberSessionStatus.SignedOut)
+        withContext(Dispatchers.IO) { tokenVault?.clear() }
         if (!jwt.isNullOrBlank() && apiClient != null) {
-            withContext(Dispatchers.IO) { apiClient.logout(jwt) }
+            memberScope.launch {
+                withContext(Dispatchers.IO) { runCatching { apiClient.logout(jwt) } }
+            }
         }
-    }
-
-    private fun clearMemberPrivateState() {
-        tokenVault?.clear()
-        memberSession = null
-        memberActivity = emptyList()
-        memberActivityError = null
-        memberActivityHasMore = false
-        memberLists = emptyList()
-        memberListsError = null
-        memberSelectedList = null
-        memberListItems = emptyList()
-        memberListItemsError = null
     }
 
     suspend fun loadMemberActivity(archived: Boolean = memberActivityArchived, loadMore: Boolean = false) {
+        if (!memberCanRequestData()) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
-        }
+        val generation = memberGeneration
         memberActivityArchived = archived
         memberActivityLoading = true
         memberActivityError = null
         memberChallengeUrl = null
         val cursor = if (loadMore) memberActivity.lastOrNull()?.id else null
-        when (val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }) {
+        val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        when (res) {
             is LiveResult.Ok -> {
+                if (memberQuarantined) return
                 cacheLiveSubmissions(res.value.map { it.submission })
                 val updated = if (loadMore) {
                     (memberActivity + res.value).distinctBy { it.id }
@@ -2711,8 +2977,8 @@ class AppState(
                 memberActivityHasMore = res.value.isNotEmpty() && grew
             }
             is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+                handleMemberUnauthorized(generation, session)
+                return
             }
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
@@ -2726,22 +2992,26 @@ class AppState(
         memberActivityLoading = false
     }
 
-    suspend fun loadMemberLists() {
+    suspend fun loadMemberLists(force: Boolean = false) {
+        if (!memberCanRequestData()) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
-        }
+        val generation = memberGeneration
+        if (!force && memberListsLoadedGeneration == generation) return
         memberListsLoading = true
         memberListsError = null
         memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }) {
-            is LiveResult.Ok -> memberLists = res.value
+        val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        when (res) {
+            is LiveResult.Ok -> {
+                if (memberQuarantined) return
+                memberLists = res.value
+                memberListsLoadedGeneration = generation
+            }
             is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+                handleMemberUnauthorized(generation, session)
+                return
             }
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
@@ -2756,30 +3026,30 @@ class AppState(
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
+        if (!memberCanRequestData()) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
-        }
+        val generation = memberGeneration
         memberSelectedList = list
         memberListQuery = query
         memberListItemsLoading = true
         memberListItemsError = null
         memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) {
+        val res = withContext(Dispatchers.IO) {
             client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, page)
-        }) {
+        }
+        if (isStaleMemberResult(generation, memberGeneration)) return
+        when (res) {
             is LiveResult.Ok -> {
+                if (memberQuarantined) return
                 cacheLiveSubmissions(res.value.items)
                 memberListItems = res.value.items
                 memberListPage = res.value.currentPage
                 memberListLastPage = res.value.lastPage
             }
             is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+                handleMemberUnauthorized(generation, session)
+                return
             }
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
@@ -3475,6 +3745,7 @@ class AppState(
         readerScope.cancel()
         downloadScope.cancel()
         preferenceScope.cancel()
+        memberScope.cancel()
     }
 
     fun saveSearchListPosition(index: Int, offset: Int) {

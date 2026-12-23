@@ -46,6 +46,12 @@ private data class SharedStoryIntent(val id: Long, val text: String)
 class MainActivity : ComponentActivity() {
     private var sharedStoryCounter = 0L
     private val sharedStoryIntent = mutableStateOf<SharedStoryIntent?>(null)
+    private var appState: AppState? = null
+
+    override fun onStart() {
+        super.onStart()
+        appState?.onAppForeground()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +88,7 @@ class MainActivity : ComponentActivity() {
                     networkStatus = { connectionRef.get() },
                 )
             }
+            appState = state
             DisposableEffect(state) {
                 val connectivityManager =
                     getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -110,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     if (registered) {
                         runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
                     }
+                    if (appState === state) appState = null
                     state.close()
                     state.closeSearch()
                 }

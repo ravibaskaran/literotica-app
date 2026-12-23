@@ -1,0 +1,125 @@
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+
+/** Account-scoped section identity used for the optional post-sign-in return route. */
+enum class AccountSection { Home, Activity, Lists, Collections, Following, Tools }
+
+/**
+ * In-memory pending destination only. It is never serialized or written to disk,
+ * so private routes and queries do not survive logout or process death.
+ */
+data class PendingMemberRoute(
+    val section: AccountSection,
+    val expectedUserId: Long? = null,
+    val listId: Int? = null,
+)
+
+enum class MemberSessionStatus {
+    SignedOut,
+    Restoring,
+    Verifying,
+    Verified,
+    Unavailable,
+    ChallengeRequired,
+    ExpiredOrRevoked,
+    RateLimited,
+}
+
+/** Result of a bounded authorized member request, classified without exposing private data. */
+sealed interface MemberCheckOutcome {
+    data object Ok : MemberCheckOutcome
+    data object Unauthorized : MemberCheckOutcome
+    data object Offline : MemberCheckOutcome
+    data class Challenge(val verifyUrl: String?) : MemberCheckOutcome
+    data object RateLimited : MemberCheckOutcome
+    data object NotFound : MemberCheckOutcome
+    data object Unavailable : MemberCheckOutcome
+}
+
+internal fun isValidRestoredSession(session: MemberSession): Boolean =
+    session.jwt.isNotBlank() && session.userId > 0L
+
+internal fun hasKnownLocalExpiry(session: MemberSession): Boolean =
+    session.expiresAtEpochSeconds > 0L
+
+/**
+ * A local clock value is advisory only. A passed or missing expiry is not proof
+ * of server revocation; callers verify with a bounded authorized request first.
+ */
+internal fun isLocallyExpired(session: MemberSession, nowEpochSeconds: Long): Boolean =
+    hasKnownLocalExpiry(session) && nowEpochSeconds >= session.expiresAtEpochSeconds
+
+internal fun needsVerificationBeforeUse(
+    session: MemberSession?,
+    status: MemberSessionStatus,
+    nowEpochSeconds: Long,
+): Boolean = session != null && (
+    status != MemberSessionStatus.Verified ||
+        status == MemberSessionStatus.Verifying ||
+        isLocallyExpired(session, nowEpochSeconds)
+    )
+
+internal fun classifyMemberCheck(outcome: MemberCheckOutcome): MemberSessionStatus = when (outcome) {
+    MemberCheckOutcome.Ok -> MemberSessionStatus.Verified
+    MemberCheckOutcome.Unauthorized -> MemberSessionStatus.ExpiredOrRevoked
+    MemberCheckOutcome.Offline -> MemberSessionStatus.Unavailable
+    is MemberCheckOutcome.Challenge -> MemberSessionStatus.ChallengeRequired
+    MemberCheckOutcome.RateLimited -> MemberSessionStatus.RateLimited
+    MemberCheckOutcome.NotFound,
+    MemberCheckOutcome.Unavailable,
+    -> MemberSessionStatus.Unavailable
+}
+
+/** Only a confirmed Unauthorized check may clear a stored session or require a fresh sign-in. */
+internal fun shouldClearSessionAfterRecheck(outcome: MemberCheckOutcome): Boolean =
+    outcome == MemberCheckOutcome.Unauthorized
+
+internal fun canUseMemberCredentials(status: MemberSessionStatus, quarantined: Boolean): Boolean =
+    status == MemberSessionStatus.Verified && !quarantined
+
+internal fun isStaleMemberResult(resultGeneration: Long, currentGeneration: Long): Boolean =
+    resultGeneration != currentGeneration
+
+internal fun shouldResumePendingRoute(
+    pending: PendingMemberRoute?,
+    resultGeneration: Long,
+    currentGeneration: Long,
+    verifiedUserId: Long,
+    status: MemberSessionStatus,
+    cancelled: Boolean = false,
+): Boolean {
+    if (pending == null || cancelled) return false
+    if (isStaleMemberResult(resultGeneration, currentGeneration)) return false
+    if (status != MemberSessionStatus.Verified) return false
+    return pending.expectedUserId == null || pending.expectedUserId == verifiedUserId
+}
+
+internal fun persistenceWarningForWrite(failed: Boolean): String? =
+    if (failed) {
+        "Signed in for this session, but the login could not be saved on this device. You will need to sign in again after the app closes."
+    } else {
+        null
+    }
+
+internal fun memberRecoveryMessage(status: MemberSessionStatus): String? = when (status) {
+    MemberSessionStatus.SignedOut -> null
+    MemberSessionStatus.Restoring -> "Checking your saved session on this device."
+    MemberSessionStatus.Verifying -> "Confirming your session with Literotica."
+    MemberSessionStatus.Verified -> null
+    MemberSessionStatus.Unavailable -> "Couldn't reach Literotica to confirm your session. Your saved login is kept on this device; retry when connected."
+    MemberSessionStatus.ChallengeRequired -> "Literotica needs a manual verification before member content can load."
+    MemberSessionStatus.ExpiredOrRevoked -> "Your session has ended. Sign in again to view member content."
+    MemberSessionStatus.RateLimited -> "Literotica is rate limiting requests. Your saved login is kept; retry later."
+}
+
+internal fun memberStatusLabel(status: MemberSessionStatus): String = when (status) {
+    MemberSessionStatus.SignedOut -> "Signed out"
+    MemberSessionStatus.Restoring -> "Restoring session"
+    MemberSessionStatus.Verifying -> "Confirming session"
+    MemberSessionStatus.Verified -> "Session confirmed"
+    MemberSessionStatus.Unavailable -> "Session unverified"
+    MemberSessionStatus.ChallengeRequired -> "Verification required"
+    MemberSessionStatus.ExpiredOrRevoked -> "Sign-in required"
+    MemberSessionStatus.RateLimited -> "Session unverified"
+}
