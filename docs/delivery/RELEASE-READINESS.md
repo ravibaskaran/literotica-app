@@ -1,16 +1,32 @@
 # Release readiness
 
-**Phase 5 candidate addendum:** retain all applicable gates below. For a build containing Phase 5, additionally require P5-06.1 to P5-06.3 under the [acceptance protocol](PHASE-5-ACCEPTANCE.md). Do not apply the old signed hash, measurements or handset results to a new build. No distribution authorization is implied.
+**Launch V1 is NOT cleared for distribution.** Phase 1 (`RR-01`-`RR-13`), Phase 2 (`DE-01`-`DE-08`), Phase 3 (`UI-01`-`UI-07`), Phase 4 (`P4-01`-`P4-09`) and **Phase 5 host work** (`P5-00.1`-`P5-06.3` per [BACKLOG](BACKLOG.md): Done `P5-00.1`, `P5-06.3`; Host verified `P5-01.1`-`04`, `P5-02.1`-`04`, `P5-04.1`-`03`, `P5-05.1`-`04`, `P5-06.1`; Blocked `P5-00.2`, `P5-00.3`, `P5-04.4`, `P5-06.2`) are implemented and host-checked. Device, live, visual, accessibility and performance evidence is missing. **No release or distribution recommendation is made; distribution requires a separate owner decision and all open mandatory evidence.**
 
-**Launch V1 is not cleared for distribution.** Phase 1 (`RR-01`–`RR-12`), Phase 2 Discovery Expansion (`DE-01`–`DE-08`), Phase 3 Editorial UI Redesign & Layout Density (`UI-01`–`UI-07`), and Phase 4 Feature Completeness (`P4-01`–`P4-09`) are implemented, host-checked (`52/52` prior unchanged Rust tests, `86/86` Android unit tests in 22 suites, lint `0` errors), and packaged into the signed lean `arm64-v8a` release APK (`.cache/release/litapp-arm64-v8a-signed.apk`, `3,919,678` bytes / `3.74 MB`, SHA-256 `3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`, signer SHA-256 `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, 16 KiB `zipalign` + `apksigner` OK, built at `2fb5a42` / code `34d037d`). Eligible downloadable-work E2E (`RR-02`/`RR-09`/`RR-12`), published-story Activity / Cloudflare verification if triggered (`RR-11`), live Phase 4 response checks, and signed install/upgrade + launcher icon + Phase 2/3/4 hub smoke & `392 x 816 dp` visual checks on handset (`RR-13`, `DE-08`, `UI-07`, `P4-09`) remain open ([Progress](PROGRESS.md)).
+## Current signed Phase 5 candidate (host-built only, NOT device-validated)
 
-| Required before launch | Evidence |
-|---|---|
-| Permitted real Browse, Search, Reader, discovery and Similar/series/author works | RR-07, RR-10: permitted source and live handset journeys |
-| Verified identity, narrow published-story Activity and read-only website Lists | RR-08, RR-11: supported authorization and isolated live account tests |
-| Eligible live downloads, cold offline reopen and failed refresh preserving the last valid copy | RR-09, RR-12: acquisition/retention approval and live/device checks |
-| User-facing backup/restore and correct content export exclusions | RR-06, RR-09, RR-12: valid round-trip, fail/cancel rollback and signed-channel recovery |
-| Automatic resume, accessibility, theme and upgrade | RR-01, RR-13: [device acceptance](DEVICE-TEST-CHECKLIST.md) on signed candidate |
-| Clean build, package alignment, licensing, verified signature and intended distribution | RR-13: measured build results and explicit signing/publication approval |
+- Artifact: `.cache/release/litapp-arm64-v8a-signed.apk` (candidate copy `.cache/release/phase5-litapp-arm64-v8a-signed.apk`, gitignored).
+- Size / SHA-256: **`4,169,534` bytes / `3.98 MB`**, SHA-256 **`1DB6C0BF8D897EBA3FE1F65B21EA8F2E2EB69DD0F20B564B52B13CF5192F2608`**.
+- Signer SHA-256: `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` (same existing keystore as baseline); 16 KiB `zipalign` + `apksigner` OK; no credentials/keystore changes.
+- Revision: production code `c261703` plus host-test-only commit `7ef8133`; zero new dependencies; no Gradle/Cargo dependency changes since `5ab0586`; no HTML scraping/invented parameters.
+- Native: rebuilt `arm64-v8a` `liblitapp_ffi.so` (`2,263,832` bytes, SHA-256 `C02E90A4FE1D4E4902635320B86432CEDF29E64CAF713CE37C25715456517C66`, `LOAD` alignment `0x4000`) packaged and verified inside the signed APK.
+- Host evidence: `cargo fmt --all -- --check` exit 0; `cargo test --workspace --locked --offline` **84 passed, 0 failed**; JUnit **33 suites, 158 tests, 0 failures, 0 errors, 0 skipped**; debug lint **0 errors/fatal, 20 warnings, 25 hints** (unchanged vs pre-P5-06); `lintVitalRelease`, `minifyReleaseWithR8`, `assembleDebug`/`assembleRelease` pass. Evidence in [Progress](PROGRESS.md), `android/app/build/reports/`, `android/app/build/test-results/testDebugUnitTest/` and `.cache/p5-06-*.log` (gitignored).
 
-Do not ship while a required gate remains open. A fixture APK, a successful browser session and static visual comparison cannot pass live acceptance.
+## Historical baseline (clearly not the current candidate)
+
+Phase 4 signed baseline preserved untouched at `.cache/baseline/phase4-litapp-arm64-v8a-signed.apk`: **`3,919,678` bytes**, SHA-256 **`3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`**, signer `97890d7f...`, built at `2fb5a42` / code `34d037d`; earlier host totals 22 suites/86 tests, Rust 52, lint 0 errors/17 warnings/21 hints. Historical debug-phone results (`6EB02D2A...`, `c044c85`) and earlier Phase 2-4 host checks do not validate this Phase 5 candidate. Keep host, device and live evidence separate.
+
+## Required before launch (all open)
+
+| Required before launch | Evidence | Status on candidate `1DB6C0BF...` |
+|---|---|---|
+| Signed install/upgrade, launcher, existing library/settings, four tabs, Reader resume/Find/browser Back | `RR-01`, `RR-13`, `P5-00.2`: device acceptance on signed candidate | **Blocked** (no handset attached; `adb devices -l` empty; approval needed) |
+| Permitted real Browse, Search, Reader, discovery and Similar/series/author works | `RR-07`, `RR-10`, `P5-02`: live handset journeys | **Blocked** (no approved live work/network or handset) |
+| Verified identity, narrow published-story Activity and read-only website Lists | `RR-08`, `RR-11`: supported authorization and isolated live account checks | **Blocked** |
+| Eligible live downloads, cold offline reopen, failed refresh preserving last valid copy, backup round-trip/exclusions | `RR-06`, `RR-09`, `RR-12`, `P5-01`: approved acquisition and live/device checks | **Blocked** (`P5-00.3` open) |
+| Phase 5 reader/search/library/hub journeys, offline isolation, process-death recovery | `P5-01`-`P5-05` per [PHASE-5-ACCEPTANCE.md](PHASE-5-ACCEPTANCE.md) | **Blocked** (`P5-06.2`) |
+| Visual comparison, accessibility, themes and large text | `RR-13`: `392 x 816 dp` light/dark pairs per [UI-BASELINE.md](../design/UI-BASELINE.md), `Compact`/`Spacious`, `200%` font, landscape, TalkBack | **Open / Blocked** (no device captures on this candidate) |
+| Performance timing protocol | `P5-00.3`, `P5-04.4`, `P5-06.2`: matched cold-open timings; target >=50% lower median | **Open / Blocked** (unverified; no percentage claimed) |
+| Process-death recovery, backup round-trip and restored phone settings | [DEVICE-TEST-CHECKLIST.md](DEVICE-TEST-CHECKLIST.md), [LIVE-PHONE-TEST-CHECKLIST.md](LIVE-PHONE-TEST-CHECKLIST.md), [LOCAL-DATA-RECOVERY.md](LOCAL-DATA-RECOVERY.md) | **Open / Blocked** (handset checklists OPEN) |
+| Clean build, package alignment, licensing, verified signature and intended distribution | `RR-13`: measured host results above + explicit signing/publication approval | Host packaging verified; intended distribution requires separate owner decision |
+
+Do not ship while a required gate remains open. A fixture, a successful browser session, prior debug evidence or static visual comparison cannot pass live or signed-device acceptance. **Launch V1 is NOT release-ready.** Unblock actions: connect handset `KRTCNJXCR4JZ55OV`, approve signed install/upgrade and approved real eligible live work/live network, rerun the full [PHASE-5-ACCEPTANCE.md](PHASE-5-ACCEPTANCE.md) matrix on exact candidate `1DB6C0BF...`, record all evidence, and obtain separate owner distribution approval.
