@@ -1,11 +1,14 @@
 package com.litapp.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,14 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -32,9 +36,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -56,33 +63,65 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.account.AccountSection
 import com.litapp.account.BrowserDestination
+import com.litapp.account.SeriesUpdateLink
+import com.litapp.account.activitySeriesLink
+import com.litapp.core.seriesWorkId
+import com.litapp.account.ListPrivacy
+import com.litapp.account.MemberCollectionInfo
+import com.litapp.account.MemberCollectionKind
+import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
+import com.litapp.account.MemberToolGroup
+import com.litapp.account.MemberToolRow
+import com.litapp.account.RawMemberList
+import com.litapp.account.SortableMemberItem
+import com.litapp.account.activityHandoffGroup
+import com.litapp.account.classifyMemberList
+import com.litapp.account.findFavoriteStories
+import com.litapp.account.findReadLater
+import com.litapp.account.isApprovedBrowserDestination
+import com.litapp.account.memberListSortAvailable
+import com.litapp.account.memberListSortLabel
 import com.litapp.account.memberRecoveryMessage
 import com.litapp.account.memberStatusLabel
+import com.litapp.account.memberToolGroups
+import com.litapp.account.resetPageOnQueryChange
+import com.litapp.account.sortMemberListPage
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveUserList
+import com.litapp.data.readingStatusLabel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Account destination (`NATIVE-ACCOUNT` / `BROWSER-ENTRY`).
- * Supports native `auth.literotica.com` sign-in (encrypted JWT only, never storing
- * passwords), read-only published-story Activity, read-only website Lists, and
- * explicit browser handoff for account management and site writes.
+ * Account destination (`NATIVE-GUEST` / `BROWSER-ENTRY`; existing app Account UI).
+ * Native authorized reads: published-story activity (Current/Archive subset) and
+ * read-only website lists. Everything else is a labelled pinned-browser handoff.
  */
 @Composable
 internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     val session = state.memberSession
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var browserError by remember { mutableStateOf<String?>(null) }
+    val openBrowser: (BrowserDestination) -> Unit = { destination ->
+        browserError = if (isApprovedBrowserDestination(destination.url) &&
+            openPinnedSiteBrowser(context, destination.url)
+        ) {
+            state.onMemberBrowserReturn()
+            null
+        } else {
+            "No browser could open Literotica. Check your default browser and retry."
+        }
+    }
 
     if (session == null) {
         var username by rememberSaveable { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var obscure by rememberSaveable { mutableStateOf(true) }
-        var browserError by remember { mutableStateOf(false) }
-
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -90,7 +129,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             item {
                 Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
                 Text(
-                    "Sign in to view published-story Activity and website Lists. Passwords are never saved to disk.",
+                    "Sign in to view published-story Activity and website Lists. Passwords are never saved to disk. Site sign-in and app sign-in are separate.",
                     color = palette.mut,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(top = 4.dp),
@@ -166,40 +205,29 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
                 ) {
-                    Text(if (state.memberAuthBusy) "Signing in…" else "Sign in", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (state.memberAuthBusy) "Signing in." else "Sign in", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             item {
                 OutlinedButton(
-                    onClick = {
-                        browserError = !openPinnedSiteBrowser(context, BrowserDestination.Account.url)
-                    },
+                    onClick = { openBrowser(BrowserDestination.Account) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(BrowserDestination.Account.action, color = palette.act, fontSize = 15.sp)
                 }
-                if (browserError) {
-                    Text(
-                        "No browser could open Literotica. Check your default browser and retry.",
-                        color = palette.acc,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
+                Text(
+                    "Opens the website in your browser. Signing in on the website does not sign in this app.",
+                    color = palette.mut,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
+            browserError?.let { message -> item { BrowserErrorText(message, palette) } }
         }
         return
     }
 
-    var selectedTab by rememberSaveable(session.userId) { mutableIntStateOf(0) }
-    LaunchedEffect(session.userId, state.memberSessionStatus) {
-        if (state.memberSessionStatus == MemberSessionStatus.Verified &&
-            state.memberActivity.isEmpty() && !state.memberActivityLoading
-        ) {
-            state.loadMemberActivity(archived = false, loadMore = false)
-        }
-    }
     if (state.memberSessionStatus != MemberSessionStatus.Verified) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
@@ -252,23 +280,76 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             item {
                 OutlinedButton(
-                    onClick = { openPinnedSiteBrowser(context, BrowserDestination.Account.url) },
+                    onClick = { openBrowser(BrowserDestination.Account) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(BrowserDestination.Account.action, color = palette.act, fontSize = 14.sp)
                 }
             }
+            browserError?.let { message -> item { BrowserErrorText(message, palette) } }
         }
         return
     }
+
+    var savedSectionName by rememberSaveable(session.userId) { mutableStateOf(state.memberSection.name) }
+    val section = runCatching { AccountSection.valueOf(savedSectionName) }.getOrDefault(AccountSection.Home)
+    LaunchedEffect(savedSectionName) {
+        val target = runCatching { AccountSection.valueOf(savedSectionName) }.getOrDefault(AccountSection.Home)
+        if (state.memberSection != target) state.selectMemberSection(target)
+    }
+    LaunchedEffect(session.userId, state.memberSessionStatus, section) {
+        if (state.memberSessionStatus == MemberSessionStatus.Verified &&
+            section in setOf(AccountSection.Home, AccountSection.Collections, AccountSection.Lists) &&
+            state.memberLists.isEmpty() && !state.memberListsLoading
+        ) {
+            state.loadMemberLists()
+        }
+    }
+    LaunchedEffect(state.memberResumedRoute, session.userId) {
+        val route = state.memberResumedRoute ?: return@LaunchedEffect
+        savedSectionName = route.section.name
+        state.selectMemberSection(route.section)
+        state.clearResumedMemberRoute()
+    }
+    val selectSection: (AccountSection) -> Unit = { target ->
+        savedSectionName = target.name
+        state.selectMemberSection(target)
+    }
     val selectedList = state.memberSelectedList
-    if (selectedList != null && selectedTab == 1) {
-        MemberListContentsView(state, selectedList, palette)
+    BackHandler(enabled = selectedList != null || section != AccountSection.Home) {
+        if (selectedList != null) {
+            state.closeMemberList()
+        } else {
+            selectSection(AccountSection.Home)
+        }
+    }
+    if (selectedList != null && section == AccountSection.Collections) {
+        MemberListContentsView(state, selectedList, palette, openBrowser)
         return
     }
 
+    val rawLists = remember(state.memberLists) { state.memberLists.map { it.toRawMemberList() } }
+    val collectionInfos = remember(rawLists) { rawLists.associate { it.id to classifyMemberList(it) } }
+    val favoriteList = remember(rawLists) { findFavoriteStories(rawLists) }
+    val readLaterList = remember(rawLists) { findReadLater(rawLists) }
+    val activityScroll = rememberLazyListState(
+        initialFirstVisibleItemIndex = state.memberActivityScrollIndex,
+        initialFirstVisibleItemScrollOffset = state.memberActivityScrollOffset,
+    )
+    DisposableEffect(section) {
+        onDispose {
+            if (section == AccountSection.Activity) {
+                state.saveMemberActivityScroll(
+                    activityScroll.firstVisibleItemIndex,
+                    activityScroll.firstVisibleItemScrollOffset,
+                )
+            }
+        }
+    }
+
     LazyColumn(
+        state = if (section == AccountSection.Activity) activityScroll else rememberLazyListState(),
         modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -281,16 +362,23 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            Text(
+                "Session confirmed · Native app session (separate from website/browser sign-in)",
+                color = palette.mut,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
             state.memberPersistenceWarning?.let { warning ->
                 Text(warning, color = palette.acc, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OutlinedButton(
-                    onClick = { openPinnedSiteBrowser(context, BrowserDestination.Account.url) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    onClick = { openBrowser(BrowserDestination.Account) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                 ) {
                     Text("Control panel", color = palette.act, fontSize = 14.sp)
@@ -303,117 +391,384 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     Text("Sign out", color = palette.acc, fontSize = 14.sp)
                 }
             }
-            Row(
-                modifier = Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AccountTabChip("Activity", selectedTab == 0, palette) { selectedTab = 0 }
-                AccountTabChip("Website lists", selectedTab == 1, palette) { selectedTab = 1 }
+            browserError?.let { message ->
+                BrowserErrorText(message, palette, modifier = Modifier.padding(top = 4.dp))
             }
         }
-
         item {
-            LiveStoryLoadingNotice(
-                loading = state.liveReaderLoading,
-                error = state.liveReaderError,
-                challengeUrl = state.liveReaderChallengeUrl,
-                palette = palette,
-                onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
-                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AccountTabChip("Home", section == AccountSection.Home, palette) { selectSection(AccountSection.Home) }
+                AccountTabChip("Published", section == AccountSection.Activity, palette) { selectSection(AccountSection.Activity) }
+                AccountTabChip("Lists", section == AccountSection.Collections, palette) { selectSection(AccountSection.Collections) }
+                AccountTabChip("Following", section == AccountSection.Following, palette) { selectSection(AccountSection.Following) }
+                AccountTabChip("Tools", section == AccountSection.Tools, palette) { selectSection(AccountSection.Tools) }
+            }
         }
 
-        if (selectedTab == 0) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccountTabChip("Current", !state.memberActivityArchived, palette) {
-                            scope.launch { state.loadMemberActivity(archived = false, loadMore = false) }
-                        }
-                        AccountTabChip("Archived", state.memberActivityArchived, palette) {
-                            scope.launch { state.loadMemberActivity(archived = true, loadMore = false) }
-                        }
-                    }
-                    TextButton(onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } }) {
-                        Text("Refresh", color = palette.act)
-                    }
-                }
-            }
-            if (state.memberActivityError != null) {
+        when (section) {
+            AccountSection.Home -> {
                 item {
-                    LiveStatusBanner(
-                        error = state.memberActivityError,
-                        challengeUrl = state.memberChallengeUrl,
-                        palette = palette,
-                        onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
-                        onVerifyInApp = { url ->
-                            state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
-                        },
-                    )
-                }
-            }
-            if (state.memberActivityLoading && state.memberActivity.isEmpty()) {
-                item { Text("Loading published stories…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-            } else if (state.memberActivity.isEmpty() && state.memberActivityError == null) {
-                item { Text("No published-story activity.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-            }
-            items(state.memberActivity, key = { it.id }) { row ->
-                ActivityRowItem(row, palette) {
-                    scope.launch { state.openLiveSubmission(row.submission) }
-                }
-            }
-            if (state.memberActivityHasMore) {
-                item {
-                    OutlinedButton(
-                        onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, loadMore = true) } },
-                        enabled = !state.memberActivityLoading,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(if (state.memberActivityLoading) "Loading…" else "Load more", color = palette.act)
-                    }
-                }
-            }
-        } else {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                    SectionKicker("Website collections", palette)
                     Text(
-                        "Read-only view. Edit lists in the browser.",
+                        "Favorite Stories and Read Later are website collections, separate from local saves, the local reading queue and downloads. Nothing is copied automatically.",
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                     )
-                    TextButton(onClick = { scope.launch { state.loadMemberLists(force = true) } }) {
-                        Text("Refresh", color = palette.act)
+                }
+                item {
+                    CollectionShortcut(
+                        title = "Favorite Stories",
+                        info = favoriteList?.let { classifyMemberList(it) },
+                        fallback = BrowserDestination.FavoriteStories,
+                        available = favoriteList != null,
+                        palette = palette,
+                        onOpenNative = {
+                            favoriteList?.let { raw ->
+                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    scope.launch { state.openMemberList(list) }
+                                }
+                            }
+                        },
+                        onOpenBrowser = { openBrowser(BrowserDestination.FavoriteStories) },
+                    )
+                }
+                item {
+                    CollectionShortcut(
+                        title = "Read Later",
+                        info = readLaterList?.let { classifyMemberList(it) },
+                        fallback = BrowserDestination.Account,
+                        available = readLaterList != null,
+                        palette = palette,
+                        onOpenNative = {
+                            readLaterList?.let { raw ->
+                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    scope.launch { state.openMemberList(list) }
+                                }
+                            }
+                        },
+                        onOpenBrowser = { openBrowser(BrowserDestination.Account) },
+                    )
+                }
+                item {
+                    WebsiteRow(
+                        title = "Reading lists & custom story lists",
+                        subtitle = "View supported story collections read-only; creation, privacy and membership changes stay on the website.",
+                        sourceLabel = "Native read-only + website",
+                        palette = palette,
+                        onClick = { selectSection(AccountSection.Collections) },
+                    )
+                }
+                item {
+                    SectionKicker("Published stories · Native subset", palette, modifier = Modifier.padding(top = 6.dp))
+                    Text(
+                        "Shows published-story events (Current/Archive) only, not the website's All Activity.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                }
+                if (state.memberActivityError != null || state.memberChallengeUrl != null) {
+                    item {
+                        LiveStatusBanner(
+                            error = state.memberActivityError,
+                            challengeUrl = state.memberChallengeUrl,
+                            palette = palette,
+                            onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                            onVerifyInApp = { url ->
+                                state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
+                            },
+                        )
+                    }
+                } else if (state.memberActivityLoading && state.memberActivity.isEmpty()) {
+                    item { Text("Loading published stories.", color = palette.mut, modifier = Modifier.padding(vertical = 8.dp)) }
+                } else if (state.memberActivity.isEmpty()) {
+                    item {
+                        Text(
+                            state.memberActivityEmptyMessage ?: "No published-story activity.",
+                            color = palette.mut,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                } else {
+                    items(state.memberActivity.take(2), key = { "home-activity:${it.id}" }) { row ->
+                        MemberActivityItem(state, row, palette, scope)
+                    }
+                    item {
+                        TextButton(
+                            onClick = { selectSection(AccountSection.Activity) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("View published activity", color = palette.act, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
-            }
-            if (state.memberListsError != null) {
                 item {
-                    LiveStatusBanner(
-                        error = state.memberListsError,
-                        challengeUrl = state.memberChallengeUrl,
+                    SectionKicker("Website tools", palette, modifier = Modifier.padding(top = 6.dp))
+                    WebsiteRow(
+                        title = "Creator, settings and support",
+                        subtitle = "Published works, series management, profile, options, notifications, Editors Program, Help and feedback open on the website.",
+                        sourceLabel = "Website",
                         palette = palette,
-                        onRetry = { scope.launch { state.loadMemberLists() } },
-                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadMemberLists() } },
+                        onClick = { selectSection(AccountSection.Tools) },
+                    )
+                    Text(
+                        "Local Library, history, notes, queue and downloads stay on this device and are never erased by sign-out or member errors.",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
-            if (state.memberListsLoading && state.memberLists.isEmpty()) {
-                item { Text("Loading website lists…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-            } else if (state.memberLists.isEmpty() && state.memberListsError == null) {
-                item { Text("No website lists found.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+
+            AccountSection.Activity -> {
+                item {
+                    SectionKicker("Published stories · Native", palette)
+                    Text(
+                        "Current and Archived publication events only. This is not the website's All Activity.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AccountTabChip("Current", !state.memberActivityArchived, palette) {
+                                scope.launch { state.loadMemberActivity(archived = false, loadMore = false) }
+                            }
+                            AccountTabChip("Archived", state.memberActivityArchived, palette) {
+                                scope.launch { state.loadMemberActivity(archived = true, loadMore = false) }
+                            }
+                        }
+                        TextButton(onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } }) {
+                            Text("Refresh", color = palette.act)
+                        }
+                    }
+                }
+                if (state.memberActivityError != null || state.memberChallengeUrl != null) {
+                    item {
+                        LiveStatusBanner(
+                            error = state.memberActivityError,
+                            challengeUrl = state.memberChallengeUrl,
+                            palette = palette,
+                            onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                            onVerifyInApp = { url ->
+                                state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
+                            },
+                        )
+                    }
+                }
+                if (state.memberActivityLoading && state.memberActivity.isEmpty()) {
+                    item { Text("Loading published stories.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+                } else if (state.memberActivity.isEmpty() && state.memberActivityError == null) {
+                    item {
+                        Text(
+                            state.memberActivityEmptyMessage ?: "No published-story activity.",
+                            color = palette.mut,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                items(state.memberActivity, key = { it.id }) { row ->
+                    MemberActivityItem(state, row, palette, scope)
+                }
+                if (state.memberActivityNewIds.isNotEmpty()) {
+                    item {
+                        Text(
+                            "New indicators are device-only and cleared on sign-out. They are not synced to Literotica or included in backups.",
+                            color = palette.mut,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                if (state.memberActivityHasMore) {
+                    item {
+                        OutlinedButton(
+                            onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, loadMore = true) } },
+                            enabled = !state.memberActivityLoading,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text(if (state.memberActivityLoading) "Loading." else "Load more", color = palette.act)
+                        }
+                    }
+                }
+                item {
+                    SectionKicker("More activity on the website", palette, modifier = Modifier.padding(top = 10.dp))
+                    Text(
+                        "All Activity, Works Activity, My Activity, My Comments, Authors Activity and News Updates open on the website in your browser.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                }
+                items(activityHandoffGroup().rows, key = { "activity-tool:${it.id}" }) { row ->
+                    MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
+                }
             }
-            items(state.memberLists, key = { it.id }) { list ->
-                MemberListRow(list, palette) {
-                    scope.launch { state.openMemberList(list) }
+
+            AccountSection.Collections, AccountSection.Lists -> {
+                item {
+                    SectionKicker("Website lists · Native read-only", palette)
+                    Text(
+                        "Favorite Stories, Read Later and supported custom story lists are read from your website account. Local queue, downloads and saves are separate.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Read-only view. Edit lists in the browser.", color = palette.mut, fontSize = 12.5.sp)
+                        TextButton(onClick = { scope.launch { state.loadMemberLists(force = true) } }) {
+                            Text("Refresh", color = palette.act)
+                        }
+                    }
+                }
+                if (state.memberListsError != null || state.memberChallengeUrl != null) {
+                    item {
+                        LiveStatusBanner(
+                            error = state.memberListsError,
+                            challengeUrl = state.memberChallengeUrl,
+                            palette = palette,
+                            onRetry = { scope.launch { state.loadMemberLists(force = true) } },
+                            onVerifyInApp = { url ->
+                                state.openCloudflareVerify(url) { state.loadMemberLists(force = true) }
+                            },
+                        )
+                    }
+                }
+                item {
+                    CollectionShortcut(
+                        title = "Favorite Stories",
+                        info = favoriteList?.let { classifyMemberList(it) },
+                        fallback = BrowserDestination.FavoriteStories,
+                        available = favoriteList != null,
+                        palette = palette,
+                        onOpenNative = {
+                            favoriteList?.let { raw ->
+                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    scope.launch { state.openMemberList(list) }
+                                }
+                            }
+                        },
+                        onOpenBrowser = { openBrowser(BrowserDestination.FavoriteStories) },
+                    )
+                }
+                item {
+                    CollectionShortcut(
+                        title = "Read Later",
+                        info = readLaterList?.let { classifyMemberList(it) },
+                        fallback = BrowserDestination.Account,
+                        available = readLaterList != null,
+                        palette = palette,
+                        onOpenNative = {
+                            readLaterList?.let { raw ->
+                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    scope.launch { state.openMemberList(list) }
+                                }
+                            }
+                        },
+                        onOpenBrowser = { openBrowser(BrowserDestination.Account) },
+                    )
+                }
+                if (state.memberListsLoading && state.memberLists.isEmpty()) {
+                    item { Text("Loading website lists.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+                } else if (state.memberLists.isEmpty() && state.memberListsError == null) {
+                    item {
+                        Text(
+                            "No website lists returned. You can open Reading Lists on the website.",
+                            color = palette.mut,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                items(state.memberLists, key = { "list:${it.id}" }) { list ->
+                    val info = collectionInfos[list.id] ?: classifyMemberList(list.toRawMemberList())
+                    if (info.supportedForNativeRead) {
+                        MemberListRow(list, info, palette) {
+                            scope.launch { state.openMemberList(list) }
+                        }
+                    } else {
+                        MemberToolRowItem(
+                            row = MemberToolRow(
+                                id = "collection-${list.id}",
+                                title = list.title.ifBlank { info.displayLabel },
+                                subtitle = info.explanation,
+                                sourceLabel = "Website · read-only handoff",
+                                browserDestination = info.browserFallback,
+                                requiresSiteSignIn = true,
+                                actionLabel = info.browserFallback.action,
+                            ),
+                            palette = palette,
+                            onClick = { openBrowser(info.browserFallback) },
+                        )
+                    }
+                }
+                item {
+                    SectionKicker("Manage collections on the website", palette, modifier = Modifier.padding(top = 8.dp))
+                    WebsiteRow(
+                        title = "Reading Lists",
+                        subtitle = "Open Reading Lists on the website.",
+                        sourceLabel = "Website",
+                        palette = palette,
+                        onClick = { openBrowser(BrowserDestination.Lists) },
+                    )
+                    WebsiteRow(
+                        title = "Create or edit lists",
+                        subtitle = "List creation, privacy and membership changes stay on the website.",
+                        sourceLabel = "Website",
+                        palette = palette,
+                        onClick = { openBrowser(BrowserDestination.Account) },
+                    )
+                }
+            }
+
+            AccountSection.Following -> {
+                item {
+                    SectionKicker("Following & Followers", palette)
+                    Text(
+                        "Website-first: Following and Followers open on the website. Follow and unfollow stay on the website, and a native followed-author feed is not enabled without verified scope and responses.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                }
+                items(
+                    activityHandoffGroup().rows.filter { row ->
+                        row.id in setOf(
+                            "following",
+                            "followers",
+                            "authors_activity_latest_works",
+                            "authors_activity_news_updates",
+                        )
+                    },
+                    key = { "following-tool:${it.id}" },
+                ) { row ->
+                    MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
+                }
+            }
+
+            AccountSection.Tools -> {
+                item {
+                    SectionKicker("Website tools", palette)
+                    Text(
+                        "Creator, settings and support destinations open the website in your pinned browser. The app never opens or stores drafts, downloads stats automatically, changes credentials or inspects feedback.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
+                }
+                val groups = memberToolGroups().filter { it.id in setOf("creator", "settings", "support") }
+                groups.forEach { group ->
+                    item(key = "tools-head:${group.id}") {
+                        SectionKicker(group.title, palette, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    items(group.rows, key = { "tool:${it.id}" }) { row ->
+                        MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
+                    }
                 }
             }
         }
@@ -422,27 +777,143 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
 }
 
 @Composable
-private fun MemberListContentsView(state: AppState, list: LiveUserList, palette: Palette) {
+private fun BrowserErrorText(message: String, palette: Palette, modifier: Modifier = Modifier) {
+    Text(
+        message,
+        color = palette.acc,
+        fontSize = 13.sp,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun CollectionShortcut(
+    title: String,
+    info: MemberCollectionInfo?,
+    fallback: BrowserDestination,
+    available: Boolean,
+    palette: Palette,
+    onOpenNative: () -> Unit,
+    onOpenBrowser: () -> Unit,
+) {
+    val subtitle = when {
+        available && info != null && info.supportedForNativeRead -> info.explanation
+        available -> info?.explanation ?: "Opens on the website."
+        else -> "$title was not returned by the app's website lists read. Opens the website instead."
+    }
+    WebsiteRow(
+        title = title,
+        subtitle = subtitle,
+        sourceLabel = if (available && info?.supportedForNativeRead == true) "Native read-only · website list" else "Website",
+        palette = palette,
+        onClick = if (available && info?.supportedForNativeRead == true) onOpenNative else onOpenBrowser,
+    )
+}
+
+@Composable
+private fun WebsiteRow(
+    title: String,
+    subtitle: String,
+    sourceLabel: String,
+    palette: Palette,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "$title. $subtitle" }
+            .padding(vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(sourceLabel, color = palette.acc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = palette.mut, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.dp).background(palette.rule))
+    }
+}
+
+@Composable
+private fun MemberToolRowItem(row: MemberToolRow, palette: Palette, onClick: () -> Unit) {
+    WebsiteRow(
+        title = row.title,
+        subtitle = row.subtitle,
+        sourceLabel = row.sourceLabel,
+        palette = palette,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun MemberToolGroup(group: MemberToolGroup, palette: Palette, onClick: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        group.rows.forEach { row ->
+            MemberToolRowItem(row, palette, onClick = onClick)
+        }
+    }
+}
+
+@Composable
+private fun MemberListContentsView(
+    state: AppState,
+    list: LiveUserList,
+    palette: Palette,
+    openBrowser: (BrowserDestination) -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
     var queryDraft by rememberSaveable(list.id) { mutableStateOf(state.memberListQuery) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = state.memberListScrollIndex,
+        initialFirstVisibleItemScrollOffset = state.memberListScrollOffset,
+    )
+    DisposableEffect(list.id) {
+        onDispose {
+            state.saveMemberListScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    }
+    val sortable = remember(state.memberListItems) {
+        state.memberListItems.map { SortableMemberItem(workId = it.workId, title = it.title) }
+    }
+    val sortedItems = remember(state.memberListItems, state.memberListSort) {
+        when (state.memberListSort) {
+            MemberListSort.DateAdded -> state.memberListItems
+            else -> {
+                val byId = state.memberListItems.associateBy { it.workId }
+                sortMemberListPage(sortable, state.memberListSort).mapNotNull { byId[it.workId] }
+            }
+        }
+    }
+    val privacyText = when (info.privacy) {
+        ListPrivacy.Public -> "public"
+        ListPrivacy.Private -> "private"
+        ListPrivacy.Unknown -> "visibility unknown"
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                IconButton(onClick = state::closeMemberList) {
+                IconButton(onClick = state::closeMemberList, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to lists", tint = palette.ink)
                 }
                 Column {
                     Text(list.title, color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 26.sp)
                     Text(
-                        "${list.storiesCount} stories · read-only${if (list.isPrivate) " · private" else " · public"}",
+                        "${info.displayLabel} · $privacyText · ${list.storiesCount} stories · website list, read-only",
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                     )
                 }
             }
+            Text(info.explanation, color = palette.mut, fontSize = 12.5.sp, modifier = Modifier.padding(bottom = 4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -456,16 +927,53 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
                         palette = palette,
                         obscure = false,
                         imeAction = ImeAction.Search,
-                        onSubmit = { scope.launch { state.openMemberList(list, queryDraft, 1) } },
+                        onSubmit = {
+                            val targetPage = resetPageOnQueryChange(state.memberListQuery, queryDraft, state.memberListPage)
+                            scope.launch { state.openMemberList(list, queryDraft, targetPage) }
+                        },
                     )
                 }
                 Button(
-                    onClick = { scope.launch { state.openMemberList(list, queryDraft, 1) } },
+                    onClick = {
+                        val targetPage = resetPageOnQueryChange(state.memberListQuery, queryDraft, state.memberListPage)
+                        scope.launch { state.openMemberList(list, queryDraft, targetPage) }
+                    },
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
                     shape = RoundedCornerShape(10.dp),
                 ) { Text("Search") }
             }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AccountTabChip(
+                    memberListSortLabel(MemberListSort.DateAdded),
+                    state.memberListSort == MemberListSort.DateAdded,
+                    palette,
+                ) { state.selectMemberListSort(MemberListSort.DateAdded) }
+                if (memberListSortAvailable(sortable, MemberListSort.TitleAZ)) {
+                    AccountTabChip(
+                        memberListSortLabel(MemberListSort.TitleAZ),
+                        state.memberListSort == MemberListSort.TitleAZ,
+                        palette,
+                    ) { state.selectMemberListSort(MemberListSort.TitleAZ) }
+                }
+                if (memberListSortAvailable(sortable, MemberListSort.DatePublished)) {
+                    AccountTabChip(
+                        memberListSortLabel(MemberListSort.DatePublished),
+                        state.memberListSort == MemberListSort.DatePublished,
+                        palette,
+                    ) { state.selectMemberListSort(MemberListSort.DatePublished) }
+                }
+            }
+            Text(
+                "Sorting is page-local: ${memberListSortLabel(state.memberListSort)}. Search and paging use the website server order.",
+                color = palette.mut,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
         item {
             LiveStoryLoadingNotice(
@@ -478,7 +986,7 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
-        if (state.memberListItemsError != null) {
+        if (state.memberListItemsError != null || state.memberChallengeUrl != null) {
             item {
                 LiveStatusBanner(
                     error = state.memberListItemsError,
@@ -492,17 +1000,30 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
             }
         }
         if (state.memberListItemsLoading) {
-            item { Text("Loading list entries…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-        } else if (state.memberListItems.isEmpty() && state.memberListItemsError == null) {
-            item { Text("No matching stories in this list.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-        } else {
-            items(state.memberListItems, key = { it.workId }) { item ->
-                LiveSubmissionRow(
-                    item,
-                    palette,
-                    isSaved = item.workId in state.downloadedIds,
-                    onOpen = { scope.launch { state.openLiveSubmission(item) } },
+            item { Text("Loading list entries.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+        } else if (sortedItems.isEmpty() && state.memberListItemsError == null) {
+            item {
+                Text(
+                    if (state.memberListQuery.isNotBlank()) {
+                        "No matching stories in this list. Try a different filter."
+                    } else {
+                        "This list has no stories on this page."
+                    },
+                    color = palette.mut,
+                    modifier = Modifier.padding(vertical = 12.dp),
                 )
+            }
+        } else {
+            items(sortedItems, key = { it.workId }) { item ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LiveSubmissionRow(
+                        item,
+                        palette,
+                        isSaved = item.workId in state.downloadedIds,
+                        onOpen = { scope.launch { state.openLiveSubmission(item) } },
+                    )
+                    MemberStoryActionRow(state, item, palette, scope)
+                }
             }
         }
         if (state.memberListLastPage > 1) {
@@ -515,13 +1036,31 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
                     OutlinedButton(
                         onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage - 1) } },
                         enabled = state.memberListPage > 1 && !state.memberListItemsLoading,
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Previous", color = palette.act) }
                     Text("Page ${state.memberListPage} of ${state.memberListLastPage}", color = palette.mut, fontSize = 13.sp)
                     OutlinedButton(
                         onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage + 1) } },
                         enabled = state.memberListPage < state.memberListLastPage && !state.memberListItemsLoading,
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Next", color = palette.act) }
                 }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Refresh list", color = palette.act) }
+                TextButton(
+                    onClick = { openBrowser(BrowserDestination.Lists) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Edit lists on website", color = palette.act) }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -529,19 +1068,132 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
 }
 
 @Composable
-private fun ActivityRowItem(row: LiveActivityRow, palette: Palette, onOpen: () -> Unit) {
+private fun MemberActivityItem(
+    state: AppState,
+    row: LiveActivityRow,
+    palette: Palette,
+    scope: CoroutineScope,
+) {
+    val seriesInfo = row.submission.series?.id?.let { state.seriesInfoFor(it) }
+    val link = activitySeriesLink(row.submission, state::readingStatusFor, seriesInfo)
+    val nextItem = link?.nextUnreadWorkId?.let { workId ->
+        (seriesInfo ?: row.submission.series)?.items?.firstOrNull { seriesWorkId(it) == workId }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ActivityRowItem(
+            row = row,
+            palette = palette,
+            isNew = row.id in state.memberActivityNewIds,
+            seriesLink = link,
+            onOpen = { scope.launch { state.openMemberActivityRow(row) } },
+            onOpenSeries = link?.let { seriesLink ->
+                {
+                    scope.launch {
+                        state.openLiveSeries(
+                            seriesId = seriesLink.seriesId,
+                            seriesTitle = row.submission.series?.title.orEmpty(),
+                            from = Route.LiveAccount,
+                            fallbackOrder = row.submission.series?.order.orEmpty(),
+                        )
+                    }
+                }
+            },
+            onOpenNextUnread = nextItem?.let { item ->
+                { scope.launch { state.openSeriesItem(item) } }
+            },
+        )
+        MemberStoryActionRow(state, row.submission, palette, scope)
+    }
+}
+
+/** Explicit local actions on member stories; never performs a website write or implicit download. */
+@Composable
+private fun MemberStoryActionRow(
+    state: AppState,
+    submission: LiveSubmission,
+    palette: Palette,
+    scope: CoroutineScope,
+) {
+    val states = state.storyActionStatesFor(submission)
+    val work = state.works.firstOrNull { it.id == submission.workId } ?: submission.toWork()
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            "On this device: ${readingStatusLabel(state.readingStatusFor(submission.workId))}",
+            color = palette.mut,
+            fontSize = 11.5.sp,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            modifier = Modifier.heightIn(min = 48.dp).padding(end = 4.dp, top = 16.dp),
+        )
+        if (states.details.visible) {
+            TextButton(
+                onClick = { state.openLiveDetails(submission) },
+                enabled = states.details.enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Details", color = palette.act, fontSize = 13.sp) }
+        }
+        if (states.removeFromQueue.visible) {
+            TextButton(
+                onClick = { scope.launch { state.removeFromReadingQueue(work.id) } },
+                enabled = states.removeFromQueue.enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("In queue", color = palette.mut, fontSize = 13.sp) }
+        } else if (states.addToQueue.visible) {
+            TextButton(
+                onClick = { scope.launch { state.addToReadingQueue(work) } },
+                enabled = states.addToQueue.enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Add to queue", color = palette.act, fontSize = 13.sp) }
+        }
+        if (states.addToDeviceList.visible) {
+            TextButton(
+                onClick = { state.openSaveDestination(work) },
+                enabled = states.addToDeviceList.enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("Save to device list", color = palette.act, fontSize = 13.sp) }
+        }
+    }
+}
+
+@Composable
+private fun ActivityRowItem(
+    row: LiveActivityRow,
+    palette: Palette,
+    isNew: Boolean = false,
+    seriesLink: SeriesUpdateLink? = null,
+    onOpen: () -> Unit,
+    onOpenSeries: (() -> Unit)? = null,
+    onOpenNextUnread: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onOpen)
             .padding(vertical = 8.dp),
     ) {
-        Text(
-            "${row.actorName} published",
-            color = palette.acc,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "${row.actorName} published",
+                color = palette.acc,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (isNew) {
+                Text(
+                    "New",
+                    color = palette.act,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(palette.soft, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
+        }
         Text(row.submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
         Text(
             "${row.submission.categoryName.ifBlank { "Story" }} · ${row.submission.wordsCount} words",
@@ -549,18 +1201,65 @@ private fun ActivityRowItem(row: LiveActivityRow, palette: Palette, onOpen: () -
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 2.dp),
         )
+        if (seriesLink != null) {
+            Text(
+                seriesLink.label,
+                color = palette.mut,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onOpenSeries != null) {
+                    TextButton(
+                        onClick = onOpenSeries,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Series", color = palette.act, fontSize = 13.sp) }
+                }
+                if (onOpenNextUnread != null && seriesLink.nextUnreadPartNumber != null) {
+                    TextButton(
+                        onClick = onOpenNextUnread,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            "Next unread: Part ${seriesLink.nextUnreadPartNumber}",
+                            color = palette.act,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.fillMaxWidth().padding(top = 10.dp).height(1.dp).background(palette.rule))
     }
 }
 
 @Composable
-private fun MemberListRow(list: LiveUserList, palette: Palette, onOpen: () -> Unit) {
+private fun MemberListRow(
+    list: LiveUserList,
+    info: MemberCollectionInfo,
+    palette: Palette,
+    onOpen: () -> Unit,
+) {
+    val privacy = when (info.privacy) {
+        ListPrivacy.Public -> "Public"
+        ListPrivacy.Private -> "Private"
+        ListPrivacy.Unknown -> "Visibility unknown"
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clickable(onClick = onOpen)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${list.title}. ${info.displayLabel}, $privacy, ${list.storiesCount} stories. Open read-only list."
+                }
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -568,7 +1267,7 @@ private fun MemberListRow(list: LiveUserList, palette: Palette, onOpen: () -> Un
             Column(Modifier.weight(1f)) {
                 Text(list.title, color = palette.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    "${list.storiesCount} stories${if (list.isPrivate) " · Private" else ""}",
+                    "${info.displayLabel} · $privacy · ${list.storiesCount} stories",
                     color = palette.mut,
                     fontSize = 13.sp,
                 )
@@ -688,6 +1387,7 @@ private fun AccountTabChip(label: String, selected: Boolean, palette: Palette, o
             .border(1.dp, if (selected) palette.act else palette.rule, RoundedCornerShape(24.dp))
             .background(if (selected) palette.soft else Color.Transparent, RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "$label tab" }
             .padding(horizontal = 14.dp, vertical = 11.dp),
     )
 }
@@ -726,3 +1426,11 @@ private fun AccountTextField(
         )
     }
 }
+
+private fun LiveUserList.toRawMemberList(): RawMemberList = RawMemberList(
+    id = id,
+    urlName = urlName,
+    submissionType = submissionType,
+    privacyRaw = privacyRaw ?: if (isPrivate) "1" else null,
+    title = title,
+)

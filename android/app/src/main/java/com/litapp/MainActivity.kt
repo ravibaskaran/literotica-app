@@ -28,6 +28,7 @@ import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
 import com.litapp.ui.LightPalette
+import com.litapp.ui.MemberSeenMarkerPreferences
 import com.litapp.ui.Palette
 import com.litapp.ui.ReaderSettingsStore
 import com.litapp.ui.ThemeMode
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
         val endpointConfig = EndpointConfig.load(this)
         val apiClient = LiteroticaApiClient(endpointConfig)
         val tokenVault = TokenVault(this)
+        val seenMarkerStore = MemberSeenMarkerPreferences(this)
         val connectionRef = AtomicReference(currentDownloadConnection(this))
 
         setContent {
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     readerSettingsStore = ReaderSettingsStore(this),
                     apiClient = apiClient,
                     tokenVault = tokenVault,
+                    seenMarkerStore = seenMarkerStore,
                     networkStatus = { connectionRef.get() },
                 )
             }

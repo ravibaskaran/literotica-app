@@ -4,20 +4,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.litapp.account.AccountSection
+import com.litapp.account.ActivityFeedPage
+import com.litapp.account.ActivityFeedState
+import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
 import com.litapp.account.PendingMemberRoute
+import com.litapp.account.SeenMarkerSnapshot
+import com.litapp.account.SeenMarkerStore
 import com.litapp.account.VaultReadOutcome
 import com.litapp.account.VaultWriteOutcome
+import com.litapp.account.activityEmptyMessage
+import com.litapp.account.applyDeliberateOpen
 import com.litapp.account.canUseMemberCredentials
+import com.litapp.account.feedEventFrom
+import com.litapp.account.initializeSeenBaseline
 import com.litapp.account.isStaleMemberResult
 import com.litapp.account.isValidRestoredSession
+import com.litapp.account.mergeActivityPage
 import com.litapp.account.needsVerificationBeforeUse
+import com.litapp.account.newEventIds
 import com.litapp.account.persistenceWarningForWrite
+import com.litapp.account.resetForLogout
+import com.litapp.account.shouldOfferLoadMore
 import com.litapp.account.shouldResumePendingRoute
 import com.litapp.core.CollectedStoryPage
 import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
+import com.litapp.core.DownloadEligibility
 import com.litapp.core.LiteroticaApiClient
+import com.litapp.core.StoryActionContext
+import com.litapp.core.StoryActionPolicy
+import com.litapp.core.StoryActionStates
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.downloadNetworkBlockReason
 import com.litapp.core.isDownloadStateActive
@@ -226,6 +243,7 @@ class AppState(
     private val readerSettingsStore: ReaderSettingsStore,
     private val apiClient: LiteroticaApiClient? = null,
     private val tokenVault: TokenVault? = null,
+    private val seenMarkerStore: SeenMarkerStore? = null,
     private val networkStatus: () -> DownloadConnection = { DownloadConnection.Wifi },
 ) {
     var ready by mutableStateOf(false)
@@ -1228,6 +1246,12 @@ class AppState(
         private set
     var memberActivityHasMore by mutableStateOf(false)
         private set
+    var memberActivityFeedState by mutableStateOf(ActivityFeedState())
+        private set
+    var memberActivityNewIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
+    private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
     var memberLists by mutableStateOf<List<LiveUserList>>(emptyList())
         private set
     var memberListsLoading by mutableStateOf(false)
@@ -1247,6 +1271,18 @@ class AppState(
     var memberListItemsLoading by mutableStateOf(false)
         private set
     var memberListItemsError by mutableStateOf<String?>(null)
+        private set
+    var memberSection by mutableStateOf(AccountSection.Home)
+        private set
+    var memberListSort by mutableStateOf(MemberListSort.DateAdded)
+        private set
+    var memberListScrollIndex by mutableStateOf(0)
+        private set
+    var memberListScrollOffset by mutableStateOf(0)
+        private set
+    var memberActivityScrollIndex by mutableStateOf(0)
+        private set
+    var memberActivityScrollOffset by mutableStateOf(0)
         private set
 
     suspend fun load() {
@@ -2661,6 +2697,10 @@ class AppState(
         memberActivityLoading = false
         memberActivityError = null
         memberActivityHasMore = false
+        memberActivityFeedState = ActivityFeedState()
+        memberActivityNewIds = emptySet()
+        seenMarkers = null
+        memberActivityRowsById.clear()
         memberLists = emptyList()
         memberListsLoading = false
         memberListsError = null
@@ -2672,6 +2712,12 @@ class AppState(
         memberListItemsLoading = false
         memberListItemsError = null
         memberListsLoadedGeneration = -1L
+        memberSection = AccountSection.Home
+        memberListSort = MemberListSort.DateAdded
+        memberListScrollIndex = 0
+        memberListScrollOffset = 0
+        memberActivityScrollIndex = 0
+        memberActivityScrollOffset = 0
     }
 
     private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
@@ -2693,6 +2739,7 @@ class AppState(
         memberGeneration += 1
         clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
         withContext(Dispatchers.IO) { tokenVault?.clear() }
+        seenMarkerStore?.clear()
         memberAuthError = "Session expired. Please sign in again."
     }
 
@@ -2864,6 +2911,28 @@ class AppState(
         memberPendingRoute = null
     }
 
+    fun selectMemberSection(section: AccountSection) {
+        memberSection = section
+    }
+
+    fun selectMemberListSort(sort: MemberListSort) {
+        memberListSort = sort
+    }
+
+    fun saveMemberListScroll(index: Int, offset: Int) {
+        memberListScrollIndex = index.coerceAtLeast(0)
+        memberListScrollOffset = offset.coerceAtLeast(0)
+    }
+
+    fun saveMemberActivityScroll(index: Int, offset: Int) {
+        memberActivityScrollIndex = index.coerceAtLeast(0)
+        memberActivityScrollOffset = offset.coerceAtLeast(0)
+    }
+
+    fun onMemberBrowserReturn() {
+        // Browser return never assumes a website mutation succeeded; views refresh only on explicit request.
+    }
+
     fun clearResumedMemberRoute() {
         memberResumedRoute = null
     }
@@ -2945,7 +3014,11 @@ class AppState(
         val jwt = memberSession?.jwt
         memberGeneration += 1
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
-        withContext(Dispatchers.IO) { tokenVault?.clear() }
+        withContext(Dispatchers.IO) {
+            tokenVault?.clear()
+            seenMarkerStore?.clear()
+        }
+        seenMarkers = null
         if (!jwt.isNullOrBlank() && apiClient != null) {
             memberScope.launch {
                 withContext(Dispatchers.IO) { runCatching { apiClient.logout(jwt) } }
@@ -2953,8 +3026,13 @@ class AppState(
         }
     }
 
+    val memberActivityEmptyMessage: String?
+        get() = activityEmptyMessage(memberActivityFeedState)
+
     suspend fun loadMemberActivity(archived: Boolean = memberActivityArchived, loadMore: Boolean = false) {
         if (!memberCanRequestData()) return
+        if (memberActivityLoading) return
+        if (loadMore && !shouldOfferLoadMore(memberActivityFeedState)) return
         val client = apiClient ?: return
         val session = memberSession ?: return
         val generation = memberGeneration
@@ -2962,19 +3040,32 @@ class AppState(
         memberActivityLoading = true
         memberActivityError = null
         memberChallengeUrl = null
-        val cursor = if (loadMore) memberActivity.lastOrNull()?.id else null
+        val cursor = if (loadMore) memberActivityFeedState.cursor else null
         val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }
         if (isStaleMemberResult(generation, memberGeneration)) return
         when (res) {
             is LiveResult.Ok -> {
                 if (memberQuarantined) return
-                cacheLiveSubmissions(res.value.map { it.submission })
-                val updated = if (loadMore) {
-                    (memberActivity + res.value).distinctBy { it.id }
-                } else res.value
-                val grew = !loadMore || updated.size > memberActivity.size
-                memberActivity = updated
-                memberActivityHasMore = res.value.isNotEmpty() && grew
+                val liveRows = res.value.rows
+                cacheLiveSubmissions(liveRows.map { it.submission })
+                if (!loadMore) {
+                    memberActivityRowsById.clear()
+                    memberActivityNewIds = emptySet()
+                }
+                liveRows.forEach { memberActivityRowsById[it.id] = it }
+                val page = ActivityFeedPage(
+                    events = liveRows.map(::feedEventFrom),
+                    nextCursor = res.value.nextCursor,
+                    rawCount = res.value.rawCount,
+                )
+                val merged = mergeActivityPage(
+                    if (loadMore) memberActivityFeedState else ActivityFeedState(),
+                    page,
+                )
+                memberActivityFeedState = merged
+                memberActivity = merged.events.mapNotNull { memberActivityRowsById[it.id] }
+                memberActivityHasMore = shouldOfferLoadMore(merged)
+                updateMemberSeenMarkersForPage(session.userId, merged.events, loadMore)
             }
             is LiveResult.Unauthorized -> {
                 handleMemberUnauthorized(generation, session)
@@ -2986,14 +3077,59 @@ class AppState(
             }
             is LiveResult.Offline -> memberActivityError = res.message
             is LiveResult.RateLimited -> memberActivityError = res.message
-            is LiveResult.NotFound -> memberActivityHasMore = false
+            is LiveResult.NotFound -> {
+                memberActivityHasMore = false
+                memberActivityFeedState = memberActivityFeedState.copy(exhausted = true, cursor = null)
+            }
             is LiveResult.Unavailable -> memberActivityError = res.message
         }
         memberActivityLoading = false
     }
 
+    private fun updateMemberSeenMarkersForPage(
+        userId: Long,
+        events: List<com.litapp.account.FeedEvent>,
+        loadMore: Boolean,
+    ) {
+        var current: SeenMarkerSnapshot = seenMarkers?.takeIf { it.accountUserId == userId }
+            ?: seenMarkerStore?.load(userId)
+            ?: SeenMarkerSnapshot(accountUserId = userId, seenIds = emptySet(), hasBaseline = false)
+        if (!current.hasBaseline) {
+            if (events.isNotEmpty()) {
+                current = initializeSeenBaseline(userId, events)
+                seenMarkerStore?.save(current)
+            }
+        } else if (loadMore) {
+            var updated = current
+            events.forEach { event -> updated = applyDeliberateOpen(updated, event.id) }
+            current = updated
+            seenMarkerStore?.save(current)
+        }
+        seenMarkers = current
+        memberActivityNewIds = if (current.hasBaseline) newEventIds(events, current) else emptySet()
+    }
+
+    private fun clearMemberSeenMarkers() {
+        val markers = seenMarkers ?: return
+        seenMarkers = resetForLogout(markers)
+        seenMarkerStore?.clear()
+        memberActivityNewIds = emptySet()
+    }
+
+    suspend fun openMemberActivityRow(row: LiveActivityRow) {
+        val markers = seenMarkers
+        if (markers != null) {
+            val updated = applyDeliberateOpen(markers, row.id)
+            seenMarkers = updated
+            seenMarkerStore?.save(updated)
+            memberActivityNewIds = memberActivityNewIds - row.id
+        }
+        openLiveSubmission(row.submission)
+    }
+
     suspend fun loadMemberLists(force: Boolean = false) {
         if (!memberCanRequestData()) return
+        if (memberListsLoading) return
         val client = apiClient ?: return
         val session = memberSession ?: return
         val generation = memberGeneration
@@ -3030,6 +3166,11 @@ class AppState(
         val client = apiClient ?: return
         val session = memberSession ?: return
         val generation = memberGeneration
+        val changedContext = memberSelectedList?.id != list.id || memberListQuery != query || memberListPage != page
+        if (changedContext) {
+            memberListScrollIndex = 0
+            memberListScrollOffset = 0
+        }
         memberSelectedList = list
         memberListQuery = query
         memberListItemsLoading = true
@@ -3068,6 +3209,9 @@ class AppState(
         memberListItems = emptyList()
         memberListQuery = ""
         memberListItemsError = null
+        memberListSort = MemberListSort.DateAdded
+        memberListScrollIndex = 0
+        memberListScrollOffset = 0
     }
 
     private fun cacheLiveSubmissions(items: List<LiveSubmission>) {
@@ -4640,6 +4784,41 @@ class AppState(
      */
     fun hasSiteIdentity(work: Work): Boolean =
         work.id.startsWith("lit:") || !work.coverKey.startsWith("work:")
+
+    /** Shared story action policy context so public and member surfaces use one rule set. */
+    internal fun storyActionStatesFor(submission: LiveSubmission? = null, work: Work? = null): StoryActionStates {
+        val liveSub = submission ?: work?.let { liveSubmissions[it.id] }
+        val targetWork = work
+            ?: liveSub?.let { sub -> works.firstOrNull { it.id == sub.workId } ?: sub.toWork() }
+        val workId = targetWork?.id
+        val partial = workId != null && isPartialWork(workId)
+        val hasLocalText = targetWork != null && targetWork.blockCount > 0L
+        val downloaded = workId != null && workId in downloadedIds
+        val allowDownload = when {
+            liveSub == null -> DownloadEligibility.Unknown
+            liveSub.allowDownload -> DownloadEligibility.KnownAllowed
+            else -> DownloadEligibility.KnownDenied
+        }
+        val identity = targetWork != null && hasSiteIdentity(targetWork)
+        val offline = networkStatus() == DownloadConnection.Offline
+        val deferred = targetWork?.isDeferredMedia() ?: (liveSub?.type.equals("audio", ignoreCase = true))
+        val context = StoryActionContext(
+            hasPublicIdentity = identity,
+            hasLocalText = hasLocalText,
+            localPartialIncomplete = partial,
+            isDownloaded = downloaded,
+            allowDownload = allowDownload,
+            canDownloadNow = apiClient != null && !offline && identity,
+            offline = offline,
+            hasAuthorId = (liveSub?.authorId ?: 0) > 0,
+            hasSeries = liveSub?.series != null,
+            isDeferredMedia = deferred,
+            canManageOnWebsite = identity,
+            inReadingQueue = workId != null && isInReadingQueue(workId),
+            inDeviceList = false,
+        )
+        return StoryActionPolicy.states(context)
+    }
 
     private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }

@@ -909,7 +909,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         archived: Boolean,
         lastId: String? = null,
         limit: Int = 25,
-    ): LiveResult<List<LiveActivityRow>> {
+    ): LiveResult<LiveActivityPage> {
         val params = JSONObject().put("chunked", 1).put("limit", limit.coerceIn(1, 50))
         if (!lastId.isNullOrBlank()) params.put("last_id", lastId.toLongOrNull() ?: lastId)
         val path = if (archived) "activity/old/wall" else "activity/wall"
@@ -918,6 +918,9 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
             is LiveResult.Ok -> runCatching {
                 val json = JSONObject(res.value)
                 val arr = json.optJSONArray("data") ?: JSONArray()
+                val rawIds = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.opt("id")?.toString()?.takeIf { it.isNotBlank() }
+                }
                 val out = (0 until arr.length()).mapNotNull { idx ->
                     val row = arr.optJSONObject(idx) ?: return@mapNotNull null
                     if (row.optString("action") != "published-story") return@mapNotNull null
@@ -932,7 +935,13 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         submission = sub,
                     )
                 }
-                LiveResult.Ok(out)
+                LiveResult.Ok(
+                    LiveActivityPage(
+                        rows = out,
+                        nextCursor = rawIds.lastOrNull(),
+                        rawCount = arr.length(),
+                    ),
+                )
             }.getOrElse { LiveResult.Unavailable("Could not read activity feed.") }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
@@ -945,14 +954,12 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
 
     fun fetchUserLists(jwt: String, userId: Long): LiveResult<List<LiveUserList>> {
         val url = "${config.apiV3BaseUrl}users/$userId/lists"
-        val excluded = setOf("poem", "audio", "illustra", "sg")
         return when (val res = executeGet(publicClient, url, jwt)) {
             is LiveResult.Ok -> runCatching {
                 val arr = JSONArray(res.value)
                 val out = (0 until arr.length()).mapNotNull { idx ->
                     val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
-                    val subType = obj.optString("submission_type")
-                    if (subType in excluded) return@mapNotNull null
+                    val rawPrivacy = obj.opt("is_private")?.toString()?.takeIf { it != "null" }
                     LiveUserList(
                         id = parseFlexibleInt(obj.opt("id")),
                         title = obj.optString("title"),
@@ -960,6 +967,8 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                         description = obj.optString("description"),
                         storiesCount = parseFlexibleInt(obj.opt("stories_count")),
                         isPrivate = parseFlexibleInt(obj.opt("is_private")) == 1,
+                        submissionType = obj.optString("submission_type").ifBlank { "story" },
+                        privacyRaw = rawPrivacy,
                     )
                 }
                 LiveResult.Ok(out)
@@ -1004,6 +1013,8 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                             description = listObj.optString("description"),
                             storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
                             isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
+                            submissionType = listObj.optString("submission_type").ifBlank { "story" },
+                            privacyRaw = listObj.opt("is_private")?.toString()?.takeIf { it != "null" },
                         ),
                         items = items,
                         currentPage = metaObj.optInt("current_page", page),
