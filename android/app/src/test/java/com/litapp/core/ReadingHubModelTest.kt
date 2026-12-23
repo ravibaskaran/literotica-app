@@ -4,7 +4,9 @@ import com.litapp.data.ReadingQueueItem
 import com.litapp.data.ReadingStatus
 import com.litapp.data.SearchFilters
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,6 +69,14 @@ class ReadingHubModelTest {
         )
         assertEquals(1, queueUnreadCount(queue) { statuses[it] ?: ReadingStatus.Unread })
         assertEquals(2, queueOfflineCount(queue, setOf("lit:a", "lit:c", "lit:extra")))
+    }
+
+    @Test
+    fun isDeferredMediaCoversAudioAndPoetryOnly() {
+        assertTrue(work("lit:audio-deferred", contentType = "audio").isDeferredMedia())
+        assertTrue(work("lit:poetry-deferred", contentType = "poetry").isDeferredMedia())
+        assertTrue(work("lit:upper-audio", contentType = "AUDIO").isDeferredMedia())
+        assertFalse(work("lit:story-visible", contentType = "story").isDeferredMedia())
     }
 
     @Test

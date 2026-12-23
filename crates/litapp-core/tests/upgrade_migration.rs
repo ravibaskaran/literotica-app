@@ -196,7 +196,12 @@ fn v1_upgrade_preserves_every_core_record_and_adds_new_empty_tables() {
         .query_row("SELECT COUNT(*) FROM download_job", [], |r| r.get(0))
         .unwrap();
     assert_eq!(job_rows, 0, "download job table exists and starts empty");
-    for table in ["saved_search", "search_pref", "work_reading_status"] {
+    for table in [
+        "saved_search",
+        "search_pref",
+        "work_reading_status",
+        "reading_queue",
+    ] {
         let count: i64 = conn
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
             .unwrap_or_else(|_| panic!("{table} exists and starts empty"));

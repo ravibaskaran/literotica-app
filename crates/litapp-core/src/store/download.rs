@@ -1420,6 +1420,41 @@ mod tests {
     }
 
     #[test]
+    fn injected_transaction_failure_during_publish_keeps_previous_copy() {
+        let (path, mut store) = db();
+        begin(&mut store, 1, 1, 1);
+        store.stage_part(&part(&path, 1, 0, "original")).unwrap();
+        let original = store.publish_download(&work(), 1).unwrap();
+
+        begin(&mut store, 2, 2, 1);
+        store.stage_part(&part(&path, 2, 0, "replacement")).unwrap();
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TRIGGER fail_publish BEFORE INSERT ON downloaded_revision
+                 BEGIN SELECT RAISE(ABORT, 'injected publish failure'); END;",
+            )
+            .unwrap();
+        }
+        assert!(store.publish_download(&work(), 2).is_err());
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch("DROP TRIGGER fail_publish;").unwrap();
+        }
+
+        assert_eq!(store.current_revision(&work()).unwrap(), Some(original));
+        assert_eq!(store.search_all("original", 10).unwrap().len(), 1);
+        assert!(store.search_all("replacement", 10).unwrap().is_empty());
+        assert!(store.has_downloaded_copy(&work()).unwrap());
+        assert_eq!(store.list_works("offline").unwrap().len(), 1);
+
+        // The staged part stays resumable after the failed transaction.
+        store.publish_download(&work(), 2).unwrap();
+        assert_eq!(store.search_all("replacement", 10).unwrap().len(), 1);
+        assert!(store.search_all("original", 10).unwrap().is_empty());
+    }
+
+    #[test]
     fn staged_checkpoint_survives_reopen_and_resume_skips_verified_part() {
         let (db, mut store) = db();
         begin(&mut store, 1, 1, 2);

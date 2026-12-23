@@ -350,11 +350,17 @@ fn eviction_prunes_stale_inactive_partial_revisions_only() {
             true,
         ))
         .unwrap();
-    let downloaded_revision = store
+    let saved_text = "Saved stays saved.";
+    let saved_revision = store
         .open_reader(downloaded_id)
         .unwrap()
         .unwrap()
         .revision_id;
+    let saved_anchor = anchor_for(saved_revision, 0, saved_text, 3);
+    store
+        .add_bookmark(downloaded_id, &saved_anchor, Some("saved anchor"))
+        .unwrap();
+    let downloaded_revision = saved_revision;
 
     let old_time = 1_000i64;
     // Simulate a stale inactive partial revision that is still registered as
@@ -418,6 +424,17 @@ fn eviction_prunes_stale_inactive_partial_revisions_only() {
         other_current
     );
     assert!(store.has_downloaded_copy(downloaded_id).unwrap());
+    assert_eq!(
+        store.search_all("Saved stays saved", 10).unwrap().len(),
+        1,
+        "eviction never removes the saved copy body"
+    );
+    let saved_bookmarks = store.list_bookmarks(downloaded_id).unwrap();
+    assert_eq!(saved_bookmarks.len(), 1);
+    assert_eq!(
+        saved_bookmarks[0].anchor.revision_id, downloaded_revision,
+        "eviction never rewrites or drops a saved anchor"
+    );
     let conn = rusqlite::Connection::open(&db).unwrap();
     let stale_downloaded_still_exists: i64 = conn
         .query_row(
@@ -427,6 +444,17 @@ fn eviction_prunes_stale_inactive_partial_revisions_only() {
         )
         .unwrap();
     assert_eq!(stale_downloaded_still_exists, 1);
+    let stale_downloaded_blocks: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM block WHERE revision_id = ?1",
+            [stale_downloaded_revision],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        stale_downloaded_blocks, 1,
+        "eviction never removes the saved revision body"
+    );
     drop(conn);
 
     // Reading anchors saved against the old partial revision still resolve
