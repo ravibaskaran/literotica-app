@@ -1,10 +1,58 @@
 # Implementation plan
 
-**Launch V1 requires real live public and authorized member journeys plus verified device backup/restore.** Phase 1 (`RR-01`–`RR-12`), Phase 2 Discovery Expansion (`DE-01`–`DE-08`), Phase 3 Editorial UI Redesign & Layout Density (`UI-01`–`UI-07`), and Phase 4 Feature Completeness (`P4-01`–`P4-09`) are implemented, host-checked (`52/52` prior unchanged Rust tests, `86/86` Android unit tests in 22 suites, lint `0` errors), and packaged into the signed lean `arm64-v8a` release APK (`3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`, built at `2fb5a42` / code `34d037d`). The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance, and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
+Phases 1 to 5 have host implementation evidence. Signed-device, authorized live, offline recovery and performance gates remain open. [Readiness](READINESS.md) tracks prior results by candidate. The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
 
-## Phase 5: Reading experience and reliability (planned)
+## Phase 6: Member experience and product maturity
 
-Start at [P5-00.1 in the backlog](BACKLOG.md). The [acceptance protocol](PHASE-5-ACCEPTANCE.md) applies to every story. This is a follow-on roadmap, not a revision of previous release results. No private reading epic (P5-03); keep the original IDs.
+**Next: P6-00.1.** [Backlog](BACKLOG.md) owns the 38 stories. [Account coverage](../design/ACCOUNT-COVERAGE.md) separates observed navigation from permitted reads. [Acceptance](PHASE-6-ACCEPTANCE.md) owns verification and release gates. [OpenCode handoff](PHASE-6-OPENCODE.md) is the execution prompt. This is a plan, not delivered functionality.
+
+Priority: restore a valid session safely, isolate accounts, then build a reader-first Account destination. Preserve the four tabs, Downloads-first Library, existing offline eligibility and manual recovery. Do not couple public reading to member service availability. No new dependencies, native website mutations, background polling, private reading epic or redesign approval.
+
+| Epic | Stories | Delivery outcome |
+|---|---:|---|
+| P6-00 Baseline and carry-forward | 3 | Lock the current candidate and distinguish unfinished tests from new work. |
+| P6-01 Session reliability | 5 | A returning member keeps a valid login and understands when sign-in is necessary. |
+| P6-02 Member capability contracts | 3 | Every destination has a supported data source or a clearly labelled browser handoff. |
+| P6-03 Member Hub | 4 | Account becomes the starting point for a returning reader without adding a tab. |
+| P6-04 Website collections | 4 | Find Favorites, Read Later and supported custom lists without confusing them with device lists. |
+| P6-05 Activity and following | 5 | Discover new stories without misrepresenting a partial feed as all activity. |
+| P6-06 Unified reading journey | 4 | Read, save locally and return to the same place from every supported source. |
+| P6-07 Creator, settings and help | 3 | Make website tools easy to reach without handling drafts or private settings. |
+| P6-08 Integrity and maintainability | 4 | Close audit risks without changing the existing storage or signing contract unnecessarily. |
+| P6-09 Integrated acceptance | 3 | Prove the combined build, record gaps and keep distribution separate. |
+
+### Parallel schedule
+
+These waves are a conservative topological schedule, not permission to edit the same files. Short IDs use P6-. The coordinator can start a later independent task once its exact prerequisites are integrated. Give P6-01 priority over noncritical polish.
+
+| Wave | Eligible slices after previous waves |
+|---|---|
+| 1 | 00.1 |
+| 2 | 00.2, 00.3 |
+| 3 | 01.1, 02.1, 06.1, 08.1, 08.3 |
+| 4 | 01.2, 02.2, 06.2 |
+| 5 | 01.3, 01.4, 02.3 |
+| 6 | 01.5, 03.1, 04.1, 05.1 |
+| 7 | 03.2, 08.2 |
+| 8 | 03.3, 07.1, 07.2, 07.3 |
+| 9 | 03.4, 04.2, 05.2, 05.4 |
+| 10 | 04.3, 05.3, 05.5 |
+| 11 | 04.4 |
+| 12 | 06.3 |
+| 13 | 06.4 |
+| 14 | 08.4, 09.1 |
+| 15 | 09.2 |
+| 16 | 09.3 |
+
+**Ownership:** one coordinator owns AppState.kt, MainActivity.kt, LiveAccountScreen.kt, LiteroticaApiClient.kt, navigation, build/signing, Git and delivery docs. Delegate pure session policy, capability mapping, download validation, component UI and test files on disjoint paths. Agree on interfaces first. A worker needing a shared change returns a proposed diff to the coordinator. Serialize account state changes, shared UI wiring and host builds. Use a separate read-only reviewer after merges. No competing writers or independent pushes.
+
+**Gates:** P6-00.1 precedes builds. P6-02 establishes support, not new authority. Where a contract is unavailable use only the specified website alternative. Independent device evidence may stay pending while host work advances. P6-09.1 can run alongside measurement preparation, but freeze the candidate before final timings. P6-09.2 requires the actual results; P6-09.3 cannot close early. Never recategorize older evidence as a new build pass.
+
+## Earlier implementation and evidence
+
+## Phase 5: Reading experience and reliability (host implemented, device gates open)
+
+See [Phase 5 statuses](BACKLOG.md) for outstanding gates. The [acceptance protocol](PHASE-5-ACCEPTANCE.md) applies to every story. This is a follow-on roadmap, not a revision of previous release results. No private reading epic (P5-03); keep the original IDs.
 
 | Order | Epic | Primary work | Exit |
 |---|---|---|---|

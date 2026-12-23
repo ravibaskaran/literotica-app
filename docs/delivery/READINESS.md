@@ -1,5 +1,7 @@
 # Implementation readiness
 
+**Phase 6:** P6-00.1 inventory is Done (HEAD `120bc2a`; planning edits preserved; Phase 4 and 5 signed artifacts retained; no handset attached). Host baseline P6-00.2 and evidence map P6-00.3 are next. Host baseline, native session lifecycle, capability validation and final signed checks are not yet performed for Phase 6. Use [acceptance](PHASE-6-ACCEPTANCE.md). Signed-in website navigation does not close RR-11 or any Phase 5 device gate.
+
 **Launch V1 is NOT release-ready.** Phase 5 host implementation and packaging verification are complete (`P5-06.1`), but all device/live/visual/accessibility/performance gates remain OPEN or Blocked. [Acceptance](PHASE-5-ACCEPTANCE.md) requires separate host, signed-device and real-service evidence; host checks cannot pass device or live gates. No distribution authorization is implied; distribution requires a separate owner decision and the missing mandatory evidence.
 
 ## Phase 5 status summary (22 stories)

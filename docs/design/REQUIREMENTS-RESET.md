@@ -2,6 +2,12 @@
 
 LitApp is a native Android story reader. This reset replaces the old functional intent with a traceable contract and keeps the existing Android architecture and visual baseline. [Product intent](intent.reset.md) is the short version.
 
+## Phase 6 follow-on contract (planned)
+
+Returning members should resume a valid app session without needless prompts, distinguish temporary unavailability from expiry and return safely to their intended destination. Never expose another member's data. Connect supported website collections and publication events to existing Reader, device lists, queue and eligible offline actions. Preserve guest use and four-tab navigation. Website settings, mutations and unsupported reads stay in the browser.
+
+The [authenticated matrix](ACCOUNT-COVERAGE.md) defines scope and fallback. [Stories](../delivery/BACKLOG.md) and [acceptance](../delivery/PHASE-6-ACCEPTANCE.md) define proof. No promise of indefinite sessions, universal API parity, changed retention, visual redesign or distribution approval.
+
 ## Phase 5 follow-on scope (planned, not Launch V1 evidence)
 
 The [Phase 5 stories](../delivery/BACKLOG.md) extend the reset without removing any release gate. P5-00 and P5-06 verify the baseline and final candidate. The four product outcomes are:

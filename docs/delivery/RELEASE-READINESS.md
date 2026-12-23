@@ -1,5 +1,7 @@
 # Release readiness
 
+**Phase 6 candidate:** require [P6-09 acceptance](PHASE-6-ACCEPTANCE.md), a per-capability native/web disposition, account isolation and regression evidence on the exact build. Preserve Phase 5 gaps below until independently resolved. No automatic signing or distribution.
+
 **Launch V1 is NOT cleared for distribution.** Phase 1 (`RR-01`-`RR-13`), Phase 2 (`DE-01`-`DE-08`), Phase 3 (`UI-01`-`UI-07`), Phase 4 (`P4-01`-`P4-09`) and **Phase 5 host work** (`P5-00.1`-`P5-06.3` per [BACKLOG](BACKLOG.md): Done `P5-00.1`, `P5-06.3`; Host verified `P5-01.1`-`04`, `P5-02.1`-`04`, `P5-04.1`-`03`, `P5-05.1`-`04`, `P5-06.1`; Blocked `P5-00.2`, `P5-00.3`, `P5-04.4`, `P5-06.2`) are implemented and host-checked. Device, live, visual, accessibility and performance evidence is missing. **No release or distribution recommendation is made; distribution requires a separate owner decision and all open mandatory evidence.**
 
 ## Current signed Phase 5 candidate (host-built only, NOT device-validated)

@@ -1,10 +1,122 @@
 # Implementation backlog
 
+## Phase 6: Member experience and product maturity
+
+**Start at P6-00.1.** 38 stories across ten epics. Needs lists all prerequisites using short IDs (01.2 means P6-01.2). Follow the [plan](IMPLEMENTATION-PLAN.md), [coverage matrix](../design/ACCOUNT-COVERAGE.md) and [acceptance protocol](PHASE-6-ACCEPTANCE.md). Ready permits work, not site access. Branches may integrate host-verified prerequisites with independent evidence pending, never a failed dependency.
+
+### P6-00: Baseline and carry-forward
+
+Lock the current candidate and distinguish unfinished tests from new work.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-00.1 Inventory before builds | None | Record HEAD, dirty files, actual remote comparison if available, toolchain and hashes of preserved Phase 4 and 5 artifacts. Protect planning edits and signing material. Report absence or mismatch without rebuilding over evidence. | Done (2026-12-23; HEAD `120bc2a`, `origin/main` 0 ahead/0 behind after fetch; Phase 6 planning edits: 11 modified docs + 2 untracked docs preserved and committed; toolchain per `TOOLCHAIN.md`; preserved Phase 4 baseline `3,919,678` bytes SHA-256 `3A8401A9...`, Phase 5 candidate `4,169,534` bytes SHA-256 `1DB6C0BF...`, signer `97890d7f...`, keystore/signing present untouched; no handset attached; P6-00.2 baseline next). |
+| P6-00.2 Reproduce the host baseline | 00.1 | Run the acceptance host commands on unchanged code before implementation. Compare totals, failures and warnings with 84 Rust and 158 Android tests and 20 lint warnings. Record environment blockers, isolate any existing failures and retain regression cases. | Planned |
+| P6-00.3 Map unresolved acceptance | 00.1 | Create a per-build evidence ledger for P5-00.2, P5-00.3, P5-04.4 and P5-06.2 including owner permissions and missing inputs. Carry RR-06/09/11/12/13 and Phase 2 to 4 checks forward. Inventory is not a pass. Do not require a phone to map the gaps. | Planned |
+
+### P6-01: Session reliability
+
+A returning member keeps a valid login and understands when sign-in is necessary.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-01.1 Make vault outcomes explicit | 00.2 | Replace nullable TokenVault reads with absent, restored, transient failure and unrecoverable outcomes. Distinguish missing keys from inaccessible storage. Never erase on transient failure or create a replacement key during read. Verify write failure does not falsely promise persistence; handle legacy records and deliberate logout. | Planned |
+| P6-01.2 Restore and verify one session | 01.1 | Introduce a single session owner outside screen lifetime. Restore once on cold start, recheck on foreground, coalesce concurrent requests. Suppress private content until independent authorized identity confirmation; never trust decoded claims alone. Cover valid, revoked, missing/invalid expiry, clock change, rotation and process recreation. | Planned |
+| P6-01.3 Classify rejection and recovery | 01.2, 02.1 | Replace blanket clearing on individual member 401s with one coordinated check where supported. Distinguish expiry, denied scope, offline, 403/manual challenge, rate limit and service failure. Quarantine rejected credentials from data requests. Only use documented authorized renewal, at most once; otherwise require sign-in on confirmed expiry/revocation. No password replay. | Planned |
+| P6-01.4 Isolate accounts and late callbacks | 01.2 | Bind requests and verification callbacks to account and session generation. Sign-out invalidates locally even if remote logout fails. Clear member-only lists, searches, cursors, caches, errors, busy flags and pending navigation. Test delayed A success and rejection after B signs in, cancellation and process restart. Do not erase local reading data. | Planned |
+| P6-01.5 Return to the intended destination | 01.3, 01.4 | Explain recovery state and offer retry, manual verification or sign-in as applicable. Resume a safe pending route once only for the same verified account. Discard on switch or cancel. Test browser Back, failed save, no network, force-stop and expiry. Do not imply browser login authenticates LitApp. | Planned |
+
+### P6-02: Member capability contracts
+
+Every destination has a supported data source or a clearly labelled browser handoff.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-02.1 Audit identity and member reads | 00.2 | Trace login/check, expiry, identity, activity and lists from current code and approved documentation. Record supported versus unknown identity, renewal, event, pagination and permission semantics. Classify a missing confirmation method as a blocker, not authority to probe or claim verification. | Planned |
+| P6-02.2 Build a capability registry | 02.1 | Map every walkthrough row to existing native, conditional native, browser or unavailable. Each conditional capability defaults off until explicit scope, source, response meaning, account isolation and live evidence are recorded. Test unknown or missing capability falls back without network guesses. | Planned |
+| P6-02.3 Constrain browser destinations | 02.2 | Centralize typed read-only handoffs on approved official HTTPS paths and known fragments. Reject arbitrary URLs, lookalikes, injected fragments and credentials. Unknown destinations use the Control Panel root. Test browser absent, Back, signed-out browser and no session transfer. | Planned |
+
+### P6-03: Member Hub
+
+Account becomes the starting point for a returning reader without adding a tab.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-03.1 Model the member dashboard | 01.4, 02.2 | Create account-scoped section state for identity, activity, collections, following and web tools. Let each section load, retry, fail or be empty independently. Cancel stale work, bound calls, never fabricate counts, and keep local Library usable. | Planned |
+| P6-03.2 Build Account landing | 03.1, 01.5, 02.3 | Keep four tabs and existing guest entry. Present verified identity, Favorites, Read Later, Lists, latest stories and secondary website tools with explicit source labels. Distinguish offline, restricted, empty, loading and signed-out. Obtain approval for any new visual baseline before promotion. | Planned |
+| P6-03.3 Preserve navigation context | 03.2 | Implement Account subroutes and Back restoration of section, scroll anchor, query, page and selection within the same verified session. Do not save private results or queries into durable state. Test rotation, cancellation and account switch. | Planned |
+| P6-03.4 Refresh without losing place | 03.3 | Coalesce screen entry and manual refresh. Refresh only affected views on explicit request after browser return. Do not assume a web edit succeeded. Test failed refresh, re-entry, duplicate requests and accessible retry. | Planned |
+
+### P6-04: Website collections
+
+Find Favorites, Read Later and supported custom lists without confusing them with device lists.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-04.1 Classify list identity and visibility | 02.2, 01.4 | Map stable verified types and IDs, not localized names. Recognize Favorite Stories, Read Later and supported custom story lists. Unknown privacy stays unknown. Separate public Favorites from local saves; tolerate unsupported media, renamed lists and empty accounts. | Planned |
+| P6-04.2 Add Favorites and Read Later shortcuts | 04.1, 03.3 | Navigate directly to each returned collection. Explain public Favorites and distinguish Read Later from local queue and downloads. Missing types use a labelled website action, not a fake empty list. No automatic copying. | Planned |
+| P6-04.3 Search, sort and page lists | 04.2 | Keep search, previous/next and list position. Offer Date Added, Title A-Z and Date Published only where metadata supports them. Label page-local sorting and never imply global order. Reset paging on query change; guard late results, ties, missing dates and last-page deletion. | Planned |
+| P6-04.4 Complete custom list flow | 04.3, 02.3 | Browse supported custom lists, open a readable item and return. Preserve visibility labels only when known. Handle restricted, missing and unsupported content without exposing names across accounts. Hand off creation, privacy and membership changes to website; refresh explicitly. | Planned |
+
+### P6-05: Activity and following
+
+Discover new stories without misrepresenting a partial feed as all activity.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-05.1 Make activity pagination honest | 02.2, 01.4 | Separate publication events from raw feed progress. Advance only via verified cursor semantics; deduplicate by stable event identity. A page with no supported events must not imply end of feed. Stop on cursor loops. Test current/archive, mixed events, empty page and bounded user-driven continuation. | Planned |
+| P6-05.2 Expose author updates accurately | 05.1, 03.3 | Keep Current/Archive under Published stories. Offer Latest Works natively only for verified followed-author scope. Otherwise hand off to My Authors Activity. All, Works, My Activity, News Updates and My Comments use website actions unless individually approved. Never equate archive with a filter. | Planned |
+| P6-05.3 Show local new indicators | 05.2 | Use bounded per-account seen markers only for stable supported events. Start without false historical alerts. Mark seen locally on deliberate open, never on preload. Explain device-only semantics; isolate on switch, clear on logout, exclude from backups. No push, background polling or site writes. | Planned |
+| P6-05.4 Connect Following and Followers | 02.3, 03.3 | Provide separately named routes where supported; otherwise one Following web entry explaining both views. Native reads require approved scope and tested pagination. Open supported author profiles without leaking member relationships. Follow/unfollow remains browser-only. | Planned |
+| P6-05.5 Connect updates to series | 05.2, 06.1 | Link publication events to existing story, author and series views by stable IDs. Show a new part only from confirmed order and local progress. Guard unknown order, duplicate entries, unsupported types and missing works. Back restores feed context. | Planned |
+
+### P6-06: Unified reading journey
+
+Read, save locally and return to the same place from every supported source.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-06.1 Define one story action policy | 00.2 | Model visibility and enabled state for Read/Resume, Details, queue, device list, download/remove, author, series, Share and website management. Require valid public identity for sharing. Test missing permissions, offline, partial, complete, saved and unavailable states. | Planned |
+| P6-06.2 Use actions across public surfaces | 06.1, 08.1 | Reuse existing controls in Browse, Search, Details and Reader. Keep Next Part distinct from next unread. Check identical policy, download guard and Back without duplicate actions, regressions or extra network fetches. | Planned |
+| P6-06.3 Connect collections and activity to Reader | 04.4, 05.5, 06.2 | Apply the same actions to member stories. Explicitly add to queue or device list without modifying the website. Prefer valid local copies and preserve resume, notes and list or feed position. No implicit download, bulk import or member response persistence. | Planned |
+| P6-06.4 Prove cross-surface continuity | 06.3, 05.3 | Show device-only reading status on matched works using existing completion rules. Test Favorites to Reader to queue to offline Library, then sign-out and return. Ensure one work identity, no duplicate queue entries, no private feed/list data in backups and no visibility leakage. | Planned |
+
+### P6-07: Creator, settings and help
+
+Make website tools easy to reach without handling drafts or private settings.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-07.1 Group creator destinations | 02.3, 03.2 | Place Works and Series under secondary Creator tools. Provide clearly labelled web access to Published, Drafts, Pending, Sent Back, stats and series management via verified parent. Native summary only for authorized published data. Never open or store draft bodies or download stats automatically. | Planned |
+| P6-07.2 Separate settings and notifications | 02.3, 03.2 | Present profile, website options and notification management via verified Options entry. Distinguish local indicators and device preferences from website settings. No native credential changes or copying profile fields. Back is non-mutating. | Planned |
+| P6-07.3 Add support and editorial shortcuts | 02.3, 03.2 | Expose Editors Program, Help, FAQ and feedback through verified browser navigation. Explain when a destination opens the website. Do not open a composer automatically, submit feedback or read private conversations. Test missing browser and signed-out fallback. | Planned |
+
+### P6-08: Integrity and maintainability
+
+Close audit risks without changing the existing storage or signing contract unnecessarily.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-08.1 Validate returned download pages | 00.2 | Audit the request-number assumption in fetchStoryPage and download collection. Verify returned position when authoritative metadata exists. Detect inconsistent identity, wrong order, repeated responses and missing coverage without assuming every equal paragraph is invalid. If integrity cannot be established, do not mark complete. Preserve last good copy, index and metadata; document unsupported cases. | Planned |
+| P6-08.2 Reduce account coupling | 01.5, 03.1 | Move session and member request coordination out of AppState behind testable boundaries. Reuse work from P6-01, avoid broad refactors and keep existing JNI/storage contracts. Prove cancellation and single ownership across lifecycle events. | Planned |
+| P6-08.3 Harden packaging and quality | 00.2 | Inventory the existing versionCode, signing compatibility, warnings, hints, native ABI and size. Propose a monotonic release version and obtain required config approval before changing it. Resolve actionable regressions without suppressing checks; justify residual warnings. No new dependencies or signing changes. | Planned |
+| P6-08.4 Measure performance and regressions | 06.4, 03.4, 08.2 | Compare Reader timing and request counts per existing protocol, plus cold account restore and section request counts. No duplicate hydration, per-author fan-out or regression of partial Find/Contents. Report median, range, sample size and errors. Keep the 50% target unverified without paired live evidence. | Planned |
+
+### P6-09: Integrated acceptance
+
+Prove the combined build, record gaps and keep distribution separate.
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P6-09.1 Integrate and run independent host QA | 00.3, 03.4, 04.4, 05.4, 06.4, 07.1, 07.2, 07.3, 08.2, 08.3 | Review the combined diff apart from its authors. Rebuild native code if changed. Run all host, migration, rollback, backup and packaging checks. Verify actual totals, no secret-bearing artifacts and no unexplained regressions. Identify one candidate without overwriting prior signed builds. | Planned |
+| P6-09.2 Validate the exact signed build | 09.1, 08.4 | With permission complete signed upgrade, live account and reading matrix, prior outstanding gates, visual comparisons, accessibility and performance. Keep candidate identities distinct. Recheck failed scenarios after fixes and restore all temporary settings. No substitutions for missing owner checks. | Planned |
+| P6-09.3 Reconcile evidence and release decision | 09.2 | Reconcile each story with host, signed-device and live evidence. List native versus browser outcomes and limitations. Keep a blocked report provisional. Recommend release only after mandatory gates pass. No automatic push, publication or distribution. | Planned |
+
 **Phase 5 host work is complete; device/live gates are blocked on the handset (P5-00.2, P5-00.3, P5-04.4, P5-06.2).** Ready means work can begin, not that it passed. Launch requires all RR stories below. Existing E8/E9/E7/E6 IDs in [Progress](PROGRESS.md) describe pre-reset work. UI changes must name the route and both approved theme references from the [UI baseline](../design/UI-BASELINE.md).
 
 ## Phase 5: Reading experience and reliability
 
-**Next: connect handset `KRTCNJXCR4JZ55OV`, approve signed install/upgrade and approved live work/network, then run P5-06.2 on candidate `1DB6C0BF...`.** This table owns story scope, dependencies and status. [Plan](IMPLEMENTATION-PLAN.md) owns sequencing; [acceptance protocol](PHASE-5-ACCEPTANCE.md) defines required evidence. Unqualified IDs in the Needs column use the P5- prefix. P5-03 is deliberately absent. A range of prerequisites means all listed IDs, not alternatives.
+**Phase 5 device track only: connect handset `KRTCNJXCR4JZ55OV`, approve signed install/upgrade and approved live work/network, then run P5-06.2 on candidate `1DB6C0BF...`.** This table owns story scope, dependencies and status. [Plan](IMPLEMENTATION-PLAN.md) owns sequencing; [acceptance protocol](PHASE-5-ACCEPTANCE.md) defines required evidence. Unqualified IDs in the Needs column use the P5- prefix. P5-03 is deliberately absent. A range of prerequisites means all listed IDs, not alternatives.
 
 ### P5-00: Establish a safe release baseline
 

@@ -2,6 +2,14 @@
 
 Compose owns UI and navigation; Rust owns domain logic and local persistence; SQLite owns durable reading data. [Requirements Reset](REQUIREMENTS-RESET.md) defines Launch V1; [Readiness](../delivery/READINESS.md) distinguishes build behavior from unapproved integration targets.
 
+## Phase 6 boundaries (planned)
+
+Keep a single session owner between TokenVault, approved member transport and Compose. Separate encrypted restoration, identity confirmation, network availability, expiry and account authorization. A JWT payload alone is not fresh identity proof. A storage exception is not a user logout. No automatic renewal unless a supported authorized flow exists.
+
+Serialize restore and refresh. Tag private requests and pending callbacks with session generation and request identity. Check before applying success, failure or cancellation; an older rejection must not log out a new member. Invalidate before asynchronous logout, prevent a pending save from undoing it and never retain private data in navigation state, diagnostics or backup. Scope seen markers by member; keep existing local reading data independent.
+
+Use typed capability decisions and browser destinations per [account matrix](ACCOUNT-COVERAGE.md). Keep session, collection and activity coordination out of the central AppState where practical. Shared story actions reuse existing domain policy. No additional dependency, transport origin or change to the visual baseline.
+
 ## Phase 5 design constraints (planned)
 
 - **Page and revision ownership:** audit `fetchStoryPage`, `fetchFullStory`, `openLiveSubmission`, `downloadSelectedWork` and `store.rs` together. Retain bounded transport. Reject unsupported lengths rather than coercing them into complete works. Keep partial session pages outside the committed full-text index. Validate identity, ordering, page coverage and permission before transactional replacement. Never replace a good downloaded revision through ordinary reading.
