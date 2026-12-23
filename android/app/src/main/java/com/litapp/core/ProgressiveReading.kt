@@ -1,6 +1,7 @@
 package com.litapp.core
 
 import com.litapp.data.Block
+import com.litapp.data.Chapter
 
 /**
  * A bounded page request keyed by work, revision version and page. The Rust
@@ -88,3 +89,95 @@ internal fun mergeAppendedBlocks(existing: List<Block>, appended: List<Block>): 
     }
     return byOrdinal.values.sortedBy { it.ordinal }
 }
+
+/** Inline state for a partial reading session; never contains prose. */
+data class ReaderFetchStatus(
+    val workId: String,
+    val revisionId: Long,
+    val pagesLoaded: Int,
+    val pagesTotal: Int,
+    val loading: Boolean = false,
+    val loadingPage: Int? = null,
+    val targetPage: Int? = null,
+    val failedPage: Int? = null,
+    val error: String? = null,
+    val challengeUrl: String? = null,
+    val offline: Boolean = false,
+)
+
+data class ReaderStart(
+    val ordinal: Long?,
+    val offset: Long,
+    val message: String?,
+)
+
+/**
+ * Resolves the visible start position, keeping the existing locate messages
+ * and falling back explicitly when an anchor revision/ordinal is stale or
+ * points past the loaded pages of a partial session.
+ */
+internal fun resolveReaderStart(
+    startOrdinal: Long?,
+    startOffset: Long,
+    storedAnchorOrdinal: Long?,
+    storedAnchorRevisionId: Long?,
+    locatedResolution: String?,
+    locatedOrdinal: Long?,
+    locatedOffset: Long?,
+    currentRevisionId: Long,
+    blockCount: Long,
+    isPartial: Boolean,
+): ReaderStart {
+    if (blockCount <= 0L) {
+        return ReaderStart(
+            null,
+            0L,
+            if (startOrdinal != null) "That passage isn't loaded yet." else null,
+        )
+    }
+    if (startOrdinal != null) {
+        if (startOrdinal in 0 until blockCount) {
+            return ReaderStart(startOrdinal, startOffset.coerceAtLeast(0L), null)
+        }
+        val message = if (isPartial && startOrdinal >= blockCount) {
+            "That passage is on a page that isn't loaded yet. Started at the first loaded paragraph."
+        } else {
+            "That passage is no longer in this copy. Started at the first paragraph."
+        }
+        return ReaderStart(0L, 0L, message)
+    }
+    if (locatedOrdinal == null || locatedResolution == null) {
+        return ReaderStart(null, 0L, null)
+    }
+    if (locatedOrdinal !in 0 until blockCount) {
+        return ReaderStart(
+            0L,
+            0L,
+            "Your saved position is no longer in this copy. Started at the first paragraph.",
+        )
+    }
+    val offset = (locatedOffset ?: 0L).coerceAtLeast(0L)
+    return when (locatedResolution) {
+        "exact" -> ReaderStart(locatedOrdinal, offset, "Resumed at your saved position.")
+        "moved" -> ReaderStart(locatedOrdinal, offset, "Resumed near your bookmark.")
+        "clamped" -> {
+            val message = when {
+                isPartial && storedAnchorOrdinal != null && storedAnchorOrdinal >= blockCount ->
+                    "Resumed at the last loaded paragraph. Your saved position is on a page that isn't loaded yet."
+                storedAnchorRevisionId != null && storedAnchorRevisionId != currentRevisionId ->
+                    "Your saved position is from an earlier copy. Resumed at the nearest loaded paragraph."
+                else -> "Resumed at the end of the paragraph."
+            }
+            ReaderStart(locatedOrdinal, offset, message)
+        }
+        else -> ReaderStart(
+            0L,
+            0L,
+            "Your saved position is no longer in this copy. Started at the first paragraph.",
+        )
+    }
+}
+
+/** 1-based page number for a block ordinal using the loaded chapter rows. */
+internal fun pageNumberForOrdinal(chapters: List<Chapter>, ordinal: Long): Int =
+    (chapters.lastOrNull { it.firstOrdinal <= ordinal }?.index ?: 0L).toInt() + 1

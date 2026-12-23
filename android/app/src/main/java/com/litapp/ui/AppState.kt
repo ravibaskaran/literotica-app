@@ -37,8 +37,13 @@ import com.litapp.core.effectiveSearchQuery
 import com.litapp.core.isExcludedSubmission
 import com.litapp.core.normalizeRandomAuthors
 import com.litapp.core.normalizeSearchTerms
+import com.litapp.core.LiveStoryPage
+import com.litapp.core.ReaderFetchStatus
+import com.litapp.core.ReaderOpenMetrics
+import com.litapp.core.isPartialPageRevision
 import com.litapp.core.parseSharedStorySlug
 import com.litapp.core.removeConstraint
+import com.litapp.core.resolveReaderStart
 import com.litapp.core.shouldAutoApplyDefaultPreset
 import com.litapp.core.shouldIgnoreSharedOpen
 import com.litapp.core.sortPopularSubmissions
@@ -81,8 +86,10 @@ import com.litapp.data.progressFraction
 import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -142,6 +149,21 @@ data class ReaderState(
     val passivePosition: ReaderPositionTarget? = null,
 )
 
+private data class PendingReaderOpen(
+    val startNanos: Long,
+    val strategy: String,
+    val pagesTotal: Int,
+    val pagesFetched: Int,
+    val loadedNanos: Long? = null,
+)
+
+private data class ProgressiveOpenResult(
+    val opened: Boolean,
+    val offline: Boolean = false,
+    val challengeUrl: String? = null,
+    val message: String? = null,
+)
+
 /**
  * Route state for the offline build. Loading happens off the main thread, state
  * lives in one place, and nothing here infers anything about the site.
@@ -170,6 +192,12 @@ class AppState(
     /** Where Back returns to from a work's details, so a list keeps its place. */
     private var detailsFrom by mutableStateOf(Route.Browse)
     var reader by mutableStateOf<ReaderState?>(null)
+        private set
+    var readerFetchState by mutableStateOf<ReaderFetchStatus?>(null)
+        private set
+    var lastReaderOpenMetrics by mutableStateOf<ReaderOpenMetrics?>(null)
+        private set
+    var storyPageFetchCount by mutableStateOf(0L)
         private set
     var contents by mutableStateOf<ContentsState?>(null)
         private set
@@ -376,6 +404,10 @@ class AppState(
     fun downloadJobStatus(workId: String): String? = downloadJobFor(workId)?.let(::downloadJobStatusText)
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
+    private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var readerFetchJob: Job? = null
+    private var readerFetchGeneration = 0L
+    private var pendingReaderOpen: PendingReaderOpen? = null
 
     var liveSeriesTitle by mutableStateOf("")
         private set
@@ -1944,68 +1976,190 @@ class AppState(
 
     suspend fun openLiveSubmission(submission: LiveSubmission, cacheBeforeFetch: Boolean = true) {
         lastAttemptedLiveSubmission = submission
-        if (cacheBeforeFetch) cacheLiveSubmissions(listOf(submission))
-        val localManifest = withContext(Dispatchers.IO) { repo.openReader(submission.workId) }
-        if (localManifest != null && localManifest.blockCount > 0L) {
-            val localWork = withContext(Dispatchers.IO) { repo.openWork(submission.workId) } ?: submission.toWork()
-            openReader(localWork)
-            return
-        }
-        val client = apiClient
-        if (client == null) {
-            openLiveDetails(submission)
-            return
-        }
+        startOpenTiming("progressive_page1")
         liveReaderLoading = true
         liveReaderError = null
         liveReaderChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.fetchFullStory(submission.slug) }) {
-            is LiveResult.Ok -> {
-                val (meta, chapters) = res.value
-                cacheLiveSubmissions(listOf(meta))
-                val savedWork = withContext(Dispatchers.IO) {
-                    repo.upsertLiveWork(
-                        workId = meta.workId,
-                        coverKey = meta.workId,
-                        title = meta.title,
-                        author = meta.authorName.ifBlank { submission.authorName },
-                        category = meta.categoryName.ifBlank { submission.categoryName }.uppercase(),
-                        contentType = meta.contentType,
-                        sourceId = meta.slug,
-                        chapters = chapters,
-                        markDownloaded = false,
-                    )
-                }
-                works = withContext(Dispatchers.IO) { repo.listWorks("all") }
-                liveReaderLoading = false
-                openReader(savedWork)
-            }
-            is LiveResult.ChallengeRequired -> {
-                liveReaderLoading = false
-                liveReaderChallengeUrl = res.verifyUrl
-                liveReaderError = res.message
-            }
-            is LiveResult.Offline -> {
-                liveReaderLoading = false
-                liveReaderError = res.message
-            }
-            is LiveResult.Unauthorized -> {
-                liveReaderLoading = false
-                liveReaderError = res.message
-            }
-            is LiveResult.RateLimited -> {
-                liveReaderLoading = false
-                liveReaderError = res.message
-            }
-            is LiveResult.NotFound -> {
-                liveReaderLoading = false
-                liveReaderError = res.message
-            }
-            is LiveResult.Unavailable -> {
-                liveReaderLoading = false
-                liveReaderError = res.message
+        if (cacheBeforeFetch) cacheLiveSubmissions(listOf(submission))
+        val result = openLiveProgressive(submission, submission.slug, cacheBeforeFetch)
+        liveReaderLoading = false
+        if (result.opened) {
+            liveReaderChallengeUrl = null
+            liveReaderError = null
+            return
+        }
+        if (apiClient == null) {
+            pendingReaderOpen = null
+            openLiveDetails(submission)
+            return
+        }
+        liveReaderChallengeUrl = result.challengeUrl
+        liveReaderError = result.message ?: "Could not open this story."
+    }
+
+    private suspend fun fetchStoryPageCounted(
+        client: LiteroticaApiClient,
+        slug: String,
+        page: Int,
+    ): LiveResult<LiveStoryPage> {
+        storyPageFetchCount += 1
+        return withContext(Dispatchers.IO) { client.fetchStoryPage(slug, page) }
+    }
+
+    /**
+     * Opens a live work progressively: a valid local copy (downloaded, complete
+     * cache or resumed partial session) opens without network; otherwise page
+     * one is fetched once and stored as a bounded partial revision.
+     */
+    private suspend fun openLiveProgressive(
+        submission: LiveSubmission?,
+        slug: String,
+        cacheBeforeFetch: Boolean,
+    ): ProgressiveOpenResult {
+        val cleanSlug = LiteroticaApiClient.normalizeStorySlug(slug)
+        if (cleanSlug.isEmpty()) {
+            return ProgressiveOpenResult(false, message = "Story link is missing a story slug.")
+        }
+        val workId = "lit:$cleanSlug"
+        if (cacheBeforeFetch && submission != null) cacheLiveSubmissions(listOf(submission))
+        val localManifest = runCatching {
+            withContext(Dispatchers.IO) { repo.openReader(workId) }
+        }.getOrNull()
+        val localWork = runCatching {
+            withContext(Dispatchers.IO) { repo.openWork(workId) }
+        }.getOrNull()
+        if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+            val partialResume = isPartialPageRevision(
+                localManifest.partial,
+                localManifest.pagesDone,
+                localManifest.pagesTotal,
+            )
+            pendingReaderOpen = (pendingReaderOpen ?: PendingReaderOpen(
+                System.nanoTime(),
+                "local_cache",
+                0,
+                0,
+            )).copy(
+                strategy = if (partialResume) "progressive_resume" else "local_cache",
+                pagesTotal = localManifest.pagesTotal.coerceAtLeast(0),
+                pagesFetched = 0,
+            )
+            openReader(localWork, preserveTiming = true)
+            return if (reader?.work?.id == workId) {
+                ProgressiveOpenResult(true)
+            } else {
+                ProgressiveOpenResult(false, message = "This story could not be opened.")
             }
         }
+        val client = apiClient
+            ?: return ProgressiveOpenResult(false, message = "Live reading needs a connection.")
+        val page = when (val res = fetchStoryPageCounted(client, cleanSlug, 1)) {
+            is LiveResult.Ok -> {
+                val fetched = res.value
+                val problem = validateFetchedPage(cleanSlug, 1, fetched)
+                if (problem != null) {
+                    return ProgressiveOpenResult(false, message = problem)
+                }
+                pendingReaderOpen = (pendingReaderOpen ?: PendingReaderOpen(
+                    System.nanoTime(),
+                    "progressive_page1",
+                    0,
+                    0,
+                )).copy(
+                    strategy = "progressive_page1",
+                    pagesTotal = fetched.pagesCount,
+                    pagesFetched = 1,
+                )
+                fetched
+            }
+            is LiveResult.ChallengeRequired -> return ProgressiveOpenResult(
+                false,
+                challengeUrl = res.verifyUrl,
+                message = res.message,
+            )
+            is LiveResult.Offline -> return ProgressiveOpenResult(
+                false,
+                offline = true,
+                message = res.message,
+            )
+            is LiveResult.Unauthorized -> return ProgressiveOpenResult(false, message = res.message)
+            is LiveResult.RateLimited -> return ProgressiveOpenResult(false, message = res.message)
+            is LiveResult.NotFound -> return ProgressiveOpenResult(false, message = res.message)
+            is LiveResult.Unavailable -> return ProgressiveOpenResult(false, message = res.message)
+        }
+        val meta = page.submission
+        cacheLiveSubmissions(listOf(meta))
+        val opened = runCatching {
+            withContext(Dispatchers.IO) {
+                repo.beginPartialLiveWork(
+                    workId = meta.workId,
+                    coverKey = meta.workId,
+                    title = meta.title,
+                    author = meta.authorName.ifBlank { submission?.authorName ?: "" },
+                    category = meta.categoryName.ifBlank { submission?.categoryName ?: "" }.uppercase(),
+                    contentType = meta.contentType,
+                    sourceId = meta.slug,
+                    pagesTotal = page.pagesCount,
+                    firstPage = page.paragraphs,
+                )
+            }
+        }.getOrElse { error ->
+            return ProgressiveOpenResult(
+                false,
+                message = error.message ?: "Could not prepare this story for reading.",
+            )
+        }
+        works = withContext(Dispatchers.IO) { repo.listWorks("all") }
+        openReader(opened.work, preserveTiming = true)
+        return if (reader?.work?.id == opened.work.id) {
+            ProgressiveOpenResult(true)
+        } else {
+            ProgressiveOpenResult(false, message = "This story could not be opened.")
+        }
+    }
+
+    private fun startOpenTiming(strategy: String, pagesTotal: Int = 0, pagesFetched: Int = 0) {
+        pendingReaderOpen = PendingReaderOpen(
+            startNanos = System.nanoTime(),
+            strategy = strategy,
+            pagesTotal = pagesTotal,
+            pagesFetched = pagesFetched,
+        )
+    }
+
+    private fun markReaderLoadedForTiming(manifest: ReaderManifest) {
+        val pending = pendingReaderOpen ?: return
+        pendingReaderOpen = pending.copy(
+            pagesTotal = if (manifest.pagesTotal > 0) manifest.pagesTotal else pending.pagesTotal,
+            loadedNanos = System.nanoTime(),
+        )
+    }
+
+    /** Called by ReaderScreen when the first required block actually lays out. */
+    fun reportReaderFirstParagraphLaidOut(epoch: Long) {
+        val current = reader ?: return
+        if (current.epoch != epoch) return
+        val pending = pendingReaderOpen ?: return
+        val now = System.nanoTime()
+        val firstMs = ((now - pending.startNanos) / 1_000_000L).coerceAtLeast(0L)
+        val loadedMs = pending.loadedNanos?.let {
+            ((it - pending.startNanos) / 1_000_000L).coerceAtLeast(0L)
+        }
+        lastReaderOpenMetrics = ReaderOpenMetrics(
+            strategy = pending.strategy,
+            pagesTotal = pending.pagesTotal,
+            pagesFetched = pending.pagesFetched,
+            requestToFirstParagraphMs = firstMs,
+            requestToLoadedMs = loadedMs,
+        )
+        pendingReaderOpen = null
+    }
+
+    private fun cancelReaderPageFetch() {
+        readerFetchGeneration += 1
+        readerFetchJob?.cancel()
+        readerFetchJob = null
+        readerFetchState = null
     }
 
     fun dismissLiveReaderError() {
@@ -2667,6 +2821,8 @@ class AppState(
     fun closeSearch() = searchRequests.close()
 
     fun close() {
+        cancelReaderPageFetch()
+        readerScope.cancel()
         downloadScope.cancel()
     }
 
@@ -2737,39 +2893,17 @@ class AppState(
         sharedStoryOpenSlug = slug
         sharedStoryOpening = true
         try {
+            startOpenTiming("shared_link")
             val workId = "lit:$slug"
-            val localWork = runCatching { withContext(Dispatchers.IO) { repo.openWork(workId) } }.getOrNull()
-            val localManifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(workId) } }.getOrNull()
-            if (localWork != null && localManifest != null && localManifest.blockCount > 0L) {
-                openReader(localWork)
-                return
-            }
-            val client = apiClient
-            if (client == null) {
-                sharedStoryNotice = SHARED_STORY_UNAVAILABLE
-                return
-            }
-            when (val res = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, 1) }) {
-                is LiveResult.Ok -> {
-                    val page = res.value
-                    val problem = validateFetchedPage(slug, 1, page)
-                    if (problem != null) {
-                        sharedStoryNotice = SHARED_STORY_UNAVAILABLE
-                        return
-                    }
-                    openLiveSubmission(page.submission, cacheBeforeFetch = true)
-                    if (reader?.work?.id != workId) {
-                        sharedStoryNotice = SHARED_STORY_UNAVAILABLE
-                    } else {
-                        sharedStoryNotice = null
-                    }
-                }
-                is LiveResult.ChallengeRequired,
-                is LiveResult.Offline,
-                is LiveResult.Unauthorized,
-                is LiveResult.RateLimited,
-                is LiveResult.NotFound,
-                is LiveResult.Unavailable -> sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+            val result = openLiveProgressive(
+                submission = null,
+                slug = slug,
+                cacheBeforeFetch = true,
+            )
+            sharedStoryNotice = if (result.opened && reader?.work?.id == workId) {
+                null
+            } else {
+                SHARED_STORY_UNAVAILABLE
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -2876,18 +3010,36 @@ class AppState(
         retry?.invoke()
     }
 
-    suspend fun openReader(work: Work, startOrdinal: Long? = null, startOffset: Long = 0L) {
+    suspend fun openReader(
+        work: Work,
+        startOrdinal: Long? = null,
+        startOffset: Long = 0L,
+        preserveTiming: Boolean = false,
+    ) {
+        if (!preserveTiming) startOpenTiming("local_cache")
+        cancelReaderPageFetch()
         val epoch = ++readerEpoch
         val origin = tab
         if (work.contentType.equals("audio", ignoreCase = true)) {
+            pendingReaderOpen = null
             if (tab == origin) openDetails(work)
             return
         }
         val manifest = repo.openReader(work.id) ?: run {
+            pendingReaderOpen = null
             if (tab == origin) openDetails(work)
             return
         }
-        val window = if (work.contentType != "poetry" && manifest.blockCount in 257L..Int.MAX_VALUE.toLong() - 1) {
+        val partialIncomplete = isPartialPageRevision(
+            manifest.partial,
+            manifest.pagesDone,
+            manifest.pagesTotal,
+        )
+        // Partial sessions keep all loaded blocks in memory so appending a page
+        // cannot desynchronise a fixed window; complete copies use the window.
+        val window = if (!manifest.partial && work.contentType != "poetry" &&
+            manifest.blockCount in 257L..Int.MAX_VALUE.toLong() - 1
+        ) {
             ReaderWindowModel(manifest)
         } else null
         val blocks = if (window == null) repo.loadAllBlocks(manifest.revisionId) else emptyList()
@@ -2895,9 +3047,21 @@ class AppState(
         val located = stored?.let { repo.locate(work.id, it) }
         repo.touchHistory(work.id)
         history = repo.listWorks("history")
+        val start = resolveReaderStart(
+            startOrdinal = startOrdinal,
+            startOffset = startOffset,
+            storedAnchorOrdinal = stored?.ordinal,
+            storedAnchorRevisionId = stored?.revisionId,
+            locatedResolution = located?.resolution,
+            locatedOrdinal = located?.ordinal,
+            locatedOffset = located?.offset,
+            currentRevisionId = manifest.revisionId,
+            blockCount = manifest.blockCount,
+            isPartial = partialIncomplete,
+        )
         // An explicit target wins over the stored position: opening a chapter or a
         // bookmark must land there, not on the last place the reader stopped.
-        val focus = startOrdinal ?: located?.ordinal
+        val focus = start.ordinal ?: located?.ordinal
         if (tab != origin || readerEpoch != epoch) return
         readerFrom = readerReturnRoute(origin, readerFrom)
         reader = ReaderState(
@@ -2908,11 +3072,22 @@ class AppState(
             restored = located,
             restoredAnchor = stored,
             selectedOrdinal = focus,
-            selectedOffset = if (startOrdinal != null) startOffset else located?.offset ?: 0L,
-            message = if (startOrdinal != null) null else restoredCopy(located),
+            selectedOffset = start.offset,
+            message = start.message,
             focusOrdinal = focus,
             window = window,
         )
+        readerFetchState = if (partialIncomplete) {
+            ReaderFetchStatus(
+                workId = work.id,
+                revisionId = manifest.revisionId,
+                pagesLoaded = manifest.pagesDone,
+                pagesTotal = manifest.pagesTotal,
+            )
+        } else {
+            null
+        }
+        markReaderLoadedForTiming(manifest)
         tab = Route.Reader
     }
 
@@ -2922,14 +3097,6 @@ class AppState(
                 repo.readBlocks(window.manifest.revisionId, from, limit, budget)
             }
         }
-
-    private fun restoredCopy(located: Located?): String? = when (located?.resolution) {
-        null -> null
-        "exact" -> "Resumed at your saved position."
-        "moved" -> "Resumed near your bookmark."
-        "clamped" -> "Resumed at the end of the paragraph."
-        else -> "Your bookmark is no longer in this revision."
-    }
 
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return
@@ -2993,6 +3160,8 @@ class AppState(
     }
 
     fun closeReader() {
+        cancelReaderPageFetch()
+        pendingReaderOpen = null
         reader?.work?.id?.let { workId ->
             runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
                 readingStates = readingStates + (workId to row)
@@ -3129,6 +3298,8 @@ class AppState(
         listItems = updatedListItems
         storageStats = updatedStats
         selected = selected?.let { current -> updatedWorks.firstOrNull { it.id == current.id } ?: current }
+        cancelReaderPageFetch()
+        pendingReaderOpen = null
         reader = null
         contents = null
         return summary

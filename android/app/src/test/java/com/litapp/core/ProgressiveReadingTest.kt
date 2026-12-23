@@ -86,4 +86,127 @@ class ProgressiveReadingTest {
         assertEquals("Third", merged[2].text)
         assertEquals(existing, mergeAppendedBlocks(existing, emptyList()))
     }
+
+    @Test
+    fun resolveReaderStartKeepsExistingMessagesAndAddsExplicitStaleFallbacks() {
+        val exact = resolveReaderStart(
+            startOrdinal = null,
+            startOffset = 0,
+            storedAnchorOrdinal = 4,
+            storedAnchorRevisionId = 7,
+            locatedResolution = "exact",
+            locatedOrdinal = 4,
+            locatedOffset = 11,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = true,
+        )
+        assertEquals(4L, exact.ordinal)
+        assertEquals(11L, exact.offset)
+        assertEquals("Resumed at your saved position.", exact.message)
+
+        val clampedOlderRevision = resolveReaderStart(
+            startOrdinal = null,
+            startOffset = 0,
+            storedAnchorOrdinal = 30,
+            storedAnchorRevisionId = 3,
+            locatedResolution = "clamped",
+            locatedOrdinal = 19,
+            locatedOffset = 50,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = true,
+        )
+        assertEquals(19L, clampedOlderRevision.ordinal)
+        assertTrue(clampedOlderRevision.message!!.contains("last loaded paragraph"))
+
+        val clampedOldCopyComplete = resolveReaderStart(
+            startOrdinal = null,
+            startOffset = 0,
+            storedAnchorOrdinal = 30,
+            storedAnchorRevisionId = 3,
+            locatedResolution = "clamped",
+            locatedOrdinal = 5,
+            locatedOffset = 12,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = false,
+        )
+        assertEquals(5L, clampedOldCopyComplete.ordinal)
+        assertTrue(clampedOldCopyComplete.message!!.contains("earlier copy"))
+
+        val notFound = resolveReaderStart(
+            startOrdinal = null,
+            startOffset = 0,
+            storedAnchorOrdinal = 99,
+            storedAnchorRevisionId = 3,
+            locatedResolution = "not_found",
+            locatedOrdinal = 0,
+            locatedOffset = 0,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = true,
+        )
+        assertEquals(0L, notFound.ordinal)
+        assertTrue(notFound.message!!.contains("no longer in this copy"))
+
+        val explicitPastLoaded = resolveReaderStart(
+            startOrdinal = 900,
+            startOffset = 4,
+            storedAnchorOrdinal = null,
+            storedAnchorRevisionId = null,
+            locatedResolution = null,
+            locatedOrdinal = null,
+            locatedOffset = null,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = true,
+        )
+        assertEquals(0L, explicitPastLoaded.ordinal)
+        assertTrue(explicitPastLoaded.message!!.contains("page that isn't loaded yet"))
+
+        val validStart = resolveReaderStart(
+            startOrdinal = 3,
+            startOffset = 2,
+            storedAnchorOrdinal = null,
+            storedAnchorRevisionId = null,
+            locatedResolution = null,
+            locatedOrdinal = null,
+            locatedOffset = null,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = true,
+        )
+        assertEquals(3L, validStart.ordinal)
+        assertEquals(2L, validStart.offset)
+        assertNull(validStart.message)
+
+        val none = resolveReaderStart(
+            startOrdinal = null,
+            startOffset = 0,
+            storedAnchorOrdinal = null,
+            storedAnchorRevisionId = null,
+            locatedResolution = null,
+            locatedOrdinal = null,
+            locatedOffset = null,
+            currentRevisionId = 7,
+            blockCount = 20,
+            isPartial = false,
+        )
+        assertNull(none.ordinal)
+        assertNull(none.message)
+    }
+
+    @Test
+    fun pageNumberForOrdinalMapsChaptersToPages() {
+        val chapters = listOf(
+            com.litapp.data.Chapter(index = 0, title = "Page 1", firstOrdinal = 0, blockCount = 4),
+            com.litapp.data.Chapter(index = 1, title = "Page 2", firstOrdinal = 4, blockCount = 5),
+        )
+        assertEquals(1, pageNumberForOrdinal(chapters, 0))
+        assertEquals(1, pageNumberForOrdinal(chapters, 3))
+        assertEquals(2, pageNumberForOrdinal(chapters, 4))
+        assertEquals(2, pageNumberForOrdinal(chapters, 8))
+        assertEquals(1, pageNumberForOrdinal(emptyList(), 0))
+    }
 }

@@ -1277,6 +1277,7 @@ private fun ReaderScreen(
     val readerPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val listState = rememberLazyListState()
     val layoutByOrdinal = remember(reader.epoch) { mutableStateMapOf<Long, TextLayoutResult>() }
+    var firstBlockReported by remember(reader.epoch) { mutableStateOf(false) }
     val restoreOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
     val focusOrdinal = readerResumeOrdinal(reader.passivePosition, reader.focusOrdinal, reader.restored?.ordinal)
     val focusIndex = focusOrdinal?.let { ordinal ->
@@ -1544,8 +1545,17 @@ private fun ReaderScreen(
                         onTap = { offset -> state.select(block.ordinal, offset.toLong()) },
                         layoutEpoch = reader.epoch,
                         onLayout = { layout ->
-                            if (layout == null) layoutByOrdinal.remove(block.ordinal)
-                            else layoutByOrdinal[block.ordinal] = layout
+                            if (layout == null) {
+                                layoutByOrdinal.remove(block.ordinal)
+                            } else {
+                                layoutByOrdinal[block.ordinal] = layout
+                                val focusBlock = restoreIndex?.let { reader.blocks.getOrNull(it)?.ordinal }
+                                val firstBlock = focusBlock ?: reader.blocks.firstOrNull()?.ordinal
+                                if (!firstBlockReported && (firstBlock == null || block.ordinal == firstBlock)) {
+                                    firstBlockReported = true
+                                    state.reportReaderFirstParagraphLaidOut(reader.epoch)
+                                }
+                            }
                         },
                     )
                 }
