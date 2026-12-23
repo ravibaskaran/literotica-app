@@ -122,6 +122,104 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     }
 
     if (session == null) {
+        val loginPolicy = state.memberLoginPolicy
+        if (!loginPolicy.canShowCredentialForm) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
+                    Text(
+                        loginPolicy.headline,
+                        color = palette.act,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        loginPolicy.explanation,
+                        color = palette.mut,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    if (state.memberSessionStatus != MemberSessionStatus.SignedOut) {
+                        memberRecoveryMessage(state.memberSessionStatus)?.let { message ->
+                            Text(
+                                message,
+                                color = palette.mut,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                    state.memberPersistenceWarning?.let { warning ->
+                        Text(
+                            warning,
+                            color = palette.acc,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                item {
+                    LiveStatusBanner(
+                        error = state.memberAuthError,
+                        challengeUrl = state.memberChallengeUrl,
+                        palette = palette,
+                        onRetry = if (state.memberSessionStatus == MemberSessionStatus.Unavailable) {
+                            { scope.launch { state.retryMemberSession() } }
+                        } else null,
+                        onVerifyInApp = { url ->
+                            state.openCloudflareVerify(url) { state.retryMemberSession() }
+                        },
+                    )
+                    if (state.memberVaultClearPending) {
+                        OutlinedButton(
+                            onClick = { scope.launch { state.retryMemberVaultClear() } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Retry sign out", color = palette.acc, fontSize = 14.sp)
+                        }
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { openBrowser(BrowserDestination.Account) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(loginPolicy.browserButtonLabel, color = palette.act, fontSize = 15.sp)
+                    }
+                    Text(
+                        "Opens the website in your browser. Signing in on the website does not sign in this app.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                if (loginPolicy.showClearSavedLogin) {
+                    item {
+                        OutlinedButton(
+                            onClick = { scope.launch { state.signOutMember() } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Remove saved login on this device", color = palette.acc, fontSize = 14.sp)
+                        }
+                        Text(
+                            "Removes only the saved member login. Local Library, history, bookmarks, lists and downloads stay untouched.",
+                            color = palette.mut,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+                browserError?.let { message -> item { BrowserErrorText(message, palette) } }
+            }
+            return
+        }
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var obscure by rememberSaveable { mutableStateOf(true) }
@@ -325,7 +423,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text("Sign out", color = palette.acc, fontSize = 15.sp)
+                    Text(
+                        if (state.memberSessionStatus == MemberSessionStatus.IdentityLocked) {
+                            "Remove saved login on this device"
+                        } else {
+                            "Sign out"
+                        },
+                        color = palette.acc,
+                        fontSize = 15.sp,
+                    )
                 }
             }
             item {

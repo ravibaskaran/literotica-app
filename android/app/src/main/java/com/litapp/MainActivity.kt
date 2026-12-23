@@ -23,6 +23,7 @@ import com.litapp.core.DownloadConnection
 import com.litapp.core.EndpointConfig
 import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.Repo
+import com.litapp.account.MemberVaultOwnerRegistry
 import com.litapp.core.TokenVault
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
@@ -74,8 +75,14 @@ class MainActivity : ComponentActivity() {
 
         val repo = Repo(File(filesDir, "litapp.db").absolutePath)
         val endpointConfig = EndpointConfig.load(this)
-        val apiClient = LiteroticaApiClient(endpointConfig)
-        val tokenVault = TokenVault(this)
+        val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val apiClient = LiteroticaApiClient(endpointConfig, diagnosticsAllowed = debugBuild)
+        if (debugBuild && intent?.getBooleanExtra("page_diagnostics", false) == true) {
+            apiClient.setStoryPageDiagnosticsEnabled(true)
+        }
+        val vaultOwner = MemberVaultOwnerRegistry.forProcess {
+            TokenVault(applicationContext)
+        }
         val seenMarkerStore = MemberSeenMarkerPreferences(this)
         val connectionRef = AtomicReference(currentDownloadConnection(this))
 
@@ -86,7 +93,7 @@ class MainActivity : ComponentActivity() {
                     themeStore = themeStore,
                     readerSettingsStore = ReaderSettingsStore(this),
                     apiClient = apiClient,
-                    tokenVault = tokenVault,
+                    vaultOwner = vaultOwner,
                     seenMarkerStore = seenMarkerStore,
                     networkStatus = { connectionRef.get() },
                 )

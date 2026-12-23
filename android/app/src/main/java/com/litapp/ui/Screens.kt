@@ -87,6 +87,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.applyWindowColors
+import com.litapp.core.DownloadFailureCategory
+import com.litapp.core.DownloadFailureInput
+import com.litapp.core.classifyDownloadFailure
+import com.litapp.core.downloadFailureUi
 import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.formatByteSize
@@ -773,11 +777,22 @@ private fun DetailsScreen(
                     state.detailsDownloadMessage?.let { msg ->
                         Text(msg, color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
                     }
+                    val downloadFailure = state.detailsDownloadError?.let { message ->
+                        classifyDownloadFailure(
+                            DownloadFailureInput(
+                                lastError = message,
+                                challengeUrl = state.detailsDownloadChallengeUrl,
+                                jobState = "failed",
+                            ),
+                        )
+                    }
                     LiveStatusBanner(
                         error = state.detailsDownloadError,
                         challengeUrl = state.detailsDownloadChallengeUrl,
                         palette = palette,
-                        onRetry = { scope.launch { state.downloadSelectedWork() } },
+                        onRetry = downloadFailure
+                            ?.takeIf { it.retryable || it.category == DownloadFailureCategory.Challenge }
+                            ?.let { { scope.launch { state.downloadSelectedWork() } } },
                         onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.downloadSelectedWork() } },
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -1537,6 +1552,19 @@ private fun DownloadJobActions(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val failure = if (job.state == "failed") {
+        classifyDownloadFailure(
+            DownloadFailureInput(
+                lastError = job.lastError,
+                jobState = job.state,
+                pagesDone = job.pagesDone,
+                pagesTotal = job.pagesTotal,
+                allowDownload = job.allowDownload,
+            ),
+        )
+    } else {
+        null
+    }
     FlowRow(
         modifier = modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1580,14 +1608,16 @@ private fun DownloadJobActions(
                 )
             }
             "failed" -> {
-                FlowChip(
-                    label = "Retry",
-                    selected = false,
-                    palette = palette,
-                    onClick = onRetry,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Retry download",
-                )
+                if (failure?.retryable == true) {
+                    FlowChip(
+                        label = downloadFailureUi(failure.category).actionLabel ?: "Retry",
+                        selected = false,
+                        palette = palette,
+                        onClick = onRetry,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Retry download",
+                    )
+                }
                 FlowChip(
                     label = "Cancel",
                     selected = false,

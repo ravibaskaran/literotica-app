@@ -81,6 +81,13 @@ internal fun pageCountMismatch(expectedPagesCount: Int?, returnedPagesCount: Int
 /**
  * Remaining pages that still need coverage, or -1 when the totals are invalid.
  */
+/**
+ * A multi-page download needs a returned position on the first page to proceed;
+ * without one the acquisition is unsupported and should stop before fetching more pages.
+ */
+internal fun shouldAbortMultiPageDownload(totalPages: Int, firstReturnedPosition: Int?): Boolean =
+    totalPages > 1 && firstReturnedPosition == null
+
 internal fun pageCoverage(pagesTotal: Int, pagesDone: Int): Int {
     if (pagesTotal !in 1..LiteroticaApiClient.MAX_STORY_PAGES) return -1
     return pagesTotal - pagesDone.coerceIn(0, pagesTotal)
