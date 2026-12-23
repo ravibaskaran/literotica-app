@@ -11,8 +11,10 @@ import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.ReaderManifest
+import com.litapp.data.ReadingStateRow
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
+import com.litapp.data.SavedSearch
 import com.litapp.data.SearchHit
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
@@ -334,4 +336,46 @@ class Repo(private val dbPath: String) {
 
     fun downloadStorage(): DownloadStorageUsage =
         DownloadStorageUsage.from(call("download_storage").getJSONObject("storage"))
+
+    fun saveSearch(name: String, payload: String): SavedSearch =
+        SavedSearch.from(call("save_search", "name" to name, "payload" to payload).getJSONObject("search"))
+
+    fun listSavedSearches(): List<SavedSearch> {
+        val items = call("list_saved_searches").optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).map { SavedSearch.from(items.getJSONObject(it)) }
+    }
+
+    fun renameSavedSearch(id: Long, newName: String): SavedSearch =
+        SavedSearch.from(call("rename_saved_search", "id" to id, "newName" to newName).getJSONObject("search"))
+
+    fun deleteSavedSearch(id: Long) {
+        call("delete_saved_search", "id" to id)
+    }
+
+    fun getSearchPref(key: String): String? {
+        val reply = call("get_search_pref", "key" to key)
+        return if (reply.isNull("value")) null else reply.optString("value").takeIf { it.isNotBlank() }
+    }
+
+    fun setSearchPref(key: String, value: String?) {
+        call("set_search_pref", "key" to key, "value" to value.orEmpty())
+    }
+
+    fun clearSearchPref(key: String) {
+        call("clear_search_pref", "key" to key)
+    }
+
+    fun setReadingStatus(workId: String, status: String, source: String) {
+        call("set_reading_status", "workId" to workId, "status" to status, "source" to source)
+    }
+
+    fun listReadingStates(): List<ReadingStateRow> {
+        val items = call("list_reading_states").optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).map { ReadingStateRow.from(items.getJSONObject(it)) }
+    }
+
+    fun getReadingState(workId: String): ReadingStateRow? {
+        val reply = call("get_reading_state", "workId" to workId)
+        return if (reply.isNull("state")) null else ReadingStateRow.from(reply.getJSONObject("state"))
+    }
 }

@@ -1084,9 +1084,12 @@ mod tests {
              ALTER TABLE download_generation DROP COLUMN state;
              DROP TABLE downloaded_revision;
              DROP TABLE download_job;
+             DROP TABLE saved_search;
+             DROP TABLE search_pref;
+             DROP TABLE work_reading_status;
              ALTER TABLE revision DROP COLUMN partial;
              ALTER TABLE revision DROP COLUMN pages_total;
-             DELETE FROM schema_migrations WHERE version IN (4,5,6);",
+             DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
             )
             .unwrap();
         drop(store);
@@ -1113,9 +1116,12 @@ mod tests {
                  ALTER TABLE download_generation DROP COLUMN state;
                  DROP TABLE downloaded_revision;
                  DROP TABLE download_job;
+                 DROP TABLE saved_search;
+                 DROP TABLE search_pref;
+                 DROP TABLE work_reading_status;
                  ALTER TABLE revision DROP COLUMN partial;
                  ALTER TABLE revision DROP COLUMN pages_total;
-                 DELETE FROM schema_migrations WHERE version IN (4,5,6);",
+                 DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
             )
             .unwrap();
         drop(completed);

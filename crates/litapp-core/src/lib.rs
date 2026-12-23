@@ -18,5 +18,6 @@ pub use anchor::{Anchor, Located, Resolution};
 pub use backup::{BackupExport, BackupPreview, RestorePreview, RestoreSummary};
 pub use cover::{cover_key_for, cover_params, CoverParams};
 pub use store::{
-    BlockRow, ChapterRow, GlobalHit, ListRow, SeedPayload, StorageStats, Store, WorkRow,
+    BlockRow, ChapterRow, GlobalHit, ListRow, ReadingStateRow, SavedSearchRow, SeedPayload,
+    StorageStats, Store, WorkRow,
 };

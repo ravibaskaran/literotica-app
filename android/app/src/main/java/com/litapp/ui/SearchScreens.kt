@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.hasLocalResultFilters
 import com.litapp.data.SearchFilters
 import com.litapp.data.Work
 import kotlinx.coroutines.launch
@@ -74,6 +75,10 @@ fun SearchScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    var showSavedSearches by remember { mutableStateOf(false) }
+    LaunchedEffect(state.ready, state.searchAutoPresetPending) {
+        if (state.ready && state.searchAutoPresetPending) state.applyPendingDefaultPreset()
+    }
     DisposableEffect(state) {
         onDispose {
             if (state.tab !in setOf(Route.Details, Route.AdvancedFilters, Route.Reader, Route.CloudflareVerify)) {
@@ -121,13 +126,25 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     fontSize = 27.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Serif,
+                    modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = state::openSearchFilters,
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open advanced search" },
-                ) {
-                    Icon(LitIcons.FilterSliders, contentDescription = null, tint = palette.act, modifier = Modifier.size(16.dp))
-                    Text("Filters", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            state.clearSearchPresetMessage()
+                            showSavedSearches = true
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open saved searches" },
+                    ) {
+                        Text("Saved", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = state::openSearchFilters,
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open advanced search" },
+                    ) {
+                        Icon(LitIcons.FilterSliders, contentDescription = null, tint = palette.act, modifier = Modifier.size(16.dp))
+                        Text("Filters", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
+                    }
                 }
             }
             // Compact tonal search input with IME submit + trailing icon button
@@ -174,13 +191,25 @@ fun SearchScreen(state: AppState, palette: Palette) {
             )
             // Removable active filter chicklets
             val active = state.searchSpec.filters
+            val activeQuery = state.searchSpec.query
             val filterChips = remember(active) { activeFilterChips(active) }
-            if (filterChips.isNotEmpty()) {
+            if (activeQuery.isNotBlank() || filterChips.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 ) {
+                    if (activeQuery.isNotBlank()) {
+                        FlowChip(
+                            label = "Query: $activeQuery",
+                            selected = true,
+                            removable = true,
+                            palette = palette,
+                            a11yLabel = "Remove search term $activeQuery",
+                            onClick = state::clearSearchQuery,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
                     filterChips.forEach { (label, removeAction) ->
                         FlowChip(
                             label = label,
@@ -188,15 +217,19 @@ fun SearchScreen(state: AppState, palette: Palette) {
                             removable = true,
                             palette = palette,
                             a11yLabel = "Remove filter $label",
-                            onClick = {
-                                val next = removeAction(active)
-                                if (label.startsWith("Tags:")) state.editSearchTags("")
-                                state.editSearchFilters(next)
-                                state.applySearchFilters()
-                            },
+                            onClick = { state.removeSearchFilterChip(removeAction(active)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
+            }
+            if (hasLocalResultFilters(active)) {
+                Text(
+                    "Excluded tags/categories and Hide read apply to loaded results only.",
+                    color = palette.mut,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
             }
             if (state.searchHasSubmitted && state.searchPage.works.isNotEmpty()) {
                 Row(
@@ -331,6 +364,9 @@ fun SearchScreen(state: AppState, palette: Palette) {
         }
         item { Spacer(Modifier.height(16.dp)) }
     }
+    if (showSavedSearches) {
+        SavedSearchesSheet(state, palette) { showSavedSearches = false }
+    }
 }
 
 private fun activeFilterChips(active: SearchFilters): List<Pair<String, (SearchFilters) -> SearchFilters>> = buildList {
@@ -346,6 +382,14 @@ private fun activeFilterChips(active: SearchFilters): List<Pair<String, (SearchF
     active.liveSort?.let { sort ->
         add(liveSortLabel(sort) to { f -> f.copy(liveSort = null) })
     }
+    if (active.exactPhrase) add("Exact phrase" to { f -> f.copy(exactPhrase = false) })
+    if (active.excludedCategories.isNotEmpty()) {
+        add("Excluded categories: ${active.excludedCategories.sorted().joinToString()}" to { f -> f.copy(excludedCategories = emptySet()) })
+    }
+    if (active.excludedTags.isNotEmpty()) {
+        add("Excluded tags: ${active.excludedTags.sorted().joinToString()}" to { f -> f.copy(excludedTags = emptySet()) })
+    }
+    if (active.hideRead) add("Hide read" to { f -> f.copy(hideRead = false) })
     if (active.popular) add("Popular" to { f -> f.copy(popular = false) })
     if (active.winner) add("Contest winner" to { f -> f.copy(winner = false) })
     if (active.editorsChoice) add("Editor's choice" to { f -> f.copy(editorsChoice = false) })
@@ -408,6 +452,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
     val categories = remember(state.liveCategories) { state.liveCategories.map { it.name }.sorted() }
     val draft = state.searchDraftFilters
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
+    var showSavedSearches by remember { mutableStateOf(false) }
 
     val sortChoices = listOf(
         null to "Relevance",
@@ -460,8 +505,19 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     "Drafts apply when you tap Search.",
                     color = palette.mut,
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = {
+                            state.clearSearchPresetMessage()
+                            showSavedSearches = true
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open saved searches" },
+                    ) {
+                        Text("Saved searches", color = palette.act, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 SectionKicker("Keywords", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
@@ -627,6 +683,10 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                 }
             }
         }
+    }
+
+    if (showSavedSearches) {
+        SavedSearchesSheet(state, palette) { showSavedSearches = false }
     }
 }
 

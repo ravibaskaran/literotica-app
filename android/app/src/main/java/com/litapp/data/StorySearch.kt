@@ -16,6 +16,10 @@ data class SearchFilters(
     val winner: Boolean = false,
     val editorsChoice: Boolean = false,
     val liveSort: String? = null,
+    val excludedTags: Set<String> = emptySet(),
+    val excludedCategories: Set<String> = emptySet(),
+    val hideRead: Boolean = false,
+    val exactPhrase: Boolean = false,
 )
 
 /** Trim, drop blank, and sort tag input without case-folding or inventing source semantics. */

@@ -29,9 +29,12 @@ import com.litapp.core.MemberSession
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
+import com.litapp.core.effectiveSearchQuery
 import com.litapp.core.normalizeRandomAuthors
+import com.litapp.core.shouldAutoApplyDefaultPreset
 import com.litapp.core.sortPopularSubmissions
 import com.litapp.core.toLiveSort
+import com.litapp.core.validateSearchExclusions
 import com.litapp.data.Anchor
 import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
@@ -47,6 +50,7 @@ import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
+import com.litapp.data.SavedSearch
 import com.litapp.data.SearchHit
 import com.litapp.data.SearchCursor
 import com.litapp.data.SearchConstraint
@@ -57,6 +61,7 @@ import com.litapp.data.SearchPage
 import com.litapp.data.SearchSort
 import com.litapp.data.SearchSourceCapabilities
 import com.litapp.data.SearchSpec
+import com.litapp.data.SearchPresetCodec
 import com.litapp.data.StorySearchRequests
 import com.litapp.data.normalizeSearchTags
 import com.litapp.data.StorageStats
@@ -214,6 +219,19 @@ class AppState(
         private set
     var searchDraftSort by mutableStateOf(SearchSort.Title)
         private set
+    var savedSearches by mutableStateOf<List<SavedSearch>>(emptyList())
+        private set
+    var pinnedSavedSearchId by mutableStateOf<Long?>(null)
+        private set
+    var searchPresetMessage by mutableStateOf<String?>(null)
+        private set
+    var searchAutoPresetPending by mutableStateOf(false)
+        private set
+    private var searchExplicitIncomingQuery = false
+
+    companion object {
+        private const val PINNED_SEARCH_PREF_KEY = "default_search_preset"
+    }
 
     var themeMode by mutableStateOf(themeStore.mode)
         private set
@@ -918,6 +936,18 @@ class AppState(
             repo.recoverInterruptedDownloadJobs()
             downloadJobs = repo.listDownloadJobs()
             downloadStorage = runCatching { repo.downloadStorage() }.getOrNull()
+            savedSearches = withContext(Dispatchers.IO) {
+                runCatching { repo.listSavedSearches() }.getOrDefault(emptyList())
+            }
+            val storedPinned = withContext(Dispatchers.IO) {
+                runCatching { repo.getSearchPref(PINNED_SEARCH_PREF_KEY)?.toLongOrNull() }.getOrNull()
+            }
+            pinnedSavedSearchId = storedPinned?.takeIf { id -> savedSearches.any { it.id == id } }
+            if (storedPinned != null && pinnedSavedSearchId == null) {
+                withContext(Dispatchers.IO) {
+                    runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) }
+                }
+            }
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -1104,6 +1134,7 @@ class AppState(
         searchPage = SearchPage(searchSpec, emptyList(), 0, 0, null, null)
         searchHasSubmitted = false
         searchListPosition = SearchListPosition()
+        searchAutoPresetPending = false
         if (apiClient != null) {
             loadLiveBrowse()
             if (hadTags) loadTagsHub(tagsHubPeriod)
@@ -1710,6 +1741,8 @@ class AppState(
         if (clean.isEmpty()) return
         searchOrigin = origin
         searchEntryFocusRequested = false
+        searchAutoPresetPending = false
+        searchExplicitIncomingQuery = false
         searchDraftQuery = ""
         searchAdvancedQuery = ""
         searchAdvancedTagsText = clean.joinToString(", ")
@@ -2119,9 +2152,11 @@ class AppState(
         searchDraftQuery = query
     }
 
-    fun openSearch(fromBrowse: Boolean) {
+    fun openSearch(fromBrowse: Boolean, explicitQuery: Boolean = false) {
         searchOrigin = if (fromBrowse) tab else null
         searchEntryFocusRequested = fromBrowse
+        searchExplicitIncomingQuery = explicitQuery
+        searchAutoPresetPending = fromBrowse
         tab = Route.Search
     }
 
@@ -2129,10 +2164,162 @@ class AppState(
         searchEntryFocusRequested = false
     }
 
+    fun clearSearchPresetMessage() {
+        searchPresetMessage = null
+    }
+
     fun submitSearch() {
+        searchAutoPresetPending = false
         searchSpec = searchSpec.copy(query = searchDraftQuery)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
+    }
+
+    fun clearSearchQuery() {
+        searchAutoPresetPending = false
+        searchDraftQuery = ""
+        searchAdvancedQuery = ""
+        searchSpec = searchSpec.copy(query = "")
+        searchHasSubmitted = true
+        requestSearch(resetPosition = true)
+    }
+
+    fun removeSearchFilterChip(next: SearchFilters) {
+        searchAutoPresetPending = false
+        searchDraftFilters = next
+        searchAdvancedTagsText = next.tags.sorted().joinToString(", ")
+        searchSpec = searchSpec.copy(filters = next)
+        searchHasSubmitted = true
+        requestSearch(resetPosition = true)
+    }
+
+    suspend fun saveCurrentSearch(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.length > 80) {
+            searchPresetMessage = "Enter a name (1 to 80 characters)."
+            return false
+        }
+        if (savedSearches.any { it.name.equals(clean, ignoreCase = true) }) {
+            searchPresetMessage = "A saved search with that name already exists."
+            return false
+        }
+        val fromFilters = tab == Route.AdvancedFilters
+        val query = (if (fromFilters) searchAdvancedQuery else searchDraftQuery).trim()
+        val filters = if (fromFilters) searchDraftFilters else searchSpec.filters
+        val sort = if (fromFilters) searchDraftSort else searchSpec.sort
+        validateSearchExclusions(filters)?.let { error ->
+            searchPresetMessage = error
+            return false
+        }
+        val spec = SearchSpec(query = query, scope = searchSpec.scope, sort = sort, filters = filters)
+        val payload = SearchPresetCodec.encode(query, spec, languageId)
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { repo.saveSearch(clean, payload) }.getOrNull()
+        }
+        if (saved == null) {
+            searchPresetMessage = "Couldn't save search."
+            return false
+        }
+        savedSearches = withContext(Dispatchers.IO) {
+            runCatching { repo.listSavedSearches() }.getOrDefault(savedSearches)
+        }
+        searchPresetMessage = "Saved \"${saved.name}\"."
+        return true
+    }
+
+    suspend fun renameSavedSearch(id: Long, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty() || clean.length > 80) {
+            searchPresetMessage = "Enter a name (1 to 80 characters)."
+            return false
+        }
+        if (savedSearches.any { it.id != id && it.name.equals(clean, ignoreCase = true) }) {
+            searchPresetMessage = "A saved search with that name already exists."
+            return false
+        }
+        val renamed = withContext(Dispatchers.IO) {
+            runCatching { repo.renameSavedSearch(id, clean) }.getOrNull()
+        }
+        if (renamed == null) {
+            searchPresetMessage = "Couldn't rename saved search."
+            return false
+        }
+        savedSearches = withContext(Dispatchers.IO) {
+            runCatching { repo.listSavedSearches() }.getOrDefault(savedSearches)
+        }
+        searchPresetMessage = "Renamed to \"${renamed.name}\"."
+        return true
+    }
+
+    suspend fun deleteSavedSearch(id: Long) {
+        withContext(Dispatchers.IO) { runCatching { repo.deleteSavedSearch(id) } }
+        savedSearches = withContext(Dispatchers.IO) {
+            runCatching { repo.listSavedSearches() }.getOrDefault(emptyList())
+        }
+        if (pinnedSavedSearchId == id) {
+            pinnedSavedSearchId = null
+            withContext(Dispatchers.IO) { runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) } }
+        }
+        searchPresetMessage = "Deleted saved search."
+    }
+
+    suspend fun pinSavedSearch(id: Long?) {
+        if (id == null) {
+            pinnedSavedSearchId = null
+            withContext(Dispatchers.IO) { runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) } }
+            searchPresetMessage = "Default preset cleared."
+            return
+        }
+        if (savedSearches.none { it.id == id }) return
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { repo.setSearchPref(PINNED_SEARCH_PREF_KEY, id.toString()) }.isSuccess
+        }
+        if (!saved) {
+            searchPresetMessage = "Couldn't update default preset."
+            return
+        }
+        pinnedSavedSearchId = id
+        searchPresetMessage = "Pinned as default preset."
+    }
+
+    suspend fun applySavedSearch(id: Long): Boolean {
+        val saved = savedSearches.firstOrNull { it.id == id } ?: return false
+        val payload = SearchPresetCodec.decode(saved.payload)
+        if (payload == null) {
+            searchPresetMessage = "This saved search could not be read."
+            return false
+        }
+        if (payload.languageId != languageId) {
+            chooseLanguage(LitLanguage.fromId(payload.languageId))
+        }
+        val spec = payload.spec.copy(query = payload.query)
+        searchDraftQuery = payload.query
+        searchAdvancedQuery = payload.query
+        searchDraftFilters = spec.filters
+        searchAdvancedTagsText = spec.filters.tags.sorted().joinToString(", ")
+        searchDraftSort = spec.sort
+        searchSpec = spec
+        searchHasSubmitted = true
+        searchAutoPresetPending = false
+        searchPresetMessage = "Applied \"${saved.name}\"."
+        requestSearch(resetPosition = true)
+        tab = Route.Search
+        return true
+    }
+
+    suspend fun applyPendingDefaultPreset() {
+        if (!searchAutoPresetPending) return
+        searchAutoPresetPending = false
+        if (!shouldAutoApplyDefaultPreset(
+                fromBrowse = searchFromBrowse,
+                pinnedId = pinnedSavedSearchId,
+                draftQuery = searchDraftQuery,
+                hasSubmitted = searchHasSubmitted,
+                explicitQuery = searchExplicitIncomingQuery,
+            )
+        ) return
+        val id = pinnedSavedSearchId ?: return
+        applySavedSearch(id)
     }
 
     fun openSearchFilters() {
@@ -2242,7 +2429,7 @@ class AppState(
                         else -> spec.sort.toLiveSort()
                     }
                     client.searchStories(
-                        query = spec.query,
+                        query = effectiveSearchQuery(spec.query, spec.filters.exactPhrase),
                         tags = spec.filters.tags,
                         categoryIds = catIds,
                         author = spec.filters.author,

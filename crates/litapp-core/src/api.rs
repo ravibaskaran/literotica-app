@@ -311,6 +311,40 @@ fn handle(request: &str) -> Result<String, String> {
             let limit = req.get("limit").and_then(Value::as_i64).unwrap_or(50);
             json!({ "hits": store.search_all(&query, limit)? })
         }
+        "save_search" => {
+            json!({ "search": store.save_search(&text(&req, "name")?, &text(&req, "payload")?)? })
+        }
+        "list_saved_searches" => json!({ "items": store.list_saved_searches()? }),
+        "rename_saved_search" => {
+            json!({ "search": store.rename_saved_search(number(&req, "id")?, &text(&req, "newName")?)? })
+        }
+        "delete_saved_search" => {
+            let removed = store.delete_saved_search(number(&req, "id")?)?;
+            json!({ "ok": true, "removed": removed })
+        }
+        "get_search_pref" => {
+            json!({ "value": store.get_search_pref(&text(&req, "key")?)? })
+        }
+        "set_search_pref" => {
+            store.set_search_pref(&text(&req, "key")?, &text(&req, "value")?)?;
+            json!({ "ok": true })
+        }
+        "clear_search_pref" => {
+            store.clear_search_pref(&text(&req, "key")?)?;
+            json!({ "ok": true })
+        }
+        "set_reading_status" => {
+            store.set_reading_status(
+                &text(&req, "workId")?,
+                &text(&req, "status")?,
+                &text(&req, "source")?,
+            )?;
+            json!({ "ok": true })
+        }
+        "list_reading_states" => json!({ "items": store.list_reading_states()? }),
+        "get_reading_state" => {
+            json!({ "state": store.get_reading_state(&text(&req, "workId")?)? })
+        }
         "list_lists" => json!({ "lists": store.list_lists()? }),
         "create_list" => json!({ "id": store.create_list(&text(&req, "name")?)? }),
         "rename_list" => {

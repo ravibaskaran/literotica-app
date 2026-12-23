@@ -304,6 +304,50 @@ data class LocalList(
     }
 }
 
+/** A device-local named search preset. */
+data class SavedSearch(
+    val id: Long,
+    val name: String,
+    val payload: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = SavedSearch(
+            id = json.getLong("id"),
+            name = json.getString("name"),
+            payload = json.getString("payload"),
+            createdAt = json.getLong("createdAt"),
+            updatedAt = json.getLong("updatedAt"),
+        )
+    }
+}
+
+/** Reading status mark and stored position summary for one work. */
+data class ReadingStateRow(
+    val workId: String,
+    val status: String? = null,
+    val source: String? = null,
+    val markUpdatedAt: Long? = null,
+    val positionUpdatedAt: Long? = null,
+    val positionOrdinal: Long? = null,
+    val positionBlockCount: Long? = null,
+) {
+    companion object {
+        fun from(json: JSONObject) = ReadingStateRow(
+            workId = json.getString("workId"),
+            status = if (json.isNull("status")) null else json.optString("status"),
+            source = if (json.isNull("source")) null else json.optString("source"),
+            markUpdatedAt = if (json.isNull("markUpdatedAt")) null else json.optLong("markUpdatedAt"),
+            positionUpdatedAt = if (json.isNull("positionUpdatedAt")) null else json.optLong("positionUpdatedAt"),
+            positionOrdinal = if (json.isNull("positionOrdinal")) null else json.optLong("positionOrdinal"),
+            positionBlockCount = if (json.isNull("positionBlockCount")) null else json.optLong("positionBlockCount"),
+        )
+    }
+}
+
+typealias ReadingState = ReadingStateRow
+
 /** Audio and poetry are retained locally but hidden from the story-first release UI. */
 fun Work.isDeferredMedia(): Boolean =
     contentType.equals("audio", ignoreCase = true) || contentType.equals("poetry", ignoreCase = true)

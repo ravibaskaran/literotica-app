@@ -191,6 +191,12 @@ fn v1_upgrade_preserves_every_core_record_and_adds_new_empty_tables() {
         .query_row("SELECT COUNT(*) FROM download_job", [], |r| r.get(0))
         .unwrap();
     assert_eq!(job_rows, 0, "download job table exists and starts empty");
+    for table in ["saved_search", "search_pref", "work_reading_status"] {
+        let count: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap_or_else(|_| panic!("{table} exists and starts empty"));
+        assert_eq!(count, 0, "{table} exists and starts empty");
+    }
     assert!(
         folder.join("staging").is_dir(),
         "staging directory remains present"
@@ -239,9 +245,12 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
          ALTER TABLE download_generation DROP COLUMN state;
          DROP TABLE downloaded_revision;
          DROP TABLE download_job;
+         DROP TABLE saved_search;
+         DROP TABLE search_pref;
+         DROP TABLE work_reading_status;
          ALTER TABLE revision DROP COLUMN partial;
          ALTER TABLE revision DROP COLUMN pages_total;
-         DELETE FROM schema_migrations WHERE version IN (4,5,6);",
+         DELETE FROM schema_migrations WHERE version IN (4,5,6,7);",
     )
     .expect("restore v3 schema shape");
     drop(conn);
