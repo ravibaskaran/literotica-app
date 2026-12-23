@@ -519,6 +519,8 @@ data class LiveStoryPage(
     val pagesCount: Int,
     val submission: LiveSubmission,
     val paragraphs: List<String>,
+    /** Authoritative returned page position when the response supplies one. */
+    val returnedPosition: Int? = null,
 )
 
 data class LiveComment(

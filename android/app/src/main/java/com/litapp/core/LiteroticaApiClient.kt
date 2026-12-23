@@ -641,7 +641,18 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 if (paragraphs.isEmpty()) {
                     return LiveResult.Unavailable("Story page $safePage has no readable text.")
                 }
-                LiveResult.Ok(LiveStoryPage(totalPages, submission, paragraphs))
+                val returnedPosition = parseReturnedPagePosition(meta)
+                val problem = validatePageIdentity(
+                    requestedSlug = cleanSlug,
+                    requestedPage = safePage,
+                    expectedPagesCount = totalPages,
+                    returnedSlug = submission.slug,
+                    returnedPagesCount = totalPages,
+                    returnedPosition = returnedPosition,
+                    paragraphs = paragraphs,
+                )
+                if (problem != null) return LiveResult.Unavailable(problem)
+                LiveResult.Ok(LiveStoryPage(totalPages, submission, paragraphs, returnedPosition))
             }.getOrElse { LiveResult.Unavailable("Could not read story page.") }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
@@ -670,6 +681,15 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         val collected = mutableListOf(
             CollectedStoryPage(1, total, first.submission.slug, first.paragraphs),
         )
+        val identities = mutableListOf(
+            PageIdentity(
+                requestedPage = 1,
+                returnedPosition = first.returnedPosition,
+                pagesCount = first.pagesCount,
+                slug = first.submission.slug,
+                paragraphs = first.paragraphs,
+            ),
+        )
         for (pageNum in 2..total) {
             when (val nextPage = fetchStoryPage(cleanSlug, pageNum)) {
                 is LiveResult.Ok -> {
@@ -679,6 +699,15 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                     }
                     collected.add(
                         CollectedStoryPage(pageNum, page.pagesCount, page.submission.slug, page.paragraphs),
+                    )
+                    identities.add(
+                        PageIdentity(
+                            requestedPage = pageNum,
+                            returnedPosition = page.returnedPosition,
+                            pagesCount = page.pagesCount,
+                            slug = page.submission.slug,
+                            paragraphs = page.paragraphs,
+                        ),
                     )
                 }
                 is LiveResult.ChallengeRequired -> return nextPage
@@ -691,6 +720,13 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         }
         val problem = validateCollectedStoryPages(cleanSlug, collected)
         if (problem != null) return LiveResult.Unavailable(problem)
+        when (val integrity = validatePageSequence(identities, cleanSlug)) {
+            is SequenceIntegrity.Complete -> Unit
+            is SequenceIntegrity.Incomplete ->
+                return LiveResult.Unavailable(integrity.reason.message())
+            is SequenceIntegrity.Unverifiable ->
+                return LiveResult.Unavailable(integrity.reason.message())
+        }
         val chapters = collected.mapIndexed { index, page ->
             val title = when {
                 total == 1 -> first.submission.title
@@ -1229,6 +1265,25 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 }
                 MemberSession(jwt, userId, name, exp)
             }.getOrNull()
+        }
+
+        private fun parseReturnedPagePosition(meta: JSONObject?): Int? {
+            if (meta == null) return null
+            val key = when {
+                meta.has("current_page") && !meta.isNull("current_page") -> "current_page"
+                meta.has("content_page") && !meta.isNull("content_page") -> "content_page"
+                else -> return null
+            }
+            return when (val raw = meta.opt(key)) {
+                is Number -> {
+                    val value = raw.toDouble()
+                    if (value.isFinite() && value == Math.floor(value) &&
+                        value >= Int.MIN_VALUE.toDouble() && value <= Int.MAX_VALUE.toDouble()
+                    ) value.toInt() else -1
+                }
+                is String -> raw.trim().toIntOrNull() ?: -1
+                else -> -1
+            }
         }
 
         internal fun parseStoryPageText(raw: String): List<String> {
