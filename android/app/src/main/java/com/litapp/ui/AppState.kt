@@ -28,6 +28,7 @@ import com.litapp.account.needsVerificationBeforeUse
 import com.litapp.account.newEventIds
 import com.litapp.account.persistenceWarningForWrite
 import com.litapp.account.resetForLogout
+import com.litapp.account.sanitizeSeenIds
 import com.litapp.account.shouldOfferLoadMore
 import com.litapp.account.shouldResumePendingRoute
 import com.litapp.core.CollectedStoryPage
@@ -1250,6 +1251,8 @@ class AppState(
         private set
     var memberActivityNewIds by mutableStateOf<Set<String>>(emptySet())
         private set
+    var memberActivityLoaded by mutableStateOf(false)
+        private set
     var memberVerificationRequestCount by mutableStateOf(0)
         private set
     var memberActivityRequestCount by mutableStateOf(0)
@@ -1265,6 +1268,8 @@ class AppState(
             listIndexLoads = memberListIndexRequestCount,
             listItemPages = memberListItemsRequestCount,
         )
+
+    fun memberListsAreLoaded(): Boolean = memberCoordinator.listsAreLoaded(memberCoordinator.generation)
     private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
     private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
     var memberLists by mutableStateOf<List<LiveUserList>>(emptyList())
@@ -2714,6 +2719,7 @@ class AppState(
         memberActivityHasMore = false
         memberActivityFeedState = ActivityFeedState()
         memberActivityNewIds = emptySet()
+        memberActivityLoaded = false
         seenMarkers = null
         memberActivityRowsById.clear()
         memberLists = emptyList()
@@ -3081,7 +3087,8 @@ class AppState(
                 memberActivityFeedState = merged
                 memberActivity = merged.events.mapNotNull { memberActivityRowsById[it.id] }
                 memberActivityHasMore = shouldOfferLoadMore(merged)
-                updateMemberSeenMarkersForPage(session.userId, merged.events, loadMore)
+                memberActivityLoaded = true
+                updateMemberSeenMarkersForPage(session.userId, merged.events, page.events, loadMore)
             }
             is LiveResult.Unauthorized -> {
                 handleMemberUnauthorized(generation, session)
@@ -3114,7 +3121,11 @@ class AppState(
     }
 
     private fun applyMemberDataOutcome(generation: Long, outcome: MemberCheckOutcome, message: String?) {
-        memberCoordinator.applyCheckOutcome(generation, outcome)
+        // Section-level failures quarantine further data requests but keep the verified view and
+        // retained rows visible with an inline retry banner (P6-03.4); Retry rechecks the session.
+        if (outcome != MemberCheckOutcome.Unauthorized) {
+            memberCoordinator.quarantineDataFailure(generation)
+        }
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
         if (!message.isNullOrBlank()) memberAuthError = message
@@ -3122,21 +3133,30 @@ class AppState(
 
     private fun updateMemberSeenMarkersForPage(
         userId: Long,
-        events: List<com.litapp.account.FeedEvent>,
+        mergedEvents: List<com.litapp.account.FeedEvent>,
+        pageEvents: List<com.litapp.account.FeedEvent>,
         loadMore: Boolean,
     ) {
         var current: SeenMarkerSnapshot = seenMarkers?.takeIf { it.accountUserId == userId }
             ?: seenMarkerStore?.load(userId)
             ?: SeenMarkerSnapshot(accountUserId = userId, seenIds = emptySet(), hasBaseline = false)
         if (!current.hasBaseline) {
-            if (events.isNotEmpty()) {
-                current = initializeSeenBaseline(userId, events)
+            if (pageEvents.isNotEmpty()) {
+                current = initializeSeenBaseline(userId, pageEvents)
+                seenMarkerStore?.save(current)
+            }
+        } else if (loadMore) {
+            // Older page preload extends the baseline silently; it never creates "New" badges
+            // and never marks already-visible new items seen.
+            val added = sanitizeSeenIds(current.seenIds + pageEvents.map { it.id })
+            if (added != current.seenIds) {
+                current = current.copy(seenIds = added, hasBaseline = true)
                 seenMarkerStore?.save(current)
             }
         }
-        // Preload (initial load or load-more) never marks events seen; only deliberate opens do.
+        // Initial load and refresh compute badges against the prior baseline; deliberate open marks seen.
         seenMarkers = current
-        memberActivityNewIds = if (current.hasBaseline) newEventIds(events, current) else emptySet()
+        memberActivityNewIds = if (current.hasBaseline) newEventIds(mergedEvents, current) else emptySet()
     }
 
     private fun clearMemberSeenMarkers() {

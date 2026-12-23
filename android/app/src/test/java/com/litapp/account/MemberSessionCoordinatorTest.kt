@@ -130,6 +130,24 @@ class MemberSessionCoordinatorTest {
     }
 
     @Test
+    fun dataFailureQuarantinesWhileKeepingVerifiedRowsVisibleUntilRecheck() {
+        val coordinator = MemberSessionCoordinator()
+        val generation = coordinator.beginRestore(session)!!
+        coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok)
+        assertTrue(coordinator.canRequestData())
+        assertTrue(coordinator.quarantineDataFailure(generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.status)
+        assertTrue(coordinator.quarantined)
+        assertFalse(coordinator.canRequestData())
+        assertNull(coordinator.sessionForDataRequest(generation))
+        assertTrue(coordinator.beginVerification(generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertFalse(coordinator.quarantined)
+        assertTrue(coordinator.canRequestData())
+        assertFalse(coordinator.quarantineDataFailure(generation + 99))
+    }
+
+    @Test
     fun listLoadDeduplicationIsGenerationScoped() {
         val coordinator = MemberSessionCoordinator()
         val generation = coordinator.beginSignIn()

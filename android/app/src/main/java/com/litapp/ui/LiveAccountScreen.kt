@@ -74,7 +74,6 @@ import com.litapp.account.MemberCollectionInfo
 import com.litapp.account.MemberCollectionKind
 import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
-import com.litapp.account.MemberToolGroup
 import com.litapp.account.MemberToolRow
 import com.litapp.account.RawMemberList
 import com.litapp.account.SortableMemberItem
@@ -317,15 +316,21 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         val target = runCatching { AccountSection.valueOf(savedSectionName) }.getOrDefault(AccountSection.Home)
         if (state.memberSection != target) state.selectMemberSection(target)
     }
-    LaunchedEffect(session.userId, state.memberSessionStatus, section) {
+    LaunchedEffect(
+        session.userId,
+        state.memberSessionStatus,
+        section,
+        state.memberListsError,
+        state.memberActivityError,
+    ) {
         if (state.memberSessionStatus != MemberSessionStatus.Verified) return@LaunchedEffect
         if (section in setOf(AccountSection.Home, AccountSection.Collections, AccountSection.Lists) &&
-            state.memberLists.isEmpty() && !state.memberListsLoading
+            state.memberLists.isEmpty() && !state.memberListsLoading && !state.memberListsAreLoaded()
         ) {
             state.loadMemberLists()
         }
         if (section in setOf(AccountSection.Home, AccountSection.Activity) &&
-            state.memberActivity.isEmpty() && !state.memberActivityLoading
+            state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded
         ) {
             state.loadMemberActivity(state.memberActivityArchived, loadMore = false)
         }
@@ -447,7 +452,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     CollectionShortcut(
                         title = "Favorite Stories",
                         info = favoriteList?.let { classifyMemberList(it) },
-                        fallback = BrowserDestination.FavoriteStories,
                         available = favoriteList != null,
                         palette = palette,
                         onOpenNative = {
@@ -465,7 +469,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     CollectionShortcut(
                         title = "Read Later",
                         info = readLaterList?.let { classifyMemberList(it) },
-                        fallback = BrowserDestination.Account,
                         available = readLaterList != null,
                         palette = palette,
                         onOpenNative = {
@@ -502,9 +505,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             error = state.memberActivityError,
                             challengeUrl = state.memberChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                            onRetry = { scope.launch { state.retryMemberSession() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
+                                state.openCloudflareVerify(url) { state.retryMemberSession() }
                             },
                         )
                     }
@@ -581,9 +584,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             error = state.memberActivityError,
                             challengeUrl = state.memberChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                            onRetry = { scope.launch { state.retryMemberSession() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.loadMemberActivity(state.memberActivityArchived, false) }
+                                state.openCloudflareVerify(url) { state.retryMemberSession() }
                             },
                         )
                     }
@@ -661,9 +664,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             error = state.memberListsError,
                             challengeUrl = state.memberChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.loadMemberLists(force = true) } },
+                            onRetry = { scope.launch { state.retryMemberSession() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.loadMemberLists(force = true) }
+                                state.openCloudflareVerify(url) { state.retryMemberSession() }
                             },
                         )
                     }
@@ -672,7 +675,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     CollectionShortcut(
                         title = "Favorite Stories",
                         info = favoriteList?.let { classifyMemberList(it) },
-                        fallback = BrowserDestination.FavoriteStories,
                         available = favoriteList != null,
                         palette = palette,
                         onOpenNative = {
@@ -690,7 +692,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     CollectionShortcut(
                         title = "Read Later",
                         info = readLaterList?.let { classifyMemberList(it) },
-                        fallback = BrowserDestination.Account,
                         available = readLaterList != null,
                         palette = palette,
                         onOpenNative = {
@@ -818,7 +819,6 @@ private fun BrowserErrorText(message: String, palette: Palette, modifier: Modifi
 private fun CollectionShortcut(
     title: String,
     info: MemberCollectionInfo?,
-    fallback: BrowserDestination,
     available: Boolean,
     palette: Palette,
     onOpenNative: () -> Unit,
@@ -875,15 +875,6 @@ private fun MemberToolRowItem(row: MemberToolRow, palette: Palette, onClick: () 
         palette = palette,
         onClick = onClick,
     )
-}
-
-@Composable
-private fun MemberToolGroup(group: MemberToolGroup, palette: Palette, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        group.rows.forEach { row ->
-            MemberToolRowItem(row, palette, onClick = onClick)
-        }
-    }
 }
 
 @Composable
@@ -1035,9 +1026,19 @@ private fun MemberListContentsView(
                     error = state.memberListItemsError,
                     challengeUrl = state.memberChallengeUrl,
                     palette = palette,
-                    onRetry = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
+                    onRetry = {
+                        scope.launch {
+                            state.retryMemberSession()
+                            state.openMemberList(list, state.memberListQuery, state.memberListPage)
+                        }
+                    },
                     onVerifyInApp = { url ->
-                        state.openCloudflareVerify(url) { state.openMemberList(list, state.memberListQuery, state.memberListPage) }
+                        state.openCloudflareVerify(url) {
+                            scope.launch {
+                                state.retryMemberSession()
+                                state.openMemberList(list, state.memberListQuery, state.memberListPage)
+                            }
+                        }
                     },
                 )
             }

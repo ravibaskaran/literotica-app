@@ -150,6 +150,16 @@ internal class MemberSessionCoordinator {
         return true
     }
 
+    /**
+     * Quarantine further data requests after a section-level offline/challenge/rate-limit/service
+     * error while keeping the currently verified session visible so prior rows stay on screen.
+     */
+    fun quarantineDataFailure(resultGeneration: Long): Boolean {
+        if (!isCurrent(resultGeneration) || current == null) return false
+        quarantined = true
+        return true
+    }
+
     fun canRequestData(): Boolean =
         current != null && canUseMemberCredentials(status, quarantined)
 
