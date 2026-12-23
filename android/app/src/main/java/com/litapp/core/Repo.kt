@@ -4,6 +4,7 @@ import com.litapp.data.Anchor
 import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
+import com.litapp.data.DownloadJob
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
@@ -226,6 +227,7 @@ class Repo(private val dbPath: String) {
         sourceId: String,
         chapters: List<Pair<String, List<String>>>,
         markDownloaded: Boolean,
+        downloadGeneration: Long? = null,
     ): Work {
         val chapterArray = JSONArray()
         for ((chapterTitle, paragraphs) in chapters) {
@@ -243,6 +245,9 @@ class Repo(private val dbPath: String) {
             .put("sourceId", sourceId)
             .put("chapters", chapterArray)
             .put("markDownloaded", markDownloaded)
+        if (downloadGeneration != null) {
+            payload.put("downloadGeneration", downloadGeneration)
+        }
         return Work.from(call("upsert_live_work", "payload" to payload).getJSONObject("work"))
     }
 
@@ -254,5 +259,75 @@ class Repo(private val dbPath: String) {
     fun removeDownload(workId: String): Boolean {
         val reply = call("remove_download", "downloadId" to workId)
         return !reply.has("coreError") && reply.optBoolean("removed", false)
+    }
+
+    fun enqueueDownloadJob(
+        workId: String,
+        slug: String,
+        title: String,
+        author: String,
+        category: String,
+        contentType: String,
+        allowDownload: Boolean,
+    ): DownloadJob {
+        val input = JSONObject()
+            .put("workId", workId)
+            .put("slug", slug)
+            .put("title", title)
+            .put("author", author)
+            .put("category", category)
+            .put("contentType", contentType)
+            .put("allowDownload", allowDownload)
+        return DownloadJob.from(
+            call("enqueue_download", "input" to input).getJSONObject("job"),
+        )
+    }
+
+    fun listDownloadJobs(): List<DownloadJob> {
+        val items = call("list_download_jobs").optJSONArray("jobs") ?: JSONArray()
+        return (0 until items.length()).map { DownloadJob.from(items.getJSONObject(it)) }
+    }
+
+    fun getDownloadJob(workId: String): DownloadJob? {
+        val reply = call("get_download_job_row", "workId" to workId)
+        return if (reply.isNull("job")) null else DownloadJob.from(reply.getJSONObject("job"))
+    }
+
+    fun startDownloadJob(workId: String, generation: Long) {
+        call("start_download", "workId" to workId, "generation" to generation)
+    }
+
+    fun setDownloadJobProgress(workId: String, generation: Long, pagesDone: Int, pagesTotal: Int) {
+        call(
+            "set_download_progress",
+            "workId" to workId,
+            "generation" to generation,
+            "pagesDone" to pagesDone,
+            "pagesTotal" to pagesTotal,
+        )
+    }
+
+    fun pauseDownloadJob(workId: String, generation: Long) {
+        call("pause_download_job", "workId" to workId, "generation" to generation)
+    }
+
+    fun waitDownloadJob(workId: String, generation: Long, reason: String) {
+        call("wait_download_job", "workId" to workId, "generation" to generation, "reason" to reason)
+    }
+
+    fun failDownloadJob(workId: String, generation: Long, message: String) {
+        call("fail_download_job", "workId" to workId, "generation" to generation, "message" to message)
+    }
+
+    fun resumeDownloadJob(workId: String): DownloadJob =
+        DownloadJob.from(call("resume_download_job", "workId" to workId).getJSONObject("job"))
+
+    fun cancelDownloadJob(workId: String) {
+        call("cancel_download_job", "workId" to workId)
+    }
+
+    fun recoverInterruptedDownloadJobs(): List<DownloadJob> {
+        val items = call("recover_interrupted_download_jobs").optJSONArray("jobs") ?: JSONArray()
+        return (0 until items.length()).map { DownloadJob.from(items.getJSONObject(it)) }
     }
 }

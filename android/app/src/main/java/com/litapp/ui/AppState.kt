@@ -3,8 +3,11 @@ package com.litapp.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.litapp.core.CollectedStoryPage
 import com.litapp.core.CommentSort
 import com.litapp.core.LiteroticaApiClient
+import com.litapp.core.downloadJobStatusText
+import com.litapp.core.isDownloadStateActive
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveAuthorDirectoryItem
 import com.litapp.core.LiveAuthorProfile
@@ -33,6 +36,7 @@ import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
 import com.litapp.data.ContentsState
+import com.litapp.data.DownloadJob
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
@@ -54,7 +58,11 @@ import com.litapp.data.StorySearchRequests
 import com.litapp.data.normalizeSearchTags
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Route {
@@ -293,6 +301,16 @@ class AppState(
         private set
     var detailsDownloadChallengeUrl by mutableStateOf<String?>(null)
         private set
+
+    // Phase 5 P5-01.2: durable download jobs
+    var downloadJobs by mutableStateOf<List<DownloadJob>>(emptyList())
+        private set
+    val activeDownloadJobs: List<DownloadJob>
+        get() = downloadJobs.filter { isDownloadStateActive(it.state) }
+    fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
+    fun downloadJobStatus(workId: String): String? = downloadJobFor(workId)?.let(::downloadJobStatusText)
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val activeDownloadLoops = mutableMapOf<String, Long>()
 
     var liveSeriesTitle by mutableStateOf("")
         private set
@@ -887,6 +905,8 @@ class AppState(
             history = repo.listWorks("history")
             offline = repo.listWorks("offline")
             lists = repo.lists()
+            repo.recoverInterruptedDownloadJobs()
+            downloadJobs = repo.listDownloadJobs()
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -906,6 +926,7 @@ class AppState(
 
     suspend fun refreshDownloads() {
         offline = repo.listWorks("offline")
+        refreshDownloadJobs()
     }
 
     suspend fun refreshLists() {
@@ -1096,59 +1117,315 @@ class AppState(
         similarLoading = false
     }
 
+    private suspend fun refreshDownloadJobs() {
+        downloadJobs = withContext(Dispatchers.IO) {
+            runCatching { repo.listDownloadJobs() }.getOrDefault(downloadJobs)
+        }
+    }
+
+    private fun loopIsCurrent(workId: String, generation: Long): Boolean =
+        activeDownloadLoops[workId] == generation
+
+    private fun launchDownloadJob(job: DownloadJob) {
+        if (activeDownloadLoops[job.workId] == job.generation) return
+        downloadScope.launch { runDownloadJob(job) }
+    }
+
+    private fun validateFetchedPage(slug: String, pageNumber: Int, page: com.litapp.core.LiveStoryPage): String? {
+        if (!LiteroticaApiClient.validateStoryPageCount(page.pagesCount)) {
+            return "Story page count is missing or unsupported."
+        }
+        if (LiteroticaApiClient.normalizeStorySlug(slug).isEmpty() ||
+            LiteroticaApiClient.normalizeStorySlug(page.submission.slug) != LiteroticaApiClient.normalizeStorySlug(slug)
+        ) {
+            return "Story metadata did not match the requested story."
+        }
+        if (page.paragraphs.isEmpty()) return "Story page $pageNumber is empty."
+        if (page.paragraphs.any { it.isBlank() }) return "Story page $pageNumber contains an empty paragraph."
+        return null
+    }
+
+    private suspend fun failDownloadJobAndReport(
+        workId: String,
+        generation: Long,
+        message: String,
+        challengeUrl: String? = null,
+    ) {
+        if (!loopIsCurrent(workId, generation)) {
+            refreshDownloadJobs()
+            return
+        }
+        withContext(Dispatchers.IO) {
+            runCatching { repo.failDownloadJob(workId, generation, message.take(300)) }
+        }
+        refreshDownloadJobs()
+        if (loopIsCurrent(workId, generation) && selected?.id == workId) {
+            detailsDownloadError = message
+            detailsDownloadChallengeUrl = challengeUrl
+            detailsDownloadMessage = null
+        }
+    }
+
     suspend fun downloadSelectedWork() {
         val work = selected ?: return
-        val client = apiClient ?: return
-        if (!hasSiteIdentity(work)) return
+        if (apiClient == null) return
+        if (!hasSiteIdentity(work)) {
+            detailsDownloadError = "This story cannot be saved offline."
+            return
+        }
         val submission = liveSubmissions[work.id]
         if (submission != null && !submission.allowDownload) {
             detailsDownloadError = "Author disabled offline download for this story."
             return
         }
+        if (selectedIsDownloaded || runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)) {
+            selectedIsDownloaded = true
+            detailsDownloadMessage = "Already saved for offline reading."
+            return
+        }
         val slug = submission?.slug ?: work.id.removePrefix("lit:")
-        detailsDownloadBusy = true
         detailsDownloadError = null
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.fetchFullStory(slug) }) {
-            is LiveResult.Ok -> {
-                val (meta, chapters) = res.value
-                if (!meta.allowDownload) {
-                    detailsDownloadError = "Author disabled offline download for this story."
-                    detailsDownloadBusy = false
-                    return
+        val job = withContext(Dispatchers.IO) {
+            runCatching {
+                repo.enqueueDownloadJob(
+                    workId = work.id,
+                    slug = slug,
+                    title = submission?.title?.ifBlank { work.title } ?: work.title,
+                    author = submission?.authorName?.ifBlank { work.author } ?: work.author,
+                    category = submission?.categoryName?.ifBlank { work.category } ?: work.category,
+                    contentType = submission?.contentType?.ifBlank { work.contentType } ?: work.contentType,
+                    allowDownload = submission?.allowDownload ?: true,
+                )
+            }
+        }.getOrElse { error ->
+            detailsDownloadError = error.message ?: "Could not start download."
+            refreshDownloadJobs()
+            return
+        }
+        detailsDownloadBusy = true
+        refreshDownloadJobs()
+        launchDownloadJob(job)
+    }
+
+    private suspend fun runDownloadJob(initial: DownloadJob) {
+        val client = apiClient ?: return
+        val workId = initial.workId
+        val generation = initial.generation
+        val slug = initial.slug.trim().trim('/')
+        activeDownloadLoops[workId] = generation
+        if (selected?.id == workId) detailsDownloadBusy = true
+        var firstSubmission: LiveSubmission? = null
+        try {
+            val started = withContext(Dispatchers.IO) {
+                runCatching { repo.startDownloadJob(workId, generation) }.isSuccess
+            }
+            if (!started) {
+                refreshDownloadJobs()
+                return
+            }
+            val collected = mutableListOf<CollectedStoryPage>()
+            var totalPages = 0
+            var pageNumber = 1
+            while (true) {
+                if (!loopIsCurrent(workId, generation)) return
+                if (pageNumber > 1) {
+                    val persisted = withContext(Dispatchers.IO) {
+                        runCatching { repo.getDownloadJob(workId) }.getOrNull()
+                    }
+                    if (persisted == null || persisted.generation != generation || persisted.state != "running") {
+                        refreshDownloadJobs()
+                        return
+                    }
                 }
-                cacheLiveSubmissions(listOf(meta))
-                val savedWork = withContext(Dispatchers.IO) {
-                    repo.upsertLiveWork(
-                        workId = meta.workId,
-                        coverKey = meta.workId,
-                        title = meta.title,
-                        author = meta.authorName.ifBlank { work.author },
-                        category = meta.categoryName.ifBlank { work.category }.uppercase(),
-                        contentType = meta.contentType,
-                        sourceId = meta.slug,
-                        chapters = chapters,
-                        markDownloaded = true,
-                    )
+                val res = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, pageNumber) }
+                when (res) {
+                    is LiveResult.Ok -> {
+                        val page = res.value
+                        val pageError = validateFetchedPage(slug, pageNumber, page)
+                        if (pageError != null) {
+                            failDownloadJobAndReport(workId, generation, pageError)
+                            return
+                        }
+                        if (pageNumber == 1) {
+                            totalPages = page.pagesCount
+                            val meta = page.submission
+                            if (!meta.allowDownload) {
+                                failDownloadJobAndReport(
+                                    workId,
+                                    generation,
+                                    "Author disabled offline download for this story.",
+                                )
+                                return
+                            }
+                            firstSubmission = meta
+                            cacheLiveSubmissions(listOf(meta))
+                        } else if (page.pagesCount != totalPages) {
+                            failDownloadJobAndReport(
+                                workId,
+                                generation,
+                                "Story page count changed between pages.",
+                            )
+                            return
+                        }
+                        if (!page.submission.allowDownload) {
+                            failDownloadJobAndReport(
+                                workId,
+                                generation,
+                                "Author disabled offline download for this story.",
+                            )
+                            return
+                        }
+                        collected.add(
+                            CollectedStoryPage(pageNumber, page.pagesCount, page.submission.slug, page.paragraphs),
+                        )
+                        val progressSaved = withContext(Dispatchers.IO) {
+                            runCatching {
+                                repo.setDownloadJobProgress(workId, generation, collected.size, totalPages)
+                            }.isSuccess
+                        }
+                        refreshDownloadJobs()
+                        if (!progressSaved || !loopIsCurrent(workId, generation)) return
+                        if (pageNumber >= totalPages) break
+                        pageNumber++
+                    }
+                    is LiveResult.ChallengeRequired -> {
+                        failDownloadJobAndReport(workId, generation, res.message, res.verifyUrl)
+                        return
+                    }
+                    is LiveResult.Offline -> {
+                        failDownloadJobAndReport(workId, generation, res.message)
+                        return
+                    }
+                    is LiveResult.Unauthorized -> {
+                        failDownloadJobAndReport(workId, generation, res.message)
+                        return
+                    }
+                    is LiveResult.RateLimited -> {
+                        failDownloadJobAndReport(workId, generation, res.message)
+                        return
+                    }
+                    is LiveResult.NotFound -> {
+                        failDownloadJobAndReport(workId, generation, res.message)
+                        return
+                    }
+                    is LiveResult.Unavailable -> {
+                        failDownloadJobAndReport(workId, generation, res.message)
+                        return
+                    }
                 }
-                works = withContext(Dispatchers.IO) { repo.listWorks("all") }
-                offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+            }
+            if (!loopIsCurrent(workId, generation)) return
+            val problem = LiteroticaApiClient.validateCollectedStoryPages(slug, collected)
+            if (problem != null) {
+                failDownloadJobAndReport(workId, generation, problem)
+                return
+            }
+            val persisted = withContext(Dispatchers.IO) {
+                runCatching { repo.getDownloadJob(workId) }.getOrNull()
+            }
+            if (persisted == null || persisted.generation != generation || persisted.state != "running") {
+                refreshDownloadJobs()
+                return
+            }
+            val meta = firstSubmission ?: return
+            val chapters = if (totalPages == 1) {
+                listOf(meta.title to collected[0].paragraphs)
+            } else {
+                collected.mapIndexed { index, page ->
+                    (if (index == 0) "Page 1" else "Page ${index + 1}") to page.paragraphs
+                }
+            }
+            val savedWork = withContext(Dispatchers.IO) {
+                repo.upsertLiveWork(
+                    workId = meta.workId,
+                    coverKey = meta.workId,
+                    title = meta.title,
+                    author = meta.authorName.ifBlank { initial.author },
+                    category = meta.categoryName.ifBlank { initial.category }.uppercase(),
+                    contentType = meta.contentType,
+                    sourceId = meta.slug,
+                    chapters = chapters,
+                    markDownloaded = true,
+                    downloadGeneration = generation,
+                )
+            }
+            if (!loopIsCurrent(workId, generation)) return
+            works = withContext(Dispatchers.IO) { repo.listWorks("all") }
+            offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+            saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+            history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+            if (selected?.id == savedWork.id) {
                 selected = savedWork
                 selectedIsDownloaded = true
                 detailsDownloadMessage = "Saved for offline reading."
+                detailsDownloadError = null
+                detailsDownloadChallengeUrl = null
             }
-            is LiveResult.ChallengeRequired -> {
-                detailsDownloadChallengeUrl = res.verifyUrl
-                detailsDownloadError = res.message
+            refreshDownloadJobs()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (loopIsCurrent(workId, generation)) {
+                failDownloadJobAndReport(workId, generation, error.message ?: "Download failed.")
             }
-            is LiveResult.Offline -> detailsDownloadError = res.message
-            is LiveResult.Unauthorized -> detailsDownloadError = res.message
-            is LiveResult.RateLimited -> detailsDownloadError = res.message
-            is LiveResult.NotFound -> detailsDownloadError = res.message
-            is LiveResult.Unavailable -> detailsDownloadError = res.message
+        } finally {
+            if (activeDownloadLoops[workId] == generation) {
+                activeDownloadLoops.remove(workId)
+                if (selected?.id == workId) detailsDownloadBusy = false
+            }
         }
-        detailsDownloadBusy = false
+    }
+
+    suspend fun pauseDownloadJob(workId: String) {
+        val job = downloadJobFor(workId) ?: return
+        val generation = job.generation
+        withContext(Dispatchers.IO) {
+            runCatching { repo.pauseDownloadJob(workId, generation) }
+        }
+        if (activeDownloadLoops[workId] == generation) activeDownloadLoops.remove(workId)
+        refreshDownloadJobs()
+        if (selected?.id == workId) {
+            detailsDownloadBusy = false
+            detailsDownloadMessage = null
+        }
+    }
+
+    suspend fun resumeDownloadJob(workId: String) {
+        val resumed = withContext(Dispatchers.IO) {
+            runCatching { repo.resumeDownloadJob(workId) }.getOrNull()
+        }
+        if (resumed == null) {
+            refreshDownloadJobs()
+            return
+        }
+        if (selected?.id == workId) {
+            detailsDownloadError = null
+            detailsDownloadChallengeUrl = null
+            detailsDownloadMessage = null
+            detailsDownloadBusy = true
+        }
+        refreshDownloadJobs()
+        launchDownloadJob(resumed)
+    }
+
+    suspend fun retryDownloadJob(workId: String) {
+        resumeDownloadJob(workId)
+    }
+
+    suspend fun cancelDownloadJob(workId: String) {
+        withContext(Dispatchers.IO) {
+            runCatching { repo.cancelDownloadJob(workId) }
+        }
+        activeDownloadLoops.remove(workId)
+        refreshDownloadJobs()
+        if (selected?.id == workId) {
+            detailsDownloadBusy = false
+            detailsDownloadMessage = null
+            detailsDownloadError = null
+            detailsDownloadChallengeUrl = null
+        }
     }
 
     suspend fun removeSelectedDownload() {
@@ -1156,6 +1433,7 @@ class AppState(
         detailsDownloadBusy = true
         detailsDownloadError = null
         detailsDownloadMessage = null
+        activeDownloadLoops.remove(work.id)
         withContext(Dispatchers.IO) { repo.removeDownload(work.id) }
         works = withContext(Dispatchers.IO) { repo.listWorks("all") }
         offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
@@ -1164,6 +1442,7 @@ class AppState(
         selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
         selectedIsDownloaded = false
         detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
+        refreshDownloadJobs()
         detailsDownloadBusy = false
     }
 
@@ -1920,6 +2199,10 @@ class AppState(
     }
 
     fun closeSearch() = searchRequests.close()
+
+    fun close() {
+        downloadScope.cancel()
+    }
 
     fun saveSearchListPosition(index: Int, offset: Int) {
         searchListPosition = searchListPosition.save(index, offset)

@@ -13,7 +13,9 @@ use serde_json::{json, Value};
 use crate::anchor::Anchor;
 use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
-use crate::store::{DownloadSpec, LiveWorkPayload, SeedPayload, StagedPart, Store};
+use crate::store::{
+    DownloadJobInput, DownloadSpec, LiveWorkPayload, SeedPayload, StagedPart, Store,
+};
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
 pub fn dispatch(request: &str) -> String {
@@ -133,6 +135,59 @@ fn handle(request: &str) -> Result<String, String> {
             ),
             |_| json!({ "ok": true }),
         ),
+        "enqueue_download" => {
+            let input: DownloadJobInput =
+                serde_json::from_value(req.get("input").cloned().ok_or("missing input")?)
+                    .map_err(|_| "bad download input")?;
+            json!({ "job": store.enqueue_download(&input)? })
+        }
+        "list_download_jobs" => json!({ "jobs": store.list_download_jobs()? }),
+        "get_download_job_row" => json!({
+            "job": store.get_download_job(&text(&req, "workId")?)?
+        }),
+        "start_download" => {
+            store.start_download_job(&text(&req, "workId")?, number(&req, "generation")?)?;
+            json!({ "ok": true })
+        }
+        "set_download_progress" => {
+            store.set_download_job_progress(
+                &text(&req, "workId")?,
+                number(&req, "generation")?,
+                number(&req, "pagesDone")?,
+                number(&req, "pagesTotal")?,
+            )?;
+            json!({ "ok": true })
+        }
+        "pause_download_job" => {
+            store.pause_download_job(&text(&req, "workId")?, number(&req, "generation")?)?;
+            json!({ "ok": true })
+        }
+        "wait_download_job" => {
+            store.wait_download_job(
+                &text(&req, "workId")?,
+                number(&req, "generation")?,
+                &text(&req, "reason")?,
+            )?;
+            json!({ "ok": true })
+        }
+        "fail_download_job" => {
+            store.fail_download_job(
+                &text(&req, "workId")?,
+                number(&req, "generation")?,
+                &text(&req, "message")?,
+            )?;
+            json!({ "ok": true })
+        }
+        "resume_download_job" => json!({
+            "job": store.resume_download_job(&text(&req, "workId")?)?
+        }),
+        "cancel_download_job" => {
+            store.cancel_download_job(&text(&req, "workId")?)?;
+            json!({ "ok": true })
+        }
+        "recover_interrupted_download_jobs" => {
+            json!({ "jobs": store.recover_interrupted_download_jobs()? })
+        }
         "schema_version" => json!({ "schemaVersion": store.schema_version()? }),
         "seed" => {
             let payload: SeedPayload =
@@ -435,5 +490,141 @@ mod tests {
             call("cancel_download", json!({"downloadId":id,"generation":7}))["ok"],
             true
         );
+    }
+
+    #[test]
+    fn download_job_control_is_exposed_by_json_dispatch() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db = std::env::temp_dir()
+            .join(format!(
+                "litapp-api-control-{}-{nonce}.db",
+                std::process::id()
+            ))
+            .to_string_lossy()
+            .to_string();
+        let call = |method: &str, extra: Value| {
+            let mut request = json!({"method":method,"dbPath":db});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_str::<Value>(&dispatch(&request.to_string())).unwrap()
+        };
+        let input = json!({
+            "workId": "lit:api-job",
+            "slug": "api-job",
+            "title": "API Job",
+            "author": "Author",
+            "category": "STORY",
+            "contentType": "story",
+            "allowDownload": true
+        });
+        let enqueued = call("enqueue_download", json!({"input": input}));
+        assert_eq!(enqueued["job"]["workId"], "lit:api-job");
+        assert_eq!(enqueued["job"]["state"], "queued");
+        assert_eq!(enqueued["job"]["pagesDone"], 0);
+        assert_eq!(enqueued["job"]["allowDownload"], true);
+        let generation = enqueued["job"]["generation"].as_i64().unwrap();
+        assert_eq!(
+            call("list_download_jobs", json!({}))["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            call("get_download_job_row", json!({"workId": "lit:api-job"}))["job"]["state"],
+            "queued"
+        );
+        assert_eq!(
+            call(
+                "start_download",
+                json!({"workId": "lit:api-job", "generation": generation})
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            call(
+                "set_download_progress",
+                json!({
+                    "workId": "lit:api-job",
+                    "generation": generation,
+                    "pagesDone": 1,
+                    "pagesTotal": 3
+                })
+            )["ok"],
+            true
+        );
+        let progressed = call("get_download_job_row", json!({"workId": "lit:api-job"}));
+        assert_eq!(progressed["job"]["pagesDone"], 1);
+        assert_eq!(progressed["job"]["pagesTotal"], 3);
+        assert_eq!(
+            call(
+                "pause_download_job",
+                json!({"workId": "lit:api-job", "generation": generation})
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            call("get_download_job_row", json!({"workId": "lit:api-job"}))["job"]["state"],
+            "paused"
+        );
+        let resumed = call("resume_download_job", json!({"workId": "lit:api-job"}));
+        let next_generation = resumed["job"]["generation"].as_i64().unwrap();
+        assert!(next_generation > generation);
+        assert_eq!(resumed["job"]["state"], "queued");
+        assert_eq!(
+            call(
+                "start_download",
+                json!({"workId": "lit:api-job", "generation": next_generation})
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            call(
+                "wait_download_job",
+                json!({
+                    "workId": "lit:api-job",
+                    "generation": next_generation,
+                    "reason": "Waiting for Wi-Fi"
+                })
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            call(
+                "fail_download_job",
+                json!({
+                    "workId": "lit:api-job",
+                    "generation": next_generation,
+                    "message": "Network unavailable"
+                })
+            )["ok"],
+            true
+        );
+        let failed = call("get_download_job_row", json!({"workId": "lit:api-job"}));
+        assert_eq!(failed["job"]["state"], "failed");
+        assert_eq!(failed["job"]["lastError"], "Network unavailable");
+        let third = call("resume_download_job", json!({"workId": "lit:api-job"}));
+        assert!(third["job"]["generation"].as_i64().unwrap() > next_generation);
+        assert_eq!(
+            call("recover_interrupted_download_jobs", json!({}))["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            call("cancel_download_job", json!({"workId": "lit:api-job"}))["ok"],
+            true
+        );
+        assert_eq!(
+            call("get_download_job_row", json!({"workId": "lit:api-job"}))["job"]["state"],
+            "cancelled"
+        );
+        assert!(call("resume_download_job", json!({"workId": "lit:api-job"}))["error"].is_string());
     }
 }

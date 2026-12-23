@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -82,7 +84,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.applyWindowColors
+import com.litapp.core.downloadJobStateLabel
+import com.litapp.core.downloadJobStatusText
+import com.litapp.core.isDownloadStateActive
 import com.litapp.data.Block
+import com.litapp.data.DownloadJob
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import android.app.Activity
@@ -443,6 +449,7 @@ private fun DetailsScreen(
     val minutes = if (work.wordCount > 0) ceil(work.wordCount / 220.0).toInt() else 0
     val liveSub = state.liveSubmissions[work.id]
     val isLiveWork = state.hasSiteIdentity(work)
+    val activeJob = state.downloadJobFor(work.id)?.takeIf { isDownloadStateActive(it.state) }
     LaunchedEffect(work.id) {
         state.loadDetailsSimilarIfNeeded()
     }
@@ -573,6 +580,12 @@ private fun DetailsScreen(
                             state.detailsDownloadBusy && state.selectedIsDownloaded -> "Removing…"
                             state.detailsDownloadBusy -> "Saving…"
                             state.selectedIsDownloaded -> "Saved"
+                            activeJob != null -> when (activeJob.state) {
+                                "paused" -> "Paused"
+                                "waiting" -> "Waiting"
+                                "failed" -> "Retry"
+                                else -> "Saving…"
+                            }
                             downloadAllowed -> "Save"
                             else -> "Locked"
                         }
@@ -587,13 +600,18 @@ private fun DetailsScreen(
                                 .border(1.dp, ChickletPalettes.cardBorder(dark), RoundedCornerShape(12.dp))
                                 .clickable(enabled = saveEnabled, role = Role.Button) {
                                     scope.launch {
-                                        if (state.selectedIsDownloaded) state.removeSelectedDownload()
-                                        else state.downloadSelectedWork()
+                                        when {
+                                            state.selectedIsDownloaded -> state.removeSelectedDownload()
+                                            activeJob != null && activeJob.state in setOf("paused", "waiting", "failed") ->
+                                                state.resumeDownloadJob(work.id)
+                                            else -> state.downloadSelectedWork()
+                                        }
                                     }
                                 }
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = when {
                                         state.selectedIsDownloaded -> "Remove offline copy. Keeps reading position, history, bookmarks, and local lists."
+                                        activeJob != null -> "Download ${downloadJobStatusText(activeJob)}"
                                         downloadAllowed -> "Download for offline reading"
                                         else -> "Author disabled offline download for this story"
                                     }
@@ -618,6 +636,24 @@ private fun DetailsScreen(
                     }
                 }
                 if (showSaveAction) {
+                    activeJob?.let { job ->
+                        Text(
+                            downloadJobStatusText(job),
+                            color = if (job.state == "failed") palette.acc else palette.mut,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        DownloadJobActions(
+                            job = job,
+                            palette = palette,
+                            onPause = { scope.launch { state.pauseDownloadJob(work.id) } },
+                            onResume = { scope.launch { state.resumeDownloadJob(work.id) } },
+                            onRetry = { scope.launch { state.retryDownloadJob(work.id) } },
+                            onCancel = { scope.launch { state.cancelDownloadJob(work.id) } },
+                        )
+                    }
                     if (state.selectedIsDownloaded) {
                         Text(
                             "Offline copy saved. Tap Saved to remove while keeping progress, history, bookmarks, and lists.",
@@ -806,6 +842,16 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 fontFamily = FontFamily.Serif,
                 modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
             )
+        }
+        if (state.activeDownloadJobs.isNotEmpty()) {
+            item {
+                SectionKicker("Download jobs", palette, modifier = Modifier.padding(bottom = 4.dp))
+            }
+            items(state.activeDownloadJobs, key = { "job:${it.workId}" }) { job ->
+                DownloadJobRowCard(job, palette, state, scope)
+            }
+        }
+        item {
             SectionKicker("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
         }
         if (failed) item {
@@ -875,6 +921,139 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadJobActions(
+    job: DownloadJob,
+    palette: Palette,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when (job.state) {
+            "running", "queued" -> {
+                FlowChip(
+                    label = "Pause",
+                    selected = false,
+                    palette = palette,
+                    onClick = onPause,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Pause download",
+                )
+                FlowChip(
+                    label = "Cancel",
+                    selected = false,
+                    palette = palette,
+                    onClick = onCancel,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Cancel download",
+                )
+            }
+            "paused", "waiting" -> {
+                FlowChip(
+                    label = "Resume",
+                    selected = false,
+                    palette = palette,
+                    onClick = onResume,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Resume download",
+                )
+                FlowChip(
+                    label = "Cancel",
+                    selected = false,
+                    palette = palette,
+                    onClick = onCancel,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Cancel download",
+                )
+            }
+            "failed" -> {
+                FlowChip(
+                    label = "Retry",
+                    selected = false,
+                    palette = palette,
+                    onClick = onRetry,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Retry download",
+                )
+                FlowChip(
+                    label = "Cancel",
+                    selected = false,
+                    palette = palette,
+                    onClick = onCancel,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Cancel download",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadJobRowCard(
+    job: DownloadJob,
+    palette: Palette,
+    state: AppState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val density = LocalDensityTokens.current
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
+        Text(
+            job.title,
+            color = palette.ink,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Serif,
+        )
+        val pagesText = if (job.pagesTotal > 0) {
+            String.format(
+                java.util.Locale.US,
+                "%d of %d pages verified",
+                job.pagesDone,
+                job.pagesTotal,
+            )
+        } else {
+            "Waiting for page count"
+        }
+        Text(
+            "${downloadJobStateLabel(job.state)} · $pagesText",
+            color = palette.mut,
+            fontSize = 12.sp,
+            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        val detail = when (job.state) {
+            "waiting" -> job.lastError?.takeIf { it.isNotBlank() } ?: "Waiting"
+            "failed" -> "Failed: ${job.lastError?.takeIf { it.isNotBlank() } ?: "Download failed"}"
+            else -> job.lastError?.takeIf { it.isNotBlank() }
+        }
+        if (detail != null) {
+            Text(
+                detail,
+                color = if (job.state == "failed") palette.acc else palette.mut,
+                fontSize = 12.5.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        DownloadJobActions(
+            job = job,
+            palette = palette,
+            onPause = { scope.launch { state.pauseDownloadJob(job.workId) } },
+            onResume = { scope.launch { state.resumeDownloadJob(job.workId) } },
+            onRetry = { scope.launch { state.retryDownloadJob(job.workId) } },
+            onCancel = { scope.launch { state.cancelDownloadJob(job.workId) } },
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
 

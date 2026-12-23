@@ -57,7 +57,12 @@ class MainActivity : ComponentActivity() {
                     tokenVault = tokenVault,
                 )
             }
-            DisposableEffect(state) { onDispose { state.closeSearch() } }
+            DisposableEffect(state) {
+                onDispose {
+                    state.close()
+                    state.closeSearch()
+                }
+            }
             // The capture harness names a route through an intent extra. It is
             // honoured only in debuggable builds.
             val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0

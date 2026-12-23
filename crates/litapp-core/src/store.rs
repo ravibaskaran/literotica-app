@@ -18,7 +18,7 @@ use crate::backup::{
 use crate::blocks::split_long_paragraph;
 
 mod download;
-pub use download::{DownloadJob, DownloadSpec, StagedPart};
+pub use download::{DownloadJob, DownloadJobInput, DownloadJobRow, DownloadSpec, StagedPart};
 
 pub const SCHEMA_VERSION: i64 = 6;
 

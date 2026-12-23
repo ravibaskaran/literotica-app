@@ -112,6 +112,85 @@ pub struct DownloadJob {
     pub last_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadJobRow {
+    pub work_id: String,
+    pub slug: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    pub content_type: String,
+    pub allow_download: bool,
+    pub state: String,
+    pub pages_done: i64,
+    pub pages_total: i64,
+    pub last_error: Option<String>,
+    pub generation: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadJobInput {
+    pub work_id: String,
+    pub slug: String,
+    pub title: String,
+    pub author: String,
+    pub category: String,
+    pub content_type: String,
+    pub allow_download: bool,
+}
+
+const JOB_COLUMNS: &str = "work_id, slug, title, author, category, content_type, allow_download, state, pages_done, pages_total, last_error, generation, created_at, updated_at";
+
+fn job_row_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadJobRow> {
+    Ok(DownloadJobRow {
+        work_id: row.get(0)?,
+        slug: row.get(1)?,
+        title: row.get(2)?,
+        author: row.get(3)?,
+        category: row.get(4)?,
+        content_type: row.get(5)?,
+        allow_download: row.get::<_, i64>(6)? != 0,
+        state: row.get(7)?,
+        pages_done: row.get(8)?,
+        pages_total: row.get(9)?,
+        last_error: row.get(10)?,
+        generation: row.get(11)?,
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
+    })
+}
+
+fn truncate_job_message(message: &str) -> String {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return "Download failed".to_string();
+    }
+    trimmed.chars().take(300).collect()
+}
+
+fn next_job_generation(conn: &rusqlite::Connection) -> std::result::Result<i64, String> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(generation), 0) + 1 FROM download_job",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("read download job generation: {e}"))
+}
+
+fn job_row_on_conn(
+    conn: &rusqlite::Connection,
+    work_id: &str,
+) -> std::result::Result<Option<DownloadJobRow>, String> {
+    let sql = format!("SELECT {JOB_COLUMNS} FROM download_job WHERE work_id = ?1");
+    conn.query_row(&sql, [work_id], job_row_from_row)
+        .optional()
+        .map_err(|e| format!("read download job: {e}"))
+}
+
 type Result<T> = std::result::Result<T, CoreError>;
 
 fn storage<T>(result: rusqlite::Result<T>) -> Result<T> {
@@ -469,6 +548,10 @@ impl Store {
         } else {
             false
         };
+        storage(tx.execute(
+            "UPDATE download_job SET state='removed', updated_at=?2 WHERE work_id=?1",
+            params![id, now_seconds()],
+        ))?;
         if let Some(revision_id) = revision_id {
             storage(tx.execute("DELETE FROM block_fts WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM chapter WHERE revision_id=?1", [revision_id]))?;
@@ -537,6 +620,269 @@ impl Store {
         ))?;
         storage(tx.execute("UPDATE download_generation SET state='cancelled', last_error=NULL WHERE download_id=?1 AND generation=?2", params![id,generation]))?;
         storage(tx.commit())
+    }
+
+    pub fn enqueue_download(
+        &mut self,
+        input: &DownloadJobInput,
+    ) -> std::result::Result<DownloadJobRow, String> {
+        if input.work_id.trim().is_empty() || input.slug.trim().is_empty() {
+            return Err("download job needs a work and story slug".to_string());
+        }
+        if !input.allow_download {
+            return Err("author disabled offline download for this story".to_string());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin enqueue download: {e}"))?;
+        let now = now_seconds();
+        let generation = next_job_generation(&tx)?;
+        tx.execute(
+            "INSERT INTO download_job(work_id, slug, title, author, category, content_type,
+                allow_download, state, pages_done, pages_total, last_error, generation, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 'queued', 0, 0, NULL, ?7, ?8, ?8)
+             ON CONFLICT(work_id) DO UPDATE SET
+                slug = excluded.slug,
+                title = excluded.title,
+                author = excluded.author,
+                category = excluded.category,
+                content_type = excluded.content_type,
+                allow_download = 1,
+                state = 'queued',
+                pages_done = 0,
+                pages_total = 0,
+                last_error = NULL,
+                generation = excluded.generation,
+                updated_at = excluded.updated_at",
+            params![
+                input.work_id,
+                input.slug,
+                input.title,
+                input.author,
+                input.category,
+                input.content_type,
+                generation,
+                now
+            ],
+        )
+        .map_err(|e| format!("enqueue download: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("commit enqueue download: {e}"))?;
+        self.get_download_job(&input.work_id)?
+            .ok_or_else(|| "download job disappeared after enqueue".to_string())
+    }
+
+    pub fn list_download_jobs(&self) -> std::result::Result<Vec<DownloadJobRow>, String> {
+        let sql =
+            format!("SELECT {JOB_COLUMNS} FROM download_job ORDER BY updated_at DESC, work_id ASC");
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| format!("prepare download jobs: {e}"))?;
+        let rows = stmt
+            .query_map([], job_row_from_row)
+            .map_err(|e| format!("query download jobs: {e}"))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| format!("read download jobs: {e}"))
+    }
+
+    pub fn get_download_job(
+        &self,
+        work_id: &str,
+    ) -> std::result::Result<Option<DownloadJobRow>, String> {
+        job_row_on_conn(&self.conn, work_id)
+    }
+
+    pub fn start_download_job(
+        &mut self,
+        work_id: &str,
+        generation: i64,
+    ) -> std::result::Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE download_job SET state='running', updated_at=?3
+                 WHERE work_id=?1 AND generation=?2 AND state='queued'",
+                params![work_id, generation, now_seconds()],
+            )
+            .map_err(|e| format!("start download job: {e}"))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("download job is no longer active".to_string())
+        }
+    }
+
+    pub fn set_download_job_progress(
+        &mut self,
+        work_id: &str,
+        generation: i64,
+        pages_done: i64,
+        pages_total: i64,
+    ) -> std::result::Result<(), String> {
+        if pages_done < 0 || pages_total < 0 || pages_done > pages_total || pages_total > 200 {
+            return Err("invalid download progress".to_string());
+        }
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE download_job SET pages_done=?3, pages_total=?4, updated_at=?5
+                 WHERE work_id=?1 AND generation=?2 AND state='running'",
+                params![work_id, generation, pages_done, pages_total, now_seconds()],
+            )
+            .map_err(|e| format!("update download progress: {e}"))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("download job is no longer active".to_string())
+        }
+    }
+
+    pub fn pause_download_job(
+        &mut self,
+        work_id: &str,
+        generation: i64,
+    ) -> std::result::Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE download_job SET state='paused', updated_at=?3
+                 WHERE work_id=?1 AND generation=?2 AND state IN ('running','queued','waiting')",
+                params![work_id, generation, now_seconds()],
+            )
+            .map_err(|e| format!("pause download job: {e}"))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("download job is no longer active".to_string())
+        }
+    }
+
+    pub fn wait_download_job(
+        &mut self,
+        work_id: &str,
+        generation: i64,
+        reason: &str,
+    ) -> std::result::Result<(), String> {
+        let message = truncate_job_message(reason);
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE download_job SET state='waiting', last_error=?3, updated_at=?4
+                 WHERE work_id=?1 AND generation=?2 AND state IN ('running','queued')",
+                params![work_id, generation, message, now_seconds()],
+            )
+            .map_err(|e| format!("wait download job: {e}"))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("download job is no longer active".to_string())
+        }
+    }
+
+    pub fn fail_download_job(
+        &mut self,
+        work_id: &str,
+        generation: i64,
+        message: &str,
+    ) -> std::result::Result<(), String> {
+        let message = truncate_job_message(message);
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE download_job SET state='failed', last_error=?3, updated_at=?4
+                 WHERE work_id=?1 AND generation=?2 AND state IN ('running','queued','waiting')",
+                params![work_id, generation, message, now_seconds()],
+            )
+            .map_err(|e| format!("fail download job: {e}"))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("download job is no longer active".to_string())
+        }
+    }
+
+    pub fn resume_download_job(
+        &mut self,
+        work_id: &str,
+    ) -> std::result::Result<DownloadJobRow, String> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin resume download: {e}"))?;
+        let state: Option<String> = tx
+            .query_row(
+                "SELECT state FROM download_job WHERE work_id=?1",
+                [work_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("read download job: {e}"))?;
+        let state = state.ok_or_else(|| "download job cannot be resumed".to_string())?;
+        if !matches!(state.as_str(), "paused" | "waiting" | "failed" | "queued") {
+            return Err("download job cannot be resumed".to_string());
+        }
+        let generation = next_job_generation(&tx)?;
+        tx.execute(
+            "UPDATE download_job SET state='queued', pages_done=0, pages_total=0,
+                last_error=NULL, generation=?2, updated_at=?3 WHERE work_id=?1",
+            params![work_id, generation, now_seconds()],
+        )
+        .map_err(|e| format!("resume download job: {e}"))?;
+        let row = job_row_on_conn(&tx, work_id)?
+            .ok_or_else(|| "download job disappeared after resume".to_string())?;
+        tx.commit()
+            .map_err(|e| format!("commit resume download: {e}"))?;
+        Ok(row)
+    }
+
+    pub fn cancel_download_job(&mut self, work_id: &str) -> std::result::Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE download_job SET state='cancelled', pages_done=0, last_error=NULL,
+                    updated_at=?2 WHERE work_id=?1 AND state != 'completed'",
+                params![work_id, now_seconds()],
+            )
+            .map_err(|e| format!("cancel download job: {e}"))?;
+        Ok(())
+    }
+
+    pub fn recover_interrupted_download_jobs(
+        &mut self,
+    ) -> std::result::Result<Vec<DownloadJobRow>, String> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin recover downloads: {e}"))?;
+        let mut ids = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT work_id FROM download_job WHERE state='running'")
+                .map_err(|e| format!("prepare running downloads: {e}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| format!("query running downloads: {e}"))?;
+            for row in rows {
+                ids.push(row.map_err(|e| format!("read running downloads: {e}"))?);
+            }
+        }
+        tx.execute(
+            "UPDATE download_job SET state='paused', pages_done=0, pages_total=0,
+                last_error='Interrupted. Resume to restart.', updated_at=?1
+             WHERE state='running'",
+            [now_seconds()],
+        )
+        .map_err(|e| format!("recover interrupted downloads: {e}"))?;
+        let mut recovered = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(row) = job_row_on_conn(&tx, &id)? {
+                recovered.push(row);
+            }
+        }
+        tx.commit()
+            .map_err(|e| format!("commit recover downloads: {e}"))?;
+        Ok(recovered)
     }
 
     fn transition(
@@ -1625,6 +1971,191 @@ mod tests {
             .search_all("Temporary reading cache", 10)
             .unwrap()
             .is_empty());
+    }
+
+    fn job_input(work_id: &str, slug: &str, allow_download: bool) -> DownloadJobInput {
+        DownloadJobInput {
+            work_id: work_id.to_string(),
+            slug: slug.to_string(),
+            title: "Live Story".into(),
+            author: "Author".into(),
+            category: "STORY".into(),
+            content_type: "story".into(),
+            allow_download,
+        }
+    }
+
+    #[test]
+    fn download_jobs_control_lifecycle_and_monotonic_generations() {
+        let (_db, mut store) = db();
+        let first = store
+            .enqueue_download(&job_input("lit:job-one", "job-one", true))
+            .unwrap();
+        assert_eq!(first.state, "queued");
+        assert_eq!(first.generation, 1);
+        assert!(first.allow_download);
+        assert_eq!((first.pages_done, first.pages_total), (0, 0));
+
+        assert!(store
+            .enqueue_download(&job_input("lit:disabled", "disabled", false))
+            .is_err());
+        assert!(store
+            .enqueue_download(&job_input("  ", "slug", true))
+            .is_err());
+        assert!(store
+            .enqueue_download(&job_input("lit:blank-slug", "  ", true))
+            .is_err());
+
+        let second = store
+            .enqueue_download(&job_input("lit:job-two", "job-two", true))
+            .unwrap();
+        assert_eq!(second.generation, 2);
+        let deduped = store
+            .enqueue_download(&job_input("lit:job-one", "job-one", true))
+            .unwrap();
+        assert_eq!(deduped.generation, 3, "generation is globally monotonic");
+        assert_eq!(store.list_download_jobs().unwrap().len(), 2);
+        assert_eq!(
+            store.list_download_jobs().unwrap()[0].work_id,
+            "lit:job-one",
+            "most recently updated job is first"
+        );
+
+        assert!(store.start_download_job("lit:job-one", 2).is_err());
+        store.start_download_job("lit:job-one", 3).unwrap();
+        assert_eq!(
+            store
+                .get_download_job("lit:job-one")
+                .unwrap()
+                .unwrap()
+                .state,
+            "running"
+        );
+        assert!(store
+            .set_download_job_progress("lit:job-one", 3, 3, 2)
+            .is_err());
+        assert!(store
+            .set_download_job_progress("lit:job-one", 3, 0, 201)
+            .is_err());
+        assert!(store
+            .set_download_job_progress("lit:job-one", 3, -1, 2)
+            .is_err());
+        assert!(store
+            .set_download_job_progress("lit:job-one", 2, 1, 2)
+            .is_err());
+        store
+            .set_download_job_progress("lit:job-one", 3, 2, 7)
+            .unwrap();
+        let progress = store.get_download_job("lit:job-one").unwrap().unwrap();
+        assert_eq!((progress.pages_done, progress.pages_total), (2, 7));
+
+        store.pause_download_job("lit:job-one", 3).unwrap();
+        assert_eq!(
+            store
+                .get_download_job("lit:job-one")
+                .unwrap()
+                .unwrap()
+                .state,
+            "paused"
+        );
+        assert!(store.pause_download_job("lit:job-one", 3).is_err());
+        assert!(store
+            .set_download_job_progress("lit:job-one", 3, 2, 7)
+            .is_err());
+
+        let resumed = store.resume_download_job("lit:job-one").unwrap();
+        assert_eq!(resumed.generation, 4);
+        assert_eq!(resumed.state, "queued");
+        assert_eq!((resumed.pages_done, resumed.pages_total), (0, 0));
+        assert_eq!(resumed.last_error, None);
+        store.start_download_job("lit:job-one", 4).unwrap();
+        store
+            .wait_download_job("lit:job-one", 4, "Waiting for Wi-Fi")
+            .unwrap();
+        let waiting = store.get_download_job("lit:job-one").unwrap().unwrap();
+        assert_eq!(waiting.state, "waiting");
+        assert_eq!(waiting.last_error.as_deref(), Some("Waiting for Wi-Fi"));
+        assert!(store.wait_download_job("lit:job-one", 4, "again").is_err());
+
+        let failed_resume = store.resume_download_job("lit:job-one").unwrap();
+        assert_eq!(failed_resume.generation, 5);
+        store.start_download_job("lit:job-one", 5).unwrap();
+        let long_message = "x".repeat(400);
+        store
+            .fail_download_job("lit:job-one", 5, &long_message)
+            .unwrap();
+        let failed = store.get_download_job("lit:job-one").unwrap().unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.last_error.as_ref().unwrap().chars().count(), 300);
+
+        let retry_resume = store.resume_download_job("lit:job-one").unwrap();
+        assert_eq!(retry_resume.generation, 6);
+        assert_eq!(retry_resume.last_error, None);
+        store.start_download_job("lit:job-one", 6).unwrap();
+        store
+            .set_download_job_progress("lit:job-one", 6, 2, 7)
+            .unwrap();
+        store.cancel_download_job("lit:job-one").unwrap();
+        let cancelled = store.get_download_job("lit:job-one").unwrap().unwrap();
+        assert_eq!(cancelled.state, "cancelled");
+        assert_eq!(cancelled.pages_done, 0);
+        assert_eq!(cancelled.last_error, None);
+        assert!(store.resume_download_job("lit:job-one").is_err());
+        assert!(store.start_download_job("lit:job-one", 6).is_err());
+
+        // The other job was never started; start it, then simulate process
+        // death recovery.
+        store.start_download_job("lit:job-two", 2).unwrap();
+        store
+            .set_download_job_progress("lit:job-two", 2, 1, 3)
+            .unwrap();
+        let recovered = store.recover_interrupted_download_jobs().unwrap();
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].work_id, "lit:job-two");
+        assert_eq!(recovered[0].state, "paused");
+        assert_eq!((recovered[0].pages_done, recovered[0].pages_total), (0, 0));
+        assert_eq!(
+            recovered[0].last_error.as_deref(),
+            Some("Interrupted. Resume to restart.")
+        );
+        assert!(store
+            .recover_interrupted_download_jobs()
+            .unwrap()
+            .is_empty());
+
+        // Completing a job prevents cancellation, and removal keeps the row
+        // tombstone for monotonic generations.
+        let resumed_two = store.resume_download_job("lit:job-two").unwrap();
+        assert_eq!(resumed_two.generation, 7);
+        store.start_download_job("lit:job-two", 7).unwrap();
+        store
+            .upsert_live_work(&live_payload(
+                "lit:job-two",
+                vec![("Page 1", vec!["Completed job text."])],
+                true,
+                Some(7),
+            ))
+            .unwrap();
+        store.cancel_download_job("lit:job-two").unwrap();
+        assert_eq!(
+            store
+                .get_download_job("lit:job-two")
+                .unwrap()
+                .unwrap()
+                .state,
+            "completed"
+        );
+        store.remove_download("lit:job-two").unwrap();
+        let removed = store.get_download_job("lit:job-two").unwrap().unwrap();
+        assert_eq!(removed.state, "removed");
+        assert_eq!(removed.generation, 7);
+        let next = store
+            .enqueue_download(&job_input("lit:job-two", "job-two", true))
+            .unwrap();
+        assert_eq!(
+            next.generation, 8,
+            "removed rows are retained so generations stay monotonic"
+        );
     }
 }
 

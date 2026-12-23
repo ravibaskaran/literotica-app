@@ -177,6 +177,42 @@ data class StorageStats(
     }
 }
 
+data class DownloadJob(
+    val workId: String,
+    val slug: String,
+    val title: String,
+    val author: String,
+    val category: String,
+    val contentType: String,
+    val allowDownload: Boolean,
+    val state: String,
+    val pagesDone: Int,
+    val pagesTotal: Int,
+    val lastError: String?,
+    val generation: Long,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = DownloadJob(
+            workId = json.getString("workId"),
+            slug = json.getString("slug"),
+            title = json.getString("title"),
+            author = json.getString("author"),
+            category = json.getString("category"),
+            contentType = json.getString("contentType"),
+            allowDownload = json.optBoolean("allowDownload", false),
+            state = json.getString("state"),
+            pagesDone = json.optInt("pagesDone", 0),
+            pagesTotal = json.optInt("pagesTotal", 0),
+            lastError = if (json.isNull("lastError")) null else json.optString("lastError"),
+            generation = json.getLong("generation"),
+            createdAt = json.getLong("createdAt"),
+            updatedAt = json.getLong("updatedAt"),
+        )
+    }
+}
+
 /** A chapter with the reader's progress through it. */
 data class ChapterProgress(
     val index: Long,

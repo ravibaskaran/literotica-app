@@ -1,5 +1,6 @@
 package com.litapp.core
 
+import com.litapp.data.DownloadJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -108,5 +109,49 @@ class DownloadPolicyAndValidationTest {
         assertNotNull(LiteroticaApiClient.validateCollectedStoryPages("story-slug", emptyList()))
         val tooMany = (1..201).map { page(it, 201) }
         assertNotNull(LiteroticaApiClient.validateCollectedStoryPages("story-slug", tooMany))
+    }
+
+    private fun job(state: String, done: Int = 0, total: Int = 0, error: String? = null) = DownloadJob(
+        workId = "lit:work",
+        slug = "work",
+        title = "Work",
+        author = "Author",
+        category = "STORY",
+        contentType = "story",
+        allowDownload = true,
+        state = state,
+        pagesDone = done,
+        pagesTotal = total,
+        lastError = error,
+        generation = 1,
+        createdAt = 0,
+        updatedAt = 0,
+    )
+
+    @Test
+    fun activeDownloadStatesExcludeTerminalStates() {
+        assertTrue(isDownloadStateActive("queued"))
+        assertTrue(isDownloadStateActive("running"))
+        assertTrue(isDownloadStateActive("waiting"))
+        assertTrue(isDownloadStateActive("paused"))
+        assertTrue(isDownloadStateActive("failed"))
+        assertFalse(isDownloadStateActive("completed"))
+        assertFalse(isDownloadStateActive("cancelled"))
+        assertFalse(isDownloadStateActive("removed"))
+        assertFalse(isDownloadStateActive("unknown"))
+    }
+
+    @Test
+    fun downloadJobStatusLabelsShowProgressAndWaitingReasons() {
+        assertEquals("Downloading 2 of 7 pages", downloadJobStatusText(job("running", done = 2, total = 7)))
+        assertEquals("Downloading", downloadJobStatusText(job("running")))
+        assertEquals("Paused", downloadJobStatusText(job("paused")))
+        assertEquals("Waiting for Wi-Fi", downloadJobStatusText(job("waiting", error = "Waiting for Wi-Fi")))
+        assertEquals("Waiting for connection", downloadJobStatusText(job("waiting", error = "Waiting for connection")))
+        assertEquals("Failed: No connection", downloadJobStatusText(job("failed", error = "No connection")))
+        assertEquals("Failed: Download failed", downloadJobStatusText(job("failed")))
+        assertEquals("Saved", downloadJobStatusText(job("completed")))
+        assertEquals("Downloading", downloadJobStateLabel("running"))
+        assertEquals("Waiting", downloadJobStateLabel("waiting"))
     }
 }
