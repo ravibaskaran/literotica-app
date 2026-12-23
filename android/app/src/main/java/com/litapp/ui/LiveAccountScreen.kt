@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,10 +85,12 @@ import com.litapp.account.findReadLater
 import com.litapp.account.isApprovedBrowserDestination
 import com.litapp.account.memberListSortAvailable
 import com.litapp.account.memberListSortLabel
+import com.litapp.account.matchedReadingStatus
 import com.litapp.account.memberRecoveryMessage
 import com.litapp.account.memberStatusLabel
 import com.litapp.account.memberToolGroups
 import com.litapp.account.resetPageOnQueryChange
+import com.litapp.account.resolveBrowserDestination
 import com.litapp.account.sortMemberListPage
 import com.litapp.core.LiveActivityRow
 import com.litapp.core.LiveSubmission
@@ -108,8 +111,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     val context = LocalContext.current
     var browserError by remember { mutableStateOf<String?>(null) }
     val openBrowser: (BrowserDestination) -> Unit = { destination ->
-        browserError = if (isApprovedBrowserDestination(destination.url) &&
-            openPinnedSiteBrowser(context, destination.url)
+        val resolved = resolveBrowserDestination(destination.url)
+        browserError = if (isApprovedBrowserDestination(resolved.url) &&
+            openPinnedSiteBrowser(context, resolved.url)
         ) {
             state.onMemberBrowserReturn()
             null
@@ -223,6 +227,21 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
+            item {
+                TextButton(
+                    onClick = { state.requestMemberRoute(AccountSection.Collections) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Open website Lists after sign-in", color = palette.act, fontSize = 14.sp)
+                }
+                state.memberPendingRoute?.takeIf { it.section == AccountSection.Collections }?.let {
+                    Text(
+                        "Lists will open once this account is confirmed.",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
             browserError?.let { message -> item { BrowserErrorText(message, palette) } }
         }
         return
@@ -299,11 +318,16 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         if (state.memberSection != target) state.selectMemberSection(target)
     }
     LaunchedEffect(session.userId, state.memberSessionStatus, section) {
-        if (state.memberSessionStatus == MemberSessionStatus.Verified &&
-            section in setOf(AccountSection.Home, AccountSection.Collections, AccountSection.Lists) &&
+        if (state.memberSessionStatus != MemberSessionStatus.Verified) return@LaunchedEffect
+        if (section in setOf(AccountSection.Home, AccountSection.Collections, AccountSection.Lists) &&
             state.memberLists.isEmpty() && !state.memberListsLoading
         ) {
             state.loadMemberLists()
+        }
+        if (section in setOf(AccountSection.Home, AccountSection.Activity) &&
+            state.memberActivity.isEmpty() && !state.memberActivityLoading
+        ) {
+            state.loadMemberActivity(state.memberActivityArchived, loadMore = false)
         }
     }
     LaunchedEffect(state.memberResumedRoute, session.userId) {
@@ -429,6 +453,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         onOpenNative = {
                             favoriteList?.let { raw ->
                                 state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    selectSection(AccountSection.Collections)
                                     scope.launch { state.openMemberList(list) }
                                 }
                             }
@@ -446,6 +471,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         onOpenNative = {
                             readLaterList?.let { raw ->
                                 state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    selectSection(AccountSection.Collections)
                                     scope.launch { state.openMemberList(list) }
                                 }
                             }
@@ -652,6 +678,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         onOpenNative = {
                             favoriteList?.let { raw ->
                                 state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    selectSection(AccountSection.Collections)
                                     scope.launch { state.openMemberList(list) }
                                 }
                             }
@@ -669,6 +696,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         onOpenNative = {
                             readLaterList?.let { raw ->
                                 state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
+                                    selectSection(AccountSection.Collections)
                                     scope.launch { state.openMemberList(list) }
                                 }
                             }
@@ -868,13 +896,28 @@ private fun MemberListContentsView(
     val scope = rememberCoroutineScope()
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
     var queryDraft by rememberSaveable(list.id) { mutableStateOf(state.memberListQuery) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = state.memberListScrollIndex,
-        initialFirstVisibleItemScrollOffset = state.memberListScrollOffset,
-    )
-    DisposableEffect(list.id) {
+    val contextKey = Triple(list.id, state.memberListQuery, state.memberListPage)
+    val listState = remember(contextKey) {
+        LazyListState(state.memberListScrollIndex, state.memberListScrollOffset)
+    }
+    DisposableEffect(contextKey) {
+        val contextId = list.id
+        val contextQuery = state.memberListQuery
+        val contextPage = state.memberListPage
         onDispose {
-            state.saveMemberListScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            if (state.memberSelectedList?.id == contextId &&
+                state.memberListQuery == contextQuery &&
+                state.memberListPage == contextPage
+            ) {
+                state.saveMemberListScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+    LaunchedEffect(contextKey) {
+        if (state.memberListScrollIndex == 0 && state.memberListScrollOffset == 0 &&
+            listState.firstVisibleItemIndex != 0
+        ) {
+            listState.scrollToItem(0)
         }
     }
     val sortable = remember(state.memberListItems) {
@@ -1122,7 +1165,7 @@ private fun MemberStoryActionRow(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            "On this device: ${readingStatusLabel(state.readingStatusFor(submission.workId))}",
+            "On this device: ${readingStatusLabel(matchedReadingStatus(submission.workId, state::readingStatusFor))}",
             color = palette.mut,
             fontSize = 11.5.sp,
             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),

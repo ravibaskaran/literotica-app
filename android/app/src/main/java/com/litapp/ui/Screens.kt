@@ -683,7 +683,10 @@ private fun DetailsScreen(
                                         state.selectedIsDownloaded -> "Remove offline copy. Keeps reading position, history, bookmarks, and local lists."
                                         activeJob != null -> "Download ${downloadJobStatusText(activeJob)}"
                                         downloadAllowed -> "Download for offline reading"
-                                        else -> "Author disabled offline download for this story"
+                                        actionStates.download.reason == ActionReason.DownloadDenied -> "Author disabled offline download for this story"
+                                        actionStates.download.reason == ActionReason.Offline -> "Offline. Connect to download this story"
+                                        actionStates.download.reason == ActionReason.UnknownEligibility -> "Download availability is not known yet"
+                                        else -> "Download is unavailable right now"
                                     }
                                 }
                                 .padding(horizontal = 16.dp),
@@ -732,8 +735,14 @@ private fun DetailsScreen(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     } else if (!downloadAllowed) {
+                        val downloadReason = when (actionStates.download.reason) {
+                            ActionReason.DownloadDenied -> "Author disabled offline download for this story."
+                            ActionReason.Offline -> "Offline. Connect to download this story."
+                            ActionReason.UnknownEligibility -> "Download availability is not known yet."
+                            else -> "Download is unavailable right now."
+                        }
                         Text(
-                            "Author disabled offline download for this story.",
+                            downloadReason,
                             color = palette.mut,
                             fontSize = 11.5.sp,
                             modifier = Modifier.padding(top = 6.dp),

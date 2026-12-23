@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.litapp.account.AccountSection
 import com.litapp.account.ActivityFeedPage
 import com.litapp.account.ActivityFeedState
+import com.litapp.account.MemberCheckOutcome
 import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionCoordinator
 import com.litapp.account.MemberSectionRequestCounts
@@ -1217,9 +1218,6 @@ class AppState(
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
-    private var memberVerificationInFlight = false
-    private var memberVerificationGeneration = -1L
-    private var memberListsLoadedGeneration = -1L
     private var memberRestoreAttempted = false
     private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
@@ -2728,7 +2726,7 @@ class AppState(
         memberListLastPage = 1
         memberListItemsLoading = false
         memberListItemsError = null
-        memberListsLoadedGeneration = -1L
+        memberCoordinator.invalidateLists()
         memberSection = AccountSection.Home
         memberListSort = MemberListSort.DateAdded
         memberListScrollIndex = 0
@@ -2738,6 +2736,7 @@ class AppState(
     }
 
     private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
+        memberCoordinator.nextGeneration()
         memberSession = null
         memberSessionStatus = status
         memberQuarantined = false
@@ -2747,14 +2746,12 @@ class AppState(
         memberAuthBusy = false
         memberAuthError = null
         memberChallengeUrl = null
-        memberVerificationInFlight = false
-        memberVerificationGeneration = -1L
+        clearMemberSeenMarkers()
         memberCoordinator.markCleared(status)
         clearMemberContentOnly()
     }
 
     private suspend fun clearMemberSessionAfterConfirmedRejection() {
-        memberCoordinator.nextGeneration()
         clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
         withContext(Dispatchers.IO) { tokenVault?.clear() }
         seenMarkerStore?.clear()
@@ -2805,35 +2802,55 @@ class AppState(
     }
 
     private suspend fun verifyMemberSession(generation: Long, clearOnUnauthorized: Boolean = true) {
-        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
+        if (!memberCoordinator.beginVerification(generation)) return
         val session = memberSession ?: run {
+            memberCoordinator.finishVerification(generation)
             memberSessionStatus = MemberSessionStatus.SignedOut
             return
         }
         val client = apiClient
         if (client == null) {
+            memberCoordinator.finishVerification(generation)
             memberSessionStatus = MemberSessionStatus.Unavailable
             memberAuthError = "Member services are unavailable."
             return
         }
-        if (memberVerificationInFlight && memberVerificationGeneration == generation) return
-        memberVerificationInFlight = true
-        memberVerificationGeneration = generation
         memberSessionStatus = MemberSessionStatus.Verifying
         memberAuthError = null
         memberVerificationRequestCount += 1
         val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
-        if (memberVerificationGeneration == generation) {
-            memberVerificationInFlight = false
-            memberVerificationGeneration = -1L
-        }
+        memberCoordinator.finishVerification(generation)
         if (isStaleMemberResult(generation, memberCoordinator.generation)) return
+        val outcome: MemberCheckOutcome = when (res) {
+            is LiveResult.Ok -> MemberCheckOutcome.Ok
+            is LiveResult.Unauthorized -> MemberCheckOutcome.Unauthorized
+            is LiveResult.ChallengeRequired -> MemberCheckOutcome.Challenge(res.verifyUrl)
+            is LiveResult.Offline -> MemberCheckOutcome.Offline
+            is LiveResult.RateLimited -> MemberCheckOutcome.RateLimited
+            is LiveResult.NotFound -> MemberCheckOutcome.NotFound
+            is LiveResult.Unavailable -> MemberCheckOutcome.Unavailable
+        }
+        val outcomeMessage: String? = when (res) {
+            is LiveResult.ChallengeRequired -> res.message
+            is LiveResult.Offline -> res.message
+            is LiveResult.RateLimited -> res.message
+            is LiveResult.NotFound -> res.message
+            is LiveResult.Unavailable -> res.message
+            else -> null
+        }
+        if (outcome == MemberCheckOutcome.Unauthorized && clearOnUnauthorized) {
+            clearMemberSessionAfterConfirmedRejection()
+            return
+        }
+        // Coordinator owns the outcome status/quarantine and pending-route resume decision;
+        // AppState mirrors observable Compose state from it.
+        memberCoordinator.applyCheckOutcome(generation, outcome)
+        memberSessionStatus = memberCoordinator.status
+        memberQuarantined = memberCoordinator.quarantined
         when (res) {
             is LiveResult.Ok -> {
                 memberLists = res.value
-                memberListsLoadedGeneration = generation
-                memberSessionStatus = MemberSessionStatus.Verified
-                memberQuarantined = false
+                memberCoordinator.markListsLoaded(generation)
                 memberAuthError = null
                 memberChallengeUrl = null
                 memberActivityError = null
@@ -2842,40 +2859,17 @@ class AppState(
                 consumePendingMemberRoute(session, generation)
             }
             is LiveResult.Unauthorized -> {
-                if (clearOnUnauthorized) {
-                    clearMemberSessionAfterConfirmedRejection()
-                } else {
-                    memberSessionStatus = MemberSessionStatus.ExpiredOrRevoked
-                    memberQuarantined = true
-                    memberAuthError = "Session expired. Please sign in again."
-                }
+                memberAuthError = "Session expired. Please sign in again."
             }
             is LiveResult.ChallengeRequired -> {
-                memberSessionStatus = MemberSessionStatus.ChallengeRequired
-                memberQuarantined = true
                 memberChallengeUrl = res.verifyUrl
-                memberAuthError = res.message
+                memberAuthError = outcomeMessage
             }
-            is LiveResult.Offline -> {
-                memberSessionStatus = MemberSessionStatus.Unavailable
-                memberQuarantined = true
-                memberAuthError = res.message
-            }
-            is LiveResult.RateLimited -> {
-                memberSessionStatus = MemberSessionStatus.RateLimited
-                memberQuarantined = true
-                memberAuthError = res.message
-            }
-            is LiveResult.NotFound -> {
-                memberSessionStatus = MemberSessionStatus.Unavailable
-                memberQuarantined = true
-                memberAuthError = res.message
-            }
-            is LiveResult.Unavailable -> {
-                memberSessionStatus = MemberSessionStatus.Unavailable
-                memberQuarantined = true
-                memberAuthError = res.message
-            }
+            is LiveResult.Offline,
+            is LiveResult.RateLimited,
+            is LiveResult.NotFound,
+            is LiveResult.Unavailable,
+            -> memberAuthError = outcomeMessage
         }
     }
 
@@ -2883,8 +2877,9 @@ class AppState(
         if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         val current = memberSession ?: return
         if (current.userId != session.userId || current.jwt != session.jwt) return
-        memberQuarantined = true
-        memberSessionStatus = MemberSessionStatus.Verifying
+        if (!memberCoordinator.markRejected(generation)) return
+        memberQuarantined = memberCoordinator.quarantined
+        memberSessionStatus = memberCoordinator.status
         memberActivityLoading = false
         memberListsLoading = false
         memberListItemsLoading = false
@@ -2900,7 +2895,7 @@ class AppState(
             }
             return
         }
-        if (memberVerificationInFlight) return
+        if (memberCoordinator.isVerificationInFlight()) return
         val now = System.currentTimeMillis() / 1000L
         if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
             val generation = memberCoordinator.generation
@@ -2918,15 +2913,13 @@ class AppState(
     }
 
     fun requestMemberRoute(section: AccountSection, listId: Int? = null) {
-        val pending = PendingMemberRoute(section, memberSession?.userId, listId)
-        if (memberCanRequestData()) {
-            memberResumedRoute = pending
-        } else {
-            memberPendingRoute = pending
-        }
+        memberCoordinator.requestRoute(section, listId)
+        memberPendingRoute = memberCoordinator.pendingRoute
+        memberResumedRoute = memberCoordinator.resumedRoute
     }
 
     fun discardPendingMemberRoute() {
+        memberCoordinator.discardPendingRoute()
         memberPendingRoute = null
     }
 
@@ -2953,15 +2946,17 @@ class AppState(
     }
 
     fun clearResumedMemberRoute() {
+        memberCoordinator.clearResumedRoute()
         memberResumedRoute = null
     }
 
     private fun consumePendingMemberRoute(session: MemberSession, generation: Long) {
-        val pending = memberPendingRoute ?: return
-        memberPendingRoute = null
-        if (shouldResumePendingRoute(pending, generation, memberCoordinator.generation, session.userId, memberSessionStatus)) {
-            memberResumedRoute = pending
+        memberPendingRoute = memberCoordinator.pendingRoute
+        memberResumedRoute = memberCoordinator.resumedRoute ?: run {
+            val pending = memberPendingRoute ?: return
+            if (shouldResumePendingRoute(pending, generation, memberCoordinator.generation, session.userId, memberSessionStatus)) pending else null
         }
+        memberPendingRoute = null
     }
 
     private fun memberCanRequestData(): Boolean =
@@ -2971,8 +2966,6 @@ class AppState(
     suspend fun signInMember(username: String, password: String) {
         val client = apiClient ?: return
         val generation = memberCoordinator.beginSignIn()
-        memberVerificationInFlight = false
-        memberVerificationGeneration = -1L
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
@@ -3032,7 +3025,6 @@ class AppState(
 
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
-        memberCoordinator.nextGeneration()
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
         withContext(Dispatchers.IO) {
             tokenVault?.clear()
@@ -3066,7 +3058,10 @@ class AppState(
         if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
-                if (memberQuarantined) return
+                if (memberQuarantined) {
+                    memberActivityLoading = false
+                    return
+                }
                 val liveRows = res.value.rows
                 cacheLiveSubmissions(liveRows.map { it.submission })
                 if (!loadMore) {
@@ -3095,16 +3090,34 @@ class AppState(
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
                 memberActivityError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Challenge(res.verifyUrl), res.message)
             }
-            is LiveResult.Offline -> memberActivityError = res.message
-            is LiveResult.RateLimited -> memberActivityError = res.message
+            is LiveResult.Offline -> {
+                memberActivityError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Offline, res.message)
+            }
+            is LiveResult.RateLimited -> {
+                memberActivityError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.RateLimited, res.message)
+            }
             is LiveResult.NotFound -> {
                 memberActivityHasMore = false
                 memberActivityFeedState = memberActivityFeedState.copy(exhausted = true, cursor = null)
+                applyMemberDataOutcome(generation, MemberCheckOutcome.NotFound, res.message)
             }
-            is LiveResult.Unavailable -> memberActivityError = res.message
+            is LiveResult.Unavailable -> {
+                memberActivityError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Unavailable, res.message)
+            }
         }
         memberActivityLoading = false
+    }
+
+    private fun applyMemberDataOutcome(generation: Long, outcome: MemberCheckOutcome, message: String?) {
+        memberCoordinator.applyCheckOutcome(generation, outcome)
+        memberSessionStatus = memberCoordinator.status
+        memberQuarantined = memberCoordinator.quarantined
+        if (!message.isNullOrBlank()) memberAuthError = message
     }
 
     private fun updateMemberSeenMarkersForPage(
@@ -3120,19 +3133,14 @@ class AppState(
                 current = initializeSeenBaseline(userId, events)
                 seenMarkerStore?.save(current)
             }
-        } else if (loadMore) {
-            var updated = current
-            events.forEach { event -> updated = applyDeliberateOpen(updated, event.id) }
-            current = updated
-            seenMarkerStore?.save(current)
         }
+        // Preload (initial load or load-more) never marks events seen; only deliberate opens do.
         seenMarkers = current
         memberActivityNewIds = if (current.hasBaseline) newEventIds(events, current) else emptySet()
     }
 
     private fun clearMemberSeenMarkers() {
-        val markers = seenMarkers ?: return
-        seenMarkers = resetForLogout(markers)
+        seenMarkers = seenMarkers?.let(::resetForLogout)
         seenMarkerStore?.clear()
         memberActivityNewIds = emptySet()
     }
@@ -3154,7 +3162,7 @@ class AppState(
         val client = apiClient ?: return
         val session = memberSession ?: return
         val generation = memberCoordinator.generation
-        if (!force && memberListsLoadedGeneration == generation) return
+        if (!force && memberCoordinator.listsAreLoaded(generation)) return
         memberListsLoading = true
         memberListsError = null
         memberChallengeUrl = null
@@ -3163,9 +3171,12 @@ class AppState(
         if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
-                if (memberQuarantined) return
+                if (memberQuarantined) {
+                    memberListsLoading = false
+                    return
+                }
                 memberLists = res.value
-                memberListsLoadedGeneration = generation
+                memberCoordinator.markListsLoaded(generation)
             }
             is LiveResult.Unauthorized -> {
                 handleMemberUnauthorized(generation, session)
@@ -3174,11 +3185,24 @@ class AppState(
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
                 memberListsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Challenge(res.verifyUrl), res.message)
             }
-            is LiveResult.Offline -> memberListsError = res.message
-            is LiveResult.RateLimited -> memberListsError = res.message
-            is LiveResult.NotFound -> memberLists = emptyList()
-            is LiveResult.Unavailable -> memberListsError = res.message
+            is LiveResult.Offline -> {
+                memberListsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Offline, res.message)
+            }
+            is LiveResult.RateLimited -> {
+                memberListsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.RateLimited, res.message)
+            }
+            is LiveResult.NotFound -> {
+                memberLists = emptyList()
+                applyMemberDataOutcome(generation, MemberCheckOutcome.NotFound, res.message)
+            }
+            is LiveResult.Unavailable -> {
+                memberListsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Unavailable, res.message)
+            }
         }
         memberListsLoading = false
     }
@@ -3205,7 +3229,10 @@ class AppState(
         if (isStaleMemberResult(generation, memberCoordinator.generation)) return
         when (res) {
             is LiveResult.Ok -> {
-                if (memberQuarantined) return
+                if (memberQuarantined) {
+                    memberListItemsLoading = false
+                    return
+                }
                 cacheLiveSubmissions(res.value.items)
                 memberListItems = res.value.items
                 memberListPage = res.value.currentPage
@@ -3218,11 +3245,26 @@ class AppState(
             is LiveResult.ChallengeRequired -> {
                 memberChallengeUrl = res.verifyUrl
                 memberListItemsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Challenge(res.verifyUrl), res.message)
             }
-            is LiveResult.Offline -> memberListItemsError = res.message
-            is LiveResult.RateLimited -> memberListItemsError = res.message
-            is LiveResult.NotFound -> memberListItems = emptyList()
-            is LiveResult.Unavailable -> memberListItemsError = res.message
+            is LiveResult.Offline -> {
+                memberListItemsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Offline, res.message)
+            }
+            is LiveResult.RateLimited -> {
+                memberListItemsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.RateLimited, res.message)
+            }
+            is LiveResult.NotFound -> {
+                memberListItems = emptyList()
+                memberListPage = 1
+                memberListLastPage = 1
+                applyMemberDataOutcome(generation, MemberCheckOutcome.NotFound, res.message)
+            }
+            is LiveResult.Unavailable -> {
+                memberListItemsError = res.message
+                applyMemberDataOutcome(generation, MemberCheckOutcome.Unavailable, res.message)
+            }
         }
         memberListItemsLoading = false
     }
