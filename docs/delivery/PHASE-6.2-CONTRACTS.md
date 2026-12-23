@@ -48,3 +48,13 @@ In 0.2.1 parseReturnedPagePosition checks meta.current_page first, then meta.con
 | Multiple pages | Conditional: known parser candidates, real response not confirmed | Approved position semantics or equivalent plus actual offline last-page test |
 
 Record reference, approval, scope, date, tested build, outcome and residual limitation for each gate. A source reference is not user consent, and user consent is not evidence that a service supports an operation.
+
+## Implementation checkpoint, 2026-12-23
+
+Tested build: local `238707a` on `main`, candidate version 0.2.2 / versionCode 4 (no new signed candidate yet). Host evidence: JVM JUnit 52 suites / 448 tests passing after integration and review fixes; Rust unchanged at 84 tests (final full host chain pending). No handset, live account, network probe or story acquisition was run.
+
+| Gate | Reference / approval | Scope | Tested path / outcome | Residual limitation |
+|---|---|---|---|---|
+| Fresh native verification | A-01 decision record above; no provider contract supplied | A-02 UI and transport fail-closed gate | `MemberLoginPolicy`/`memberLoginGate` block credential form, login network and token save; `MemberLoginGuardTest` 10 tests; auth review PASS | A-03 remains Blocked: no approved independent identity verifier; native sign-in stays locked with guest access, browser Control Panel and saved-login removal |
+| Cold restore | A-01 decision record above; no token-only revalidation mechanism supplied | V-01 process-scoped vault owner plus A-04 restore fail-closed | `MemberVaultOwnerRegistry.forProcess` shares `TokenVault(applicationContext)`; owner serializes read/save/pending invalidation across Activity recreation; `MemberVaultOwnerTest` 13 tests; auth review PASS | A-04 remains Blocked: no sanctioned token-only revalidation or refresh grant; restored legacy records remain quarantined as `IdentityLocked` |
+| Multiple pages | D-01/D-02 contracts above; no returned page-position metadata confirmed | D-01 debug observer, D-02 shared resolver, D-03/D-04 guards | Shared `resolveStoryPagePosition` in `fetchStoryPage`; conflicting/malformed/out-of-range rejected; multi-page missing position aborts after first such page in queue and full fetch; single-page missing position remains accepted; D-01 opt-in debug observer only; `StoryPagePositionResolverTest` 16 + `StoryPageDiagnosticsTest` 15 + `DownloadFailurePolicyTest` 17 tests | D-03 remains Blocked: no eligible real multi-page response evidence; no request-order fallback; position semantics and owner-approved live observation are still required |
