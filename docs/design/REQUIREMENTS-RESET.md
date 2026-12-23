@@ -2,6 +2,19 @@
 
 LitApp is a native Android story reader. This reset replaces the old functional intent with a traceable contract and keeps the existing Android architecture and visual baseline. [Product intent](intent.reset.md) is the short version.
 
+## Phase 5 follow-on scope (planned, not Launch V1 evidence)
+
+The [Phase 5 stories](../delivery/BACKLOG.md) extend the reset without removing any release gate. P5-00 and P5-06 verify the baseline and final candidate. The four product outcomes are:
+
+- **P5-01 (F2, F9):** a saved badge promises a complete, validated, eligible work. Waiting, partial and failed transfers never qualify. A download does not imply permission to export it.
+- **P5-02:** reuse native Search with local presets, exclusions, reversible recovery and explicit shared story links. Keep server capability limits visible. Do not manufacture title-only matching or silently broaden a query.
+- **P5-04:** ordinary reading can start before full acquisition. Restore the correct passage, label incomplete coverage and keep offline acquisition explicit.
+- **P5-05 (including F7):** resume, ordered series, queue, estimates and optional on-device suggestions within Library. No new home tab or replacement of Downloads.
+
+P5-03 is excluded by owner request. Existing privacy, access, backup, visual and account boundaries remain mandatory. No additional source, background collection or distribution approval is implied.
+
+## Original reset contract
+
 - **Functionality:** source of truth is `ManMike512/lit_app_flutter` as inspected by `ghx`, including documented differences where a local design or permission gate takes precedence. The README was a discovery checklist, not evidence. A Flutter implementation can describe a desired outcome without authorizing its data source or implementation technique.
 - **UI and architecture:** this repository is authoritative. [UI baseline](UI-BASELINE.md) selects the binding light/dark pair and review stage; [Architecture](ARCHITECTURE.md) and [Account coverage](ACCOUNT-COVERAGE.md) define current boundaries. Keep Compose, JNI (the Android-to-Rust bridge), Rust, SQLite and the four bottom destinations.
 - **First release (Launch V1):** live native public discovery and reading; verified member identity, published-story Activity and read-only Lists; eligible live offline downloads; automatic resume; related, series and author works; and user-facing backup/restore. Fixtures are an implementation milestone, not a launch fallback. Live public access, member identity/reads and acquisition/retention/export must each pass their own approval and evidence gate. If a required live capability cannot be verified or authorized, Launch V1 is blocked until the owner changes scope. Site writes are not a launch requirement.

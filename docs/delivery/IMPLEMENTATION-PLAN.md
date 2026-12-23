@@ -2,6 +2,25 @@
 
 **Launch V1 requires real live public and authorized member journeys plus verified device backup/restore.** Phase 1 (`RR-01`–`RR-12`), Phase 2 Discovery Expansion (`DE-01`–`DE-08`), Phase 3 Editorial UI Redesign & Layout Density (`UI-01`–`UI-07`), and Phase 4 Feature Completeness (`P4-01`–`P4-09`) are implemented, host-checked (`52/52` prior unchanged Rust tests, `86/86` Android unit tests in 22 suites, lint `0` errors), and packaged into the signed lean `arm64-v8a` release APK (`3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`, built at `2fb5a42` / code `34d037d`). The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance, and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
 
+## Phase 5: Reading experience and reliability (planned)
+
+Start at [P5-00.1 in the backlog](BACKLOG.md). The [acceptance protocol](PHASE-5-ACCEPTANCE.md) applies to every story. This is a follow-on roadmap, not a revision of previous release results. No private reading epic (P5-03); keep the original IDs.
+
+| Order | Epic | Primary work | Exit |
+|---|---|---|---|
+| 1 | P5-00 Baseline | Candidate inventory, device, live and timing evidence | Prior gates mapped; gaps explicitly assigned |
+| 2 | P5-01 Offline reliability | Kotlin acquisition, Rust/SQLite publication, queue and storage UI | Only complete eligible copies survive offline |
+| 3 | P5-02 Discovery | StorySearch, SearchScreens, local preferences and validated Android share intake | Repeatable searches, reversible filters and safe native open |
+| 4 | P5-04 Progressive Reader | API page reads, AppState, ReaderWindowModel and stable anchors | Useful text earlier without partial downloads or tool regressions |
+| 5 | P5-05 Continuity | Local progress, ordered series, queue and Library surfaces | One-tap return and relevant local suggestions |
+| 6 | P5-06 Acceptance | Host, signed device, real service and documentation checks | Evidence reconciled, separate owner distribution decision |
+
+**Execution rule:** work in table order, one story at a time. Dependencies require verified implementation of the prerequisite behavior. If only phone, service, signing or owner evidence is missing, mark that gate pending and continue independent host work. Never skip a failed functional prerequisite. Capture 00.3 before replacing the baseline, or preserve a reproducible baseline artifact and defer comparison. P5-06.2 and final acceptance require actual evidence, not pending statuses. If a critical defect appears, fix and retest the affected slice before extending it.
+
+**Scope controls:** keep the existing UI registry, four tabs, Downloads default, Android/Rust split, source boundaries and manual backup policy. No site mutations, private reading project, cloud synchronisation, telemetry or redesign. Estimates from the product assessment are not delivery commitments.
+
+## Phase 1: Launch V1 implementation
+
 | Work unit | Entry and implementation | Exit gate |
 |---|---|---|
 | 1. Local correctness | RR-01 connects passive prose scrolling to the existing Rust anchor store. RR-02 retains the host-tested local staging and removal core; verify real eligible offline save only after approval of the supported source and acquisition/retention scope. Do not add a sample download flow. | Resume after restart/reflow. A failed download doesn't alter the last complete copy; removing a copy doesn't erase reading data. |

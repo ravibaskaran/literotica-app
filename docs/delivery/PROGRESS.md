@@ -1,5 +1,9 @@
 # Current verification
 
+**2026-12-23, planning only:** [Phase 5](IMPLEMENTATION-PLAN.md) added six epics and 22 stories. No Phase 5 code, host runs, phone checks or live evidence in this planning change. Start at P5-00.1. Earlier records below describe their own candidates.
+
+**2026-12-23, P5-00.1 candidate inventory:** Planning docs were uncommitted (13 modified docs plus untracked [PHASE-5-ACCEPTANCE.md](PHASE-5-ACCEPTANCE.md)); preserved and committed with this slice. Code revision is `5ab0586` (last Phase 4 code commit `34d037d`). Existing signed candidate `.cache/release/litapp-arm64-v8a-signed.apk` is `3,919,678` bytes, SHA-256 `3A8401A96D3674B6D1CEDA201E20397199C489B5D9A5571EF4A5A82799B717DF`, signer SHA-256 `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, matching the recorded Phase 4 audit candidate; a byte-for-byte baseline copy is preserved at `.cache/baseline/phase4-litapp-arm64-v8a-signed.apk` before any replacement. No handset is attached (`adb devices -l` empty), so P5-00.2 signed install/upgrade and P5-00.3 real-work offline/latency comparisons cannot run; both are recorded Blocked. Prior device evidence (`6EB02D2A...`, `c044c85` debug) is historical and distinct from signed evidence. Open RR/DE/UI/P4 gates remain as recorded in [Readiness](READINESS.md): eligible live download/offline/removal/v2 backup E2E, member Activity/Cloudflare verification if triggered, live Phase 4 response checks, signed install/upgrade, launcher and handset visual/a11y checks.
+
 See [Readiness](READINESS.md) for gates and [Backlog](BACKLOG.md) for story status.
 
 - **Historical handset-tested candidate (pre-live reset):** Fixture-only debug APK, SHA-256 `6E129122377432AC66AED645361EDC70B923BBE0DF3DE201FEEB6D0522DF9C07`. APKs and build outputs are not versioned. Rebuild using [Toolchain](TOOLCHAIN.md). No direct live requests or embedded renderer.

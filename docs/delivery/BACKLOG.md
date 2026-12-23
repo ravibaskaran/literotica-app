@@ -1,6 +1,64 @@
 # Implementation backlog
 
-**Start with RR-01.** Ready means work can begin, not that it passed. Launch requires all RR stories below. Existing E8/E9/E7/E6 IDs in [Progress](PROGRESS.md) describe pre-reset work. UI changes must name the route and both approved theme references from the [UI baseline](../design/UI-BASELINE.md).
+**Start with P5-00.1.** Ready means work can begin, not that it passed. Launch requires all RR stories below. Existing E8/E9/E7/E6 IDs in [Progress](PROGRESS.md) describe pre-reset work. UI changes must name the route and both approved theme references from the [UI baseline](../design/UI-BASELINE.md).
+
+## Phase 5: Reading experience and reliability
+
+**Next: P5-00.1.** This table owns story scope, dependencies and status. [Plan](IMPLEMENTATION-PLAN.md) owns sequencing; [acceptance protocol](PHASE-5-ACCEPTANCE.md) defines required evidence. Unqualified IDs in the Needs column use the P5- prefix. P5-03 is deliberately absent. A range of prerequisites means all listed IDs, not alternatives.
+
+### P5-00: Establish a safe release baseline
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-00.1 Inventory the candidate | None | Record clean/dirty state, code revision, candidate hash, signer compatibility if a phone is available and the open RR/DE/UI/P4 gates. Distinguish old debug evidence from signed evidence. If the artifact or device is missing, record exactly what cannot be compared. No installation. | Done (2026-12-23; dirty planning docs preserved, code `5ab0586`, signed candidate `3A8401A9...` preserved in `.cache/baseline/`, signer compatible, no device attached so P5-00.2/P5-00.3 comparisons remain blocked). |
+| P5-00.2 Verify signed upgrade and core journeys | 00.1 | With approval and a compatible package, verify install/upgrade, launcher, existing library and settings, four tabs, Reader resume, Find and browser Back. Run Phase 2 to 4 visual and live checklist; separately record published Activity and any owner-led challenge. Incompatibility blocks upgrade, never uninstall to pass. | Blocked (no handset attached on `adb devices`; connect `KRTCNJXCR4JZ55OV` and approve install/upgrade before running signed device checks). |
+| P5-00.3 Establish offline and latency baselines | 00.1 | On an approved real work verify eligibility, download, cold offline search/read, backup inclusion or exclusion and removal without metadata loss. Capture matched cold-open timings per protocol before changing Reader. Record blockers separately from failures. | Blocked (requires connected handset, approved real eligible work and live network; host baseline artifact preserved at `.cache/baseline/phase4-litapp-arm64-v8a-signed.apk`). |
+
+### P5-01: Dependable downloads
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-01.1 Reject incomplete copies | 00.1 | In LiteroticaApiClient and store validation reject missing or inconsistent counts, over-limit works, wrong identity, missing/repeated page indices, empty parsed pages and interrupted responses. Never truncate or insert placeholder prose. Check eligibility before saving. Publish revision, search index and downloaded marker atomically; failed refresh leaves the prior copy readable and searchable. | Planned |
+| P5-01.2 Control download jobs | 01.1 | In Details and Library enqueue only explicit eligible requests, deduplicate by work, show verified pages/total, pause, resume, cancel and retry. Persist intent across process death, not partial public copies. Resume safely by revalidating or restarting. Cancellation during a fetch cannot publish a late result. | Planned |
+| P5-01.3 Respect connection preferences | 01.2 | Add persistent Wi-Fi-only option for downloads, not ordinary reading. With it on, wait on mobile data, stop before the next page on Wi-Fi loss and resume eligible queued jobs when permitted. Show waiting versus failure. No retry loop on rate limits, access denial or verification. | Planned |
+| P5-01.4 Make storage understandable | 01.2, 01.3 | Show consistent saved status in Browse, Search, Details and Downloads. List per-work and total saved bytes separately from temporary cache. Remove only the chosen copy, update badges and offline index immediately, retain history, notes, anchors and lists. Prove cold offline reopen and recovery on real content. | Planned |
+
+### P5-02: Find and rediscover stories
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-02.1 Save searches and presets | 00.1 | Both Search entry points can create, rename, apply and remove local named searches and pin or clear a default filter preset. Preserve language, sort, categories and tags across restart. Show active restrictions. A pinned preset must not silently overwrite an explicit incoming query. | Planned |
+| P5-02.2 Exclude unwanted results | 02.1 | Support excluded tags/categories and hide read using the shared completion rule. Reject contradictory include/exclude choices. If applied locally, disclose coverage, preserve server cursor and offer the next page even when every row is hidden. Back restores query and position. | Planned |
+| P5-02.3 Recover from empty searches | 02.2 | Offer author and title paths within supported capabilities. Omit blank terms; distinguish exact from broad matches. Offer one-tap removal of one constraint, preserving the rest and allowing undo. Never treat a network error, challenge or locally filtered page as zero server results. No automatic fan-out. | Planned |
+| P5-02.4 Open a shared story | 00.1 | Keep outgoing Share intact. Accept a single shared plain-text official HTTPS story URL on cold or warm start. Validate before any request. Resolve through the native story adapter, prefer an existing valid copy offline, preserve Back and show safe unavailable states. Test hostile and malformed links, repeated delivery and blocked downloads. Sharing never requests a download or sign-in. | Planned |
+
+### P5-04: Read before the last page arrives
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-04.1 Separate reading from acquisition | 01.1 | Define a bounded page session keyed by work, version where known and page. Distinguish partial, complete and saved. Never promote partial data to Downloads, offline search or export. Expiry/eviction cannot damage saved content or reading anchors. Prove upgrade from pre-Phase 5 storage. | Planned |
+| P5-04.2 Render the first required page | 04.1 | Replace full-fetch blocking in AppState for ordinary live opens. Show page one or the trusted resume page before later pages complete. Preserve local-first opens. Use an explicit fallback for stale anchors. Measure tap to first readable paragraph, not spinner dismissal. | Planned |
+| P5-04.3 Load ahead and recover | 04.2 | Prefetch at most one adjacent page, deduplicate in-flight reads, cancel on exit/switch and ignore stale responses. Retry a failed page in place without moving the visible paragraph. Do not auto-retry challenges or denial. Instrument request counts without content. | Planned |
+| P5-04.4 Preserve Reader tools | 04.3 | Verify resume, rotation, font changes, Find, Contents, bookmarks and notes across page boundaries and restarts. Label partial search coverage and expose deliberate full search where permitted. No false whole-work counts or percentage. Validate latency target and request budget against 00.3. | Planned |
+
+### P5-05: Pick up where you left off
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-05.1 Share reading state and estimates | 02.2, 04.1 | Use one status across Search, History and Library: unread, in progress or completed. Allow manual mark read/unread without losing notes or resume. Show approximate total and remaining minutes only with credible counts and progress. Verify missing data, restart and existing records. | Planned |
+| P5-05.2 Continue a series | 05.1, 04.2 | Extend the existing Reader Quick Sheet Next Part action, keeping direct sequence distinct from next unread. Use confirmed series order to show per-part state and series progress. Offer one-tap next unread from Reader and series detail. Handle missing parts, unknown order, completion and offline gaps without guessing, auto-opening or downloading. | Planned |
+| P5-05.3 Manage a reading queue | 05.1 | Add, remove, reorder and resume unique works from a persistent local reading queue. Provide accessible move controls, unread and offline counts. Queue membership is independent of device lists and download jobs. Restart and removing a copy retain order. | Planned |
+| P5-05.4 Integrate the reading hub | 05.2, 05.3, 02.2 | Extend existing Library without changing Downloads default. One tap resumes a work or next part. Offer optional local reading counts and explainable suggestions from known metadata and preferences. Respect exclusions, hide-read and empty history; no remote profiling, new tab or network fan-out. | Planned |
+
+### P5-06: Integrated acceptance
+
+| Story | Needs | Acceptance | Status |
+|---|---|---|---|
+| P5-06.1 Verify host and recovery | 01.4, 02.3, 02.4, 04.4, 05.4 | Run complete host suite and packaging checks. Verify schema migration, backup compatibility, excluded records, interrupted writes, rollback and recovery. Reconcile test totals, warnings and regressions with the baseline. | Planned |
+| P5-06.2 Validate the final candidate | 06.1, 00.2, 00.3 | With approval, identify the signed candidate, rerun impacted legacy gates and every Phase 5 device/live journey on that build. Verify visual pair comparisons, accessibility, performance, offline isolation and restored phone settings. Keep unresolved checks open. | Planned |
+| P5-06.3 Reconcile release evidence | 06.2 | Reconcile every story status and evidence reference across backlog, progress, readiness and release checklist. Report candidate identity, unresolved risks and owner actions. No release recommendation with missing required evidence. Distribution is a separate decision. | Planned |
+
+## Phase 1: Launch V1 requirements
 
 | Story / requirement | Dependency and implementation owner | Acceptance | Start status |
 |---|---|---|---|

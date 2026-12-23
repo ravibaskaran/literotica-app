@@ -1,5 +1,7 @@
 # Implementation readiness
 
+**Phase 5 entry:** P5-00.1 is ready for inventory only. [Backlog](BACKLOG.md) tracks the six epics. Before new Reader changes preserve a comparable baseline. [Acceptance](PHASE-5-ACCEPTANCE.md) requires separate host, signed-device and real-service evidence. No Phase 5 gate has passed.
+
 **Launch V1 is not release-ready.** The USB-connected Android 16 handset (`KRTCNJXCR4JZ55OV`) verified post-fix Find-in-story jump, official `/my/` Chrome handoff and immediate Back return, `392 x 816 dp` light/dark Reader/Find/200%/landscape captures, and TalkBack labels on debug APK `6EB02D2A8DA0C46255B0B10232F5EF1622BE15B490BD0EF59BFC56610D26CF1E` (`c044c85`), alongside earlier local list persistence and metadata-only SAF backup/restore. See [Progress](PROGRESS.md) for observed evidence and hashes.
 
 | Area | Verified | Still open |

@@ -2,6 +2,8 @@
 
 This checklist covers the app and device. Use [live checks](LIVE-PHONE-TEST-CHECKLIST.md) separately for source and member behavior. Get owner approval and a phone before starting. Do not uninstall, clear data, change settings, or capture private content without approval.
 
+For P5-00 and P5-06 also run the [Phase 5 matrix and timing protocol](PHASE-5-ACCEPTANCE.md). Capture the pre-change baseline first. Recheck transfer interruption and recovery, filtered search, incoming share navigation, cross-page anchors and queue order on the final candidate.
+
 | Area | Acceptance on the intended signed candidate |
 |---|---|
 | Install and upgrade (RR-13) | Install in place over a compatible signer. Verify package/version and preserved Library, history, lists, bookmarks/notes and preferences. |

@@ -2,6 +2,8 @@
 
 **Do not run against the fixture build or an unauthorized source.** Confirm the intended signed build, owner/device availability, verified source contracts, scoped test identities and required approvals. Run [device-only checks](DEVICE-TEST-CHECKLIST.md) separately. Use no private content, identifiers, cookies or tokens in evidence.
 
+For Phase 5 pair this checklist with the [acceptance matrix](PHASE-5-ACCEPTANCE.md). Confirm an approved, discoverable download-eligible work before testing acquisition. Treat permission denial, a challenge, a filtered page and a genuine no-match response separately. No substitute content counts as a live pass.
+
 1. **Public journeys (RR-10):** From Browse and bottom Search, test real categories, Top/New/Random, Popular tags, word/tag/category combinations and approved sort/filter semantics across pages. Opening a result reads complete attributed text natively; Back restores context. Similar, series and author lists resolve to usable story identities.
 2. **Public failures (RR-10):** Distinguish valid zero results, offline, denial, rate limits and malformed/unavailable data. A confirmed supported challenge alone may offer explicit browser verification; Back carries no session and retry is manual. Do not induce a denial or challenge without approval; document unavailable evidence.
 3. **Member scope (RR-11):** Use supported authorization and verify identity independently of Android Back. Verify cancelled and expired authorization, account switch, published stories only in current/archive Activity, refresh/cursor boundaries and read-only list search/pagination. Reader/Back preserves source state. Nothing writes to the site; device data remains intact.
