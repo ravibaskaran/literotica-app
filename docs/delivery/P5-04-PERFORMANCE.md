@@ -25,7 +25,7 @@ Record for every run:
 3. Capture both builds on the same phone, network and stories. Keep baseline full-fetch and progressive runs paired per story where possible.
 4. Abandoned opens, failures, challenges and denials are counted separately, never silently discarded. Stop on denial, rate limiting or a Cloudflare challenge; never bypass a challenge.
 5. Report for each build: sample size, median tap-to-first-paragraph, interquartile range (IQR), range, failure count and request counts. `core/ReadingPerformance.kt` provides `medianMillis` and `summarizeReadingTimings` for median summaries; IQR/range are computed from the recorded samples.
-6. Request budget check for the same reading distance: no duplicate in-flight page reads, at most one adjacent page prefetched ahead of the visible page, no speculative fetch beyond one adjacent page, and cancelled prefetch on reader exit or work switch. AppState exposes `storyPageFetchCount` (no content) and `lastReaderOpenMetrics.pagesFetched` for this check.
+6. Request budget check for the same reading distance: no duplicate in-flight page reads, at most one adjacent page prefetched ahead of the visible page, no speculative fetch beyond one adjacent page, and cancelled prefetch on reader exit or work switch. AppState exposes `readerPageFetchCount` (reader open and prefetch page requests), `storyPageFetchCount` (total page requests including downloads, no content) and `lastReaderOpenMetrics.pagesFetched` for this check.
 
 ## Target and reporting
 
