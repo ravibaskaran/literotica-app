@@ -101,6 +101,13 @@ internal fun sortPopularSubmissions(
     else -> items
 }
 
+internal data class CollectedStoryPage(
+    val pageNumber: Int,
+    val pagesCount: Int,
+    val slug: String,
+    val paragraphs: List<String>,
+)
+
 /**
  * Bounded HTTPS client matching the documented `ManMike512/lit_app_flutter`
  * endpoint pattern on pinned Literotica origins. Never bypasses Cloudflare
@@ -595,20 +602,45 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     }
 
     fun fetchStoryPage(slug: String, page: Int = 1): LiveResult<LiveStoryPage> {
-        val cleanSlug = slug.trim().trim('/')
-        val paramsJson = JSONObject().put("contentPage", page.coerceAtLeast(1)).toString()
+        val cleanSlug = normalizeStorySlug(slug)
+        val safePage = page.coerceAtLeast(1)
+        val paramsJson = JSONObject().put("contentPage", safePage).toString()
         val url = "${config.apiV3BaseUrl}stories/$cleanSlug?params=${encodeParam(paramsJson)}"
         return when (val res = executeGet(publicClient, url)) {
             is LiveResult.Ok -> runCatching {
                 val json = JSONObject(res.value)
                 val meta = json.optJSONObject("meta")
-                val pagesCount = meta?.optInt("pages_count", 1)?.coerceAtLeast(1) ?: 1
+                val rawPagesCount = meta?.opt("pages_count")
+                val parsedPagesCount = when (rawPagesCount) {
+                    is Number -> {
+                        val value = rawPagesCount.toDouble()
+                        if (value.isFinite() && value == Math.floor(value) &&
+                            value >= Int.MIN_VALUE.toDouble() && value <= Int.MAX_VALUE.toDouble()
+                        ) {
+                            value.toInt()
+                        } else {
+                            null
+                        }
+                    }
+                    is String -> rawPagesCount.trim().toIntOrNull()
+                    else -> null
+                }
+                if (!validateStoryPageCount(parsedPagesCount)) {
+                    return LiveResult.Unavailable("Story page count is missing or unsupported.")
+                }
+                val totalPages = parsedPagesCount ?: return LiveResult.Unavailable("Story page count is missing or unsupported.")
                 val subObj = json.optJSONObject("submission")
                     ?: return LiveResult.Unavailable("Story metadata missing.")
                 val submission = LiveSubmission.from(subObj)
+                if (cleanSlug.isEmpty() || normalizeStorySlug(submission.slug) != cleanSlug) {
+                    return LiveResult.Unavailable("Story metadata did not match the requested story.")
+                }
                 val rawPageText = json.optString("pageText")
                 val paragraphs = parseStoryPageText(rawPageText)
-                LiveResult.Ok(LiveStoryPage(pagesCount, submission, paragraphs))
+                if (paragraphs.isEmpty()) {
+                    return LiveResult.Unavailable("Story page $safePage has no readable text.")
+                }
+                LiveResult.Ok(LiveStoryPage(totalPages, submission, paragraphs))
             }.getOrElse { LiveResult.Unavailable("Could not read story page.") }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
@@ -620,7 +652,8 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
     }
 
     fun fetchFullStory(slug: String): LiveResult<Pair<LiveSubmission, List<Pair<String, List<String>>>>> {
-        val first = when (val page1 = fetchStoryPage(slug, 1)) {
+        val cleanSlug = normalizeStorySlug(slug)
+        val first = when (val page1 = fetchStoryPage(cleanSlug, 1)) {
             is LiveResult.Ok -> page1.value
             is LiveResult.ChallengeRequired -> return page1
             is LiveResult.Offline -> return page1
@@ -629,13 +662,23 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
             is LiveResult.NotFound -> return page1
             is LiveResult.Unavailable -> return page1
         }
-        val chapters = mutableListOf<Pair<String, List<String>>>()
-        val total = first.pagesCount.coerceIn(1, 200)
-        chapters.add((if (total == 1) first.submission.title else "Page 1") to first.paragraphs.ifEmpty { listOf("(Empty page)") })
+        val total = first.pagesCount
+        if (!validateStoryPageCount(total)) {
+            return LiveResult.Unavailable("Story page count is missing or unsupported.")
+        }
+        val collected = mutableListOf(
+            CollectedStoryPage(1, total, first.submission.slug, first.paragraphs),
+        )
         for (pageNum in 2..total) {
-            when (val nextPage = fetchStoryPage(slug, pageNum)) {
+            when (val nextPage = fetchStoryPage(cleanSlug, pageNum)) {
                 is LiveResult.Ok -> {
-                    chapters.add("Page $pageNum" to nextPage.value.paragraphs.ifEmpty { listOf("(Empty page)") })
+                    val page = nextPage.value
+                    if (page.pagesCount != total) {
+                        return LiveResult.Unavailable("Story page count changed between pages.")
+                    }
+                    collected.add(
+                        CollectedStoryPage(pageNum, page.pagesCount, page.submission.slug, page.paragraphs),
+                    )
                 }
                 is LiveResult.ChallengeRequired -> return nextPage
                 is LiveResult.Offline -> return nextPage
@@ -644,6 +687,16 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 is LiveResult.NotFound -> return nextPage
                 is LiveResult.Unavailable -> return nextPage
             }
+        }
+        val problem = validateCollectedStoryPages(cleanSlug, collected)
+        if (problem != null) return LiveResult.Unavailable(problem)
+        val chapters = collected.mapIndexed { index, page ->
+            val title = when {
+                total == 1 -> first.submission.title
+                index == 0 -> "Page 1"
+                else -> "Page ${index + 1}"
+            }
+            title to page.paragraphs
         }
         return LiveResult.Ok(first.submission to chapters)
     }
@@ -1019,6 +1072,49 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         internal const val POPULAR_PAGE_SIZE = 10
         internal const val NEW_STORIES_PAGE_SIZE = 10
         internal const val AUTHORS_PAGE_SIZE = 50
+        internal const val MAX_STORY_PAGES = 200
+
+        internal fun normalizeStorySlug(raw: String): String = raw.trim().trim('/')
+
+        internal fun validateStoryPageCount(pagesCount: Int?): Boolean =
+            pagesCount != null && pagesCount in 1..MAX_STORY_PAGES
+
+        internal fun validateCollectedStoryPages(
+            requestedSlug: String,
+            pages: List<CollectedStoryPage>,
+        ): String? {
+            val expectedSlug = normalizeStorySlug(requestedSlug)
+            if (expectedSlug.isEmpty()) return "Story slug is missing."
+            if (pages.isEmpty()) return "No story pages were collected."
+            if (pages.size > MAX_STORY_PAGES) return "Story has too many pages."
+            val firstCount = pages.first().pagesCount
+            if (!validateStoryPageCount(firstCount)) {
+                return "Story page count is missing or unsupported."
+            }
+            pages.forEachIndexed { index, page ->
+                if (page.pageNumber != index + 1) {
+                    return "Story pages are missing or out of order."
+                }
+            }
+            if (pages.size != firstCount) {
+                return "Story page count changed between pages."
+            }
+            for (page in pages) {
+                if (page.pagesCount != firstCount) {
+                    return "Story page count changed between pages."
+                }
+                if (normalizeStorySlug(page.slug) != expectedSlug) {
+                    return "Story metadata did not match the requested story."
+                }
+                if (page.paragraphs.isEmpty()) {
+                    return "Story page ${page.pageNumber} is empty."
+                }
+                if (page.paragraphs.any { it.isBlank() }) {
+                    return "Story page ${page.pageNumber} contains an empty paragraph."
+                }
+            }
+            return null
+        }
         internal val supportedAuthorTopPeriods = listOf(
             LivePeriod.Today,
             LivePeriod.Week,

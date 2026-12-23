@@ -20,7 +20,7 @@ use crate::blocks::split_long_paragraph;
 mod download;
 pub use download::{DownloadJob, DownloadSpec, StagedPart};
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -251,6 +251,39 @@ pub struct LiveWorkPayload {
     pub source_id: String,
     pub chapters: Vec<SeedChapter>,
     pub mark_downloaded: bool,
+    #[serde(default)]
+    pub download_generation: Option<i64>,
+}
+
+const MAX_LIVE_CHAPTERS: usize = 200;
+const MAX_LIVE_BLOCKS: usize = 50_000;
+
+fn validate_live_payload(payload: &LiveWorkPayload) -> Result<(), String> {
+    if payload.work_id.trim().is_empty()
+        || payload.title.trim().is_empty()
+        || payload.cover_key.trim().is_empty()
+    {
+        return Err("live work payload is missing required metadata".into());
+    }
+    if payload.chapters.is_empty() || payload.chapters.len() > MAX_LIVE_CHAPTERS {
+        return Err("live work must have between 1 and 200 chapters".into());
+    }
+    let mut block_count = 0usize;
+    for chapter in &payload.chapters {
+        if chapter.paragraphs.is_empty() {
+            return Err("live work chapter is empty".into());
+        }
+        for paragraph in &chapter.paragraphs {
+            if paragraph.trim().is_empty() {
+                return Err("live work contains an empty paragraph".into());
+            }
+            block_count += split_long_paragraph(paragraph).len();
+            if block_count > MAX_LIVE_BLOCKS {
+                return Err("live work exceeds the block limit".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1105,6 +1138,7 @@ impl Store {
             (3, download::MIGRATION_3),
             (4, download::MIGRATION_4),
             (5, download::MIGRATION_5),
+            (6, download::MIGRATION_6),
         ] {
             if current < version {
                 tx.execute_batch(migration)
@@ -1328,6 +1362,7 @@ impl Store {
     /// bookmarks, Contents, and Find work natively. Only `mark_downloaded`
     /// registers the revision in `downloaded_revision` for offline Library listing.
     pub fn upsert_live_work(&mut self, payload: &LiveWorkPayload) -> Result<WorkRow, String> {
+        validate_live_payload(payload)?;
         let mut blocks: Vec<(i64, String)> = Vec::new();
         let mut chapters: Vec<(i64, String, i64, i64)> = Vec::new();
         let mut ordinal = 0i64;
@@ -1366,6 +1401,35 @@ impl Store {
             )
             .optional()
             .map_err(|e| format!("check downloaded revision: {e}"))?;
+
+        // Ordinary reading must never overwrite a saved copy or its search
+        // index. Return the current work unchanged.
+        if !payload.mark_downloaded && existing_downloaded.is_some() {
+            drop(tx);
+            return self
+                .open_work(&payload.work_id)?
+                .ok_or_else(|| "live work disappeared after save".to_string());
+        }
+
+        if payload.mark_downloaded {
+            if let Some(generation) = payload.download_generation {
+                let active: Option<(i64, String, i64)> = tx
+                    .query_row(
+                        "SELECT generation, state, allow_download FROM download_job WHERE work_id = ?1",
+                        params![payload.work_id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()
+                    .map_err(|e| format!("check download job: {e}"))?;
+                match active {
+                    Some((job_generation, state, allow_download))
+                        if job_generation == generation
+                            && state == "running"
+                            && allow_download != 0 => {}
+                    _ => return Err("download job is no longer active".to_string()),
+                }
+            }
+        }
 
         tx.execute(
             "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
@@ -1442,7 +1506,7 @@ impl Store {
             .map_err(|e| format!("index live block: {e}"))?;
         }
 
-        if payload.mark_downloaded || existing_downloaded.is_some() {
+        if payload.mark_downloaded {
             tx.execute(
                 "INSERT INTO downloaded_revision(work_id, revision_id)
                  VALUES (?1, ?2)
@@ -1450,6 +1514,24 @@ impl Store {
                 params![payload.work_id, revision_id],
             )
             .map_err(|e| format!("mark live downloaded revision: {e}"))?;
+            if let Some(generation) = payload.download_generation {
+                let chapter_count = chapters.len() as i64;
+                let updated = tx
+                    .execute(
+                        "UPDATE download_job
+                         SET state = 'completed',
+                             pages_done = CASE WHEN pages_total > 0 THEN pages_total ELSE ?3 END,
+                             pages_total = CASE WHEN pages_total > 0 THEN pages_total ELSE ?3 END,
+                             last_error = NULL,
+                             updated_at = ?4
+                         WHERE work_id = ?1 AND generation = ?2 AND state = 'running'",
+                        params![payload.work_id, generation, chapter_count, now_seconds()],
+                    )
+                    .map_err(|e| format!("complete download job: {e}"))?;
+                if updated != 1 {
+                    return Err("download job is no longer active".to_string());
+                }
+            }
         }
         cleanup_inactive_work_bodies(&tx, &payload.work_id)?;
         tx.commit().map_err(|e| format!("commit live work: {e}"))?;

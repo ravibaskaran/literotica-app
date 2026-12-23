@@ -175,6 +175,22 @@ fn v1_upgrade_preserves_every_core_record_and_adds_new_empty_tables() {
         )
         .unwrap();
     assert_eq!(fts_hits, 1, "full-text index remains usable after upgrade");
+    let (partial, pages_total): (i64, i64) = conn
+        .query_row(
+            "SELECT partial, pages_total FROM revision WHERE id = 7",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (partial, pages_total),
+        (0, 0),
+        "existing revisions default to a complete unknown page count"
+    );
+    let job_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM download_job", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(job_rows, 0, "download job table exists and starts empty");
     assert!(
         folder.join("staging").is_dir(),
         "staging directory remains present"
@@ -222,7 +238,10 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
         "ALTER TABLE download_generation DROP COLUMN last_error;
          ALTER TABLE download_generation DROP COLUMN state;
          DROP TABLE downloaded_revision;
-         DELETE FROM schema_migrations WHERE version IN (4,5);",
+         DROP TABLE download_job;
+         ALTER TABLE revision DROP COLUMN partial;
+         ALTER TABLE revision DROP COLUMN pages_total;
+         DELETE FROM schema_migrations WHERE version IN (4,5,6);",
     )
     .expect("restore v3 schema shape");
     drop(conn);

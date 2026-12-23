@@ -55,6 +55,30 @@ FROM download_generation g JOIN revision r
 WHERE g.state='completed';
 "#;
 
+/// Phase 5 P5-01: durable download intent and partial-copy markers. Existing
+/// revisions default to complete/unknown page counts so pre-Phase 5 copies
+/// stay readable.
+pub(super) const MIGRATION_6: &str = r#"
+ALTER TABLE revision ADD COLUMN partial INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE revision ADD COLUMN pages_total INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE download_job(
+  work_id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL,
+  title TEXT NOT NULL,
+  author TEXT NOT NULL,
+  category TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  allow_download INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  pages_done INTEGER NOT NULL DEFAULT 0,
+  pages_total INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  generation INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+"#;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadSpec {
@@ -649,7 +673,10 @@ mod tests {
                 "ALTER TABLE download_generation DROP COLUMN last_error;
              ALTER TABLE download_generation DROP COLUMN state;
              DROP TABLE downloaded_revision;
-             DELETE FROM schema_migrations WHERE version IN (4,5);",
+             DROP TABLE download_job;
+             ALTER TABLE revision DROP COLUMN partial;
+             ALTER TABLE revision DROP COLUMN pages_total;
+             DELETE FROM schema_migrations WHERE version IN (4,5,6);",
             )
             .unwrap();
         drop(store);
@@ -675,7 +702,10 @@ mod tests {
                 "ALTER TABLE download_generation DROP COLUMN last_error;
                  ALTER TABLE download_generation DROP COLUMN state;
                  DROP TABLE downloaded_revision;
-                 DELETE FROM schema_migrations WHERE version IN (4,5);",
+                 DROP TABLE download_job;
+                 ALTER TABLE revision DROP COLUMN partial;
+                 ALTER TABLE revision DROP COLUMN pages_total;
+                 DELETE FROM schema_migrations WHERE version IN (4,5,6);",
             )
             .unwrap();
         drop(completed);
@@ -1311,6 +1341,290 @@ mod tests {
             .iter()
             .all(|row| row.id != work()));
         assert!(store.search_all("saved passage", 10).unwrap().is_empty());
+    }
+
+    fn live_payload(
+        work_id: &str,
+        chapters: Vec<(&str, Vec<&str>)>,
+        mark_downloaded: bool,
+        download_generation: Option<i64>,
+    ) -> crate::store::LiveWorkPayload {
+        crate::store::LiveWorkPayload {
+            work_id: work_id.to_string(),
+            cover_key: work_id.to_string(),
+            title: "Live Story".into(),
+            author: "Author".into(),
+            category: "STORY".into(),
+            content_type: "story".into(),
+            source_id: "live-story".into(),
+            chapters: chapters
+                .into_iter()
+                .map(|(title, paragraphs)| crate::store::SeedChapter {
+                    title: title.to_string(),
+                    paragraphs: paragraphs.into_iter().map(str::to_string).collect(),
+                })
+                .collect(),
+            mark_downloaded,
+            download_generation,
+        }
+    }
+
+    fn insert_job_row(
+        store: &mut Store,
+        work_id: &str,
+        generation: i64,
+        state: &str,
+        allow_download: i64,
+    ) {
+        store
+            .conn
+            .execute(
+                "INSERT INTO download_job(work_id, slug, title, author, category, content_type,
+                    allow_download, state, pages_done, pages_total, last_error, generation,
+                    created_at, updated_at)
+                 VALUES (?1, 'live-story', 'Live Story', 'Author', 'STORY', 'story',
+                    ?2, ?3, 0, 0, NULL, ?4, 0, 0)
+                 ON CONFLICT(work_id) DO UPDATE SET
+                    generation = excluded.generation,
+                    state = excluded.state,
+                    allow_download = excluded.allow_download",
+                params![work_id, allow_download, state, generation],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn live_payload_validation_rejects_incomplete_copies_without_changing_storage() {
+        let (_db, mut store) = db();
+        let id = "lit:validated";
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Original lighthouse passage."])],
+                false,
+                None,
+            ))
+            .unwrap();
+        let original_revision = store.current_revision(id).unwrap().unwrap();
+
+        assert!(store
+            .upsert_live_work(&live_payload(id, vec![], false, None))
+            .is_err());
+        assert!(store
+            .upsert_live_work(&live_payload(id, vec![("Page 1", vec![])], false, None))
+            .is_err());
+        assert!(store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["replacement text", "   "])],
+                false,
+                None
+            ))
+            .is_err());
+        assert!(store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["ok"]), ("Page 2", vec!["   "])],
+                false,
+                None
+            ))
+            .is_err());
+        let mut too_many_chapters = Vec::new();
+        for index in 0..201 {
+            too_many_chapters.push((format!("Page {}", index + 1), vec!["replacement chapter"]));
+        }
+        let over_limit: Vec<(&str, Vec<&str>)> = too_many_chapters
+            .iter()
+            .map(|(title, paragraphs)| (title.as_str(), paragraphs.clone()))
+            .collect();
+        assert!(store
+            .upsert_live_work(&live_payload(id, over_limit, false, None))
+            .is_err());
+        let many_paragraphs = vec!["replacement paragraph"; 50_001];
+        assert!(store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", many_paragraphs)],
+                false,
+                None
+            ))
+            .is_err());
+
+        let mut blank_metadata =
+            live_payload(id, vec![("Page 1", vec!["replacement"])], false, None);
+        blank_metadata.title = "   ".into();
+        assert!(store.upsert_live_work(&blank_metadata).is_err());
+
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+        assert_eq!(
+            store
+                .search_local(id, "Original lighthouse", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store
+            .search_local(id, "replacement", 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(store.open_work(id).unwrap().unwrap().title, "Live Story");
+    }
+
+    #[test]
+    fn generation_guarded_publication_requires_running_job_and_preserves_old_copy() {
+        let (_db, mut store) = db();
+        let id = "lit:guarded";
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Original saved passage."])],
+                true,
+                None,
+            ))
+            .unwrap();
+        let original_revision = store.current_revision(id).unwrap().unwrap();
+
+        insert_job_row(&mut store, id, 5, "paused", 1);
+        assert_eq!(
+            store
+                .upsert_live_work(&live_payload(
+                    id,
+                    vec![("Page 1", vec!["Replacement passage."])],
+                    true,
+                    Some(5),
+                ))
+                .unwrap_err(),
+            "download job is no longer active"
+        );
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+        assert_eq!(store.search_all("Original saved", 10).unwrap().len(), 1);
+        assert!(store.search_all("Replacement", 10).unwrap().is_empty());
+
+        insert_job_row(&mut store, id, 5, "running", 1);
+        assert_eq!(
+            store
+                .upsert_live_work(&live_payload(
+                    id,
+                    vec![("Page 1", vec!["Replacement passage."])],
+                    true,
+                    Some(4),
+                ))
+                .unwrap_err(),
+            "download job is no longer active"
+        );
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+
+        insert_job_row(&mut store, id, 5, "cancelled", 1);
+        assert_eq!(
+            store
+                .upsert_live_work(&live_payload(
+                    id,
+                    vec![("Page 1", vec!["Replacement passage."])],
+                    true,
+                    Some(5),
+                ))
+                .unwrap_err(),
+            "download job is no longer active"
+        );
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+        assert_eq!(store.search_all("Original saved", 10).unwrap().len(), 1);
+
+        insert_job_row(&mut store, id, 5, "running", 0);
+        assert_eq!(
+            store
+                .upsert_live_work(&live_payload(
+                    id,
+                    vec![("Page 1", vec!["Replacement passage."])],
+                    true,
+                    Some(5),
+                ))
+                .unwrap_err(),
+            "download job is no longer active"
+        );
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+
+        insert_job_row(&mut store, id, 5, "running", 1);
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![
+                    ("Page 1", vec!["Fresh lighthouse opening."]),
+                    ("Page 2", vec!["Fresh lighthouse close."]),
+                ],
+                true,
+                Some(5),
+            ))
+            .unwrap();
+        let new_revision = store.current_revision(id).unwrap().unwrap();
+        assert_ne!(new_revision, original_revision);
+        assert!(store.has_downloaded_copy(id).unwrap());
+        assert_eq!(store.search_all("Original saved", 10).unwrap().len(), 0);
+        assert_eq!(store.search_all("Fresh lighthouse", 10).unwrap().len(), 2);
+        let job: (String, i64, i64, Option<String>) = store
+            .conn
+            .query_row(
+                "SELECT state, pages_done, pages_total, last_error FROM download_job WHERE work_id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            job,
+            ("completed".to_string(), 2, 2, None),
+            "publishing atomically marks the active job completed"
+        );
+    }
+
+    #[test]
+    fn ordinary_reading_does_not_replace_downloaded_copy() {
+        let (_db, mut store) = db();
+        let id = "lit:ordinary";
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Saved passage stays."])],
+                true,
+                None,
+            ))
+            .unwrap();
+        let saved_revision = store.current_revision(id).unwrap().unwrap();
+
+        let unchanged = store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Ordinary refresh text."])],
+                false,
+                None,
+            ))
+            .unwrap();
+        assert_eq!(unchanged.revision_id, saved_revision);
+        assert_eq!(store.current_revision(id).unwrap(), Some(saved_revision));
+        assert!(store.has_downloaded_copy(id).unwrap());
+        assert_eq!(store.search_all("Saved passage", 10).unwrap().len(), 1);
+        assert!(store.search_all("Ordinary refresh", 10).unwrap().is_empty());
+
+        // A work without a downloaded copy can still be cached by ordinary reading.
+        let fresh_id = "lit:cache-only";
+        store
+            .upsert_live_work(&live_payload(
+                fresh_id,
+                vec![("Page 1", vec!["Temporary reading cache."])],
+                false,
+                None,
+            ))
+            .unwrap();
+        assert!(!store.has_downloaded_copy(fresh_id).unwrap());
+        assert_eq!(
+            store
+                .search_local(fresh_id, "Temporary reading cache", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store
+            .search_all("Temporary reading cache", 10)
+            .unwrap()
+            .is_empty());
     }
 }
 
