@@ -342,10 +342,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
-                    scope.launch {
-                        val sub = state.liveSubmissions[work.id]
-                        if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
-                    }
+                    scope.launch { state.openStoryFromWork(work) }
                 }
             }
         } else if (state.searchUnsupportedConstraint != null) {
@@ -375,10 +372,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
-                    scope.launch {
-                        val sub = state.liveSubmissions[work.id]
-                        if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
-                    }
+                    scope.launch { state.openStoryFromWork(work) }
                 }
             }
         } else if (!state.searchHasSubmitted) {
@@ -469,10 +463,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
                 ) {
-                    scope.launch {
-                        val sub = state.liveSubmissions[work.id]
-                        if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
-                    }
+                    scope.launch { state.openStoryFromWork(work) }
                 }
             }
         }

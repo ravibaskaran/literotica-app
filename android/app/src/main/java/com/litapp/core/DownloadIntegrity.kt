@@ -269,3 +269,77 @@ internal fun validatePageSequence(
         unsupported = listOf(PageIntegrityProblem.UnsupportedCase),
     )
 }
+
+/**
+ * Incremental validation seam for a queued story download. Each page response is
+ * accepted only when it matches the requested slug, expected page count, next
+ * requested page, returned position, and non-empty paragraphs, then [finish]
+ * delegates final coverage and sequence verification to [validatePageSequence].
+ *
+ * Authorization checks (for example `allowDownload`) are caller-level and are not
+ * evaluated here. [finish] is terminal: [accept] after it returns
+ * [PageIntegrityProblem.WrongOrder].
+ */
+internal class StoryDownloadSequence(requestedSlug: String) {
+    private val requestedSlug = LiteroticaApiClient.normalizeStorySlug(requestedSlug)
+    private val accepted = mutableListOf<PageIdentity>()
+    private var expectedTotal: Int? = null
+    private var finished = false
+
+    val totalPages: Int? get() = expectedTotal
+
+    val pages: List<PageIdentity> get() = accepted.toList()
+
+    /**
+     * True only when every page in `1..totalPages` was accepted and the sequence
+     * verifies as [SequenceIntegrity.Complete] (including documented unsupported
+     * absent-position sequences).
+     */
+    fun isComplete(): Boolean = evaluate() is SequenceIntegrity.Complete
+
+    fun accept(page: PageIdentity): PageIntegrityProblem? {
+        if (finished) return PageIntegrityProblem.WrongOrder
+        if (accepted.any { it.requestedPage == page.requestedPage }) {
+            return PageIntegrityProblem.RepeatedResponse
+        }
+        val problem = pageIdentityProblem(
+            requestedSlug = requestedSlug,
+            requestedPage = page.requestedPage,
+            expectedPagesCount = expectedTotal ?: page.pagesCount,
+            returnedSlug = page.slug,
+            returnedPagesCount = page.pagesCount,
+            returnedPosition = page.returnedPosition,
+            paragraphs = page.paragraphs,
+        )
+        if (problem != null) return problem
+        val expectedNext = accepted.size + 1
+        if (page.requestedPage != expectedNext) return PageIntegrityProblem.WrongOrder
+        if (expectedTotal == null) {
+            expectedTotal = page.pagesCount ?: return PageIntegrityProblem.MissingPageCount
+        }
+        accepted.add(page)
+        return null
+    }
+
+    fun finish(): SequenceIntegrity {
+        finished = true
+        return evaluate()
+    }
+
+    /** Null only for an accepted [SequenceIntegrity.Complete]; otherwise a user-safe message. */
+    fun finishError(): String? = when (val result = finish()) {
+        is SequenceIntegrity.Complete -> null
+        is SequenceIntegrity.Incomplete -> result.reason.message()
+        is SequenceIntegrity.Unverifiable -> result.reason.message()
+    }
+
+    private fun evaluate(): SequenceIntegrity {
+        val total = expectedTotal ?: return validatePageSequence(accepted, requestedSlug)
+        if (!isPageCoverageComplete(total, accepted.size) ||
+            accepted.withIndex().any { (index, page) -> page.requestedPage != index + 1 }
+        ) {
+            return SequenceIntegrity.Incomplete(PageIntegrityProblem.MissingCoverage)
+        }
+        return validatePageSequence(accepted, requestedSlug)
+    }
+}

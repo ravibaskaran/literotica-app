@@ -161,4 +161,132 @@ class MemberSessionCoordinatorTest {
         assertFalse(coordinator.listsAreLoaded(generation))
         assertFalse(coordinator.listsAreLoaded(next))
     }
+
+    @Test
+    fun signedOutRouteRetainedThroughBeginSignInAndConsumedOnceAfterVerification() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Lists, listId = 11)
+        assertEquals(11, coordinator.pendingRoute?.listId)
+        val generation = coordinator.beginSignIn()
+        assertEquals(11, coordinator.pendingRoute?.listId)
+        assertTrue(coordinator.acceptSignedIn(session, generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNull(coordinator.pendingRoute)
+        assertEquals(AccountSection.Lists, coordinator.resumedRoute?.section)
+        assertEquals(11, coordinator.resumedRoute?.listId)
+    }
+
+    @Test
+    fun consumedPendingRouteIsNotResumedAgainOnRepeatedVerificationOutcome() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Lists, listId = 12)
+        val generation = coordinator.beginSignIn()
+        assertTrue(coordinator.acceptSignedIn(session, generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNotNull(coordinator.resumedRoute)
+        assertNull(coordinator.pendingRoute)
+        coordinator.clearResumedRoute()
+        assertNull(coordinator.resumedRoute)
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNull(coordinator.resumedRoute)
+        assertNull(coordinator.pendingRoute)
+    }
+
+    @Test
+    fun boundPendingRouteMismatchingVerifiedAccountIsDiscarded() {
+        val coordinator = MemberSessionCoordinator()
+        val restoreGeneration = coordinator.beginRestore(session)!!
+        coordinator.requestRoute(AccountSection.Lists, listId = 8)
+        assertEquals(42L, coordinator.pendingRoute?.expectedUserId)
+        val signInGeneration = coordinator.beginSignIn()
+        assertNotNull(coordinator.pendingRoute)
+        assertTrue(
+            coordinator.acceptSignedIn(session.copy(userId = 99L, username = "other"), signInGeneration),
+        )
+        assertEquals(
+            MemberSessionStatus.Verified,
+            coordinator.applyCheckOutcome(signInGeneration, MemberCheckOutcome.Ok),
+        )
+        assertNull(coordinator.resumedRoute)
+        assertNull(coordinator.pendingRoute)
+        assertFalse(coordinator.isCurrent(restoreGeneration))
+    }
+
+    @Test
+    fun markClearedDiscardsPendingAndResumedRoutes() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Collections, listId = 5)
+        assertNotNull(coordinator.pendingRoute)
+        coordinator.markCleared(MemberSessionStatus.SignedOut)
+        assertNull(coordinator.pendingRoute)
+        assertNull(coordinator.resumedRoute)
+
+        val generation = coordinator.beginRestore(session)!!
+        coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok)
+        coordinator.requestRoute(AccountSection.Collections, listId = 6)
+        assertNotNull(coordinator.resumedRoute)
+        coordinator.markCleared(MemberSessionStatus.SignedOut)
+        assertNull(coordinator.pendingRoute)
+        assertNull(coordinator.resumedRoute)
+        assertFalse(coordinator.canRequestData())
+    }
+
+    @Test
+    fun explicitDiscardPendingRouteCancelsSignedOutIntent() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Tools)
+        val generation = coordinator.beginSignIn()
+        assertNotNull(coordinator.pendingRoute)
+        coordinator.discardPendingRoute()
+        assertNull(coordinator.pendingRoute)
+        assertTrue(coordinator.acceptSignedIn(session, generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNull(coordinator.resumedRoute)
+        assertNull(coordinator.pendingRoute)
+    }
+
+    @Test
+    fun staleVerificationOutcomeDoesNotConsumePendingRoute() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Collections, listId = 9)
+        val first = coordinator.beginSignIn()
+        val second = coordinator.beginSignIn()
+        assertNull(coordinator.applyCheckOutcome(first, MemberCheckOutcome.Ok))
+        assertNull(coordinator.resumedRoute)
+        assertEquals(9, coordinator.pendingRoute?.listId)
+        assertTrue(coordinator.acceptSignedIn(session, second))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(second, MemberCheckOutcome.Ok))
+        assertEquals(9, coordinator.resumedRoute?.listId)
+        assertNull(coordinator.pendingRoute)
+    }
+
+    @Test
+    fun identityLockedStatusDoesNotResumePendingRouteUntilVerified() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Lists, listId = 3)
+        val generation = coordinator.beginSignIn()
+        assertTrue(coordinator.acceptSignedIn(session, generation))
+        assertEquals(
+            MemberSessionStatus.IdentityLocked,
+            coordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed),
+        )
+        assertNull(coordinator.resumedRoute)
+        assertEquals(3, coordinator.pendingRoute?.listId)
+        assertFalse(coordinator.canRequestData())
+        assertNull(coordinator.sessionForDataRequest(generation))
+        assertEquals(MemberSessionStatus.Verified, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertEquals(3, coordinator.resumedRoute?.listId)
+        assertNull(coordinator.pendingRoute)
+    }
+
+    @Test
+    fun okOutcomeWithoutAMemberSessionKeepsPendingRouteUnconsumed() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Collections, listId = 4)
+        val generation = coordinator.generation
+        assertEquals(MemberSessionStatus.SignedOut, coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNull(coordinator.resumedRoute)
+        assertEquals(4, coordinator.pendingRoute?.listId)
+        assertFalse(coordinator.canRequestData())
+    }
 }

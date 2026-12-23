@@ -5,11 +5,16 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.litapp.account.VAULT_SESSION_STATE_KEY
+import com.litapp.account.VAULT_SESSION_STATE_SIGNED_OUT
+import com.litapp.account.VaultClearOutcome
 import com.litapp.account.VaultFailureReason
 import com.litapp.account.VaultReadOutcome
 import com.litapp.account.VaultWriteOutcome
 import com.litapp.account.classifyVaultRecord
+import com.litapp.account.isSignedOutMarker
 import com.litapp.account.isValidGcmIvSize
+import com.litapp.account.vaultClearOutcome
 import com.litapp.account.vaultSessionOutcome
 import com.litapp.account.vaultWriteOutcome
 import org.json.JSONException
@@ -47,8 +52,13 @@ data class MemberSession(
  */
 class TokenVault(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun save(session: MemberSession): VaultWriteOutcome {
+    fun save(session: MemberSession): VaultWriteOutcome = synchronized(lock) {
+        saveLocked(session)
+    }
+
+    private fun saveLocked(session: MemberSession): VaultWriteOutcome {
         val payload = try {
             JSONObject()
                 .put("jwt", session.jwt)
@@ -87,10 +97,12 @@ class TokenVault(context: Context) {
         val (iv, encrypted) = encryptedPair
         val previousIv = try { prefs.getString(KEY_IV, null) } catch (e: Exception) { null }
         val previousBlob = try { prefs.getString(KEY_BLOB, null) } catch (e: Exception) { null }
+        val previousState = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
         val committed = try {
             prefs.edit()
                 .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
                 .putString(KEY_BLOB, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .remove(VAULT_SESSION_STATE_KEY)
                 .commit()
         } catch (e: Exception) {
             false
@@ -104,19 +116,28 @@ class TokenVault(context: Context) {
             } else {
                 rollback.remove(KEY_IV).remove(KEY_BLOB)
             }
+            if (previousState != null) {
+                rollback.putString(VAULT_SESSION_STATE_KEY, previousState)
+            } else {
+                rollback.remove(VAULT_SESSION_STATE_KEY)
+            }
             rollback.commit()
         } catch (ignored: Exception) {
         }
         return vaultWriteOutcome(false)
     }
 
-    fun read(): VaultReadOutcome = try {
-        readInternal()
-    } catch (e: Exception) {
-        VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+    fun read(): VaultReadOutcome = synchronized(lock) {
+        try {
+            readInternal()
+        } catch (e: Exception) {
+            VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
     }
 
     private fun readInternal(): VaultReadOutcome {
+        val marker = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
+        if (isSignedOutMarker(marker)) return VaultReadOutcome.Absent
         val ivB64 = prefs.getString(KEY_IV, null)
         val blobB64 = prefs.getString(KEY_BLOB, null)
         val recordOutcome = classifyVaultRecord(ivB64, blobB64)
@@ -212,16 +233,41 @@ class TokenVault(context: Context) {
         }
     }
 
-    fun getExistingKey(): SecretKey? {
+    fun getExistingKey(): SecretKey? = synchronized(lock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        keyStore.getKey(KEY_ALIAS, null) as? SecretKey
     }
 
     @Deprecated("Use read() and handle VaultReadOutcome explicitly")
     fun load(): MemberSession? = (read() as? VaultReadOutcome.Restored)?.session
 
-    fun clear(): Boolean = try {
-        prefs.edit().remove(KEY_IV).remove(KEY_BLOB).commit()
+    fun clear(): Boolean = synchronized(lock) {
+        removeRecordAndMarkSignedOut()
+    }
+
+    /**
+     * Removes the encrypted record and writes the signed-out marker in one commit.
+     * If that commit fails, a marker-only fallback is attempted so a stale record
+     * cannot restore after restart. Never throws.
+     */
+    fun clearDurably(): VaultClearOutcome = synchronized(lock) {
+        if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
+        val marked = try {
+            prefs.edit()
+                .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+                .commit()
+        } catch (e: Exception) {
+            false
+        }
+        vaultClearOutcome(removalCommitted = false, markerCommitted = marked)
+    }
+
+    private fun removeRecordAndMarkSignedOut(): Boolean = try {
+        prefs.edit()
+            .remove(KEY_IV)
+            .remove(KEY_BLOB)
+            .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+            .commit()
     } catch (e: Exception) {
         false
     }

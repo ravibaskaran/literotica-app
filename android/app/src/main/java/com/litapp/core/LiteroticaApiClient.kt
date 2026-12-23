@@ -678,10 +678,8 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         if (!validateStoryPageCount(total)) {
             return LiveResult.Unavailable("Story page count is missing or unsupported.")
         }
-        val collected = mutableListOf(
-            CollectedStoryPage(1, total, first.submission.slug, first.paragraphs),
-        )
-        val identities = mutableListOf(
+        val sequence = StoryDownloadSequence(cleanSlug)
+        val firstProblem = sequence.accept(
             PageIdentity(
                 requestedPage = 1,
                 returnedPosition = first.returnedPosition,
@@ -690,6 +688,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 paragraphs = first.paragraphs,
             ),
         )
+        if (firstProblem != null) return LiveResult.Unavailable(firstProblem.message(1))
         for (pageNum in 2..total) {
             when (val nextPage = fetchStoryPage(cleanSlug, pageNum)) {
                 is LiveResult.Ok -> {
@@ -697,10 +696,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                     if (page.pagesCount != total) {
                         return LiveResult.Unavailable("Story page count changed between pages.")
                     }
-                    collected.add(
-                        CollectedStoryPage(pageNum, page.pagesCount, page.submission.slug, page.paragraphs),
-                    )
-                    identities.add(
+                    val problem = sequence.accept(
                         PageIdentity(
                             requestedPage = pageNum,
                             returnedPosition = page.returnedPosition,
@@ -709,6 +705,7 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                             paragraphs = page.paragraphs,
                         ),
                     )
+                    if (problem != null) return LiveResult.Unavailable(problem.message(pageNum))
                 }
                 is LiveResult.ChallengeRequired -> return nextPage
                 is LiveResult.Offline -> return nextPage
@@ -718,16 +715,9 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
                 is LiveResult.Unavailable -> return nextPage
             }
         }
-        val problem = validateCollectedStoryPages(cleanSlug, collected)
-        if (problem != null) return LiveResult.Unavailable(problem)
-        when (val integrity = validatePageSequence(identities, cleanSlug)) {
-            is SequenceIntegrity.Complete -> Unit
-            is SequenceIntegrity.Incomplete ->
-                return LiveResult.Unavailable(integrity.reason.message())
-            is SequenceIntegrity.Unverifiable ->
-                return LiveResult.Unavailable(integrity.reason.message())
-        }
-        val chapters = collected.mapIndexed { index, page ->
+        val sequenceError = sequence.finishError()
+        if (sequenceError != null) return LiveResult.Unavailable(sequenceError)
+        val chapters = sequence.pages.mapIndexed { index, page ->
             val title = when {
                 total == 1 -> first.submission.title
                 index == 0 -> "Page 1"

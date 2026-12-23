@@ -821,16 +821,19 @@ private fun DetailsScreen(
 
         item {
             GroupedCard(palette = palette) {
-                val hasAuthor = actionStates.openAuthor.visible || (isLiveWork && liveSub != null && liveSub.authorId > 0)
+                val hasAuthor = actionStates.openAuthor.visible && liveSub != null
                 val hasSeries = actionStates.openSeries.visible
-                GroupedRow(
-                    title = "Save to reading list",
-                    subtitle = "Device reading lists",
-                    icon = LitIcons.Bookmark,
-                    palette = palette,
-                    showDivider = hasAuthor || hasSeries,
-                    onClick = { state.openSaveDestination(work) },
-                )
+                val showDeviceList = actionStates.addToDeviceList.visible || actionStates.removeFromDeviceList.visible
+                if (showDeviceList) {
+                    GroupedRow(
+                        title = if (actionStates.removeFromDeviceList.visible) "Manage device reading lists" else "Save to reading list",
+                        subtitle = "Device reading lists",
+                        icon = LitIcons.Bookmark,
+                        palette = palette,
+                        showDivider = hasAuthor || hasSeries,
+                        onClick = { state.openSaveDestination(work) },
+                    )
+                }
                 if (hasAuthor && liveSub != null) {
                     GroupedRow(
                         title = liveSub.authorName.ifBlank { work.author },
@@ -838,7 +841,11 @@ private fun DetailsScreen(
                         icon = Icons.Filled.Person,
                         palette = palette,
                         showDivider = hasSeries,
-                        onClick = { scope.launch { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) } },
+                        onClick = {
+                            if (actionStates.openAuthor.enabled) {
+                                scope.launch { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) }
+                            }
+                        },
                     )
                 }
                 if (hasSeries && liveSub?.series != null) {
@@ -849,7 +856,11 @@ private fun DetailsScreen(
                         icon = LitIcons.BookOpen,
                         palette = palette,
                         showDivider = false,
-                        onClick = { scope.launch { state.openLiveSeries(series.id, series.title) } },
+                        onClick = {
+                            if (actionStates.openSeries.enabled) {
+                                scope.launch { state.openLiveSeries(series.id, series.title) }
+                            }
+                        },
                     )
                 }
             }
@@ -1757,6 +1768,7 @@ private fun ReaderScreen(
     }
     val submission = state.liveSubmissions[reader.work.id]
     val inReaderQueue = state.isInReadingQueue(reader.work.id)
+    val readerActionStates = state.storyActionStatesFor(submission, reader.work)
     val fetchState = state.readerFetchState?.takeIf {
         it.workId == reader.work.id && it.revisionId == reader.manifest.revisionId
     }
@@ -2019,7 +2031,7 @@ private fun ReaderScreen(
                                 showQuickSheet = true
                             },
                         )
-                        if (inReaderQueue) {
+                        if (readerActionStates.removeFromQueue.visible) {
                             DropdownMenuItem(
                                 text = { Text("In reading queue", color = readerPalette.muted) },
                                 onClick = {},
@@ -2027,14 +2039,16 @@ private fun ReaderScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Remove from queue", color = readerPalette.text) },
+                                enabled = readerActionStates.removeFromQueue.enabled,
                                 onClick = {
                                     readerMenuExpanded = false
                                     scope.launch { state.removeFromReadingQueue(reader.work.id) }
                                 },
                             )
-                        } else {
+                        } else if (readerActionStates.addToQueue.visible) {
                             DropdownMenuItem(
                                 text = { Text("Add to reading queue", color = readerPalette.text) },
+                                enabled = readerActionStates.addToQueue.enabled,
                                 onClick = {
                                     readerMenuExpanded = false
                                     scope.launch { state.addToReadingQueue(reader.work) }
@@ -2290,7 +2304,7 @@ private fun ReaderScreen(
                 val base = submission
                 if (base != null) {
                     scope.launch {
-                        state.openLiveSubmission(
+                        state.openStoryFromSubmission(
                             base.copy(id = part.id, title = part.title, slug = part.slug),
                             cacheBeforeFetch = false,
                         )
@@ -2338,7 +2352,7 @@ private fun ReaderScreen(
                 val base = submission
                 if (base != null) {
                     scope.launch {
-                        state.openLiveSubmission(
+                        state.openStoryFromSubmission(
                             base.copy(id = part.id, title = part.title, slug = part.slug),
                             cacheBeforeFetch = false,
                         )

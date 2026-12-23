@@ -9,6 +9,7 @@ import com.litapp.core.MemberSession
  * and calls this object for every lifecycle and late-callback decision.
  */
 internal class MemberSessionCoordinator {
+    @Volatile
     var generation: Long = 0L
         private set
     private var verificationInFlight: Boolean = false
@@ -66,11 +67,13 @@ internal class MemberSessionCoordinator {
         return next
     }
 
-    /** Begins sign-in ownership and clears any previous account's pending route. */
+    /**
+     * Begins sign-in ownership. A safe signed-out intent (for example open Lists) is retained
+     * through sign-in until it is consumed exactly once, mismatched or explicitly cleared.
+     */
     fun beginSignIn(): Long {
         val next = nextGeneration()
         resumedRoute = null
-        pendingRoute = null
         return next
     }
 
@@ -107,9 +110,15 @@ internal class MemberSessionCoordinator {
         val session = current
         return when (outcome) {
             MemberCheckOutcome.Ok -> {
-                status = MemberSessionStatus.Verified
-                quarantined = false
-                consumePendingRoute(resultGeneration)
+                if (session == null) {
+                    // No verified session owns this response: do not consume a pending route.
+                    status = MemberSessionStatus.SignedOut
+                    quarantined = false
+                } else {
+                    status = MemberSessionStatus.Verified
+                    quarantined = false
+                    consumePendingRoute(resultGeneration)
+                }
                 status
             }
             MemberCheckOutcome.Unauthorized -> {
@@ -134,9 +143,10 @@ internal class MemberSessionCoordinator {
                 quarantined = true
                 status
             }
-        }.also {
-            if (session == null && outcome == MemberCheckOutcome.Ok) {
-                status = MemberSessionStatus.SignedOut
+            MemberCheckOutcome.IdentityUnconfirmed -> {
+                status = MemberSessionStatus.IdentityLocked
+                quarantined = true
+                status
             }
         }
     }

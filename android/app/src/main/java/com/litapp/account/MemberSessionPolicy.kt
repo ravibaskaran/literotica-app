@@ -24,6 +24,8 @@ enum class MemberSessionStatus {
     ChallengeRequired,
     ExpiredOrRevoked,
     RateLimited,
+    /** No approved independent identity contract: keep private member UI locked. */
+    IdentityLocked,
 }
 
 /** Result of a bounded authorized member request, classified without exposing private data. */
@@ -35,6 +37,8 @@ sealed interface MemberCheckOutcome {
     data object RateLimited : MemberCheckOutcome
     data object NotFound : MemberCheckOutcome
     data object Unavailable : MemberCheckOutcome
+    /** Independent identity confirmation is unavailable; credentials stay quarantined. */
+    data object IdentityUnconfirmed : MemberCheckOutcome
 }
 
 internal fun isValidRestoredSession(session: MemberSession): Boolean =
@@ -55,8 +59,7 @@ internal fun needsVerificationBeforeUse(
     status: MemberSessionStatus,
     nowEpochSeconds: Long,
 ): Boolean = session != null && (
-    status != MemberSessionStatus.Verified ||
-        status == MemberSessionStatus.Verifying ||
+    (status != MemberSessionStatus.Verified && status != MemberSessionStatus.IdentityLocked) ||
         isLocallyExpired(session, nowEpochSeconds)
     )
 
@@ -66,6 +69,7 @@ internal fun classifyMemberCheck(outcome: MemberCheckOutcome): MemberSessionStat
     MemberCheckOutcome.Offline -> MemberSessionStatus.Unavailable
     is MemberCheckOutcome.Challenge -> MemberSessionStatus.ChallengeRequired
     MemberCheckOutcome.RateLimited -> MemberSessionStatus.RateLimited
+    MemberCheckOutcome.IdentityUnconfirmed -> MemberSessionStatus.IdentityLocked
     MemberCheckOutcome.NotFound,
     MemberCheckOutcome.Unavailable,
     -> MemberSessionStatus.Unavailable
@@ -111,6 +115,8 @@ internal fun memberRecoveryMessage(status: MemberSessionStatus): String? = when 
     MemberSessionStatus.ChallengeRequired -> "Literotica needs a manual verification before member content can load."
     MemberSessionStatus.ExpiredOrRevoked -> "Your session has ended. Sign in again to view member content."
     MemberSessionStatus.RateLimited -> "Literotica is rate limiting requests. Your saved login is kept; retry later."
+    MemberSessionStatus.IdentityLocked ->
+        "This app cannot independently confirm your Literotica identity yet. Member Activity and website Lists stay locked. Public browsing and reading still work without signing in; use the website in your browser for account tools."
 }
 
 internal fun memberStatusLabel(status: MemberSessionStatus): String = when (status) {
@@ -122,4 +128,5 @@ internal fun memberStatusLabel(status: MemberSessionStatus): String = when (stat
     MemberSessionStatus.ChallengeRequired -> "Verification required"
     MemberSessionStatus.ExpiredOrRevoked -> "Sign-in required"
     MemberSessionStatus.RateLimited -> "Session unverified"
+    MemberSessionStatus.IdentityLocked -> "Identity confirmation unavailable"
 }

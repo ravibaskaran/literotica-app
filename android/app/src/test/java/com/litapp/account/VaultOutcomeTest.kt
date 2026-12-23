@@ -99,4 +99,34 @@ class VaultOutcomeTest {
         assertTrue(missingKey != corrupt)
         assertTrue(corrupt != transient)
     }
+
+    @Test
+    fun clearOutcomeIsHonestForRemovalMarkerFallbackAndFailure() {
+        assertEquals(VaultClearOutcome.Cleared, vaultClearOutcome(removalCommitted = true, markerCommitted = true))
+        assertEquals(VaultClearOutcome.Durable, vaultClearOutcome(removalCommitted = false, markerCommitted = true))
+        val failed = vaultClearOutcome(removalCommitted = false, markerCommitted = false) as VaultClearOutcome.Failed
+        assertEquals(VaultFailureReason.StorageInaccessible, failed.reason)
+        assertTrue(failed.retryRecommended)
+        assertTrue(VaultClearOutcome.Cleared.isDurableSuccess())
+        assertTrue(VaultClearOutcome.Durable.isDurableSuccess())
+        assertFalse(failed.isDurableSuccess())
+    }
+
+    @Test
+    fun failedClearProducesRetryRecommendationAndUserVisibleWarning() {
+        assertNull(logoutWarningForClear(VaultClearOutcome.Cleared))
+        assertNull(logoutWarningForClear(VaultClearOutcome.Durable))
+        val warning = logoutWarningForClear(VaultClearOutcome.Failed(retryRecommended = true))
+        assertTrue(warning != null && warning.contains("could not"))
+    }
+
+    @Test
+    fun signedOutMarkerSuppressesStaleRecordAndSaveClearsMarker() {
+        assertTrue(isSignedOutMarker("signed_out"))
+        assertFalse(isSignedOutMarker(null))
+        assertFalse(isSignedOutMarker("signed_in"))
+        assertFalse(canRestoreAfterInvalidation(markerPresent = true, recordPresent = true))
+        assertTrue(canRestoreAfterInvalidation(markerPresent = false, recordPresent = true))
+        assertFalse(canRestoreAfterInvalidation(markerPresent = false, recordPresent = false))
+    }
 }

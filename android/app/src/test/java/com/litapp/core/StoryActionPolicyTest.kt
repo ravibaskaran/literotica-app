@@ -352,4 +352,190 @@ class StoryActionPolicyTest {
             assertEquals(action in available, state.visible && state.enabled)
         }
     }
+
+    @Test
+    fun savedCompleteCopyStaysReadableOfflineWhileDownloadRemainsUnavailable() {
+        val ctx = context(
+            hasPublicIdentity = true,
+            hasLocalText = true,
+            isDownloaded = true,
+            allowDownload = DownloadEligibility.KnownAllowed,
+            canDownloadNow = false,
+            offline = true,
+        )
+        val states = storyActionPolicy(ctx)
+        assertEnabled(states.read)
+        assertDisabled(states.download, ActionReason.AlreadySaved)
+        assertEnabled(states.removeDownload)
+        assertFalse(StoryAction.Download in availableActions(ctx))
+    }
+
+    @Test
+    fun partialLocalCopyOfflineKeepsReadAvailableWithoutMarkingItSaved() {
+        val ctx = context(
+            hasPublicIdentity = true,
+            hasLocalText = true,
+            localPartialIncomplete = true,
+            isDownloaded = false,
+            allowDownload = DownloadEligibility.KnownAllowed,
+            canDownloadNow = false,
+            offline = true,
+        )
+        val states = storyActionPolicy(ctx)
+        assertEnabled(states.read)
+        assertDisabled(states.download, ActionReason.Offline)
+        assertHidden(states.removeDownload, ActionReason.NotSaved)
+    }
+
+    @Test
+    fun missingPublicIdentityHidesRemoteActionsButKeepsLocalCopyReadable() {
+        val ctx = context(
+            hasPublicIdentity = false,
+            hasLocalText = true,
+            isDownloaded = true,
+            offline = true,
+        )
+        val states = storyActionPolicy(ctx)
+        assertEnabled(states.read)
+        assertEnabled(states.removeDownload)
+        assertHidden(states.details, ActionReason.MissingPublicIdentity)
+        assertHidden(states.share, ActionReason.MissingPublicIdentity)
+        assertHidden(states.manageOnWebsite, ActionReason.MissingPublicIdentity)
+        assertHidden(states.addToQueue, ActionReason.MissingPublicIdentity)
+        assertHidden(states.removeFromQueue, ActionReason.MissingPublicIdentity)
+        assertHidden(states.addToDeviceList, ActionReason.MissingPublicIdentity)
+        assertHidden(states.removeFromDeviceList, ActionReason.MissingPublicIdentity)
+        assertHidden(states.download, ActionReason.MissingPublicIdentity)
+        assertHidden(states.openAuthor, ActionReason.MissingPublicIdentity)
+        assertHidden(states.openSeries, ActionReason.MissingPublicIdentity)
+        assertEquals(listOf(StoryAction.Read, StoryAction.RemoveDownload), availableActions(ctx))
+    }
+
+    @Test
+    fun downloadUnknownOrDeniedStaysDisabledEvenWithLocalTextAndNetwork() {
+        val base = context(
+            hasPublicIdentity = true,
+            hasLocalText = true,
+            isDownloaded = false,
+            allowDownload = DownloadEligibility.Unknown,
+            canDownloadNow = true,
+            offline = false,
+        )
+        val unknown = storyActionPolicy(base)
+        assertEnabled(unknown.read)
+        assertDisabled(unknown.download, ActionReason.UnknownEligibility)
+        assertHidden(unknown.removeDownload, ActionReason.NotSaved)
+        assertFalse(StoryAction.Download in availableActions(base))
+
+        val deniedCtx = base.copy(allowDownload = DownloadEligibility.KnownDenied)
+        val denied = storyActionPolicy(deniedCtx)
+        assertEnabled(denied.read)
+        assertDisabled(denied.download, ActionReason.DownloadDenied)
+        assertHidden(denied.removeDownload, ActionReason.NotSaved)
+        assertFalse(StoryAction.Download in availableActions(deniedCtx))
+    }
+
+    @Test
+    fun offlineSavedStoryWithLocalMembershipAllowsLocalTogglesOnly() {
+        val ctx = context(
+            hasPublicIdentity = true,
+            hasLocalText = true,
+            isDownloaded = true,
+            allowDownload = DownloadEligibility.KnownAllowed,
+            canDownloadNow = false,
+            offline = true,
+            hasAuthorId = true,
+            hasSeries = true,
+            canManageOnWebsite = false,
+            inReadingQueue = true,
+            inDeviceList = true,
+        )
+        val states = storyActionPolicy(ctx)
+        assertEnabled(states.read)
+        assertEnabled(states.details)
+        assertHidden(states.addToQueue, ActionReason.AlreadyQueued)
+        assertEnabled(states.removeFromQueue)
+        assertHidden(states.addToDeviceList, ActionReason.AlreadyInDeviceList)
+        assertEnabled(states.removeFromDeviceList)
+        assertDisabled(states.download, ActionReason.AlreadySaved)
+        assertEnabled(states.removeDownload)
+        assertEnabled(states.openAuthor)
+        assertEnabled(states.openSeries)
+        assertEnabled(states.share)
+        assertHidden(states.manageOnWebsite, ActionReason.WebsiteManagementUnavailable)
+        assertEquals(
+            listOf(
+                StoryAction.Read,
+                StoryAction.Details,
+                StoryAction.RemoveFromQueue,
+                StoryAction.RemoveFromDeviceList,
+                StoryAction.RemoveDownload,
+                StoryAction.OpenAuthor,
+                StoryAction.OpenSeries,
+                StoryAction.Share,
+            ),
+            availableActions(ctx),
+        )
+    }
+
+    @Test
+    fun deferredMediaWithoutLocalTextHidesReadEvenOffline() {
+        val ctx = context(
+            hasPublicIdentity = true,
+            isDeferredMedia = true,
+            hasLocalText = false,
+            isDownloaded = false,
+            allowDownload = DownloadEligibility.KnownAllowed,
+            canDownloadNow = false,
+            offline = true,
+        )
+        val states = storyActionPolicy(ctx)
+        assertHidden(states.read, ActionReason.DeferredMedia)
+        assertHidden(states.download, ActionReason.DeferredMedia)
+        assertHidden(states.removeDownload, ActionReason.NotSaved)
+        assertFalse(StoryAction.Read in availableActions(ctx))
+        assertFalse(StoryAction.Download in availableActions(ctx))
+    }
+
+    @Test
+    fun authorAndSeriesAvailabilityAreIndependent() {
+        val authorOnly = storyActionPolicy(
+            context(hasPublicIdentity = true, hasAuthorId = true, hasSeries = false),
+        )
+        assertEnabled(authorOnly.openAuthor)
+        assertHidden(authorOnly.openSeries, ActionReason.MissingSeries)
+
+        val seriesOnly = storyActionPolicy(
+            context(hasPublicIdentity = true, hasAuthorId = false, hasSeries = true),
+        )
+        assertHidden(seriesOnly.openAuthor, ActionReason.MissingAuthor)
+        assertEnabled(seriesOnly.openSeries)
+    }
+
+    @Test
+    fun publicStoryWithDeniedSaveAndNoWebsiteManagementOffersNoWriteActions() {
+        val ctx = context(
+            hasPublicIdentity = true,
+            hasLocalText = false,
+            isDownloaded = false,
+            allowDownload = DownloadEligibility.KnownDenied,
+            canDownloadNow = true,
+            offline = false,
+            canManageOnWebsite = false,
+        )
+        val states = storyActionPolicy(ctx)
+        assertDisabled(states.download, ActionReason.DownloadDenied)
+        assertHidden(states.removeDownload, ActionReason.NotSaved)
+        assertHidden(states.manageOnWebsite, ActionReason.WebsiteManagementUnavailable)
+        assertEquals(
+            listOf(
+                StoryAction.Read,
+                StoryAction.Details,
+                StoryAction.AddToQueue,
+                StoryAction.AddToDeviceList,
+                StoryAction.Share,
+            ),
+            availableActions(ctx),
+        )
+    }
 }

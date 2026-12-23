@@ -195,6 +195,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         state.openCloudflareVerify(url) { state.retryMemberSession() }
                     },
                 )
+                if (state.memberVaultClearPending) {
+                    OutlinedButton(
+                        onClick = { scope.launch { state.retryMemberVaultClear() } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Retry sign out", color = palette.acc, fontSize = 14.sp)
+                    }
+                }
             }
             item {
                 Button(
@@ -266,25 +275,27 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     Text(warning, color = palette.acc, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            item {
-                LiveStatusBanner(
-                    error = state.memberAuthError,
-                    challengeUrl = state.memberChallengeUrl,
-                    palette = palette,
-                    onRetry = { scope.launch { state.retryMemberSession() } },
-                    onVerifyInApp = { url ->
-                        state.openCloudflareVerify(url) { state.retryMemberSession() }
-                    },
-                )
-            }
-            item {
-                OutlinedButton(
-                    onClick = { scope.launch { state.retryMemberSession() } },
-                    enabled = !state.memberAuthBusy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text("Confirm session", color = palette.act, fontSize = 15.sp)
+            if (state.memberSessionStatus != MemberSessionStatus.IdentityLocked) {
+                item {
+                    LiveStatusBanner(
+                        error = state.memberAuthError,
+                        challengeUrl = state.memberChallengeUrl,
+                        palette = palette,
+                        onRetry = { scope.launch { state.retryMemberSession() } },
+                        onVerifyInApp = { url ->
+                            state.openCloudflareVerify(url) { state.retryMemberSession() }
+                        },
+                    )
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { scope.launch { state.retryMemberSession() } },
+                        enabled = !state.memberAuthBusy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Confirm session", color = palette.act, fontSize = 15.sp)
+                    }
                 }
             }
             item {
@@ -499,15 +510,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         fontSize = 12.5.sp,
                     )
                 }
-                if (state.memberActivityError != null || state.memberChallengeUrl != null) {
+                if (state.memberActivityError != null || state.memberActivityChallengeUrl != null) {
                     item {
                         LiveStatusBanner(
                             error = state.memberActivityError,
-                            challengeUrl = state.memberChallengeUrl,
+                            challengeUrl = state.memberActivityChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.retryMemberSession() } },
+                            onRetry = { scope.launch { state.retryMemberActivity() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.retryMemberSession() }
+                                state.openCloudflareVerify(url) { state.retryMemberActivity() }
                             },
                         )
                     }
@@ -578,15 +589,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         }
                     }
                 }
-                if (state.memberActivityError != null || state.memberChallengeUrl != null) {
+                if (state.memberActivityError != null || state.memberActivityChallengeUrl != null) {
                     item {
                         LiveStatusBanner(
                             error = state.memberActivityError,
-                            challengeUrl = state.memberChallengeUrl,
+                            challengeUrl = state.memberActivityChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.retryMemberSession() } },
+                            onRetry = { scope.launch { state.retryMemberActivity() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.retryMemberSession() }
+                                state.openCloudflareVerify(url) { state.retryMemberActivity() }
                             },
                         )
                     }
@@ -658,15 +669,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         }
                     }
                 }
-                if (state.memberListsError != null || state.memberChallengeUrl != null) {
+                if (state.memberListsError != null || state.memberListsChallengeUrl != null) {
                     item {
                         LiveStatusBanner(
                             error = state.memberListsError,
-                            challengeUrl = state.memberChallengeUrl,
+                            challengeUrl = state.memberListsChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.retryMemberSession() } },
+                            onRetry = { scope.launch { state.retryMemberLists() } },
                             onVerifyInApp = { url ->
-                                state.openCloudflareVerify(url) { state.retryMemberSession() }
+                                state.openCloudflareVerify(url) { state.retryMemberLists() }
                             },
                         )
                     }
@@ -1020,25 +1031,15 @@ private fun MemberListContentsView(
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
-        if (state.memberListItemsError != null || state.memberChallengeUrl != null) {
+        if (state.memberListItemsError != null || state.memberListItemsChallengeUrl != null) {
             item {
                 LiveStatusBanner(
                     error = state.memberListItemsError,
-                    challengeUrl = state.memberChallengeUrl,
+                    challengeUrl = state.memberListItemsChallengeUrl,
                     palette = palette,
-                    onRetry = {
-                        scope.launch {
-                            state.retryMemberSession()
-                            state.openMemberList(list, state.memberListQuery, state.memberListPage)
-                        }
-                    },
+                    onRetry = { scope.launch { state.retryMemberListItems() } },
                     onVerifyInApp = { url ->
-                        state.openCloudflareVerify(url) {
-                            scope.launch {
-                                state.retryMemberSession()
-                                state.openMemberList(list, state.memberListQuery, state.memberListPage)
-                            }
-                        }
+                        state.openCloudflareVerify(url) { state.retryMemberListItems() }
                     },
                 )
             }
@@ -1064,7 +1065,7 @@ private fun MemberListContentsView(
                         item,
                         palette,
                         isSaved = item.workId in state.downloadedIds,
-                        onOpen = { scope.launch { state.openLiveSubmission(item) } },
+                        onOpen = { scope.launch { state.openStoryFromSubmission(item) } },
                     )
                     MemberStoryActionRow(state, item, palette, scope)
                 }
