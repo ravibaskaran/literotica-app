@@ -8,8 +8,14 @@ import org.junit.Test
 class VaultDurabilityTest {
     @Test
     fun staleGenerationSaveIsSkipped() {
-        assertTrue(shouldWriteVault(operationGeneration = 2L, currentGeneration = 2L))
-        assertFalse(shouldWriteVault(operationGeneration = 1L, currentGeneration = 2L))
+        assertEquals(
+            VaultOrderingDecision.Skip,
+            orderingDecision(VaultOperationToken(1L), currentGeneration = 2L),
+        )
+        assertEquals(
+            VaultOrderingDecision.Proceed,
+            orderingDecision(VaultOperationToken(2L), currentGeneration = 2L),
+        )
         assertEquals(
             VaultOrderingDecision.Skip,
             orderingDecision(VaultOperationToken(1L), currentGeneration = 3L),
@@ -39,10 +45,10 @@ class VaultDurabilityTest {
     fun aSaveThenLogoutThenBLoginOnlyAllowsCurrentOwner() {
         val fromA = VaultOperationToken(accountGeneration = 1L)
         val fromB = VaultOperationToken(accountGeneration = 3L)
-        assertTrue(shouldWriteVault(fromA.accountGeneration, currentGeneration = 1L))
+        assertEquals(VaultOrderingDecision.Proceed, orderingDecision(fromA, currentGeneration = 1L))
         // Logout bumps to 2 and B login bumps to 3; A's delayed save must not overwrite B.
-        assertFalse(shouldWriteVault(fromA.accountGeneration, currentGeneration = 3L))
-        assertTrue(shouldWriteVault(fromB.accountGeneration, currentGeneration = 3L))
+        assertEquals(VaultOrderingDecision.Skip, orderingDecision(fromA, currentGeneration = 3L))
+        assertEquals(VaultOrderingDecision.Proceed, orderingDecision(fromB, currentGeneration = 3L))
     }
 
     @Test

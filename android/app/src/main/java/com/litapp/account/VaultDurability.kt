@@ -37,13 +37,6 @@ fun vaultClearOutcome(removalCommitted: Boolean, markerCommitted: Boolean): Vaul
     else -> VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible, retryRecommended = true)
 }
 
-/** A marker blocks restoration even when a stale encrypted record is still present. */
-fun canRestoreAfterInvalidation(markerPresent: Boolean, recordPresent: Boolean): Boolean =
-    !markerPresent && recordPresent
-
-fun shouldWriteVault(operationGeneration: Long, currentGeneration: Long): Boolean =
-    operationGeneration == currentGeneration
-
 fun shouldClearVault(operationGeneration: Long, currentGeneration: Long): Boolean =
     operationGeneration == currentGeneration
 

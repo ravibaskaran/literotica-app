@@ -101,13 +101,6 @@ internal fun sortPopularSubmissions(
     else -> items
 }
 
-internal data class CollectedStoryPage(
-    val pageNumber: Int,
-    val pagesCount: Int,
-    val slug: String,
-    val paragraphs: List<String>,
-)
-
 /**
  * Bounded HTTPS client matching the documented `ManMike512/lit_app_flutter`
  * endpoint pattern on pinned Literotica origins. Never bypasses Cloudflare
@@ -1117,42 +1110,6 @@ class LiteroticaApiClient(private val config: EndpointConfig) {
         internal fun validateStoryPageCount(pagesCount: Int?): Boolean =
             pagesCount != null && pagesCount in 1..MAX_STORY_PAGES
 
-        internal fun validateCollectedStoryPages(
-            requestedSlug: String,
-            pages: List<CollectedStoryPage>,
-        ): String? {
-            val expectedSlug = normalizeStorySlug(requestedSlug)
-            if (expectedSlug.isEmpty()) return "Story slug is missing."
-            if (pages.isEmpty()) return "No story pages were collected."
-            if (pages.size > MAX_STORY_PAGES) return "Story has too many pages."
-            val firstCount = pages.first().pagesCount
-            if (!validateStoryPageCount(firstCount)) {
-                return "Story page count is missing or unsupported."
-            }
-            pages.forEachIndexed { index, page ->
-                if (page.pageNumber != index + 1) {
-                    return "Story pages are missing or out of order."
-                }
-            }
-            if (pages.size != firstCount) {
-                return "Story page count changed between pages."
-            }
-            for (page in pages) {
-                if (page.pagesCount != firstCount) {
-                    return "Story page count changed between pages."
-                }
-                if (normalizeStorySlug(page.slug) != expectedSlug) {
-                    return "Story metadata did not match the requested story."
-                }
-                if (page.paragraphs.isEmpty()) {
-                    return "Story page ${page.pageNumber} is empty."
-                }
-                if (page.paragraphs.any { it.isBlank() }) {
-                    return "Story page ${page.pageNumber} contains an empty paragraph."
-                }
-            }
-            return null
-        }
         internal val supportedAuthorTopPeriods = listOf(
             LivePeriod.Today,
             LivePeriod.Week,

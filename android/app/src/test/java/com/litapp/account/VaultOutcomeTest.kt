@@ -125,8 +125,5 @@ class VaultOutcomeTest {
         assertTrue(isSignedOutMarker("signed_out"))
         assertFalse(isSignedOutMarker(null))
         assertFalse(isSignedOutMarker("signed_in"))
-        assertFalse(canRestoreAfterInvalidation(markerPresent = true, recordPresent = true))
-        assertTrue(canRestoreAfterInvalidation(markerPresent = false, recordPresent = true))
-        assertFalse(canRestoreAfterInvalidation(markerPresent = false, recordPresent = false))
     }
 }
