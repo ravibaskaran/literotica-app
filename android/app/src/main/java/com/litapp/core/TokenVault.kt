@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.MemberVaultBackend
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.memberTokenSaveAllowed
@@ -63,7 +64,11 @@ class TokenVault(context: Context) : MemberVaultBackend {
 
     private fun saveLocked(session: MemberSession): VaultWriteOutcome {
         // A-02 defense in depth: no approved verifier means no credential persistence.
-        if (!memberTokenSaveAllowed(identityContractAvailability(), verifierInstalled = false)) {
+        if (!memberTokenSaveAllowed(
+                identityContractAvailability(),
+                verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED,
+            )
+        ) {
             return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
         }
         val payload = try {

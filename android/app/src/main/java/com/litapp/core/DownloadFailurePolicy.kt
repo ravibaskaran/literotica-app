@@ -170,8 +170,11 @@ private fun classifyCategory(input: DownloadFailureInput, message: String): Down
     ) {
         return DownloadFailureCategory.UnverifiablePagination
     }
+    if (message.contains("cannot be saved offline")) {
+        return DownloadFailureCategory.Unknown
+    }
     val mentionsOffline = message.contains("offline") && !message.contains("offline copy")
-    if (input.connection == DownloadConnection.Offline ||
+    if ((input.connection == DownloadConnection.Offline && (message.isEmpty() || input.jobState == "waiting")) ||
         mentionsOffline ||
         message.containsAny(
             "waiting for connection",

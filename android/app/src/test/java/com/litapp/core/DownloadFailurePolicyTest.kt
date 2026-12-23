@@ -284,9 +284,17 @@ class DownloadFailurePolicyTest {
 
     @Test
     fun multiPageDownloadWithoutFirstPagePositionAbortsBeforeFurtherPages() {
-        assertTrue(shouldAbortMultiPageDownload(totalPages = 3, firstReturnedPosition = null))
-        assertFalse(shouldAbortMultiPageDownload(totalPages = 1, firstReturnedPosition = null))
-        assertFalse(shouldAbortMultiPageDownload(totalPages = 3, firstReturnedPosition = 1))
+        assertTrue(shouldAbortMultiPageDownload(totalPages = 3, returnedPosition = null))
+        assertFalse(shouldAbortMultiPageDownload(totalPages = 1, returnedPosition = null))
+        assertFalse(shouldAbortMultiPageDownload(totalPages = 3, returnedPosition = 1))
+    }
+
+    @Test
+    fun unsupportedOfflineSaveIsNotOfferedAsConnectivityRetry() {
+        val message = "This story cannot be saved offline."
+        val result = info(error = message)
+        assertEquals(DownloadFailureCategory.Unknown, result.category)
+        assertFalse(result.retryable)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.litapp.core
 
 import android.util.Base64
 import android.util.Log
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.memberLoginGate
 import com.litapp.account.memberSignInAllowed
@@ -705,6 +706,9 @@ class LiteroticaApiClient(
         if (!validateStoryPageCount(total)) {
             return LiveResult.Unavailable("Story page count is missing or unsupported.")
         }
+        if (!first.submission.allowDownload) {
+            return LiveResult.Unavailable("Author disabled offline download for this story.")
+        }
         val sequence = StoryDownloadSequence(cleanSlug)
         val firstProblem = sequence.accept(
             PageIdentity(
@@ -725,6 +729,12 @@ class LiteroticaApiClient(
                     val page = nextPage.value
                     if (page.pagesCount != total) {
                         return LiveResult.Unavailable("Story page count changed between pages.")
+                    }
+                    if (!page.submission.allowDownload) {
+                        return LiveResult.Unavailable("Author disabled offline download for this story.")
+                    }
+                    if (shouldAbortMultiPageDownload(total, page.returnedPosition)) {
+                        return LiveResult.Unavailable(PageIntegrityProblem.UnsupportedCase.message())
                     }
                     val problem = sequence.accept(
                         PageIdentity(
@@ -878,8 +888,10 @@ class LiteroticaApiClient(
 
     fun login(username: String, password: String): LiveResult<MemberSession> {
         val contract = identityContractAvailability()
-        if (!memberSignInAllowed(contract, verifierInstalled = false)) {
-            return LiveResult.Unavailable(memberLoginGate(contract, verifierInstalled = false).explanation)
+        if (!memberSignInAllowed(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED)) {
+            return LiveResult.Unavailable(
+                memberLoginGate(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED).explanation,
+            )
         }
         authCookies.clear()
         return try {

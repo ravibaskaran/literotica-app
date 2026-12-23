@@ -21,6 +21,9 @@ data class MemberLoginPolicy(
 
 private const val LOGIN_AVAILABLE_HEADLINE = "Native sign-in available"
 
+/** Single production switch: no approved verifier adapter is installed until A-03 enables it. */
+internal const val APPROVED_IDENTITY_VERIFIER_INSTALLED = false
+
 internal fun memberLoginGate(
     contract: IdentityContractAvailability?,
     verifierInstalled: Boolean = false,

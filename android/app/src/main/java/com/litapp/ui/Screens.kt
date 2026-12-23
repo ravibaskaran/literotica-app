@@ -751,6 +751,7 @@ private fun DetailsScreen(
                             onResume = { scope.launch { state.resumeDownloadJob(work.id) } },
                             onRetry = { scope.launch { state.retryDownloadJob(work.id) } },
                             onCancel = { scope.launch { state.cancelDownloadJob(work.id) } },
+                            challengeHandledExternally = true,
                         )
                     }
                     if (state.selectedIsDownloaded) {
@@ -777,23 +778,48 @@ private fun DetailsScreen(
                     state.detailsDownloadMessage?.let { msg ->
                         Text(msg, color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
                     }
+                    val detailsChallengeUrl = state.detailsDownloadChallengeUrl
+                        ?: activeJob?.let { state.downloadChallengeUrlFor(it.workId) }
                     val downloadFailure = state.detailsDownloadError?.let { message ->
                         classifyDownloadFailure(
                             DownloadFailureInput(
                                 lastError = message,
-                                challengeUrl = state.detailsDownloadChallengeUrl,
+                                challengeUrl = detailsChallengeUrl,
                                 jobState = "failed",
                             ),
                         )
                     }
                     LiveStatusBanner(
                         error = state.detailsDownloadError,
-                        challengeUrl = state.detailsDownloadChallengeUrl,
+                        challengeUrl = detailsChallengeUrl,
                         palette = palette,
-                        onRetry = downloadFailure
-                            ?.takeIf { it.retryable || it.category == DownloadFailureCategory.Challenge }
-                            ?.let { { scope.launch { state.downloadSelectedWork() } } },
-                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.downloadSelectedWork() } },
+                        onRetry = if (downloadFailure == null) {
+                            null
+                        } else {
+                            downloadFailure.takeIf {
+                                it.retryable ||
+                                    (it.category == DownloadFailureCategory.Challenge && detailsChallengeUrl == null)
+                            }?.let {
+                                {
+                                    scope.launch {
+                                        if (activeJob?.state == "failed") {
+                                            state.retryDownloadJob(work.id)
+                                        } else {
+                                            state.downloadSelectedWork()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onVerifyInApp = { url ->
+                            state.openCloudflareVerify(url) {
+                                if (activeJob?.state == "failed") {
+                                    state.retryDownloadJob(work.id)
+                                } else {
+                                    state.downloadSelectedWork()
+                                }
+                            }
+                        },
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -1551,6 +1577,9 @@ private fun DownloadJobActions(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    verifyUrl: String? = null,
+    onVerify: ((String) -> Unit)? = null,
+    challengeHandledExternally: Boolean = false,
 ) {
     val failure = if (job.state == "failed") {
         classifyDownloadFailure(
@@ -1617,6 +1646,26 @@ private fun DownloadJobActions(
                         modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Retry download",
                     )
+                } else if (failure?.category == DownloadFailureCategory.Challenge && !challengeHandledExternally) {
+                    if (!verifyUrl.isNullOrBlank() && onVerify != null) {
+                        FlowChip(
+                            label = "Verify",
+                            selected = false,
+                            palette = palette,
+                            onClick = { onVerify(verifyUrl) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            a11yLabel = "Verify download in app",
+                        )
+                    } else {
+                        FlowChip(
+                            label = "Retry",
+                            selected = false,
+                            palette = palette,
+                            onClick = onRetry,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            a11yLabel = "Retry download to refresh verification",
+                        )
+                    }
                 }
                 FlowChip(
                     label = "Cancel",
@@ -1650,7 +1699,7 @@ private fun DownloadJobRowCard(
         val pagesText = if (job.pagesTotal > 0) {
             String.format(
                 java.util.Locale.US,
-                "%d of %d pages verified",
+                "%d of %d pages",
                 job.pagesDone,
                 job.pagesTotal,
             )
@@ -1684,6 +1733,10 @@ private fun DownloadJobRowCard(
             onResume = { scope.launch { state.resumeDownloadJob(job.workId) } },
             onRetry = { scope.launch { state.retryDownloadJob(job.workId) } },
             onCancel = { scope.launch { state.cancelDownloadJob(job.workId) } },
+            verifyUrl = state.downloadChallengeUrlFor(job.workId),
+            onVerify = { url ->
+                state.openCloudflareVerify(url) { state.retryDownloadJob(job.workId) }
+            },
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }

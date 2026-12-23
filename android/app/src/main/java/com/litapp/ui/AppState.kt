@@ -13,6 +13,7 @@ import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.MemberLoginPolicy
 import com.litapp.account.MemberVaultOwner
 import com.litapp.account.MemberVaultReadResult
@@ -511,6 +512,10 @@ class AppState(
     // Phase 5 P5-01.2/P5-01.4: durable download jobs and storage breakdown
     var downloadJobs by mutableStateOf<List<DownloadJob>>(emptyList())
         private set
+    private var downloadChallengeUrls by mutableStateOf<Map<String, String>>(emptyMap())
+
+    fun downloadChallengeUrlFor(workId: String): String? = downloadChallengeUrls[workId]
+
     var downloadStorage by mutableStateOf<DownloadStorageUsage?>(null)
         private set
     val activeDownloadJobs: List<DownloadJob>
@@ -1248,7 +1253,7 @@ class AppState(
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
     /** A usable approved verifier adapter is not wired in this build (A-03 blocked). */
-    private val identityVerifierInstalled = false
+    private val identityVerifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED
     private var memberRestoreAttempted = false
     var memberVaultClearPending by mutableStateOf(vaultOwner?.hasPendingClear() == true)
         private set
@@ -1771,6 +1776,7 @@ class AppState(
         detailsDownloadMessage = null
         detailsDownloadError = null
         detailsDownloadChallengeUrl = null
+        detailsDownloadBusy = false
         selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
         tab = Route.Details
     }
@@ -1885,17 +1891,34 @@ class AppState(
         )
         val canonicalMessage = failure.message
         withContext(Dispatchers.IO) {
-            runCatching { repo.failDownloadJob(workId, generation, canonicalMessage.take(300)) }
+            runCatching {
+                if (failure.category == DownloadFailureCategory.Connectivity) {
+                    repo.waitDownloadJob(workId, generation, canonicalMessage.take(300))
+                } else {
+                    repo.failDownloadJob(workId, generation, canonicalMessage.take(300))
+                }
+            }
+        }
+        if (failure.category == DownloadFailureCategory.Challenge && failure.challengeUrl != null) {
+            downloadChallengeUrls = downloadChallengeUrls + (workId to failure.challengeUrl)
+        } else {
+            downloadChallengeUrls = downloadChallengeUrls - workId
         }
         refreshDownloadJobs()
         if (loopIsCurrent(workId, generation) && selected?.id == workId) {
-            detailsDownloadError = canonicalMessage
-            detailsDownloadChallengeUrl = if (failure.category == DownloadFailureCategory.Challenge) {
-                failure.challengeUrl
+            if (failure.category == DownloadFailureCategory.Connectivity) {
+                detailsDownloadError = null
+                detailsDownloadChallengeUrl = null
+                detailsDownloadMessage = null
             } else {
-                null
+                detailsDownloadError = canonicalMessage
+                detailsDownloadChallengeUrl = if (failure.category == DownloadFailureCategory.Challenge) {
+                    failure.challengeUrl
+                } else {
+                    null
+                }
+                detailsDownloadMessage = null
             }
-            detailsDownloadMessage = null
         }
     }
 
@@ -1926,6 +1949,7 @@ class AppState(
         detailsDownloadError = null
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
+        downloadChallengeUrls = downloadChallengeUrls - work.id
         val job = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueDownloadJob(
@@ -2027,7 +2051,7 @@ class AppState(
                             )
                             return
                         }
-                        if (pageNumber == 1 && shouldAbortMultiPageDownload(totalPages, page.returnedPosition)) {
+                        if (shouldAbortMultiPageDownload(totalPages, page.returnedPosition)) {
                             failDownloadJobAndReport(
                                 workId,
                                 generation,
@@ -2138,6 +2162,7 @@ class AppState(
             offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
             saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
             history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+            downloadChallengeUrls = downloadChallengeUrls - workId
             if (selected?.id == savedWork.id) {
                 selected = savedWork
                 selectedIsDownloaded = true
@@ -2207,14 +2232,6 @@ class AppState(
                 refreshDownloadJobs()
                 return
             }
-            if (failure.category == DownloadFailureCategory.Challenge) {
-                if (selected?.id == workId) {
-                    detailsDownloadError = failure.message
-                    detailsDownloadChallengeUrl = failure.challengeUrl
-                }
-                refreshDownloadJobs()
-                return
-            }
         }
         val resumed = withContext(Dispatchers.IO) {
             runCatching { repo.resumeDownloadJob(workId) }.getOrNull()
@@ -2223,6 +2240,7 @@ class AppState(
             refreshDownloadJobs()
             return
         }
+        downloadChallengeUrls = downloadChallengeUrls - workId
         if (selected?.id == workId) {
             detailsDownloadError = null
             detailsDownloadChallengeUrl = null
@@ -2242,6 +2260,7 @@ class AppState(
             runCatching { repo.cancelDownloadJob(workId) }
         }
         activeDownloadLoops.remove(workId)
+        downloadChallengeUrls = downloadChallengeUrls - workId
         refreshDownloadJobs()
         if (selected?.id == workId) {
             detailsDownloadBusy = false
@@ -2257,18 +2276,21 @@ class AppState(
         detailsDownloadError = null
         detailsDownloadMessage = null
         activeDownloadLoops.remove(work.id)
-        withContext(Dispatchers.IO) { repo.removeDownload(work.id) }
-        works = withContext(Dispatchers.IO) { repo.listWorks("all") }
-        offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
-        saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
-        history = withContext(Dispatchers.IO) { repo.listWorks("history") }
-        reloadReadingStates()
-        selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
-        selectedIsDownloaded = false
-        detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
-        refreshDownloadJobs()
-        refreshDownloadStorage()
-        detailsDownloadBusy = false
+        try {
+            withContext(Dispatchers.IO) { repo.removeDownload(work.id) }
+            works = withContext(Dispatchers.IO) { repo.listWorks("all") }
+            offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+            saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+            history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+            reloadReadingStates()
+            selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
+            selectedIsDownloaded = false
+            detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
+            refreshDownloadJobs()
+            refreshDownloadStorage()
+        } finally {
+            detailsDownloadBusy = false
+        }
     }
 
     suspend fun removeDownloadedCopy(workId: String) {
@@ -4204,6 +4226,8 @@ class AppState(
                     similarError = null
                     detailsDownloadMessage = null
                     detailsDownloadError = null
+                    detailsDownloadChallengeUrl = null
+                    detailsDownloadBusy = false
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
                 } else {
