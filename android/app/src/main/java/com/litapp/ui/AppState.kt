@@ -29,8 +29,13 @@ import com.litapp.core.MemberSession
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
+import com.litapp.core.RemovedSearchConstraint
+import com.litapp.core.SearchConstraintKind
+import com.litapp.core.SearchDraftState
+import com.litapp.core.activeSearchConstraints
 import com.litapp.core.effectiveSearchQuery
 import com.litapp.core.isExcludedSubmission
+import com.litapp.core.removeConstraint
 import com.litapp.core.normalizeRandomAuthors
 import com.litapp.core.normalizeSearchTerms
 import com.litapp.core.shouldAutoApplyDefaultPreset
@@ -242,6 +247,8 @@ class AppState(
     var searchPresetMessage by mutableStateOf<String?>(null)
         private set
     var searchAutoPresetPending by mutableStateOf(false)
+        private set
+    var lastRemovedSearchConstraint by mutableStateOf<RemovedSearchConstraint?>(null)
         private set
     private var searchExplicitIncomingQuery = false
 
@@ -1157,6 +1164,7 @@ class AppState(
         searchHasSubmitted = false
         searchListPosition = SearchListPosition()
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         if (apiClient != null) {
             loadLiveBrowse()
             if (hadTags) loadTagsHub(tagsHubPeriod)
@@ -1764,6 +1772,7 @@ class AppState(
         searchOrigin = origin
         searchEntryFocusRequested = false
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         searchExplicitIncomingQuery = false
         searchDraftQuery = ""
         searchAdvancedQuery = ""
@@ -2181,6 +2190,7 @@ class AppState(
         searchEntryFocusRequested = fromBrowse
         searchExplicitIncomingQuery = explicitQuery
         searchAutoPresetPending = fromBrowse
+        lastRemovedSearchConstraint = null
         tab = Route.Search
     }
 
@@ -2194,6 +2204,7 @@ class AppState(
 
     fun submitSearch() {
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         searchSpec = searchSpec.copy(query = searchDraftQuery)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
@@ -2201,6 +2212,7 @@ class AppState(
 
     fun clearSearchQuery() {
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         searchDraftQuery = ""
         searchAdvancedQuery = ""
         searchSpec = searchSpec.copy(query = "")
@@ -2210,6 +2222,7 @@ class AppState(
 
     fun removeSearchFilterChip(next: SearchFilters) {
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         searchDraftError = null
         searchDraftFilters = next
         searchAdvancedTagsText = next.tags.sorted().joinToString(", ")
@@ -2329,6 +2342,7 @@ class AppState(
         searchSpec = spec
         searchHasSubmitted = true
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         searchPresetMessage = "Applied \"${saved.name}\"."
         requestSearch(resetPosition = true)
         tab = Route.Search
@@ -2393,6 +2407,7 @@ class AppState(
         searchSpec = searchSpec.copy(query = searchDraftQuery, filters = searchDraftFilters, sort = searchDraftSort)
         searchHasSubmitted = true
         searchAutoPresetPending = false
+        lastRemovedSearchConstraint = null
         requestSearch(resetPosition = true)
         tab = Route.Search
     }
@@ -2414,6 +2429,52 @@ class AppState(
     fun editSearchSort(sort: SearchSort) {
         searchDraftSort = sort
         searchDraftError = null
+    }
+
+    private fun currentSearchDraftState(): SearchDraftState {
+        val query = searchSpec.query
+        return SearchDraftState(query = query, spec = searchSpec.copy(query = query))
+    }
+
+    private fun applySearchDraftState(draft: SearchDraftState, keepUndo: Boolean) {
+        if (!keepUndo) lastRemovedSearchConstraint = null
+        val query = draft.query.trim()
+        searchAutoPresetPending = false
+        searchDraftQuery = query
+        searchAdvancedQuery = query
+        searchDraftFilters = draft.spec.filters
+        searchAdvancedTagsText = draft.spec.filters.tags.sorted().joinToString(", ")
+        searchAdvancedExcludedTagsText = draft.spec.filters.excludedTags.sorted().joinToString(", ")
+        searchDraftSort = draft.spec.sort
+        searchDraftError = null
+        searchSpec = draft.spec.copy(query = query)
+        searchHasSubmitted = true
+        requestSearch(resetPosition = true)
+        if (tab == Route.AdvancedFilters) tab = Route.Search
+    }
+
+    fun applySearchRecoveryDraft(draft: SearchDraftState) {
+        applySearchDraftState(draft, keepUndo = false)
+    }
+
+    suspend fun removeSearchConstraint(kind: SearchConstraintKind) {
+        val current = currentSearchDraftState()
+        val active = activeSearchConstraints(current).firstOrNull { it.first == kind } ?: return
+        val next = removeConstraint(current, kind)
+        if (next == current) return
+        lastRemovedSearchConstraint = RemovedSearchConstraint(kind, active.second, current)
+        applySearchDraftState(next, keepUndo = true)
+    }
+
+    suspend fun undoSearchConstraintRemoval() {
+        val previous = lastRemovedSearchConstraint ?: return
+        lastRemovedSearchConstraint = null
+        applySearchDraftState(previous.previous, keepUndo = true)
+    }
+
+    fun clearAllSearchConstraints() {
+        lastRemovedSearchConstraint = null
+        applySearchDraftState(SearchDraftState(query = "", spec = SearchSpec()), keepUndo = true)
     }
 
     fun searchPage(cursor: SearchCursor) {

@@ -63,7 +63,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.SearchDraftState
+import com.litapp.core.activeSearchConstraints
+import com.litapp.core.broadenSearch
+import com.litapp.core.clearedQueryTerms
+import com.litapp.core.describeSearchRestrictions
+import com.litapp.core.exactPhraseDraft
 import com.litapp.core.hasLocalResultFilters
+import com.litapp.core.searchDraftHasConstraints
+import com.litapp.core.shouldShowSearchRecovery
+import com.litapp.core.swapQueryToAuthor
 import com.litapp.data.ReadingEstimate
 import com.litapp.data.ReadingStatus
 import com.litapp.data.SearchFilters
@@ -111,6 +120,17 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 if (state.searchGeneration == generation) state.saveSearchListPosition(index, offset)
             }
     }
+    val showRecovery = state.searchHasSubmitted &&
+        state.searchPage.works.isEmpty() &&
+        shouldShowSearchRecovery(
+            hasSubmitted = state.searchHasSubmitted,
+            loading = state.searchPending,
+            failure = state.searchFailure,
+            challengeUrl = state.searchChallengeUrl,
+            unsupported = state.searchUnsupportedConstraint != null,
+            total = state.searchPage.total,
+            hiddenCount = state.searchHiddenCount,
+        )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -233,6 +253,28 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     fontSize = 11.5.sp,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
+            }
+            if (!showRecovery) {
+                state.lastRemovedSearchConstraint?.let { removed ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "Removed ${removed.label}.",
+                            color = palette.mut,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        TextButton(
+                            onClick = { scope.launch { state.undoSearchConstraintRemoval() } },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Undo removing ${removed.label}" },
+                        ) {
+                            Text("Undo", color = palette.act, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
             if (state.searchHasSubmitted && (state.searchPage.works.isNotEmpty() || state.searchHiddenCount > 0)) {
                 Row(
@@ -371,6 +413,10 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         Text("Edit filters", color = palette.act)
                     }
                 }
+            }
+        } else if (showRecovery) {
+            item {
+                SearchRecoveryBlock(state, palette, scope)
             }
         } else if (state.searchPage.works.isEmpty()) {
             item {
@@ -873,6 +919,141 @@ private fun liveSortLabel(value: String): String = when (value) {
     "comments desc" -> "Comments"
     "comments asc" -> "Comments (low)"
     else -> "Relevance"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchRecoveryBlock(
+    state: AppState,
+    palette: Palette,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val spec = state.searchSpec
+    val draft = remember(spec) { SearchDraftState(query = spec.query, spec = spec.copy(query = spec.query)) }
+    val restrictions = remember(spec, state.languageId) {
+        describeSearchRestrictions(spec, state.languageId)
+    }
+    val constraints = remember(draft) { activeSearchConstraints(draft) }
+    val query = clearedQueryTerms(draft)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "No stories matched",
+            color = palette.ink,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Serif,
+        )
+        Text(
+            "We searched: ${restrictions.joinToString(" · ")}",
+            color = palette.mut,
+            fontSize = 12.5.sp,
+        )
+        if (query.isNotBlank()) {
+            Text(
+                if (draft.filters.exactPhrase) {
+                    "Exact phrase matches the whole query in titles and text. Broaden it or try the term as an author name."
+                } else {
+                    "Try the exact phrase, or search the term as an author name."
+                },
+                color = palette.mut,
+                fontSize = 12.sp,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (draft.filters.exactPhrase) {
+                    FlowChip(
+                        label = "Search broader",
+                        selected = false,
+                        accent = true,
+                        palette = palette,
+                        onClick = { state.applySearchRecoveryDraft(broadenSearch(draft)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Search broader without exact phrase",
+                    )
+                } else {
+                    FlowChip(
+                        label = "Search exact phrase",
+                        selected = false,
+                        accent = true,
+                        palette = palette,
+                        onClick = { state.applySearchRecoveryDraft(exactPhraseDraft(draft)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Search exact phrase in title and text",
+                    )
+                }
+                if (draft.filters.author.isNullOrBlank()) {
+                    FlowChip(
+                        label = "Search as author",
+                        selected = false,
+                        accent = true,
+                        palette = palette,
+                        onClick = { state.applySearchRecoveryDraft(swapQueryToAuthor(draft)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Search the term as an author name",
+                    )
+                }
+            }
+        }
+        if (constraints.isNotEmpty()) {
+            Text("Remove one constraint", color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                constraints.forEach { (kind, label) ->
+                    FlowChip(
+                        label = "Remove $label",
+                        selected = false,
+                        removable = true,
+                        palette = palette,
+                        onClick = { scope.launch { state.removeSearchConstraint(kind) } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Remove $label constraint",
+                    )
+                }
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedButton(
+                onClick = state::openSearchFilters,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Edit filters", color = palette.act)
+            }
+            if (searchDraftHasConstraints(draft)) {
+                OutlinedButton(
+                    onClick = state::clearAllSearchConstraints,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Clear all", color = palette.act)
+                }
+            }
+            if (state.lastRemovedSearchConstraint != null) {
+                TextButton(
+                    onClick = { scope.launch { state.undoSearchConstraintRemoval() } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Undo", color = palette.act, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable
