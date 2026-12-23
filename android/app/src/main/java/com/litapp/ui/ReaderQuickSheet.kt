@@ -96,10 +96,12 @@ internal fun ReaderQuickSheet(
     seriesLoading: Boolean = false,
     seriesError: String? = null,
     seriesOffline: Boolean = false,
+    seriesChallengeUrl: String? = null,
     savedOfflineIds: Set<String> = emptySet(),
     statusForWorkId: (String) -> ReadingStatus = { ReadingStatus.Unread },
     onLoadSeries: (LiveSeriesInfo) -> Unit = {},
     onRetrySeries: (LiveSeriesInfo) -> Unit = {},
+    onVerifySeries: (LiveSeriesInfo, String) -> Unit = { _, _ -> },
     onOpenNextUnread: (LiveSeriesItem) -> Unit = {},
 ) {
     val density = LocalDensityTokens.current
@@ -179,10 +181,12 @@ internal fun ReaderQuickSheet(
                     seriesLoading = seriesLoading,
                     seriesError = seriesError,
                     seriesOffline = seriesOffline,
+                    seriesChallengeUrl = seriesChallengeUrl,
                     savedOfflineIds = savedOfflineIds,
                     statusForWorkId = statusForWorkId,
                     onLoadSeries = onLoadSeries,
                     onRetrySeries = onRetrySeries,
+                    onVerifySeries = onVerifySeries,
                     onOpenSeries = onOpenSeries,
                     onOpenNextPart = onOpenNextPart,
                     onOpenNextUnread = onOpenNextUnread,
@@ -450,10 +454,12 @@ private fun QuickSeriesTab(
     seriesLoading: Boolean,
     seriesError: String?,
     seriesOffline: Boolean,
+    seriesChallengeUrl: String?,
     savedOfflineIds: Set<String>,
     statusForWorkId: (String) -> ReadingStatus,
     onLoadSeries: (LiveSeriesInfo) -> Unit,
     onRetrySeries: (LiveSeriesInfo) -> Unit,
+    onVerifySeries: (LiveSeriesInfo, String) -> Unit,
     onOpenSeries: (LiveSeriesInfo) -> Unit,
     onOpenNextPart: (LiveSeriesItem) -> Unit,
     onOpenNextUnread: (LiveSeriesItem) -> Unit,
@@ -464,7 +470,14 @@ private fun QuickSeriesTab(
         Text("This story isn't part of a series.", color = palette.mut, fontSize = 13.5.sp)
         return
     }
-    LaunchedEffect(series.id) { onLoadSeries(series) }
+    val seriesLoaded = seriesInfo != null
+    LaunchedEffect(series.id, seriesLoaded, seriesLoading, seriesError, seriesOffline, seriesChallengeUrl) {
+        if (!seriesLoaded && !seriesLoading && seriesError == null && !seriesOffline &&
+            seriesChallengeUrl == null
+        ) {
+            onLoadSeries(series)
+        }
+    }
     val info = effectiveSeriesInfo(series, seriesInfo)
     val confirmed = hasConfirmedSeriesOrder(info)
     val progress = seriesProgress(info, statusForWorkId, savedOfflineIds, sub.id)
@@ -505,11 +518,20 @@ private fun QuickSeriesTab(
         }
         if (!seriesError.isNullOrBlank()) {
             Text(seriesError, color = palette.acc, fontSize = 12.5.sp)
+        }
+        if (!seriesError.isNullOrBlank() || !seriesChallengeUrl.isNullOrBlank()) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!seriesChallengeUrl.isNullOrBlank()) {
+                    QuickActionButton(
+                        label = "Verify in app",
+                        palette = palette,
+                        onClick = { onVerifySeries(series, seriesChallengeUrl) },
+                    )
+                }
                 QuickActionButton(
                     label = "Retry",
                     palette = palette,

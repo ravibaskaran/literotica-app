@@ -94,7 +94,10 @@ import com.litapp.core.isDownloadStateActive
 import com.litapp.core.isPartialPageRevision
 import com.litapp.core.pageNumberForOrdinal
 import com.litapp.core.partialFooterLeft
+import com.litapp.core.queueOfflineCount
+import com.litapp.core.queueUnreadCount
 import com.litapp.core.readerFetchFooterText
+import com.litapp.core.readingHubCounts
 import com.litapp.core.ReadingSuggestion
 import com.litapp.core.shouldMarkReachedEnd
 import com.litapp.data.Block
@@ -1061,12 +1064,16 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
         }
         val queue = state.readingQueue
-        val queueUnread = queue.count { state.readingStatusFor(it.workId) != ReadingStatus.Completed }
-        val queueOffline = queue.count { it.workId in state.downloadedIds }
+        val queueUnread = queueUnreadCount(queue) { state.readingStatusFor(it) }
+        val queueOffline = queueOfflineCount(queue, state.downloadedIds)
         val continueEntries = state.continueReadingEntries
         val statuses = state.readingStatusesByWorkId()
-        val inProgressCount = statuses.values.count { it == ReadingStatus.InProgress }
-        val completedCount = statuses.values.count { it == ReadingStatus.Completed }
+        val hubWorksById = (
+            state.works + state.offline + state.history + state.liveSubmissions.values.map { it.toWork() }
+            ).associateBy { it.id }
+        val hubCounts = readingHubCounts(statuses, hubWorksById)
+        val inProgressCount = hubCounts.inProgress
+        val completedCount = hubCounts.completed
         val savedOfflineCount = state.offline.count { !it.isDeferredMedia() }
         item(key = "reading-hub-header") {
             SectionKicker("Reading hub", palette, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
@@ -2019,6 +2026,31 @@ private fun ReaderScreen(
             }
         }
 
+        if (state.liveReaderError != null || state.liveReaderChallengeUrl != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                LiveStatusBanner(
+                    error = state.liveReaderError,
+                    challengeUrl = state.liveReaderChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onVerifyInApp = { url ->
+                        state.openCloudflareVerify(url) { state.retryLastLiveSubmission() }
+                    },
+                )
+                TextButton(
+                    onClick = state::dismissLiveReaderError,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -2265,6 +2297,7 @@ private fun ReaderScreen(
             seriesLoading = submission?.series?.let { state.seriesInfoStateFor(it.id)?.loading } == true,
             seriesError = submission?.series?.let { state.seriesInfoStateFor(it.id)?.error },
             seriesOffline = submission?.series?.let { state.seriesInfoStateFor(it.id)?.offline } == true,
+            seriesChallengeUrl = submission?.series?.let { state.seriesInfoStateFor(it.id)?.challengeUrl },
             savedOfflineIds = state.downloadedIds,
             statusForWorkId = { workId -> state.readingStatusFor(workId) },
             onLoadSeries = { series ->
@@ -2272,6 +2305,13 @@ private fun ReaderScreen(
             },
             onRetrySeries = { series ->
                 scope.launch { state.loadSeriesInfo(series.id, series.title, seed = series, force = true) }
+            },
+            onVerifySeries = { series, url ->
+                scope.launch {
+                    state.openCloudflareVerify(url) {
+                        state.loadSeriesInfo(series.id, series.title, seed = series, force = true)
+                    }
+                }
             },
             onOpenNextUnread = { part ->
                 showQuickSheet = false

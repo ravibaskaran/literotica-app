@@ -4,6 +4,7 @@ import com.litapp.data.ReadingStatus
 import com.litapp.data.SavedSearch
 import com.litapp.data.SearchFilters
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 
 data class ReadingSuggestion(
     val workId: String,
@@ -91,7 +92,7 @@ internal fun buildLocalSuggestions(
     for (candidate in candidates) {
         if (candidate.id.isBlank() || !seenIds.add(candidate.id)) continue
         if (candidate.id in historyIds) continue
-        if (candidate.contentType.equals("audio", ignoreCase = true)) continue
+        if (candidate.isDeferredMedia()) continue
         val category = normalized(candidate.category)
         if (category.isNotEmpty() && category in excludedCategories) continue
         val status = readingStates[candidate.id] ?: ReadingStatus.Unread

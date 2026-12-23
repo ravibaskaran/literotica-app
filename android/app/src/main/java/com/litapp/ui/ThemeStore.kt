@@ -37,15 +37,15 @@ class ThemeStore(context: Context) {
         }
 
     var showReadingHubCounts: Boolean
-        get() = prefs.getBoolean(READING_HUB_COUNTS_KEY, true)
+        get() = prefs.getBoolean(ReadingHubPrefs.COUNTS_KEY, ReadingHubPrefs.DEFAULT_COUNTS)
         set(value) {
-            prefs.edit().putBoolean(READING_HUB_COUNTS_KEY, value).apply()
+            prefs.edit().putBoolean(ReadingHubPrefs.COUNTS_KEY, value).apply()
         }
 
     var showReadingHubSuggestions: Boolean
-        get() = prefs.getBoolean(READING_HUB_SUGGESTIONS_KEY, false)
+        get() = prefs.getBoolean(ReadingHubPrefs.SUGGESTIONS_KEY, ReadingHubPrefs.DEFAULT_SUGGESTIONS)
         set(value) {
-            prefs.edit().putBoolean(READING_HUB_SUGGESTIONS_KEY, value).apply()
+            prefs.edit().putBoolean(ReadingHubPrefs.SUGGESTIONS_KEY, value).apply()
         }
 
     private companion object {
@@ -53,7 +53,5 @@ class ThemeStore(context: Context) {
         const val DENSITY_KEY = "layout_density"
         const val LANGUAGE_KEY = "language_id"
         const val WIFI_ONLY_KEY = "wifi_only_downloads"
-        const val READING_HUB_COUNTS_KEY = "reading_hub_counts"
-        const val READING_HUB_SUGGESTIONS_KEY = "reading_hub_suggestions"
     }
 }

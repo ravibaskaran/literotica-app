@@ -133,6 +133,22 @@ class ReadingSuggestionsTest {
     }
 
     @Test
+    fun poetryIsDeferredAndExcludedFromSuggestions() {
+        val candidates = listOf(
+            work("lit:poetry", author = "Recent Author", contentType = "poetry"),
+            work("lit:story", author = "Recent Author", contentType = "story"),
+        )
+        val suggestions = buildLocalSuggestions(
+            history = history,
+            candidates = candidates,
+            readingStates = emptyMap(),
+            filters = SearchFilters(),
+            savedSearches = emptyList(),
+        )
+        assertEquals(listOf("lit:story"), suggestions.map { it.workId })
+    }
+
+    @Test
     fun exclusionsAndHideReadRespectInProgressWithoutExcludingUnread() {
         val candidates = listOf(
             work("lit:unread", author = "Recent Author"),

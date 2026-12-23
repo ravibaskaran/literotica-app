@@ -34,7 +34,13 @@ import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
 import com.litapp.core.buildLocalSuggestions
-import com.litapp.core.seriesNextUnread
+import com.litapp.core.ContinueOpenDecision
+import com.litapp.core.LiveRetryTarget
+import com.litapp.core.cachedSeriesNextUnread
+import com.litapp.core.continueOpenDecision
+import com.litapp.core.continueReadingIds
+import com.litapp.core.resolveLiveRetryTarget
+import com.litapp.core.resolveSuggestionFilters
 import com.litapp.core.RemovedSearchConstraint
 import com.litapp.core.SearchConstraintKind
 import com.litapp.core.SearchDraftState
@@ -99,6 +105,7 @@ import com.litapp.data.readingEstimateForStatus
 import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
+import com.litapp.data.isDeferredMedia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -182,6 +189,7 @@ data class SeriesInfoLoadState(
     val loaded: Boolean = false,
     val offline: Boolean = false,
     val error: String? = null,
+    val challengeUrl: String? = null,
 )
 
 data class ContinueReadingEntry(
@@ -332,6 +340,7 @@ class AppState(
 
     companion object {
         private const val PINNED_SEARCH_PREF_KEY = "default_search_preset"
+        private const val APPLIED_SEARCH_FILTERS_PREF_KEY = "applied_search_filters"
         private const val SHARED_STORY_UNAVAILABLE =
             "Couldn't open that shared story. Check your connection and try again."
         private const val SHARED_STORY_INVALID =
@@ -360,6 +369,9 @@ class AppState(
     private var cloudflareVerifyReturnTo by mutableStateOf(Route.Browse)
     private var cloudflareRetryAction: (suspend () -> Unit)? = null
     private var lastAttemptedLiveSubmission: LiveSubmission? = null
+    private var lastSeriesRetryItem: LiveSeriesItem? = null
+    private var lastSharedStorySlug: String? = null
+    private var persistedAppliedFilters: SearchFilters? = null
 
     // Live public discovery, search, reading, details, and downloads (RR-02, RR-04, RR-05, RR-10, RR-12)
     val isLiveEnabled: Boolean get() = apiClient != null
@@ -446,6 +458,7 @@ class AppState(
         get() = offline.mapTo(mutableSetOf()) { it.id }
     fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
     fun downloadJobStatus(workId: String): String? = downloadJobFor(workId)?.let(::downloadJobStatusText)
+    private val preferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
     private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -484,7 +497,10 @@ class AppState(
     ) {
         if (seriesId <= 0) return
         val existingState = seriesInfoStates[seriesId]
-        if (!force && (existingState?.loading == true || existingState?.loaded == true)) return
+        if (!force && existingState != null &&
+            (existingState.loading || existingState.loaded || existingState.offline ||
+                existingState.error != null || existingState.challengeUrl != null)
+        ) return
         val cached = seriesInfoCache[seriesId]
         val client = apiClient
         if (client == null) {
@@ -526,7 +542,7 @@ class AppState(
             }
             is LiveResult.ChallengeRequired -> {
                 seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message)
+                    seriesId to SeriesInfoLoadState(error = res.message, challengeUrl = res.verifyUrl)
                 )
             }
             is LiveResult.Offline -> {
@@ -592,6 +608,11 @@ class AppState(
     }
 
     suspend fun openSeriesItem(item: LiveSeriesItem) {
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        lastAttemptedLiveSubmission = null
+        lastSharedStorySlug = null
+        lastSeriesRetryItem = item
         val workId = seriesWorkId(item)
         liveSubmissions[workId]?.let { cachedSubmission ->
             openLiveSubmission(cachedSubmission)
@@ -604,6 +625,9 @@ class AppState(
             withContext(Dispatchers.IO) { repo.openWork(workId) }
         }.getOrNull()
         if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+            liveReaderError = null
+            liveReaderChallengeUrl = null
+            lastSeriesRetryItem = null
             openReader(localWork)
             return
         }
@@ -621,6 +645,10 @@ class AppState(
         if (!result.opened) {
             liveReaderChallengeUrl = result.challengeUrl
             liveReaderError = result.message ?: "Could not open this story."
+        } else {
+            liveReaderError = null
+            liveReaderChallengeUrl = null
+            lastSeriesRetryItem = null
         }
     }
 
@@ -1218,6 +1246,16 @@ class AppState(
                     runCatching { repo.clearSearchPref(PINNED_SEARCH_PREF_KEY) }
                 }
             }
+            val storedFilters = withContext(Dispatchers.IO) {
+                runCatching {
+                    repo.getSearchPref(APPLIED_SEARCH_FILTERS_PREF_KEY)
+                        ?.let { SearchPresetCodec.decode(it)?.spec?.filters }
+                }.getOrNull()
+            }
+            persistedAppliedFilters = storedFilters
+            searchSpec = searchSpec.copy(
+                filters = resolveSuggestionFilters(searchSpec.filters, storedFilters),
+            )
             reloadReadingStates()
             reloadReadingQueue()
             val storedSession = tokenVault?.load()
@@ -1347,61 +1385,50 @@ class AppState(
     fun readingStatusesByWorkId(): Map<String, ReadingStatus> =
         readingStates.mapValues { readingStatusFromRow(it.value) }
 
+    private fun knownWorkFor(workId: String): Work? =
+        works.firstOrNull { it.id == workId }
+            ?: offline.firstOrNull { it.id == workId }
+            ?: history.firstOrNull { it.id == workId }
+            ?: liveSubmissions[workId]?.toWork()
+            ?: readingQueue.firstOrNull { it.workId == workId }?.let { queued ->
+                Work(
+                    id = queued.workId,
+                    coverKey = queued.workId,
+                    title = queued.title,
+                    author = queued.author,
+                    category = queued.category,
+                    contentType = queued.contentType,
+                    wordCount = 0L,
+                    blockCount = 0L,
+                    chapterCount = 1L,
+                    revisionId = 0L,
+                )
+            }
+
     private fun cachedSeriesNextUnread(workId: String): Pair<LiveSeriesItem, Int>? {
         val submission = liveSubmissions[workId]
-        val slug = workId.removePrefix("lit:")
-        val infos = buildList {
-            submission?.series?.id?.let { seriesId ->
-                seriesInfoCache[seriesId]?.let { add(it) }
-            }
-            seriesInfoCache.values.forEach { info ->
-                if (info.items.any { seriesWorkId(it) == workId || it.slug == slug }) add(info)
-            }
-        }.distinctBy { it.id }
-        for (info in infos) {
-            val item = info.items.firstOrNull { seriesWorkId(it) == workId || it.slug == slug }
-            val currentId = item?.id ?: submission?.id
-            if (currentId == null) continue
-            val progress = seriesNextUnread(
-                series = info,
-                currentId = currentId,
-                statusByWorkId = { id -> readingStatusFor(id) },
-                savedIds = downloadedIds,
-            )
-            val next = progress.nextUnread
-            val number = progress.nextUnreadPartNumber
-            if (next != null && number != null) return next to number
-        }
-        return null
+        return cachedSeriesNextUnread(
+            workId = workId,
+            submissionSeriesId = submission?.series?.id,
+            submissionId = submission?.id,
+            seriesInfoCache = seriesInfoCache,
+            statusForWorkId = { id -> readingStatusFor(id) },
+            savedIds = downloadedIds,
+        )
     }
 
     val continueReadingEntries: List<ContinueReadingEntry>
         get() {
-            val orderedIds = LinkedHashSet<String>()
-            readingQueue.forEach { orderedIds += it.workId }
-            history.forEach { orderedIds += it.id }
+            val orderedIds = continueReadingIds(
+                queueIds = readingQueue.map { it.workId },
+                historyIds = history.map { it.id },
+                statusForWorkId = { id -> readingStatusFor(id) },
+                isDeferred = { id -> knownWorkFor(id)?.isDeferredMedia() == true },
+            )
             val entries = mutableListOf<ContinueReadingEntry>()
             for (workId in orderedIds) {
-                if (readingStatusFor(workId) != ReadingStatus.InProgress) continue
                 val queueItem = readingQueue.firstOrNull { it.workId == workId }
-                val work = works.firstOrNull { it.id == workId }
-                    ?: offline.firstOrNull { it.id == workId }
-                    ?: history.firstOrNull { it.id == workId }
-                    ?: liveSubmissions[workId]?.toWork()
-                    ?: queueItem?.let { queued ->
-                        Work(
-                            id = queued.workId,
-                            coverKey = queued.workId,
-                            title = queued.title,
-                            author = queued.author,
-                            category = queued.category,
-                            contentType = queued.contentType,
-                            wordCount = 0L,
-                            blockCount = 0L,
-                            chapterCount = 1L,
-                            revisionId = 0L,
-                        )
-                    }
+                val work = knownWorkFor(workId)
                 val nextPair = cachedSeriesNextUnread(workId)
                 entries += ContinueReadingEntry(
                     workId = workId,
@@ -1427,7 +1454,7 @@ class AppState(
                 history = history,
                 candidates = localCandidates,
                 readingStates = readingStatusesByWorkId(),
-                filters = searchSpec.filters,
+                filters = resolveSuggestionFilters(searchSpec.filters, persistedAppliedFilters),
                 savedSearches = savedSearches,
                 limit = 3,
             )
@@ -1435,17 +1462,71 @@ class AppState(
 
     suspend fun openContinueEntry(entry: ContinueReadingEntry) {
         queueNotice = null
+        liveReaderError = null
+        liveReaderChallengeUrl = null
         val queueItem = entry.queueItem
         if (queueItem != null) {
             openReadingQueueItem(queueItem)
             return
         }
         val work = entry.work
-        if (work != null) {
-            openReader(work)
-            return
+        val localManifest = work?.let { target ->
+            runCatching {
+                withContext(Dispatchers.IO) { repo.openReader(target.id) }
+            }.getOrNull()
         }
-        queueNotice = "This story isn't saved offline. Connect and try again."
+        val localWork = work?.let { target ->
+            runCatching {
+                withContext(Dispatchers.IO) { repo.openWork(target.id) }
+            }.getOrNull()
+        }
+        val hasLocalBlocks = localManifest != null && localManifest.blockCount > 0L && localWork != null
+        val hasSite = work != null && hasSiteIdentity(work)
+        when (continueOpenDecision(hasLocalBlocks, hasSite, apiClient != null)) {
+            ContinueOpenDecision.LocalCopy -> {
+                liveReaderError = null
+                liveReaderChallengeUrl = null
+                openReader(localWork ?: work ?: return)
+                return
+            }
+            ContinueOpenDecision.LiveFetch -> {
+                val liveWork = work ?: return
+                val slug = liveSubmissions[liveWork.id]?.slug?.takeIf { it.isNotBlank() }
+                    ?: liveWork.id.removePrefix("lit:").takeIf { it.isNotBlank() }
+                if (slug.isNullOrBlank()) {
+                    queueNotice = "This story isn't saved offline. Connect and try again."
+                    return
+                }
+                val cachedSubmission = liveSubmissions[liveWork.id]
+                lastSeriesRetryItem = null
+                lastSharedStorySlug = null
+                lastAttemptedLiveSubmission = cachedSubmission
+                startOpenTiming("continue_open")
+                liveReaderLoading = true
+                val result = openLiveProgressive(
+                    submission = cachedSubmission,
+                    slug = slug,
+                    cacheBeforeFetch = false,
+                )
+                liveReaderLoading = false
+                if (result.opened) {
+                    liveReaderError = null
+                    liveReaderChallengeUrl = null
+                } else {
+                    liveReaderChallengeUrl = result.challengeUrl
+                    liveReaderError = result.message ?: "Could not open this story."
+                    queueNotice = if (result.offline) {
+                        "This story isn't saved offline. Connect and try again."
+                    } else {
+                        result.message ?: "Could not open this story."
+                    }
+                }
+                return
+            }
+            ContinueOpenDecision.Unavailable -> {
+                queueNotice = "This story isn't saved offline. Connect and try again."
+            }
+        }
     }
 
     fun onNetworkChanged() {
@@ -2316,6 +2397,8 @@ class AppState(
     }
 
     suspend fun openLiveSubmission(submission: LiveSubmission, cacheBeforeFetch: Boolean = true) {
+        lastSeriesRetryItem = null
+        lastSharedStorySlug = null
         lastAttemptedLiveSubmission = submission
         startOpenTiming("progressive_page1")
         liveReaderLoading = true
@@ -3028,9 +3111,21 @@ class AppState(
         requestSearch(cursor, resetPosition = true)
     }
 
+    private fun persistAppliedSearchFilters(filters: SearchFilters) {
+        if (filters == persistedAppliedFilters) return
+        persistedAppliedFilters = filters
+        val payload = runCatching {
+            SearchPresetCodec.encode("", SearchSpec(filters = filters), languageId)
+        }.getOrNull() ?: return
+        preferenceScope.launch {
+            runCatching { repo.setSearchPref(APPLIED_SEARCH_FILTERS_PREF_KEY, payload) }
+        }
+    }
+
     private fun requestSearch(cursor: SearchCursor? = null, resetPosition: Boolean = false) {
         val spec = searchSpec.copy(query = cleanedQueryTerms(searchSpec.query))
         if (spec != searchSpec) searchSpec = spec
+        persistAppliedSearchFilters(spec.filters)
         val client = apiClient
         val capabilities = SearchSourceCapabilities(
             setOf(SearchConstraint.Words, SearchConstraint.Tags, SearchConstraint.Categories),
@@ -3229,11 +3324,12 @@ class AppState(
     }
 
     suspend fun addLiveSubmissionToQueue(sub: LiveSubmission) {
+        queueNotice = null
         if (sub.slug.isBlank() || sub.title.isBlank()) {
             queueNotice = "This work can't be added to the reading queue."
             return
         }
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueReadingQueue(
                     workId = sub.workId,
@@ -3245,11 +3341,16 @@ class AppState(
                 )
             }
         }
-        queueNotice = null
-        reloadReadingQueue()
+        if (result.isSuccess) {
+            queueNotice = null
+            reloadReadingQueue()
+        } else {
+            queueNotice = "Couldn't add to the reading queue."
+        }
     }
 
     suspend fun addToReadingQueue(work: Work) {
+        queueNotice = null
         val sub = liveSubmissions[work.id]
         if (sub != null) {
             addLiveSubmissionToQueue(sub)
@@ -3261,7 +3362,7 @@ class AppState(
             queueNotice = "This work can't be added to the reading queue."
             return
         }
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueReadingQueue(
                     workId = work.id,
@@ -3273,21 +3374,39 @@ class AppState(
                 )
             }
         }
-        queueNotice = null
-        reloadReadingQueue()
+        if (result.isSuccess) {
+            queueNotice = null
+            reloadReadingQueue()
+        } else {
+            queueNotice = "Couldn't add to the reading queue."
+        }
     }
 
     suspend fun removeFromReadingQueue(workId: String) {
-        withContext(Dispatchers.IO) { runCatching { repo.removeReadingQueue(workId) } }
-        reloadReadingQueue()
+        queueNotice = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching { repo.removeReadingQueue(workId) }
+        }
+        if (result.isSuccess) {
+            queueNotice = null
+            reloadReadingQueue()
+        } else {
+            queueNotice = "Couldn't remove from the reading queue."
+        }
     }
 
     suspend fun moveReadingQueueItem(workId: String, direction: Int) {
+        queueNotice = null
         if (direction != -1 && direction != 1) return
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             runCatching { repo.moveReadingQueue(workId, direction) }
         }
-        reloadReadingQueue()
+        if (result.isSuccess) {
+            queueNotice = null
+            reloadReadingQueue()
+        } else {
+            queueNotice = "Couldn't move this queue item."
+        }
     }
 
     suspend fun openReadingQueueItem(item: ReadingQueueItem) {
@@ -3311,6 +3430,8 @@ class AppState(
             return
         }
         val cachedSubmission = liveSubmissions[item.workId]
+        lastSeriesRetryItem = null
+        lastSharedStorySlug = null
         lastAttemptedLiveSubmission = cachedSubmission
         startOpenTiming("queue_open")
         liveReaderLoading = true
@@ -3330,6 +3451,9 @@ class AppState(
             } else {
                 result.message ?: "Could not open this story."
             }
+        } else {
+            liveReaderError = null
+            liveReaderChallengeUrl = null
         }
     }
 
@@ -3350,6 +3474,7 @@ class AppState(
         cancelReaderPageFetch()
         readerScope.cancel()
         downloadScope.cancel()
+        preferenceScope.cancel()
     }
 
     fun saveSearchListPosition(index: Int, offset: Int) {
@@ -3394,12 +3519,18 @@ class AppState(
     }
 
     suspend fun retryLastLiveSubmission() {
-        val attempted = lastAttemptedLiveSubmission
-        if (attempted != null) {
-            openLiveSubmission(attempted)
-            return
+        when (resolveLiveRetryTarget(
+            hasSeriesItem = lastSeriesRetryItem != null,
+            hasSubmission = lastAttemptedLiveSubmission != null,
+            hasSharedStory = !lastSharedStorySlug.isNullOrBlank(),
+            hasSpinnerCategory = spinnerRetryCategory != null,
+        )) {
+            LiveRetryTarget.SeriesItem -> lastSeriesRetryItem?.let { openSeriesItem(it) }
+            LiveRetryTarget.Submission -> lastAttemptedLiveSubmission?.let { openLiveSubmission(it) }
+            LiveRetryTarget.SharedStory -> lastSharedStorySlug?.let { openSharedStorySlug(it) }
+            LiveRetryTarget.Spinner -> spinnerRetryCategory?.let { spinRandomStory(it) }
+            null -> Unit
         }
-        spinnerRetryCategory?.let { spinRandomStory(it) }
     }
 
     fun dismissSharedStoryNotice() {
@@ -3415,7 +3546,16 @@ class AppState(
         val readerWorkId = reader?.work?.id
         val detailsWorkId = if (tab == Route.Details) selected?.id else null
         if (shouldIgnoreSharedOpen(slug, sharedStoryOpenSlug, readerWorkId, detailsWorkId)) return
+        openSharedStorySlug(slug)
+    }
+
+    private suspend fun openSharedStorySlug(slug: String) {
         sharedStoryNotice = null
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        lastSeriesRetryItem = null
+        lastAttemptedLiveSubmission = null
+        lastSharedStorySlug = slug
         sharedStoryOpenSlug = slug
         sharedStoryOpening = true
         try {
@@ -3426,15 +3566,27 @@ class AppState(
                 slug = slug,
                 cacheBeforeFetch = true,
             )
-            sharedStoryNotice = if (result.opened && reader?.work?.id == workId) {
-                null
+            if (result.opened && reader?.work?.id == workId) {
+                sharedStoryNotice = null
+                liveReaderError = null
+                liveReaderChallengeUrl = null
+                lastSharedStorySlug = null
+            } else if (tab == Route.Reader) {
+                sharedStoryNotice = null
+                liveReaderChallengeUrl = result.challengeUrl
+                liveReaderError = result.message ?: SHARED_STORY_UNAVAILABLE
             } else {
-                SHARED_STORY_UNAVAILABLE
+                sharedStoryNotice = SHARED_STORY_UNAVAILABLE
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+            if (tab == Route.Reader) {
+                liveReaderChallengeUrl = null
+                liveReaderError = SHARED_STORY_UNAVAILABLE
+            } else {
+                sharedStoryNotice = SHARED_STORY_UNAVAILABLE
+            }
         } finally {
             sharedStoryOpening = false
             sharedStoryOpenSlug = null
@@ -3450,6 +3602,8 @@ class AppState(
         liveReaderError = null
         liveReaderChallengeUrl = null
         lastAttemptedLiveSubmission = null
+        lastSeriesRetryItem = null
+        lastSharedStorySlug = null
         spinnerRetryCategory = category
         var chosen: LiveSubmission? = null
         var challengeUrl: String? = null
@@ -3614,6 +3768,8 @@ class AppState(
             null
         }
         markReaderLoadedForTiming(manifest)
+        liveReaderError = null
+        liveReaderChallengeUrl = null
         tab = Route.Reader
     }
 
