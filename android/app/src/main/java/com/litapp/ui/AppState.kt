@@ -29,9 +29,12 @@ import com.litapp.core.seriesWorkId
 import com.litapp.core.LiveUserList
 import com.litapp.core.LitLanguage
 import com.litapp.core.MemberSession
+import com.litapp.core.ReadingSuggestion
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.TokenVault
+import com.litapp.core.buildLocalSuggestions
+import com.litapp.core.seriesNextUnread
 import com.litapp.core.RemovedSearchConstraint
 import com.litapp.core.SearchConstraintKind
 import com.litapp.core.SearchDraftState
@@ -179,6 +182,19 @@ data class SeriesInfoLoadState(
     val loaded: Boolean = false,
     val offline: Boolean = false,
     val error: String? = null,
+)
+
+data class ContinueReadingEntry(
+    val workId: String,
+    val title: String,
+    val author: String,
+    val status: ReadingStatus,
+    val estimate: ReadingEstimate?,
+    val partialIncomplete: Boolean,
+    val queueItem: ReadingQueueItem?,
+    val work: Work?,
+    val nextUnread: LiveSeriesItem?,
+    val nextUnreadPartNumber: Int?,
 )
 
 /**
@@ -331,6 +347,10 @@ class AppState(
     val languageId: Int get() = language.id
     private var wifiOnlyDownloadsState by mutableStateOf(themeStore.wifiOnlyDownloads)
     val wifiOnlyDownloads: Boolean get() = wifiOnlyDownloadsState
+    var showReadingHubCounts by mutableStateOf(themeStore.showReadingHubCounts)
+        private set
+    var showReadingHubSuggestions by mutableStateOf(themeStore.showReadingHubSuggestions)
+        private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
 
@@ -1310,6 +1330,122 @@ class AppState(
         wifiOnlyDownloadsState = enabled
         themeStore.wifiOnlyDownloads = enabled
         if (!enabled) resumeEligibleDownloads()
+    }
+
+    fun updateReadingHubCounts(enabled: Boolean) {
+        if (showReadingHubCounts == enabled) return
+        showReadingHubCounts = enabled
+        themeStore.showReadingHubCounts = enabled
+    }
+
+    fun updateReadingHubSuggestions(enabled: Boolean) {
+        if (showReadingHubSuggestions == enabled) return
+        showReadingHubSuggestions = enabled
+        themeStore.showReadingHubSuggestions = enabled
+    }
+
+    fun readingStatusesByWorkId(): Map<String, ReadingStatus> =
+        readingStates.mapValues { readingStatusFromRow(it.value) }
+
+    private fun cachedSeriesNextUnread(workId: String): Pair<LiveSeriesItem, Int>? {
+        val submission = liveSubmissions[workId]
+        val slug = workId.removePrefix("lit:")
+        val infos = buildList {
+            submission?.series?.id?.let { seriesId ->
+                seriesInfoCache[seriesId]?.let { add(it) }
+            }
+            seriesInfoCache.values.forEach { info ->
+                if (info.items.any { seriesWorkId(it) == workId || it.slug == slug }) add(info)
+            }
+        }.distinctBy { it.id }
+        for (info in infos) {
+            val item = info.items.firstOrNull { seriesWorkId(it) == workId || it.slug == slug }
+            val currentId = item?.id ?: submission?.id
+            if (currentId == null) continue
+            val progress = seriesNextUnread(
+                series = info,
+                currentId = currentId,
+                statusByWorkId = { id -> readingStatusFor(id) },
+                savedIds = downloadedIds,
+            )
+            val next = progress.nextUnread
+            val number = progress.nextUnreadPartNumber
+            if (next != null && number != null) return next to number
+        }
+        return null
+    }
+
+    val continueReadingEntries: List<ContinueReadingEntry>
+        get() {
+            val orderedIds = LinkedHashSet<String>()
+            readingQueue.forEach { orderedIds += it.workId }
+            history.forEach { orderedIds += it.id }
+            val entries = mutableListOf<ContinueReadingEntry>()
+            for (workId in orderedIds) {
+                if (readingStatusFor(workId) != ReadingStatus.InProgress) continue
+                val queueItem = readingQueue.firstOrNull { it.workId == workId }
+                val work = works.firstOrNull { it.id == workId }
+                    ?: offline.firstOrNull { it.id == workId }
+                    ?: history.firstOrNull { it.id == workId }
+                    ?: liveSubmissions[workId]?.toWork()
+                    ?: queueItem?.let { queued ->
+                        Work(
+                            id = queued.workId,
+                            coverKey = queued.workId,
+                            title = queued.title,
+                            author = queued.author,
+                            category = queued.category,
+                            contentType = queued.contentType,
+                            wordCount = 0L,
+                            blockCount = 0L,
+                            chapterCount = 1L,
+                            revisionId = 0L,
+                        )
+                    }
+                val nextPair = cachedSeriesNextUnread(workId)
+                entries += ContinueReadingEntry(
+                    workId = workId,
+                    title = work?.title ?: queueItem?.title ?: workId,
+                    author = work?.author ?: queueItem?.author.orEmpty(),
+                    status = ReadingStatus.InProgress,
+                    estimate = readingEstimateFor(workId, work?.wordCount ?: 0L),
+                    partialIncomplete = isPartialWork(workId),
+                    queueItem = queueItem,
+                    work = work,
+                    nextUnread = nextPair?.first,
+                    nextUnreadPartNumber = nextPair?.second,
+                )
+            }
+            return entries
+        }
+
+    val readingHubSuggestions: List<ReadingSuggestion>
+        get() {
+            if (!showReadingHubSuggestions || history.isEmpty()) return emptyList()
+            val localCandidates = (works + offline).distinctBy { it.id }
+            return buildLocalSuggestions(
+                history = history,
+                candidates = localCandidates,
+                readingStates = readingStatusesByWorkId(),
+                filters = searchSpec.filters,
+                savedSearches = savedSearches,
+                limit = 3,
+            )
+        }
+
+    suspend fun openContinueEntry(entry: ContinueReadingEntry) {
+        queueNotice = null
+        val queueItem = entry.queueItem
+        if (queueItem != null) {
+            openReadingQueueItem(queueItem)
+            return
+        }
+        val work = entry.work
+        if (work != null) {
+            openReader(work)
+            return
+        }
+        queueNotice = "This story isn't saved offline. Connect and try again."
     }
 
     fun onNetworkChanged() {

@@ -95,6 +95,7 @@ import com.litapp.core.isPartialPageRevision
 import com.litapp.core.pageNumberForOrdinal
 import com.litapp.core.partialFooterLeft
 import com.litapp.core.readerFetchFooterText
+import com.litapp.core.ReadingSuggestion
 import com.litapp.core.shouldMarkReachedEnd
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
@@ -1045,7 +1046,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             item(key = "queue-notice") {
                 AccentStatusBanner(
                     isChallenge = false,
-                    title = "Reading queue",
+                    title = "Reading hub",
                     body = notice,
                     palette = palette,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -1062,8 +1063,34 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         val queue = state.readingQueue
         val queueUnread = queue.count { state.readingStatusFor(it.workId) != ReadingStatus.Completed }
         val queueOffline = queue.count { it.workId in state.downloadedIds }
+        val continueEntries = state.continueReadingEntries
+        val statuses = state.readingStatusesByWorkId()
+        val inProgressCount = statuses.values.count { it == ReadingStatus.InProgress }
+        val completedCount = statuses.values.count { it == ReadingStatus.Completed }
+        val savedOfflineCount = state.offline.count { !it.isDeferredMedia() }
+        item(key = "reading-hub-header") {
+            SectionKicker("Reading hub", palette, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+        }
+        item(key = "continue-reading-header") {
+            Column {
+                SectionKicker("Continue reading", palette)
+                if (continueEntries.isEmpty()) {
+                    Text(
+                        "No stories in progress.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
+        }
+        if (continueEntries.isNotEmpty()) {
+            items(continueEntries, key = { "continue:${it.workId}" }) { entry ->
+                ContinueReadingRow(entry, state, palette, scope)
+            }
+        }
         item(key = "reading-queue-header") {
-            Column(modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+            Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 SectionKicker("Reading queue", palette)
                 if (queue.isNotEmpty()) {
                     Text(
@@ -1095,6 +1122,70 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     palette = palette,
                     scope = scope,
                 )
+            }
+        }
+        item(key = "reading-hub-options") {
+            Column(modifier = Modifier.padding(top = 12.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FlowChip(
+                        label = "Reading counts",
+                        selected = state.showReadingHubCounts,
+                        palette = palette,
+                        onClick = { state.updateReadingHubCounts(!state.showReadingHubCounts) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                stateDescription = if (state.showReadingHubCounts) "On" else "Off"
+                            },
+                        a11yLabel = "Reading counts, ${if (state.showReadingHubCounts) "on" else "off"}",
+                    )
+                    FlowChip(
+                        label = "Reading suggestions",
+                        selected = state.showReadingHubSuggestions,
+                        palette = palette,
+                        onClick = { state.updateReadingHubSuggestions(!state.showReadingHubSuggestions) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                stateDescription = if (state.showReadingHubSuggestions) "On" else "Off"
+                            },
+                        a11yLabel = "Reading suggestions, ${if (state.showReadingHubSuggestions) "on" else "off"}",
+                    )
+                }
+                if (state.showReadingHubCounts) {
+                    Text(
+                        "In progress: $inProgressCount · Completed: $completedCount · " +
+                            "Queued: ${queue.size} · Saved offline: $savedOfflineCount",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+        if (state.showReadingHubSuggestions) {
+            val suggestions = state.readingHubSuggestions
+            item(key = "reading-suggestions-header") {
+                SectionKicker("Suggested next", palette, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            }
+            if (suggestions.isEmpty()) {
+                item(key = "reading-suggestions-empty") {
+                    Text(
+                        "No local suggestions yet. Exclusions, hide-read and empty history are respected.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            } else {
+                items(suggestions, key = { "suggestion:${it.workId}" }) { suggestion ->
+                    ReadingSuggestionRow(suggestion, state, palette)
+                }
             }
         }
         item {
@@ -1140,6 +1231,136 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun ContinueReadingRow(
+    entry: ContinueReadingEntry,
+    state: AppState,
+    palette: Palette,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val density = LocalDensityTokens.current
+    val detail = readingStatusDetail(entry.status, entry.estimate, entry.partialIncomplete)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable { scope.launch { state.openContinueEntry(entry) } }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${entry.title}. ${entry.author}. $detail. Resume."
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    color = palette.ink,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    "${entry.author} · $detail",
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.act,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        val nextUnread = entry.nextUnread
+        val nextPart = entry.nextUnreadPartNumber
+        if (nextUnread != null && nextPart != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(
+                    onClick = { scope.launch { state.openSeriesItem(nextUnread) } },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = "Open next unread part $nextPart of ${entry.title}"
+                        },
+                ) {
+                    Text(
+                        "Next unread: Part $nextPart",
+                        color = palette.act,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+    }
+}
+
+@Composable
+private fun ReadingSuggestionRow(
+    suggestion: ReadingSuggestion,
+    state: AppState,
+    palette: Palette,
+) {
+    val density = LocalDensityTokens.current
+    val work = state.works.firstOrNull { it.id == suggestion.workId }
+        ?: state.offline.firstOrNull { it.id == suggestion.workId }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .then(
+                    if (work != null) Modifier.clickable { state.openDetails(work) } else Modifier,
+                )
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Open details for ${suggestion.title}. ${suggestion.reason}."
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    suggestion.title,
+                    color = palette.ink,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+                Text(
+                    suggestion.author,
+                    color = palette.mut,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    suggestion.reason,
+                    color = palette.acc,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (work != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.act,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
 
