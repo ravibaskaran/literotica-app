@@ -1,5 +1,6 @@
 package com.litapp.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class Work(
@@ -210,6 +211,35 @@ data class DownloadJob(
             createdAt = json.getLong("createdAt"),
             updatedAt = json.getLong("updatedAt"),
         )
+    }
+}
+
+data class WorkStorageUsage(
+    val workId: String,
+    val bytes: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = WorkStorageUsage(
+            workId = json.getString("workId"),
+            bytes = json.optLong("bytes", 0L),
+        )
+    }
+}
+
+data class DownloadStorageUsage(
+    val savedBytes: Long,
+    val cacheBytes: Long,
+    val works: List<WorkStorageUsage>,
+) {
+    companion object {
+        fun from(json: JSONObject): DownloadStorageUsage {
+            val items = json.optJSONArray("works") ?: JSONArray()
+            return DownloadStorageUsage(
+                savedBytes = json.optLong("savedBytes", 0L),
+                cacheBytes = json.optLong("cacheBytes", 0L),
+                works = (0 until items.length()).map { WorkStorageUsage.from(items.getJSONObject(it)) },
+            )
+        }
     }
 }
 

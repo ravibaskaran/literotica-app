@@ -39,6 +39,7 @@ import com.litapp.data.Bookmark
 import com.litapp.data.ChapterProgress
 import com.litapp.data.ContentsState
 import com.litapp.data.DownloadJob
+import com.litapp.data.DownloadStorageUsage
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
@@ -307,11 +308,15 @@ class AppState(
     var detailsDownloadChallengeUrl by mutableStateOf<String?>(null)
         private set
 
-    // Phase 5 P5-01.2: durable download jobs
+    // Phase 5 P5-01.2/P5-01.4: durable download jobs and storage breakdown
     var downloadJobs by mutableStateOf<List<DownloadJob>>(emptyList())
+        private set
+    var downloadStorage by mutableStateOf<DownloadStorageUsage?>(null)
         private set
     val activeDownloadJobs: List<DownloadJob>
         get() = downloadJobs.filter { isDownloadStateActive(it.state) }
+    val downloadedIds: Set<String>
+        get() = offline.mapTo(mutableSetOf()) { it.id }
     fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
     fun downloadJobStatus(workId: String): String? = downloadJobFor(workId)?.let(::downloadJobStatusText)
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -912,6 +917,7 @@ class AppState(
             lists = repo.lists()
             repo.recoverInterruptedDownloadJobs()
             downloadJobs = repo.listDownloadJobs()
+            downloadStorage = runCatching { repo.downloadStorage() }.getOrNull()
             val storedSession = tokenVault?.load()
             if (storedSession != null && !storedSession.isExpired()) {
                 memberSession = storedSession
@@ -935,6 +941,7 @@ class AppState(
     suspend fun refreshDownloads() {
         offline = repo.listWorks("offline")
         refreshDownloadJobs()
+        refreshDownloadStorage()
     }
 
     suspend fun refreshLists() {
@@ -1162,6 +1169,12 @@ class AppState(
     private suspend fun refreshDownloadJobs() {
         downloadJobs = withContext(Dispatchers.IO) {
             runCatching { repo.listDownloadJobs() }.getOrDefault(downloadJobs)
+        }
+    }
+
+    private suspend fun refreshDownloadStorage() {
+        downloadStorage = withContext(Dispatchers.IO) {
+            runCatching { repo.downloadStorage() }.getOrNull() ?: downloadStorage
         }
     }
 
@@ -1432,6 +1445,7 @@ class AppState(
                 detailsDownloadChallengeUrl = null
             }
             refreshDownloadJobs()
+            refreshDownloadStorage()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1511,7 +1525,36 @@ class AppState(
         selectedIsDownloaded = false
         detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
         refreshDownloadJobs()
+        refreshDownloadStorage()
         detailsDownloadBusy = false
+    }
+
+    suspend fun removeDownloadedCopy(workId: String) {
+        val job = downloadJobFor(workId)
+        if (job != null && isDownloadStateActive(job.state)) {
+            withContext(Dispatchers.IO) { runCatching { repo.cancelDownloadJob(workId) } }
+        }
+        activeDownloadLoops.remove(workId)
+        withContext(Dispatchers.IO) { repo.removeDownload(workId) }
+        works = withContext(Dispatchers.IO) { repo.listWorks("all") }
+        offline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+        saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+        history = withContext(Dispatchers.IO) { repo.listWorks("history") }
+        lists = withContext(Dispatchers.IO) { repo.lists() }
+        selectedList?.let { list ->
+            val refreshed = lists.firstOrNull { it.id == list.id }
+            if (refreshed != null) {
+                listItems = withContext(Dispatchers.IO) { repo.listItems(refreshed.id) }
+            }
+        }
+        if (selected?.id == workId) {
+            selected = works.firstOrNull { it.id == workId }
+                ?: selected?.copy(blockCount = 0L, wordCount = 0L)
+            selectedIsDownloaded = false
+            detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
+        }
+        refreshDownloadJobs()
+        refreshDownloadStorage()
     }
 
     suspend fun loadLiveBrowse() {

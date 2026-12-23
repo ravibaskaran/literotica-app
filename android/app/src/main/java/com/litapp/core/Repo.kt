@@ -5,6 +5,7 @@ import com.litapp.data.BackupExportResult
 import com.litapp.data.Block
 import com.litapp.data.Bookmark
 import com.litapp.data.DownloadJob
+import com.litapp.data.DownloadStorageUsage
 import com.litapp.data.GlobalHit
 import com.litapp.data.LocalList
 import com.litapp.data.Located
@@ -330,4 +331,7 @@ class Repo(private val dbPath: String) {
         val items = call("recover_interrupted_download_jobs").optJSONArray("jobs") ?: JSONArray()
         return (0 until items.length()).map { DownloadJob.from(items.getJSONObject(it)) }
     }
+
+    fun downloadStorage(): DownloadStorageUsage =
+        DownloadStorageUsage.from(call("download_storage").getJSONObject("storage"))
 }

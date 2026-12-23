@@ -242,7 +242,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette) {
+                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -264,7 +264,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 )
             }
             if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette) {
+                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -292,7 +292,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
             }
         } else {
             items(state.searchPage.works, key = { it.id }) { work ->
-                SearchResultRow(work, palette) {
+                SearchResultRow(work, palette, saved = work.id in state.downloadedIds) {
                     scope.launch {
                         val sub = state.liveSubmissions[work.id]
                         if (sub != null) state.openLiveSubmission(sub) else state.openReader(work)
@@ -352,7 +352,7 @@ private fun activeFilterChips(active: SearchFilters): List<Pair<String, (SearchF
 }
 
 @Composable
-private fun SearchResultRow(work: Work, palette: Palette, onOpen: () -> Unit) {
+private fun SearchResultRow(work: Work, palette: Palette, saved: Boolean = false, onOpen: () -> Unit) {
     val density = LocalDensityTokens.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -387,6 +387,7 @@ private fun SearchResultRow(work: Work, palette: Palette, onOpen: () -> Unit) {
                         add(work.author)
                         if (work.category.isNotBlank()) add(work.category)
                         if (work.wordCount > 0) add("${work.wordCount} words")
+                        if (saved) add("Saved")
                     }.joinToString(" · "),
                     color = palette.mut,
                     fontSize = 12.5.sp,

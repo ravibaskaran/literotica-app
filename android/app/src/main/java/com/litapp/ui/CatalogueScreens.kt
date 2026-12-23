@@ -366,6 +366,7 @@ internal fun LiveCategoryFeedScreen(
     onSpinStory: (() -> Unit)? = null,
     spinnerBusy: Boolean = false,
     mixedLanguageCaveat: Boolean = false,
+    savedIds: Set<String> = emptySet(),
     palette: Palette,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -499,11 +500,21 @@ internal fun LiveCategoryFeedScreen(
                         modifier = Modifier.width(28.dp),
                     )
                     Box(modifier = Modifier.weight(1f)) {
-                        LiveSubmissionRow(sub, palette, extraMetric = sub.metricLabel(order)) { onOpenSubmission(sub) }
+                        LiveSubmissionRow(
+                            sub,
+                            palette,
+                            extraMetric = sub.metricLabel(order),
+                            isSaved = sub.workId in savedIds,
+                        ) { onOpenSubmission(sub) }
                     }
                 }
             } else {
-                LiveSubmissionRow(sub, palette, extraMetric = sub.metricLabel(order)) { onOpenSubmission(sub) }
+                LiveSubmissionRow(
+                    sub,
+                    palette,
+                    extraMetric = sub.metricLabel(order),
+                    isSaved = sub.workId in savedIds,
+                ) { onOpenSubmission(sub) }
             }
         }
         if (hasMore) {

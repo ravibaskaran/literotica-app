@@ -279,6 +279,9 @@ fn handle(request: &str) -> Result<String, String> {
         "storage_stats" => {
             json!({ "stats": store.storage_stats()? })
         }
+        "download_storage" => {
+            json!({ "storage": store.download_storage()? })
+        }
         "set_saved" => {
             let work_id = text(&req, "workId")?;
             let saved = req
@@ -626,5 +629,9 @@ mod tests {
             "cancelled"
         );
         assert!(call("resume_download_job", json!({"workId": "lit:api-job"}))["error"].is_string());
+        let storage = call("download_storage", json!({}));
+        assert_eq!(storage["storage"]["savedBytes"], 0);
+        assert_eq!(storage["storage"]["cacheBytes"], 0);
+        assert!(storage["storage"]["works"].as_array().unwrap().is_empty());
     }
 }

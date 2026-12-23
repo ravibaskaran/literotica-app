@@ -150,6 +150,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 } else null,
                 spinnerBusy = state.spinnerBusy,
                 mixedLanguageCaveat = state.language != LitLanguage.English,
+                savedIds = state.downloadedIds,
                 palette = palette,
             )
         }
@@ -244,7 +245,9 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.width(28.dp),
                 )
                 Box(modifier = Modifier.weight(1f)) {
-                    LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+                    LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
+                        scope.launch { state.openLiveSubmission(sub) }
+                    }
                 }
             }
         }
@@ -579,7 +582,9 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             item { Text("No stories found for this author.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+            LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
+                scope.launch { state.openLiveSubmission(sub) }
+            }
         }
         if (state.liveAuthorPage < state.liveAuthorTotalPages) {
             item {

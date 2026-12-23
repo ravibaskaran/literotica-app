@@ -131,7 +131,9 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
             }
         }
         items(state.newStoriesItems, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette) { scope.launch { state.openLiveSubmission(sub) } }
+            LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
+                scope.launch { state.openLiveSubmission(sub) }
+            }
         }
         if (state.newStoriesItems.isNotEmpty() || state.newStoriesTotalPages > 1) {
             item {

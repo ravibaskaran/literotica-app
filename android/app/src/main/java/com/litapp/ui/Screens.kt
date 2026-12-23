@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.litapp.applyWindowColors
 import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
+import com.litapp.core.formatByteSize
 import com.litapp.core.isDownloadStateActive
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
@@ -741,7 +742,11 @@ private fun DetailsScreen(
                     SerifTitle("Similar stories", palette, size = 24)
                 }
                 items(state.similarStories.take(10), key = { it.workId }) { sim ->
-                    LiveSubmissionRow(sim, palette) { state.openLiveDetails(sim) }
+                    LiveSubmissionRow(
+                        sim,
+                        palette,
+                        isSaved = sim.workId in state.downloadedIds,
+                    ) { state.openLiveDetails(sim) }
                 }
             }
         }
@@ -875,7 +880,18 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
         }
         item {
-            SectionKicker("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
+            Column {
+                SectionKicker("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
+                state.downloadStorage?.takeIf { it.savedBytes > 0 || it.cacheBytes > 0 }?.let { usage ->
+                    Text(
+                        "Saved offline: ${formatByteSize(usage.savedBytes)} · Temporary cache: ${formatByteSize(usage.cacheBytes)}",
+                        color = palette.mut,
+                        fontSize = 11.5.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
         }
         if (failed) item {
             AccentStatusBanner(
@@ -898,8 +914,20 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 onCta = { state.tab = Route.Browse },
             )
         }
+        val savedBytesByWork = state.downloadStorage?.works?.associate { it.workId to it.bytes }.orEmpty()
         items(stories, key = { it.id }) { work ->
-            StoredRow(work, palette) { scope.launch { state.openReader(work) } }
+            val savedBytes = savedBytesByWork[work.id]
+            StoredRow(
+                work = work,
+                palette = palette,
+                onOpen = { scope.launch { state.openReader(work) } },
+                savedBytes = savedBytes,
+                onRemove = if (savedBytes != null) {
+                    { scope.launch { state.removeDownloadedCopy(work.id) } }
+                } else {
+                    null
+                },
+            )
         }
         item {
             SectionKicker("Local tools", palette, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
@@ -1081,9 +1109,16 @@ private fun DownloadJobRowCard(
 }
 
 @Composable
-internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
+internal fun StoredRow(
+    work: Work,
+    palette: Palette,
+    onOpen: () -> Unit,
+    savedBytes: Long? = null,
+    onRemove: (() -> Unit)? = null,
+) {
     val density = LocalDensityTokens.current
-    val detail = storedDetail(work)
+    val baseDetail = storedDetail(work)
+    val detail = if (savedBytes != null) "$baseDetail · ${formatByteSize(savedBytes)}" else baseDetail
     val progress = (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1136,6 +1171,24 @@ internal fun StoredRow(work: Work, palette: Palette, onOpen: () -> Unit) {
                 }
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+        }
+        if (onRemove != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = onRemove,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        "Remove copy",
+                        color = palette.acc,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }

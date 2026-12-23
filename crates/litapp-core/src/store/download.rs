@@ -143,6 +143,21 @@ pub struct DownloadJobInput {
     pub allow_download: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkStorageUsage {
+    pub work_id: String,
+    pub bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadStorageUsage {
+    pub saved_bytes: i64,
+    pub cache_bytes: i64,
+    pub works: Vec<WorkStorageUsage>,
+}
+
 const JOB_COLUMNS: &str = "work_id, slug, title, author, category, content_type, allow_download, state, pages_done, pages_total, last_error, generation, created_at, updated_at";
 
 fn job_row_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadJobRow> {
@@ -883,6 +898,55 @@ impl Store {
         tx.commit()
             .map_err(|e| format!("commit recover downloads: {e}"))?;
         Ok(recovered)
+    }
+
+    /// Byte totals for explicit saved copies versus temporary current live
+    /// revisions. Only block text bytes are counted, matching what backup and
+    /// offline search can observe.
+    pub fn download_storage(&self) -> std::result::Result<DownloadStorageUsage, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.work_id, COALESCE(SUM(length(CAST(b.text AS BLOB))), 0)
+                 FROM downloaded_revision d
+                 LEFT JOIN block b ON b.revision_id = d.revision_id
+                 GROUP BY d.work_id
+                 ORDER BY d.work_id ASC",
+            )
+            .map_err(|e| format!("prepare download storage: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(WorkStorageUsage {
+                    work_id: row.get(0)?,
+                    bytes: row.get(1)?,
+                })
+            })
+            .map_err(|e| format!("query download storage: {e}"))?;
+        let works = rows
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| format!("read download storage: {e}"))?;
+        let saved_bytes = works.iter().map(|work| work.bytes).sum();
+        let cache_bytes: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(length(CAST(b.text AS BLOB))), 0)
+                 FROM work w
+                 JOIN revision r ON r.work_id = w.id AND r.is_current = 1
+                 JOIN block b ON b.revision_id = r.id
+                 WHERE w.source_id IS NOT NULL
+                   AND NOT EXISTS (
+                     SELECT 1 FROM downloaded_revision d
+                     WHERE d.work_id = w.id AND d.revision_id = r.id
+                   )",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("read cache storage: {e}"))?;
+        Ok(DownloadStorageUsage {
+            saved_bytes,
+            cache_bytes,
+            works,
+        })
     }
 
     fn transition(
@@ -2156,6 +2220,41 @@ mod tests {
             next.generation, 8,
             "removed rows are retained so generations stay monotonic"
         );
+    }
+
+    #[test]
+    fn download_storage_separates_saved_and_temporary_cache_bytes() {
+        let (_db, mut store) = db();
+        let saved_text = "Saved copy text.";
+        let cache_text = "Temporary reading cache text.";
+        store
+            .upsert_live_work(&live_payload(
+                "lit:saved-storage",
+                vec![("Page 1", vec![saved_text])],
+                true,
+                None,
+            ))
+            .unwrap();
+        store
+            .upsert_live_work(&live_payload(
+                "lit:cache-storage",
+                vec![("Page 1", vec![cache_text])],
+                false,
+                None,
+            ))
+            .unwrap();
+        let usage = store.download_storage().unwrap();
+        assert_eq!(usage.works.len(), 1);
+        assert_eq!(usage.works[0].work_id, "lit:saved-storage");
+        assert_eq!(usage.works[0].bytes, saved_text.len() as i64);
+        assert_eq!(usage.saved_bytes, saved_text.len() as i64);
+        assert_eq!(usage.cache_bytes, cache_text.len() as i64);
+
+        store.remove_download("lit:saved-storage").unwrap();
+        let after = store.download_storage().unwrap();
+        assert_eq!(after.saved_bytes, 0);
+        assert!(after.works.is_empty());
+        assert_eq!(after.cache_bytes, cache_text.len() as i64);
     }
 }
 

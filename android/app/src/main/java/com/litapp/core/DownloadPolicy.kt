@@ -1,6 +1,7 @@
 package com.litapp.core
 
 import com.litapp.data.DownloadJob
+import java.util.Locale
 
 enum class DownloadConnection { Wifi, Metered, Offline }
 
@@ -25,6 +26,19 @@ internal fun downloadJobStateLabel(state: String): String = when (state) {
     "cancelled" -> "Cancelled"
     "removed" -> "Removed"
     else -> state
+}
+
+internal fun formatByteSize(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    if (safe < 1024L) return "$safe B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = safe.toDouble()
+    var index = -1
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    return String.format(Locale.US, "%.1f %s", value, units[index])
 }
 
 internal fun downloadJobStatusText(job: DownloadJob): String = when (job.state) {

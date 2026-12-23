@@ -223,7 +223,9 @@ internal fun ContestsScreen(
             }
         }
         items(state.contestsItems, key = { it.workId }) { winner ->
-            LiveSubmissionRow(winner, palette) { scope.launch { state.openLiveSubmission(winner) } }
+            LiveSubmissionRow(winner, palette, isSaved = winner.workId in state.downloadedIds) {
+                scope.launch { state.openLiveSubmission(winner) }
+            }
         }
         if (state.contestsPage < state.contestsTotalPages) {
             item {

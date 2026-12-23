@@ -152,6 +152,19 @@ class DownloadPolicyAndValidationTest {
     }
 
     @Test
+    fun formatByteSizeUsesBinaryUnitsWithOneDecimal() {
+        assertEquals("0 B", formatByteSize(0))
+        assertEquals("512 B", formatByteSize(512))
+        assertEquals("1023 B", formatByteSize(1023))
+        assertEquals("1.0 KB", formatByteSize(1024))
+        assertEquals("1.5 KB", formatByteSize(1536))
+        assertEquals("1.5 MB", formatByteSize(1_572_864))
+        assertEquals("3.9 MB", formatByteSize(4_089_446))
+        assertEquals("1.0 GB", formatByteSize(1_073_741_824))
+        assertEquals("0 B", formatByteSize(-5))
+    }
+
+    @Test
     fun downloadJobStatusLabelsShowProgressAndWaitingReasons() {
         assertEquals("Downloading 2 of 7 pages", downloadJobStatusText(job("running", done = 2, total = 7)))
         assertEquals("Downloading", downloadJobStatusText(job("running")))

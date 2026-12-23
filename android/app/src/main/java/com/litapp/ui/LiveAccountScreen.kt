@@ -426,7 +426,12 @@ private fun MemberListContentsView(state: AppState, list: LiveUserList, palette:
             item { Text("No matching stories in this list.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         } else {
             items(state.memberListItems, key = { it.workId }) { item ->
-                LiveSubmissionRow(item, palette, onOpen = { scope.launch { state.openLiveSubmission(item) } })
+                LiveSubmissionRow(
+                    item,
+                    palette,
+                    isSaved = item.workId in state.downloadedIds,
+                    onOpen = { scope.launch { state.openLiveSubmission(item) } },
+                )
             }
         }
         if (state.memberListLastPage > 1) {
@@ -508,6 +513,7 @@ internal fun LiveSubmissionRow(
     submission: LiveSubmission,
     palette: Palette,
     extraMetric: String? = null,
+    isSaved: Boolean = false,
     onOpen: () -> Unit,
 ) {
     val density = LocalDensityTokens.current
@@ -551,7 +557,7 @@ internal fun LiveSubmissionRow(
                     style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                if (!extraMetric.isNullOrBlank() || submission.contestWinner) {
+                if (!extraMetric.isNullOrBlank() || submission.contestWinner || isSaved) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(top = 4.dp),
@@ -565,6 +571,17 @@ internal fun LiveSubmissionRow(
                                 style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                                 modifier = Modifier
                                     .background(palette.panel, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (isSaved) {
+                            Text(
+                                "Saved",
+                                color = palette.act,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(palette.soft, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
