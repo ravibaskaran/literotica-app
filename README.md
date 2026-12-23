@@ -2,9 +2,9 @@
 
 LitApp is an unofficial native Android story reader for Literotica aligned with [Product intent](docs/design/intent.reset.md). Browse opens on A–Z Categories with Popular tags and Top/New/Random feeds, Search and Reader stay native with automatic resume, Library opens on Downloads with offline storage and SAF Backup & restore, and Account supports native `auth.literotica.com` sign-in (`AndroidKeyStore` encrypted JWT) for read-only published-story Activity and Website Lists while keeping site writes in the default phone browser.
 
-Phase 6 version 0.2.0 is a signed beta candidate. Production-path fixes and real-device acceptance are pending. See [release readiness](docs/delivery/RELEASE-READINESS.md).
+Phase 6.1 version 0.2.1 is a signed beta candidate. Host hardening is complete; H-02 identity verification remains blocked and real-device acceptance is pending. See [release readiness](docs/delivery/RELEASE-READINESS.md).
 
-**Next: Phase 6.1 hardening.** [Plan](docs/delivery/IMPLEMENTATION-PLAN.md) · [H-01 to H-09](docs/delivery/BACKLOG.md) · [Acceptance](docs/delivery/PHASE-6.1-ACCEPTANCE.md) · [OpenCode handoff](docs/delivery/PHASE-6.1-OPENCODE.md).
+**Current: Phase 6.1 hardening and handset acceptance.** [Plan](docs/delivery/IMPLEMENTATION-PLAN.md) · [H-01 to H-09](docs/delivery/BACKLOG.md) · [Acceptance](docs/delivery/PHASE-6.1-ACCEPTANCE.md) · [OpenCode handoff](docs/delivery/PHASE-6.1-OPENCODE.md).
 
 - [Product intent](docs/design/intent.reset.md) and [functional requirements](docs/design/REQUIREMENTS-RESET.md)
 - [Project guide](docs/design/START-HERE.md) and [canonical UI baseline](docs/design/UI-BASELINE.md)
