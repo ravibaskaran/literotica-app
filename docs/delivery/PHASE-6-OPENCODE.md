@@ -1,5 +1,7 @@
 # OpenCode implementation prompt: LitApp Phase 6
 
+**Historical prompt only.** For current work use [Phase 6.1 OpenCode](PHASE-6.1-OPENCODE.md). Do not start the old queue below.
+
 You are the implementation coordinator for LitApp in E:\tmp\literotica-app. Use the selected DeepSeek 4.1 Flash model for yourself and subagents. Implement Phase 6, not just a plan. Work until all eligible work is implemented and reviewed. Do not stop after each story. Ask only for required decisions, approvals or blockers. Do not install agent plugins or change model configuration.
 
 ## Orient and protect the baseline

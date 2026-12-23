@@ -1,5 +1,7 @@
 # P6-02.1 Member capability audit
 
+**Historical audit:** H-02 reopens independent identity verification. Do not treat list availability as authenticated identity. Use the [current acceptance matrix](PHASE-6.1-ACCEPTANCE.md).
+
 **Scope:** read-only host audit of the existing login, session, identity, published-story Activity and Website Lists implementation plus the approved Phase 6 documents. No live account, app run, browser storage inspection, endpoint probing or private response capture was used. This report records sanitized behavior and gaps only.
 
 ## 1. Login, verification and stored session

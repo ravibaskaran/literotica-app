@@ -2,6 +2,14 @@
 
 Compose owns UI and navigation; Rust owns domain logic and local persistence; SQLite owns durable reading data. [Requirements Reset](REQUIREMENTS-RESET.md) defines Launch V1; [Readiness](../delivery/READINESS.md) distinguishes build behavior from unapproved integration targets.
 
+## Phase 6.1 invariants (required, not yet verified)
+
+- The queue and full-story path must enforce the same coverage decision before publishing an offline revision. Keep requested and returned positions distinct and protect the last complete copy.
+- One serialized vault owner must order save, rollback and invalidation. A session generation fences account changes; a separate operation identifier fences results and cleanup within a generation. A stale failure must not invalidate a newer session.
+- Identity proof, endpoint permission and transient section availability are different states. A pending route carries only safe navigation intent and must not outlive cancellation or an incompatible account switch. Reuse one action policy from rendering through execution.
+
+See [hardening acceptance](../delivery/PHASE-6.1-ACCEPTANCE.md) for the production paths and tests.
+
 ## Phase 6 boundaries (planned)
 
 Keep a single session owner between TokenVault, approved member transport and Compose. Separate encrypted restoration, identity confirmation, network availability, expiry and account authorization. A JWT payload alone is not fresh identity proof. A storage exception is not a user logout. No automatic renewal unless a supported authorized flow exists.

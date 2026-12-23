@@ -1,10 +1,26 @@
 # Implementation plan
 
-Phases 1 to 5 have host implementation evidence. Signed-device, authorized live, offline recovery and performance gates remain open. [Readiness](READINESS.md) tracks prior results by candidate. The [Requirements Reset](../design/REQUIREMENTS-RESET.md) owns scope, the [Backlog](BACKLOG.md) owns story acceptance and the [UI baseline](../design/UI-BASELINE.md) selects visual references.
+Phases 1 to 6 have host evidence. Signed candidate 0.2.0 is for manual beta testing, not release clearance. [Readiness](READINESS.md) tracks candidate gates. [Requirements](../design/REQUIREMENTS-RESET.md) and the [UI baseline](../design/UI-BASELINE.md) still apply.
 
-## Phase 6: Member experience and product maturity
+## Phase 6.1: Release hardening
 
-**Next: Wave 3 (`P6-01.1`, `P6-02.1`, `P6-06.1`, `P6-08.1`, `P6-08.3`).** P6-00.1 inventory, P6-00.2 host baseline and P6-00.3 evidence ledger are Done (baseline `a925cf0`: Rust 84, JUnit 33/158, lint 0 errors/20 warnings/25 hints). [Backlog](BACKLOG.md) owns the 38 stories. [Account coverage](../design/ACCOUNT-COVERAGE.md) separates observed navigation from permitted reads. [Acceptance](PHASE-6-ACCEPTANCE.md) owns verification and release gates. [OpenCode handoff](PHASE-6-OPENCODE.md) is the execution prompt. This is a plan, not delivered functionality.
+**Current work: H-01 to H-09.** Fix the seven audit findings in the shipped paths, not just the policy helpers. [Backlog](BACKLOG.md) owns dependencies and status. [Acceptance matrix](PHASE-6.1-ACCEPTANCE.md) owns evidence. [OpenCode handoff](PHASE-6.1-OPENCODE.md) owns orchestration. The Phase 6 schedule below is history, not the current queue.
+
+**Preflight:** inspect Git and pending edits, establish a read-only baseline at the current revision, identify the saved 0.2.0 candidate and preserve all existing APKs before builds. Start a test ledger and agree on the session generation, identity outcome, vault invalidation and request ownership interfaces before parallel edits. Use existing dependencies and UI references. No feature expansion, new transport, redesign, configuration change or signing authority is implied.
+
+| Wave | Stories | Safe parallel work | Integration gate |
+|---|---|---|---|
+| 1 | H-01, H-02, H-03 | Worker A: download sequence and queue tests. B: identity policy and approved contract review. C: vault durability and ordering tests. | Coordinator wires the production queue, serializes session and vault changes, and verifies no fallback to list-as-identity. |
+| 2 | H-04, H-05, H-07 | A: request ownership and cancellation. B: pending route state after H-02/H-03. C: action policy and isolated public UI files. | Integrate lifecycle handling before route callbacks. Merge UI wiring serially. H-04 and H-07 can start sooner when slots free. |
+| 3 | H-06 | Integrate section retry after H-02/H-04. Other workers can trace call sites and prepare independent regression cases. | Recheck session invalidation versus section-local errors. |
+| 4 | H-08 | Split review into download/storage, auth/concurrency and navigation/actions. Reviewers must not approve their own patches. | Reproduce failures at the runtime boundary, resolve findings, rerun scoped checks. |
+| 5 | H-09 | Coordinator alone runs integrated builds and candidate verification. Reviewer checks results and evidence. | Host report first; signed-device, live, performance and final decision remain separate. |
+
+**Scheduling rule:** waves are conservative. Dispatch by backlog prerequisites and exclusive file ownership. At most three workers; one coordinator owns AppState.kt, LiveAccountScreen.kt, MainActivity.kt, LiteroticaApiClient.kt, shared models, navigation, docs, Git, build outputs and device access. Workers propose integration changes rather than editing shared files. Reassign conflicting paths or run serially. Start tests alongside fixes; H-08 is the aggregate review, not permission to delay tests. Only move past a prerequisite when its required behavior works. A missing external identity contract permits safe-state work and tests, not claims of verified login. Run available checks and report partial evidence even if final gates are blocked.
+
+## Phase 6: Member experience and product maturity (historical schedule)
+
+The schedule below describes the original 38 Phase 6 stories. Preserve their [acceptance protocol](PHASE-6-ACCEPTANCE.md) alongside Phase 6.1. Do not restart the original waves.
 
 Priority: restore a valid session safely, isolate accounts, then build a reader-first Account destination. Preserve the four tabs, Downloads-first Library, existing offline eligibility and manual recovery. Do not couple public reading to member service availability. No new dependencies, native website mutations, background polling, private reading epic or redesign approval.
 

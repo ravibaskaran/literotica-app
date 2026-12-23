@@ -1,5 +1,7 @@
 # Account coverage
 
+**Phase 6.1 correction:** the 0.2.0 implementation uses a list response for verification. This is not independent proof of identity. H-02 requires an authorized identity contract or an explicit unresolved gate. H-03 to H-06 cover durable logout, request ordering, route recovery and isolated retries. Do not expand permissions to satisfy these tests. See the [hardening matrix](../delivery/PHASE-6.1-ACCEPTANCE.md).
+
 ## Phase 6 authenticated walkthrough and delivery contract
 
 **Evidence:** owner signed in manually. This was a read-only navigation walkthrough, not an API investigation, app login test or grant of broader access. Only labels and workflow structure are recorded. No names, counts, titles, account identifiers, private URLs or response payloads belong in the repository.
