@@ -1765,7 +1765,9 @@ private fun ReaderScreen(
             reader.blocks.filter { it.ordinal > from }.sumOf { block -> block.text.split(' ').count() }.toLong()
         }
     }
-    val minutesLeft = ceil(wordsLeft / 220.0).toInt()
+    val minutesLeft = if (!partialIncomplete && reader.work.wordCount > 0L) {
+        ceil(wordsLeft / 220.0).toInt()
+    } else null
     val percent = if (!partialIncomplete && reader.manifest.blockCount > 0) {
         (((focusOrdinal ?: 0L) + 1) * 100 / reader.manifest.blockCount).toInt().coerceIn(0, 100)
     } else {
@@ -2186,7 +2188,7 @@ private fun ReaderScreen(
                 )
                 if (!partialIncomplete) {
                     Text(
-                        "$percent% · $minutesLeft min left",
+                        if (minutesLeft != null && minutesLeft > 0) "$percent% · $minutesLeft min left" else "$percent%",
                         color = readerPalette.muted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
