@@ -1,0 +1,373 @@
+package com.litapp.account
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MemberCollectionsTest {
+    @Test
+    fun favoriteStoriesIsClassifiedByStableUrlNameAndSeparateFromLocalSaves() {
+        val info = classifyMemberList(
+            id = 1,
+            urlName = "favorite-stories",
+            submissionType = "story",
+            privacyRaw = 0,
+            title = "Renamed localized title",
+        )
+
+        assertEquals(MemberCollectionKind.FavoriteStories, info.kind)
+        assertEquals(ListPrivacy.Public, info.privacy)
+        assertTrue(info.supportedForNativeRead)
+        assertEquals(BrowserDestination.FavoriteStories, info.browserFallback)
+        assertEquals("Favorite Stories", info.displayLabel)
+        assertTrue(info.explanation.contains("Favorite Stories"))
+        assertTrue(info.explanation.contains("public"))
+        assertTrue(info.explanation.contains("local Library saves"))
+        assertTrue(info.explanation.contains("nothing is copied automatically"))
+
+        val privateInfo = classifyMemberList(2, "favorite-stories", "story", 1)
+        assertEquals(ListPrivacy.Private, privateInfo.privacy)
+        assertTrue(privateInfo.explanation.contains("private"))
+    }
+
+    @Test
+    fun readLaterIsClassifiedByStableUrlNameAndSeparateFromLocalQueueOrDownloads() {
+        val info = classifyMemberList(
+            id = 2,
+            urlName = "read-later",
+            submissionType = null,
+            privacyRaw = 1,
+            title = "Read later renamed",
+        )
+
+        assertEquals(MemberCollectionKind.ReadLater, info.kind)
+        assertEquals(ListPrivacy.Private, info.privacy)
+        assertTrue(info.supportedForNativeRead)
+        assertEquals(BrowserDestination.Account, info.browserFallback)
+        assertEquals("Read Later", info.displayLabel)
+        assertTrue(info.explanation.contains("Read Later"))
+        assertTrue(info.explanation.contains("private"))
+        assertTrue(info.explanation.contains("local reading queue and downloads"))
+        assertTrue(info.explanation.contains("nothing is copied or downloaded automatically"))
+    }
+
+    @Test
+    fun customStoryListUsesUsableUrlNameAndListsBrowserFallback() {
+        val info = classifyMemberList(
+            id = 3,
+            urlName = "  My-Cool-List/ ",
+            submissionType = "story",
+            privacyRaw = "private",
+            title = "Some Custom List",
+        )
+
+        assertEquals(MemberCollectionKind.CustomStoryList, info.kind)
+        assertEquals(ListPrivacy.Private, info.privacy)
+        assertTrue(info.supportedForNativeRead)
+        assertEquals(BrowserDestination.Lists, info.browserFallback)
+        assertEquals("Story list", info.displayLabel)
+        assertTrue(info.explanation.contains("website", ignoreCase = true))
+
+        val unknownType = classifyMemberList(4, "another-custom-slug", null, 0)
+        assertEquals(MemberCollectionKind.CustomStoryList, unknownType.kind)
+        assertTrue(unknownType.supportedForNativeRead)
+        assertEquals(BrowserDestination.Lists, unknownType.browserFallback)
+    }
+
+    @Test
+    fun renamedListsKeepKindAndTitlesNeverInferType() {
+        val renamedFavorite = classifyMemberList(
+            id = 1,
+            urlName = "favorite-stories",
+            submissionType = "story",
+            privacyRaw = 0,
+            title = "Favoritos",
+        )
+        val originalFavorite = classifyMemberList(
+            id = 1,
+            urlName = "favorite-stories",
+            submissionType = "story",
+            privacyRaw = 0,
+            title = "Favorite Stories",
+        )
+        assertEquals(MemberCollectionKind.FavoriteStories, renamedFavorite.kind)
+        assertEquals(originalFavorite.kind, renamedFavorite.kind)
+        assertEquals(originalFavorite.displayLabel, renamedFavorite.displayLabel)
+
+        val customNamedFavorite = classifyMemberList(
+            id = 5,
+            urlName = "custom-slug",
+            submissionType = "story",
+            privacyRaw = 0,
+            title = "Favorite Stories",
+        )
+        assertEquals(MemberCollectionKind.CustomStoryList, customNamedFavorite.kind)
+
+        val customNamedReadLater = classifyMemberList(
+            id = 6,
+            urlName = "other-slug",
+            submissionType = "story",
+            privacyRaw = 0,
+            title = "Read Later",
+        )
+        assertEquals(MemberCollectionKind.CustomStoryList, customNamedReadLater.kind)
+    }
+
+    @Test
+    fun privacyParsingCoversNumbersBooleansStringsAndUnknowns() {
+        listOf<Any>(1, 1L, "1", " private ", "PRIVATE", true).forEach { raw ->
+            assertEquals("raw=$raw", ListPrivacy.Private, parseListPrivacy(raw))
+        }
+        listOf<Any>(0, 0L, "0", " public ", "PUBLIC", false).forEach { raw ->
+            assertEquals("raw=$raw", ListPrivacy.Public, parseListPrivacy(raw))
+        }
+        listOf<Any?>(null, "", "   ", "maybe", "unknown", 2, -1, Any()).forEach { raw ->
+            assertEquals("raw=$raw", ListPrivacy.Unknown, parseListPrivacy(raw))
+        }
+        val info = classifyMemberList(1, "custom-slug", "story", "maybe")
+        assertEquals(ListPrivacy.Unknown, info.privacy)
+        assertTrue(info.explanation.contains("visibility unknown"))
+    }
+
+    @Test
+    fun unsupportedMediaCollectionsAreNotNativelyReadableAndUseBrowserLists() {
+        listOf("poem", "audio", "illustra", "sg", "artwork", "story game", "video", "AUDIO").forEach { media ->
+            val info = classifyMemberList(
+                id = 7,
+                urlName = "media-collection",
+                submissionType = media,
+                privacyRaw = 0,
+                title = "Favorite Stories",
+            )
+            assertEquals("media=$media", MemberCollectionKind.UnsupportedMedia, info.kind)
+            assertFalse("media=$media", info.supportedForNativeRead)
+            assertEquals(BrowserDestination.Lists, info.browserFallback)
+            assertEquals("Other media collection", info.displayLabel)
+        }
+
+        val collidingUrlName = classifyMemberList(8, "favorite-stories", "audio", 0)
+        assertEquals(MemberCollectionKind.UnsupportedMedia, collidingUrlName.kind)
+        assertFalse(collidingUrlName.supportedForNativeRead)
+    }
+
+    @Test
+    fun unknownOrBlankUrlNameWithUnknownTypeStaysUnknownAndNeverUsesTitle() {
+        val blankUrl = classifyMemberList(
+            id = 9,
+            urlName = null,
+            submissionType = null,
+            privacyRaw = 0,
+            title = "Favorite Stories",
+        )
+        assertEquals(MemberCollectionKind.Unknown, blankUrl.kind)
+        assertFalse(blankUrl.supportedForNativeRead)
+        assertEquals(BrowserDestination.Account, blankUrl.browserFallback)
+        assertEquals("Unrecognized list", blankUrl.displayLabel)
+
+        val whitespaceUrl = classifyMemberList(
+            id = 10,
+            urlName = "   ",
+            submissionType = "",
+            privacyRaw = null,
+            title = "Read Later",
+        )
+        assertEquals(MemberCollectionKind.Unknown, whitespaceUrl.kind)
+        assertEquals(ListPrivacy.Unknown, whitespaceUrl.privacy)
+        assertEquals(BrowserDestination.Account, whitespaceUrl.browserFallback)
+    }
+
+    @Test
+    fun blankUrlNameWithKnownStoryTypeIsUnsupportedCustomStoryList() {
+        val info = classifyMemberList(
+            id = 11,
+            urlName = null,
+            submissionType = "story",
+            privacyRaw = 0,
+        )
+
+        assertEquals(MemberCollectionKind.CustomStoryList, info.kind)
+        assertFalse(info.supportedForNativeRead)
+        assertEquals(BrowserDestination.Lists, info.browserFallback)
+    }
+
+    @Test
+    fun classifyMemberListsHandlesEmptyAndPreservesOrder() {
+        assertTrue(classifyMemberLists(emptyList()).isEmpty())
+
+        val lists = listOf(
+            RawMemberList(id = 1, urlName = "custom-a", submissionType = "story", privacyRaw = 0, title = "A"),
+            RawMemberList(id = 2, urlName = "favorite-stories", submissionType = "story", privacyRaw = 1, title = "Renamed"),
+            RawMemberList(id = 3, urlName = "media", submissionType = "poem", privacyRaw = 0, title = "Poems"),
+            RawMemberList(id = 4, urlName = "read-later", submissionType = "story", privacyRaw = 0, title = "Later"),
+            RawMemberList(id = 5, urlName = null, submissionType = null, privacyRaw = null, title = "Mystery"),
+        )
+        val classified = classifyMemberLists(lists)
+
+        assertEquals(5, classified.size)
+        assertEquals(
+            listOf(
+                MemberCollectionKind.CustomStoryList,
+                MemberCollectionKind.FavoriteStories,
+                MemberCollectionKind.UnsupportedMedia,
+                MemberCollectionKind.ReadLater,
+                MemberCollectionKind.Unknown,
+            ),
+            classified.map { it.kind },
+        )
+        assertEquals(
+            listOf(true, true, false, true, false),
+            classified.map { it.supportedForNativeRead },
+        )
+    }
+
+    @Test
+    fun collectionLookupHelpersFindStableTypesAndSplitSupportedFromUnsupported() {
+        val favorite = RawMemberList(1, "favorite-stories", "story", 1, "Favoritos")
+        val readLater = RawMemberList(2, "read-later", "story", 0, "Read Later")
+        val custom = RawMemberList(3, "custom-slug", "story", "private", "Custom")
+        val media = RawMemberList(4, "custom-slug", "audio", 0, "Favorite Stories")
+        val unknown = RawMemberList(5, null, null, null, "Read Later")
+        val lists = listOf(custom, favorite, media, readLater, unknown)
+
+        assertEquals(favorite, findFavoriteStories(lists))
+        assertEquals(readLater, findReadLater(lists))
+        assertNull(findFavoriteStories(listOf(custom, media, unknown)))
+        assertNull(findReadLater(listOf(custom, media, unknown)))
+
+        assertEquals(listOf(custom, favorite, readLater), supportedStoryCollections(lists))
+        assertEquals(listOf(media, unknown), unsupportedCollections(lists))
+        assertEquals(lists.size, supportedStoryCollections(lists).size + unsupportedCollections(lists).size)
+        assertTrue(supportedStoryCollections(emptyList()).isEmpty())
+        assertTrue(unsupportedCollections(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun unsupportedAndUnknownExplanationsStayWebsiteOnly() {
+        val media = classifyMemberList(1, "media", "poem", 0)
+        val unknown = classifyMemberList(2, null, null, null)
+        listOf(media, unknown).forEach { info ->
+            assertFalse(info.supportedForNativeRead)
+            assertTrue(info.explanation.contains("website", ignoreCase = true))
+            assertFalse(info.explanation.contains("local Library saves"))
+        }
+    }
+
+    @Test
+    fun dateAddedSortPutsMissingDatesLastAndBreaksTiesByWorkId() {
+        val items = listOf(
+            SortableMemberItem("lit:a", "A", dateAddedEpochSec = 100L),
+            SortableMemberItem("lit:z", "Z", dateAddedEpochSec = null),
+            SortableMemberItem("lit:c", "C", dateAddedEpochSec = 300L),
+            SortableMemberItem("lit:d", "D", dateAddedEpochSec = 200L),
+            SortableMemberItem("lit:e", "E", dateAddedEpochSec = 200L),
+            SortableMemberItem("lit:b", "B", dateAddedEpochSec = null),
+        )
+
+        val sorted = sortMemberListPage(items, MemberListSort.DateAdded)
+
+        assertEquals(
+            listOf("lit:c", "lit:d", "lit:e", "lit:a", "lit:b", "lit:z"),
+            sorted.map { it.workId },
+        )
+    }
+
+    @Test
+    fun titleSortIsCaseInsensitiveAndBreaksTiesByWorkId() {
+        val items = listOf(
+            SortableMemberItem("lit:b", "beta"),
+            SortableMemberItem("lit:w", "Alpha"),
+            SortableMemberItem("lit:a", " alpha "),
+            SortableMemberItem("lit:g", "Gamma"),
+        )
+
+        val sorted = sortMemberListPage(items, MemberListSort.TitleAZ)
+
+        assertEquals(
+            listOf("lit:a", "lit:w", "lit:b", "lit:g"),
+            sorted.map { it.workId },
+        )
+        assertEquals(listOf(" alpha ", "Alpha", "beta", "Gamma"), sorted.map { it.title })
+    }
+
+    @Test
+    fun datePublishedSortUsesPublishedDateAndMissingDatesLast() {
+        val items = listOf(
+            SortableMemberItem("lit:a", "A", dateAddedEpochSec = 900L, datePublishedEpochSec = 50L),
+            SortableMemberItem("lit:b", "B", dateAddedEpochSec = 800L, datePublishedEpochSec = null),
+            SortableMemberItem("lit:c", "C", dateAddedEpochSec = 700L, datePublishedEpochSec = 500L),
+            SortableMemberItem("lit:d", "D", dateAddedEpochSec = 600L, datePublishedEpochSec = 500L),
+            SortableMemberItem("lit:e", "E", dateAddedEpochSec = 500L, datePublishedEpochSec = null),
+        )
+
+        val sorted = sortMemberListPage(items, MemberListSort.DatePublished)
+
+        assertEquals(
+            listOf("lit:c", "lit:d", "lit:a", "lit:b", "lit:e"),
+            sorted.map { it.workId },
+        )
+    }
+
+    @Test
+    fun sortLabelsStatePageLocalScope() {
+        assertEquals("Date added (page order)", memberListSortLabel(MemberListSort.DateAdded))
+        assertEquals("Title A-Z (this page)", memberListSortLabel(MemberListSort.TitleAZ))
+        assertEquals("Date published (this page)", memberListSortLabel(MemberListSort.DatePublished))
+        MemberListSort.entries.forEach { sort ->
+            val label = memberListSortLabel(sort)
+            assertTrue(label.isNotBlank())
+            assertTrue(label.contains("page", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun sortAvailabilityRequiresPresentDatesButTitleIsAlwaysAvailable() {
+        val noDates = listOf(
+            SortableMemberItem("lit:a", "A", null, null),
+            SortableMemberItem("lit:b", "B", 0L, 0L),
+        )
+        assertFalse(memberListSortAvailable(noDates, MemberListSort.DateAdded))
+        assertFalse(memberListSortAvailable(noDates, MemberListSort.DatePublished))
+        assertTrue(memberListSortAvailable(noDates, MemberListSort.TitleAZ))
+
+        val addedOnly = listOf(SortableMemberItem("lit:a", "A", 100L, null))
+        assertTrue(memberListSortAvailable(addedOnly, MemberListSort.DateAdded))
+        assertFalse(memberListSortAvailable(addedOnly, MemberListSort.DatePublished))
+
+        val published = listOf(SortableMemberItem("lit:a", "A", null, 200L))
+        assertFalse(memberListSortAvailable(published, MemberListSort.DateAdded))
+        assertTrue(memberListSortAvailable(published, MemberListSort.DatePublished))
+
+        assertFalse(memberListSortAvailable(emptyList(), MemberListSort.DateAdded))
+        assertFalse(memberListSortAvailable(emptyList(), MemberListSort.DatePublished))
+        assertTrue(memberListSortAvailable(emptyList(), MemberListSort.TitleAZ))
+    }
+
+    @Test
+    fun queryChangeResetsPageOnlyWhenTrimmedQueryDiffers() {
+        assertEquals(4, resetPageOnQueryChange("abc", "abc", 4))
+        assertEquals(3, resetPageOnQueryChange("  abc ", "abc", 3))
+        assertEquals(2, resetPageOnQueryChange("", "   ", 2))
+        assertEquals(3, resetPageOnQueryChange(null, "", 3))
+        assertEquals(1, resetPageOnQueryChange("abc", "abcd", 5))
+        assertEquals(1, resetPageOnQueryChange("abc", "", 2))
+        assertEquals(1, resetPageOnQueryChange(null, "new", 7))
+    }
+
+    @Test
+    fun sortingEmptyPageReturnsEmptyWithoutMutatingInput() {
+        MemberListSort.entries.forEach { sort ->
+            assertTrue(sortMemberListPage(emptyList(), sort).isEmpty())
+        }
+        val original = listOf(
+            SortableMemberItem("lit:b", "Beta", dateAddedEpochSec = 100L),
+            SortableMemberItem("lit:a", "Alpha", dateAddedEpochSec = 100L),
+        )
+        val sortedByTitleKey = sortMemberListPage(original, MemberListSort.DateAdded) { it.title }
+        assertEquals(listOf("lit:a", "lit:b"), sortedByTitleKey.map { it.workId })
+        assertEquals(listOf("lit:b", "lit:a"), original.map { it.workId })
+        assertNotNull(sortedByTitleKey.first())
+    }
+}

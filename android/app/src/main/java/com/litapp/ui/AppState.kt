@@ -3,10 +3,60 @@ package com.litapp.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.litapp.core.CollectedStoryPage
+import com.litapp.account.AccountSection
+import com.litapp.account.ActivityFeedPage
+import com.litapp.account.ActivityFeedState
+import com.litapp.account.IdentityConfirmationOutcome
+import com.litapp.account.IdentityUnconfirmedReason
+import com.litapp.account.LatestOperation
+import com.litapp.account.MemberActivityRequestContext
+import com.litapp.account.MemberCheckOutcome
+import com.litapp.account.MemberListRequestContext
+import com.litapp.account.MemberListSort
+import com.litapp.account.shouldClearBusy
+import com.litapp.account.shouldPublishSectionResult
+import com.litapp.account.decideIdentity
+import com.litapp.account.hasApprovedIndependentIdentityContract
+import com.litapp.account.identityContractAvailability
+import com.litapp.account.MemberSessionCoordinator
+import com.litapp.account.MemberSectionRequestCounts
+import com.litapp.account.MemberSessionStatus
+import com.litapp.account.PendingMemberRoute
+import com.litapp.account.SeenMarkerSnapshot
+import com.litapp.account.SeenMarkerStore
+import com.litapp.account.VaultClearOutcome
+import com.litapp.account.VaultFailureReason
+import com.litapp.account.VaultOperationToken
+import com.litapp.account.VaultOrderingDecision
+import com.litapp.account.VaultReadOutcome
+import com.litapp.account.VaultWriteOutcome
+import com.litapp.account.isDurableSuccess
+import com.litapp.account.logoutWarningForClear
+import com.litapp.account.orderingDecision
+import com.litapp.account.activityEmptyMessage
+import com.litapp.account.applyDeliberateOpen
+import com.litapp.account.canUseMemberCredentials
+import com.litapp.account.feedEventFrom
+import com.litapp.account.initializeSeenBaseline
+import com.litapp.account.isStaleMemberResult
+import com.litapp.account.isValidRestoredSession
+import com.litapp.account.mergeActivityPage
+import com.litapp.account.needsVerificationBeforeUse
+import com.litapp.account.newEventIds
+import com.litapp.account.persistenceWarningForWrite
+import com.litapp.account.resetForLogout
+import com.litapp.account.sanitizeSeenIds
+import com.litapp.account.shouldOfferLoadMore
+import com.litapp.core.PageIdentity
+import com.litapp.core.StoryDownloadSequence
+import com.litapp.core.message
 import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
+import com.litapp.core.DownloadEligibility
 import com.litapp.core.LiteroticaApiClient
+import com.litapp.core.StoryActionContext
+import com.litapp.core.StoryActionPolicy
+import com.litapp.core.StoryActionStates
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.downloadNetworkBlockReason
 import com.litapp.core.isDownloadStateActive
@@ -112,7 +162,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Route {
@@ -215,6 +268,7 @@ class AppState(
     private val readerSettingsStore: ReaderSettingsStore,
     private val apiClient: LiteroticaApiClient? = null,
     private val tokenVault: TokenVault? = null,
+    private val seenMarkerStore: SeenMarkerStore? = null,
     private val networkStatus: () -> DownloadConnection = { DownloadConnection.Wifi },
 ) {
     var ready by mutableStateOf(false)
@@ -262,6 +316,9 @@ class AppState(
         private set
     var selectedList by mutableStateOf<LocalList?>(null)
     var listItems by mutableStateOf<List<Work>>(emptyList())
+        private set
+    /** Work ids present in at least one local device list, for shared story action state. */
+    var localListMemberWorkIds by mutableStateOf<Set<String>>(emptySet())
         private set
     /** Works with stored text, which is what "ready offline" means here. */
     var offline by mutableStateOf<List<Work>>(emptyList())
@@ -615,7 +672,7 @@ class AppState(
         lastSeriesRetryItem = item
         val workId = seriesWorkId(item)
         liveSubmissions[workId]?.let { cachedSubmission ->
-            openLiveSubmission(cachedSubmission)
+            openStoryFromSubmission(cachedSubmission)
             return
         }
         val localManifest = runCatching {
@@ -628,7 +685,7 @@ class AppState(
             liveReaderError = null
             liveReaderChallengeUrl = null
             lastSeriesRetryItem = null
-            openReader(localWork)
+            openStoryFromWork(localWork)
             return
         }
         if (apiClient == null || item.slug.isBlank()) {
@@ -1183,8 +1240,26 @@ class AppState(
         contestsLoading = false
     }
 
-    // Member Account, Activity, and read-only Lists (RR-08, RR-11)
+    // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
+    private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val memberCoordinator = MemberSessionCoordinator()
+    private val memberVaultMutex = Mutex()
+    private val memberVaultStateLock = Any()
+    private var memberVaultEpoch = 0L
+    private var memberVaultPendingEpoch: Long? = null
+    private var memberRestoreAttempted = false
+    var memberVaultClearPending by mutableStateOf(false)
+        private set
+    private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
+        private set
+    var memberSessionStatus by mutableStateOf(MemberSessionStatus.SignedOut)
+        private set
+    var memberPersistenceWarning by mutableStateOf<String?>(null)
+        private set
+    var memberPendingRoute by mutableStateOf<PendingMemberRoute?>(null)
+        private set
+    var memberResumedRoute by mutableStateOf<PendingMemberRoute?>(null)
         private set
     var memberAuthBusy by mutableStateOf(false)
         private set
@@ -1202,6 +1277,31 @@ class AppState(
         private set
     var memberActivityHasMore by mutableStateOf(false)
         private set
+    var memberActivityFeedState by mutableStateOf(ActivityFeedState())
+        private set
+    var memberActivityNewIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var memberActivityLoaded by mutableStateOf(false)
+        private set
+    var memberVerificationRequestCount by mutableStateOf(0)
+        private set
+    var memberActivityRequestCount by mutableStateOf(0)
+        private set
+    var memberListIndexRequestCount by mutableStateOf(0)
+        private set
+    var memberListItemsRequestCount by mutableStateOf(0)
+        private set
+    val memberSectionRequestCounts: MemberSectionRequestCounts
+        get() = MemberSectionRequestCounts(
+            verificationChecks = memberVerificationRequestCount,
+            activityPages = memberActivityRequestCount,
+            listIndexLoads = memberListIndexRequestCount,
+            listItemPages = memberListItemsRequestCount,
+        )
+
+    fun memberListsAreLoaded(): Boolean = memberCoordinator.listsAreLoaded(memberCoordinator.generation)
+    private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
+    private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
     var memberLists by mutableStateOf<List<LiveUserList>>(emptyList())
         private set
     var memberListsLoading by mutableStateOf(false)
@@ -1222,6 +1322,32 @@ class AppState(
         private set
     var memberListItemsError by mutableStateOf<String?>(null)
         private set
+    var memberSection by mutableStateOf(AccountSection.Home)
+        private set
+    var memberListSort by mutableStateOf(MemberListSort.DateAdded)
+        private set
+    var memberListScrollIndex by mutableStateOf(0)
+        private set
+    var memberListScrollOffset by mutableStateOf(0)
+        private set
+    var memberActivityScrollIndex by mutableStateOf(0)
+        private set
+    var memberActivityScrollOffset by mutableStateOf(0)
+        private set
+    var memberActivityChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    var memberListsChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    var memberListItemsChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    private val memberActivityOps = LatestOperation()
+    private val memberListsOps = LatestOperation()
+    private val memberListItemsOps = LatestOperation()
+    private val memberAuthOps = LatestOperation()
+    private var memberActivityRequestContext: MemberActivityRequestContext? = null
+    private var memberListRequestContext: MemberListRequestContext? = null
+    private var memberActivityRetryLoadMore = false
+    private var memberListRequestedPage = 1
 
     suspend fun load() {
         failure = null
@@ -1230,7 +1356,7 @@ class AppState(
             saved = repo.listWorks("saved")
             history = repo.listWorks("history")
             offline = repo.listWorks("offline")
-            lists = repo.lists()
+            refreshLists()
             repo.recoverInterruptedDownloadJobs()
             downloadJobs = repo.listDownloadJobs()
             downloadStorage = runCatching { repo.downloadStorage() }.getOrNull()
@@ -1258,13 +1384,7 @@ class AppState(
             )
             reloadReadingStates()
             reloadReadingQueue()
-            val storedSession = tokenVault?.load()
-            if (storedSession != null && !storedSession.isExpired()) {
-                memberSession = storedSession
-            } else {
-                tokenVault?.clear()
-                memberSession = null
-            }
+            restoreMemberSessionOnce()
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
             if (apiClient != null) {
@@ -1285,7 +1405,13 @@ class AppState(
     }
 
     suspend fun refreshLists() {
-        lists = repo.lists()
+        val refreshed = repo.lists()
+        lists = refreshed
+        localListMemberWorkIds = withContext(Dispatchers.IO) {
+            runCatching {
+                refreshed.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
+            }.getOrDefault(localListMemberWorkIds)
+        }
     }
 
     /** Returns false when the name is blank, because the core rejects it. */
@@ -1546,6 +1672,9 @@ class AppState(
             for (job in jobs) {
                 if (job.state != "waiting" && job.state != "queued") continue
                 if (!job.allowDownload) continue
+                if (job.contentType.equals("audio", ignoreCase = true) ||
+                    job.contentType.equals("poetry", ignoreCase = true)
+                ) continue
                 if (activeDownloadLoops[job.workId] == job.generation) continue
                 val resumed = withContext(Dispatchers.IO) {
                     runCatching { repo.resumeDownloadJob(job.workId) }.getOrNull()
@@ -1784,7 +1913,12 @@ class AppState(
     }
 
     private suspend fun runDownloadJob(initial: DownloadJob) {
-        val client = apiClient ?: return
+        val client = apiClient
+        if (client == null) {
+            if (selected?.id == initial.workId) detailsDownloadBusy = false
+            refreshDownloadJobs()
+            return
+        }
         val workId = initial.workId
         val generation = initial.generation
         val slug = initial.slug.trim().trim('/')
@@ -1799,7 +1933,7 @@ class AppState(
                 refreshDownloadJobs()
                 return
             }
-            val collected = mutableListOf<CollectedStoryPage>()
+            val sequence = StoryDownloadSequence(slug)
             var totalPages = 0
             var pageNumber = 1
             while (true) {
@@ -1857,16 +1991,34 @@ class AppState(
                             )
                             return
                         }
-                        collected.add(
-                            CollectedStoryPage(pageNumber, page.pagesCount, page.submission.slug, page.paragraphs),
+                        val sequenceProblem = sequence.accept(
+                            PageIdentity(
+                                requestedPage = pageNumber,
+                                returnedPosition = page.returnedPosition,
+                                pagesCount = page.pagesCount,
+                                slug = page.submission.slug,
+                                paragraphs = page.paragraphs,
+                            ),
                         )
+                        if (sequenceProblem != null) {
+                            failDownloadJobAndReport(
+                                workId,
+                                generation,
+                                sequenceProblem.message(pageNumber),
+                            )
+                            return
+                        }
                         val progressSaved = withContext(Dispatchers.IO) {
                             runCatching {
-                                repo.setDownloadJobProgress(workId, generation, collected.size, totalPages)
+                                repo.setDownloadJobProgress(workId, generation, sequence.pages.size, totalPages)
                             }.isSuccess
                         }
                         refreshDownloadJobs()
-                        if (!progressSaved || !loopIsCurrent(workId, generation)) return
+                        if (!loopIsCurrent(workId, generation)) return
+                        if (!progressSaved) {
+                            failDownloadJobAndReport(workId, generation, "Couldn't save download progress. Try again.")
+                            return
+                        }
                         if (pageNumber >= totalPages) break
                         pageNumber++
                     }
@@ -1897,11 +2049,12 @@ class AppState(
                 }
             }
             if (!loopIsCurrent(workId, generation)) return
-            val problem = LiteroticaApiClient.validateCollectedStoryPages(slug, collected)
-            if (problem != null) {
-                failDownloadJobAndReport(workId, generation, problem)
+            val sequenceError = sequence.finishError()
+            if (sequenceError != null) {
+                failDownloadJobAndReport(workId, generation, sequenceError)
                 return
             }
+            val verifiedPages = sequence.pages
             val publishBlock = downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads)
             if (publishBlock != null) {
                 waitDownloadJobAndReport(workId, generation, publishBlock)
@@ -1916,9 +2069,9 @@ class AppState(
             }
             val meta = firstSubmission ?: return
             val chapters = if (totalPages == 1) {
-                listOf(meta.title to collected[0].paragraphs)
+                listOf(meta.title to verifiedPages[0].paragraphs)
             } else {
-                collected.mapIndexed { index, page ->
+                verifiedPages.mapIndexed { index, page ->
                     (if (index == 0) "Page 1" else "Page ${index + 1}") to page.paragraphs
                 }
             }
@@ -1979,6 +2132,19 @@ class AppState(
     }
 
     suspend fun resumeDownloadJob(workId: String) {
+        val job = downloadJobFor(workId)
+        val work = selected?.takeIf { it.id == workId }
+            ?: works.firstOrNull { it.id == workId }
+            ?: offline.firstOrNull { it.id == workId }
+        val deferred = work?.isDeferredMedia() ?: (
+            job?.contentType.equals("audio", ignoreCase = true) ||
+                job?.contentType.equals("poetry", ignoreCase = true)
+            )
+        if (job == null || !job.allowDownload || deferred || apiClient == null) {
+            if (selected?.id == workId) detailsDownloadError = "Download is unavailable right now."
+            refreshDownloadJobs()
+            return
+        }
         val resumed = withContext(Dispatchers.IO) {
             runCatching { repo.resumeDownloadJob(workId) }.getOrNull()
         }
@@ -2046,7 +2212,7 @@ class AppState(
         saved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
         history = withContext(Dispatchers.IO) { repo.listWorks("history") }
         reloadReadingStates()
-        lists = withContext(Dispatchers.IO) { repo.lists() }
+        refreshLists()
         selectedList?.let { list ->
             val refreshed = lists.firstOrNull { it.id == list.id }
             if (refreshed != null) {
@@ -2625,179 +2791,712 @@ class AppState(
         liveReaderChallengeUrl = null
     }
 
+    private fun memberVaultFailureMessage(reason: com.litapp.account.VaultFailureReason): String = when (reason) {
+        com.litapp.account.VaultFailureReason.StorageInaccessible,
+        com.litapp.account.VaultFailureReason.KeyStoreUnavailable,
+        -> "Couldn't access saved login storage. Your login was not erased; try again."
+        com.litapp.account.VaultFailureReason.KeyMissing,
+        com.litapp.account.VaultFailureReason.CorruptRecord,
+        -> "Saved login couldn't be read. Sign in again."
+        else -> "Saved login couldn't be read. Sign in again."
+    }
+
+    private fun clearMemberContentOnly() {
+        memberActivity = emptyList()
+        memberActivityArchived = false
+        memberActivityLoading = false
+        memberActivityError = null
+        memberActivityHasMore = false
+        memberActivityFeedState = ActivityFeedState()
+        memberActivityNewIds = emptySet()
+        memberActivityLoaded = false
+        memberActivityChallengeUrl = null
+        memberActivityOps.cancel()
+        memberActivityRequestContext = null
+        memberActivityRetryLoadMore = false
+        seenMarkers = null
+        memberActivityRowsById.clear()
+        memberLists = emptyList()
+        memberListsLoading = false
+        memberListsError = null
+        memberListsChallengeUrl = null
+        memberListsOps.cancel()
+        memberSelectedList = null
+        memberListItems = emptyList()
+        memberListQuery = ""
+        memberListPage = 1
+        memberListLastPage = 1
+        memberListRequestedPage = 1
+        memberListItemsLoading = false
+        memberListItemsError = null
+        memberListItemsChallengeUrl = null
+        memberListItemsOps.cancel()
+        memberListRequestContext = null
+        memberCoordinator.invalidateLists()
+        memberSection = AccountSection.Home
+        memberListSort = MemberListSort.DateAdded
+        memberListScrollIndex = 0
+        memberListScrollOffset = 0
+        memberActivityScrollIndex = 0
+        memberActivityScrollOffset = 0
+    }
+
+    private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
+        memberCoordinator.nextGeneration()
+        memberSession = null
+        memberSessionStatus = status
+        memberQuarantined = false
+        memberPersistenceWarning = null
+        memberPendingRoute = null
+        memberResumedRoute = null
+        memberAuthOps.cancel()
+        memberAuthBusy = false
+        memberAuthError = null
+        memberChallengeUrl = null
+        clearMemberSeenMarkers()
+        memberCoordinator.markCleared(status)
+        clearMemberContentOnly()
+    }
+
+    private suspend fun clearMemberSessionAfterConfirmedRejection() {
+        clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
+        val clearGeneration = memberCoordinator.generation
+        val outcome = invalidateMemberVault()
+        withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+        if (memberCoordinator.generation != clearGeneration) return
+        val warning = outcome?.let(::logoutWarningForClear)
+        memberPersistenceWarning = warning
+        memberVaultClearPending = outcome != null && !outcome.isDurableSuccess()
+        memberAuthError = warning ?: "Session expired. Please sign in again."
+    }
+
+    /**
+     * Serializes every vault invalidation on a vault epoch rather than the session generation,
+     * so a new sign-in attempt cannot skip clearing account A, while a successful save of B
+     * advances the epoch so an old retry cannot erase B.
+     */
+    private suspend fun invalidateMemberVault(): VaultClearOutcome? {
+        val vault = tokenVault
+        // Register invalidation synchronously before any suspension so an in-flight sign-in
+        // either resolves it before saving B or skips the stale clear.
+        val epoch = synchronized(memberVaultStateLock) {
+            val next = memberVaultEpoch + 1
+            memberVaultEpoch = next
+            memberVaultPendingEpoch = next
+            next
+        }
+        return withContext(NonCancellable + Dispatchers.IO) {
+            memberVaultMutex.withLock {
+                val isLatest = synchronized(memberVaultStateLock) { memberVaultPendingEpoch == epoch }
+                if (!isLatest) return@withLock null
+                if (vault == null) {
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == epoch) memberVaultPendingEpoch = null
+                    }
+                    null
+                } else {
+                    val outcome = vault.clearDurably()
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == epoch) {
+                            memberVaultPendingEpoch = if (outcome.isDurableSuccess()) null else epoch
+                        }
+                    }
+                    outcome
+                }
+            }
+        }
+    }
+
+    suspend fun retryMemberVaultClear() {
+        val outcome = withContext(NonCancellable + Dispatchers.IO) {
+            memberVaultMutex.withLock {
+                val vault = tokenVault ?: return@withLock null
+                val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch } ?: return@withLock null
+                val epoch = synchronized(memberVaultStateLock) { memberVaultEpoch }
+                if (pending != epoch) {
+                    synchronized(memberVaultStateLock) {
+                        if (memberVaultPendingEpoch == pending) memberVaultPendingEpoch = null
+                    }
+                    return@withLock null
+                }
+                val cleared = vault.clearDurably()
+                synchronized(memberVaultStateLock) {
+                    if (memberVaultPendingEpoch == pending) {
+                        memberVaultPendingEpoch = if (cleared.isDurableSuccess()) null else pending
+                    }
+                }
+                cleared
+            }
+        }
+        if (outcome == null) {
+            memberVaultClearPending = false
+            return
+        }
+        val warning = logoutWarningForClear(outcome)
+        memberPersistenceWarning = warning
+        memberVaultClearPending = !outcome.isDurableSuccess()
+        memberAuthError = if (outcome.isDurableSuccess()) {
+            memberAuthError?.takeUnless { it == warning || it.startsWith("Signed out on this device") }
+        } else {
+            warning
+        }
+    }
+
+    /** Restores once per cold process and verifies through an authorized read, never claims alone. */
+    private suspend fun restoreMemberSessionOnce(force: Boolean = false) {
+        if (memberRestoreAttempted && !force) return
+        memberRestoreAttempted = true
+        val vault = tokenVault ?: return
+        val restoreGeneration = memberCoordinator.generation
+        memberSessionStatus = MemberSessionStatus.Restoring
+        val outcome = withContext(Dispatchers.IO) {
+            memberVaultMutex.withLock { vault.read() }
+        }
+        // A sign-in or invalidation that started while the read was in flight wins.
+        if (memberCoordinator.generation != restoreGeneration) return
+        when (outcome) {
+            VaultReadOutcome.Absent -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.SignedOut
+                memberAuthError = null
+            }
+            is VaultReadOutcome.Restored -> {
+                val restored = outcome.session
+                if (!isValidRestoredSession(restored)) {
+                    memberSession = null
+                    memberSessionStatus = MemberSessionStatus.SignedOut
+                    memberAuthError = "Saved login couldn't be read. Sign in again."
+                } else {
+                    val generation = memberCoordinator.beginRestore(restored) ?: memberCoordinator.nextGeneration()
+                    clearMemberContentOnly()
+                    memberSession = restored
+                    memberQuarantined = false
+                    memberAuthError = null
+                    memberChallengeUrl = null
+                    memberSessionStatus = MemberSessionStatus.Verifying
+                    memberScope.launch { verifyMemberSession(generation) }
+                }
+            }
+            is VaultReadOutcome.TransientFailure -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.Unavailable
+                memberAuthError = memberVaultFailureMessage(outcome.reason)
+            }
+            is VaultReadOutcome.Unrecoverable -> {
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.SignedOut
+                memberAuthError = memberVaultFailureMessage(outcome.reason)
+            }
+        }
+    }
+
+    private suspend fun verifyMemberSession(generation: Long) {
+        if (!memberCoordinator.beginVerification(generation)) return
+        val session = memberSession ?: run {
+            memberCoordinator.finishVerification(generation)
+            memberSessionStatus = MemberSessionStatus.SignedOut
+            return
+        }
+        // A list response, decoded JWT claims or the sign-in response alone are not independent
+        // identity confirmation. No approved independent verifier is wired in this build, so
+        // fail closed and keep private member UI locked with the unconfirmed credential quarantined.
+        val contract = identityContractAvailability()
+        val decision = if (hasApprovedIndependentIdentityContract(contract)) {
+            // Future approved contract seam: until implemented, do not fall back to unverified data.
+            decideIdentity(IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract))
+        } else {
+            decideIdentity(
+                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
+            )
+        }
+        memberCoordinator.finishVerification(generation)
+        memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
+        memberSessionStatus = memberCoordinator.status
+        memberQuarantined = memberCoordinator.quarantined
+        memberChallengeUrl = null
+        syncPendingRoutesFromCoordinator()
+        if (session.userId <= 0L) {
+            clearMemberPrivateState(MemberSessionStatus.SignedOut)
+            memberAuthError = "Could not confirm this account. Sign in again."
+            return
+        }
+        memberAuthError = decision.explanation
+    }
+
+    private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
+        if (isStaleMemberResult(generation, memberCoordinator.generation)) return
+        val current = memberSession ?: return
+        if (current.userId != session.userId || current.jwt != session.jwt) return
+        if (!memberCoordinator.markRejected(generation)) return
+        // Confirmed server rejection clears the local session and durably invalidates the vault;
+        // section busy flags are released by their own finally blocks as the content resets.
+        clearMemberSessionAfterConfirmedRejection()
+    }
+
+    /** Recheck a restored session on foreground and retry transient/expired local state once. */
+    fun onAppForeground() {
+        val session = memberSession
+        if (session == null) {
+            if (tokenVault != null && memberSessionStatus == MemberSessionStatus.Unavailable) {
+                memberScope.launch { restoreMemberSessionOnce(force = true) }
+            }
+            return
+        }
+        if (memberCoordinator.isVerificationInFlight()) return
+        val now = System.currentTimeMillis() / 1000L
+        if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
+            val generation = memberCoordinator.generation
+            memberScope.launch { verifyMemberSession(generation) }
+        }
+    }
+
+    suspend fun retryMemberSession() {
+        if (memberSession == null) {
+            if (tokenVault != null) restoreMemberSessionOnce(force = true)
+            return
+        }
+        val generation = memberCoordinator.generation
+        verifyMemberSession(generation)
+    }
+
+    fun requestMemberRoute(section: AccountSection, listId: Int? = null) {
+        memberCoordinator.requestRoute(section, listId)
+        syncPendingRoutesFromCoordinator()
+    }
+
+    fun discardPendingMemberRoute() {
+        memberCoordinator.discardPendingRoute()
+        syncPendingRoutesFromCoordinator()
+    }
+
+    private fun syncPendingRoutesFromCoordinator() {
+        memberPendingRoute = memberCoordinator.pendingRoute
+        memberResumedRoute = memberCoordinator.resumedRoute
+    }
+
+    fun selectMemberSection(section: AccountSection) {
+        memberSection = section
+    }
+
+    fun selectMemberListSort(sort: MemberListSort) {
+        memberListSort = sort
+    }
+
+    fun saveMemberListScroll(index: Int, offset: Int) {
+        memberListScrollIndex = index.coerceAtLeast(0)
+        memberListScrollOffset = offset.coerceAtLeast(0)
+    }
+
+    fun saveMemberActivityScroll(index: Int, offset: Int) {
+        memberActivityScrollIndex = index.coerceAtLeast(0)
+        memberActivityScrollOffset = offset.coerceAtLeast(0)
+    }
+
+    fun onMemberBrowserReturn() {
+        // Browser return never assumes a website mutation succeeded; views refresh only on explicit request.
+    }
+
+    fun clearResumedMemberRoute() {
+        memberCoordinator.clearResumedRoute()
+        syncPendingRoutesFromCoordinator()
+    }
+
+    private fun memberCanRequestData(): Boolean =
+        canUseMemberCredentials(memberSessionStatus, memberQuarantined) &&
+            memberSession != null && apiClient != null
+
     suspend fun signInMember(username: String, password: String) {
         val client = apiClient ?: return
+        val authOp = memberAuthOps.begin()
+        val generation = memberCoordinator.beginSignIn()
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.login(username, password) }) {
-            is LiveResult.Ok -> {
-                memberSession = res.value
-                tokenVault?.save(res.value)
-                memberAuthBusy = false
-                loadMemberActivity(archived = false, loadMore = false)
-                loadMemberLists()
+        if (!memberVaultClearPending) memberPersistenceWarning = null
+        memberResumedRoute = null
+        try {
+            val res = withContext(Dispatchers.IO) { client.login(username, password) }
+            if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    val session = res.value
+                    if (!isValidRestoredSession(session)) {
+                        memberAuthError = "Could not confirm this account. Sign in again."
+                        return
+                    }
+                    memberCoordinator.acceptSignedIn(session, generation)
+                    clearMemberContentOnly()
+                    memberSession = session
+                    memberSessionStatus = MemberSessionStatus.Verifying
+                    memberQuarantined = false
+                    memberChallengeUrl = null
+                    val token = VaultOperationToken(generation)
+                    var pendingResolved = false
+                    val writeOutcome = tokenVault?.let { vault ->
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            memberVaultMutex.withLock {
+                                if (orderingDecision(token, memberCoordinator.generation) != VaultOrderingDecision.Proceed) {
+                                    null
+                                } else {
+                                    // Resolve any prior invalidation before writing B; a failed save must
+                                    // roll back to signed_out, never to A's old encrypted record.
+                                    val pending = synchronized(memberVaultStateLock) { memberVaultPendingEpoch }
+                                    if (pending != null) {
+                                        val cleared = vault.clearDurably()
+                                        if (!cleared.isDurableSuccess()) {
+                                            return@withLock VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+                                        }
+                                        synchronized(memberVaultStateLock) {
+                                            // Only resolve the epoch this sign-in actually cleared; a logout
+                                            // registered while the clear/save ran stays pending and will
+                                            // clear the new session instead of being skipped.
+                                            if (memberVaultPendingEpoch == pending) {
+                                                memberVaultPendingEpoch = null
+                                                pendingResolved = true
+                                            }
+                                        }
+                                    }
+                                    // Never clear or advance a pending invalidation registered after the
+                                    // save started: that newer logout must still clear the new session.
+                                    vault.save(session)
+                                }
+                            }
+                        }
+                    }
+                    if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
+                    val failedSave = writeOutcome is VaultWriteOutcome.Failed
+                    if (pendingResolved) {
+                        memberVaultClearPending = false
+                        memberPersistenceWarning = null
+                    }
+                    if (writeOutcome != null && !failedSave) {
+                        memberVaultClearPending = false
+                        memberPersistenceWarning = null
+                    } else if (failedSave && (!memberVaultClearPending || pendingResolved)) {
+                        memberPersistenceWarning = persistenceWarningForWrite(true)
+                    }
+                    memberScope.launch { verifyMemberSession(generation) }
+                }
+                is LiveResult.ChallengeRequired -> {
+                    memberChallengeUrl = res.verifyUrl
+                    memberAuthError = res.message
+                }
+                is LiveResult.Unauthorized -> memberAuthError = res.message
+                is LiveResult.Offline -> memberAuthError = res.message
+                is LiveResult.RateLimited -> memberAuthError = res.message
+                is LiveResult.NotFound -> memberAuthError = res.message
+                is LiveResult.Unavailable -> memberAuthError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                memberChallengeUrl = res.verifyUrl
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Unauthorized -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Offline -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.RateLimited -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.NotFound -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
-            is LiveResult.Unavailable -> {
-                memberAuthError = res.message
-                memberAuthBusy = false
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (memberAuthOps.isCurrent(authOp)) memberAuthError = "Could not sign in. Try again."
+        } finally {
+            if (memberAuthOps.finish(authOp)) memberAuthBusy = false
         }
     }
 
     suspend fun signOutMember() {
         val jwt = memberSession?.jwt
-        clearMemberPrivateState()
+        clearMemberPrivateState(MemberSessionStatus.SignedOut)
+        val clearGeneration = memberCoordinator.generation
+        val outcome = invalidateMemberVault()
+        withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+        if (memberCoordinator.generation != clearGeneration) return
+        seenMarkers = null
+        val warning = outcome?.let(::logoutWarningForClear)
+        memberPersistenceWarning = warning
+        memberVaultClearPending = outcome != null && !outcome.isDurableSuccess()
+        if (warning != null) memberAuthError = warning
         if (!jwt.isNullOrBlank() && apiClient != null) {
-            withContext(Dispatchers.IO) { apiClient.logout(jwt) }
+            memberScope.launch {
+                withContext(Dispatchers.IO) { runCatching { apiClient.logout(jwt) } }
+            }
         }
     }
 
-    private fun clearMemberPrivateState() {
-        tokenVault?.clear()
-        memberSession = null
-        memberActivity = emptyList()
-        memberActivityError = null
-        memberActivityHasMore = false
-        memberLists = emptyList()
-        memberListsError = null
-        memberSelectedList = null
-        memberListItems = emptyList()
-        memberListItemsError = null
-    }
+    val memberActivityEmptyMessage: String?
+        get() = activityEmptyMessage(memberActivityFeedState)
 
     suspend fun loadMemberActivity(archived: Boolean = memberActivityArchived, loadMore: Boolean = false) {
+        if (!memberCanRequestData()) return
+        if (memberActivityLoading && archived == memberActivityArchived && !loadMore) return
+        if (loadMore && !shouldOfferLoadMore(memberActivityFeedState)) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
+        val generation = memberCoordinator.generation
+        val requestContext = MemberActivityRequestContext(
+            archived = archived,
+            cursor = if (loadMore) memberActivityFeedState.cursor else null,
+            loadMore = loadMore,
+        )
+        val switchingArchive = requestContext.changedFrom(memberActivityRequestContext)
+        memberActivityRequestContext = requestContext
+        val op = memberActivityOps.begin()
+        if (switchingArchive) {
+            // Never relabel rows from one archive context as another while loading.
+            memberActivity = emptyList()
+            memberActivityRowsById.clear()
+            memberActivityFeedState = ActivityFeedState()
+            memberActivityNewIds = emptySet()
+            memberActivityHasMore = false
+            memberActivityLoaded = false
         }
         memberActivityArchived = archived
+        memberActivityRetryLoadMore = loadMore
         memberActivityLoading = true
         memberActivityError = null
-        memberChallengeUrl = null
-        val cursor = if (loadMore) memberActivity.lastOrNull()?.id else null
-        when (val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value.map { it.submission })
-                val updated = if (loadMore) {
-                    (memberActivity + res.value).distinctBy { it.id }
-                } else res.value
-                val grew = !loadMore || updated.size > memberActivity.size
-                memberActivity = updated
-                memberActivityHasMore = res.value.isNotEmpty() && grew
+        memberActivityChallengeUrl = null
+        val cursor = if (loadMore) memberActivityFeedState.cursor else null
+        memberActivityRequestCount += 1
+        try {
+            val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }
+            if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberActivityOps.isCurrent(op))) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    if (memberQuarantined) return
+                    val liveRows = res.value.rows
+                    cacheLiveSubmissions(liveRows.map { it.submission })
+                    if (!loadMore) {
+                        memberActivityRowsById.clear()
+                        memberActivityNewIds = emptySet()
+                    }
+                    liveRows.forEach { memberActivityRowsById[it.id] = it }
+                    val page = ActivityFeedPage(
+                        events = liveRows.map(::feedEventFrom),
+                        nextCursor = res.value.nextCursor,
+                        rawCount = res.value.rawCount,
+                    )
+                    val merged = mergeActivityPage(
+                        if (loadMore) memberActivityFeedState else ActivityFeedState(),
+                        page,
+                    )
+                    memberActivityFeedState = merged
+                    memberActivity = merged.events.mapNotNull { memberActivityRowsById[it.id] }
+                    memberActivityHasMore = shouldOfferLoadMore(merged)
+                    memberActivityLoaded = true
+                    updateMemberSeenMarkersForPage(session.userId, merged.events, page.events, loadMore)
+                }
+                is LiveResult.Unauthorized -> {
+                    handleMemberUnauthorized(generation, session)
+                    return
+                }
+                is LiveResult.ChallengeRequired -> {
+                    memberActivityChallengeUrl = res.verifyUrl
+                    memberActivityError = res.message
+                }
+                is LiveResult.Offline -> memberActivityError = res.message
+                is LiveResult.RateLimited -> memberActivityError = res.message
+                is LiveResult.NotFound -> {
+                    // Preserve the existing feed and cursor so Retry retries the same operation.
+                    memberActivityError = res.message
+                }
+                is LiveResult.Unavailable -> memberActivityError = res.message
             }
-            is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberActivityOps.isCurrent(op))) {
+                memberActivityError = "Couldn't load activity. Try again."
             }
-            is LiveResult.ChallengeRequired -> {
-                memberChallengeUrl = res.verifyUrl
-                memberActivityError = res.message
+        } finally {
+            if (shouldClearBusy(memberActivityOps.finish(op), memberCoordinator.isCurrent(generation))) {
+                memberActivityLoading = false
             }
-            is LiveResult.Offline -> memberActivityError = res.message
-            is LiveResult.RateLimited -> memberActivityError = res.message
-            is LiveResult.NotFound -> memberActivityHasMore = false
-            is LiveResult.Unavailable -> memberActivityError = res.message
         }
-        memberActivityLoading = false
     }
 
-    suspend fun loadMemberLists() {
+    /** Retry exactly the failed activity operation (same archive context and cursor intent). */
+    suspend fun retryMemberActivity() {
+        loadMemberActivity(memberActivityArchived, memberActivityRetryLoadMore)
+    }
+
+    private fun updateMemberSeenMarkersForPage(
+        userId: Long,
+        mergedEvents: List<com.litapp.account.FeedEvent>,
+        pageEvents: List<com.litapp.account.FeedEvent>,
+        loadMore: Boolean,
+    ) {
+        var current: SeenMarkerSnapshot = seenMarkers?.takeIf { it.accountUserId == userId }
+            ?: seenMarkerStore?.load(userId)
+            ?: SeenMarkerSnapshot(accountUserId = userId, seenIds = emptySet(), hasBaseline = false)
+        if (!current.hasBaseline) {
+            if (pageEvents.isNotEmpty()) {
+                current = initializeSeenBaseline(userId, pageEvents)
+                seenMarkerStore?.save(current)
+            }
+        } else if (loadMore) {
+            // Older page preload extends the baseline silently; it never creates "New" badges
+            // and never marks already-visible new items seen.
+            val added = sanitizeSeenIds(current.seenIds + pageEvents.map { it.id })
+            if (added != current.seenIds) {
+                current = current.copy(seenIds = added, hasBaseline = true)
+                seenMarkerStore?.save(current)
+            }
+        }
+        // Initial load and refresh compute badges against the prior baseline; deliberate open marks seen.
+        seenMarkers = current
+        memberActivityNewIds = if (current.hasBaseline) newEventIds(mergedEvents, current) else emptySet()
+    }
+
+    private fun clearMemberSeenMarkers() {
+        seenMarkers = seenMarkers?.let(::resetForLogout)
+        seenMarkerStore?.clear()
+        memberActivityNewIds = emptySet()
+    }
+
+    suspend fun openMemberActivityRow(row: LiveActivityRow) {
+        val markers = seenMarkers
+        if (markers != null) {
+            val updated = applyDeliberateOpen(markers, row.id)
+            seenMarkers = updated
+            seenMarkerStore?.save(updated)
+            memberActivityNewIds = memberActivityNewIds - row.id
+        }
+        openStoryFromSubmission(row.submission)
+    }
+
+    suspend fun loadMemberLists(force: Boolean = false) {
+        if (!memberCanRequestData()) return
+        if (memberListsLoading && !force) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
-        }
+        val generation = memberCoordinator.generation
+        if (!force && memberCoordinator.listsAreLoaded(generation)) return
+        val op = memberListsOps.begin()
         memberListsLoading = true
         memberListsError = null
-        memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }) {
-            is LiveResult.Ok -> memberLists = res.value
-            is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+        memberListsChallengeUrl = null
+        memberListIndexRequestCount += 1
+        try {
+            val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
+            if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListsOps.isCurrent(op))) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    if (memberQuarantined) return
+                    memberLists = res.value
+                    memberCoordinator.markListsLoaded(generation)
+                }
+                is LiveResult.Unauthorized -> {
+                    handleMemberUnauthorized(generation, session)
+                    return
+                }
+                is LiveResult.ChallengeRequired -> {
+                    memberListsChallengeUrl = res.verifyUrl
+                    memberListsError = res.message
+                }
+                is LiveResult.Offline -> memberListsError = res.message
+                is LiveResult.RateLimited -> memberListsError = res.message
+                is LiveResult.NotFound -> {
+                    memberLists = emptyList()
+                    memberListsError = res.message
+                }
+                is LiveResult.Unavailable -> memberListsError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                memberChallengeUrl = res.verifyUrl
-                memberListsError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberListsOps.isCurrent(op))) {
+                memberListsError = "Couldn't load website lists. Try again."
             }
-            is LiveResult.Offline -> memberListsError = res.message
-            is LiveResult.RateLimited -> memberListsError = res.message
-            is LiveResult.NotFound -> memberLists = emptyList()
-            is LiveResult.Unavailable -> memberListsError = res.message
+        } finally {
+            if (shouldClearBusy(memberListsOps.finish(op), memberCoordinator.isCurrent(generation))) {
+                memberListsLoading = false
+            }
         }
-        memberListsLoading = false
+    }
+
+    suspend fun retryMemberLists() {
+        loadMemberLists(force = true)
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
+        if (!memberCanRequestData()) return
         val client = apiClient ?: return
         val session = memberSession ?: return
-        if (session.isExpired()) {
-            clearMemberPrivateState()
-            memberAuthError = "Session expired. Please sign in again."
-            return
+        val generation = memberCoordinator.generation
+        val safePage = page.coerceAtLeast(1)
+        val requestContext = MemberListRequestContext(list.id, query, safePage)
+        val changedContext = requestContext.changedFrom(memberListRequestContext)
+        memberListRequestContext = requestContext
+        val op = memberListItemsOps.begin()
+        if (changedContext) {
+            memberListScrollIndex = 0
+            memberListScrollOffset = 0
+            memberListItems = emptyList()
+            memberListLastPage = 1
+            memberListPage = safePage
         }
         memberSelectedList = list
         memberListQuery = query
+        memberListRequestedPage = safePage
         memberListItemsLoading = true
         memberListItemsError = null
-        memberChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) {
-            client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, page)
-        }) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value.items)
-                memberListItems = res.value.items
-                memberListPage = res.value.currentPage
-                memberListLastPage = res.value.lastPage
+        memberListItemsChallengeUrl = null
+        memberListItemsRequestCount += 1
+        try {
+            val res = withContext(Dispatchers.IO) {
+                client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, safePage)
             }
-            is LiveResult.Unauthorized -> {
-                clearMemberPrivateState()
-                memberAuthError = "Session expired. Please sign in again."
+            if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    if (memberQuarantined) return
+                    cacheLiveSubmissions(res.value.items)
+                    memberListItems = res.value.items
+                    memberListPage = res.value.currentPage
+                    memberListLastPage = res.value.lastPage
+                }
+                is LiveResult.Unauthorized -> {
+                    handleMemberUnauthorized(generation, session)
+                    return
+                }
+                is LiveResult.ChallengeRequired -> {
+                    memberListItemsChallengeUrl = res.verifyUrl
+                    memberListItemsError = res.message
+                }
+                is LiveResult.Offline -> memberListItemsError = res.message
+                is LiveResult.RateLimited -> memberListItemsError = res.message
+                is LiveResult.NotFound -> {
+                    memberListItems = emptyList()
+                    memberListPage = 1
+                    memberListLastPage = 1
+                    memberListItemsError = res.message
+                }
+                is LiveResult.Unavailable -> memberListItemsError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                memberChallengeUrl = res.verifyUrl
-                memberListItemsError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) {
+                memberListItemsError = "Couldn't load these stories. Try again."
             }
-            is LiveResult.Offline -> memberListItemsError = res.message
-            is LiveResult.RateLimited -> memberListItemsError = res.message
-            is LiveResult.NotFound -> memberListItems = emptyList()
-            is LiveResult.Unavailable -> memberListItemsError = res.message
+        } finally {
+            if (shouldClearBusy(memberListItemsOps.finish(op), memberCoordinator.isCurrent(generation))) {
+                memberListItemsLoading = false
+            }
         }
-        memberListItemsLoading = false
+    }
+
+    /** Retry the same list, query and page that failed without touching other sections. */
+    suspend fun retryMemberListItems() {
+        val list = memberSelectedList ?: return
+        openMemberList(list, memberListQuery, memberListRequestedPage)
     }
 
     fun closeMemberList() {
+        memberListItemsOps.cancel()
+        memberListRequestContext = null
         memberSelectedList = null
         memberListItems = emptyList()
         memberListQuery = ""
+        memberListRequestedPage = 1
         memberListItemsError = null
+        memberListItemsChallengeUrl = null
+        memberListItemsLoading = false
+        memberListSort = MemberListSort.DateAdded
+        memberListScrollIndex = 0
+        memberListScrollOffset = 0
     }
 
     private fun cacheLiveSubmissions(items: List<LiveSubmission>) {
@@ -3475,6 +4174,7 @@ class AppState(
         readerScope.cancel()
         downloadScope.cancel()
         preferenceScope.cancel()
+        memberScope.cancel()
     }
 
     fun saveSearchListPosition(index: Int, offset: Int) {
@@ -3483,7 +4183,10 @@ class AppState(
 
     fun openSaveDestination(work: Work) {
         saveSheetWork = work
-        saveFrom = if (tab == Route.Reader) Route.Reader else Route.Details
+        saveFrom = when (tab) {
+            Route.Reader, Route.LiveAccount -> tab
+            else -> Route.Details
+        }
         tab = Route.SaveDestination
     }
 
@@ -3510,7 +4213,10 @@ class AppState(
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline -> Route.Library
             Route.Appearance -> Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
-            Route.SaveDestination -> saveFrom
+            Route.SaveDestination -> when {
+                saveFrom == Route.Details && selected == null -> Route.Browse
+                else -> saveFrom
+            }
             Route.CloudflareVerify -> cloudflareVerifyReturnTo
             Route.StoryComments -> storyCommentsFrom
             Route.HelpEditorial -> helpFrom
@@ -3656,7 +4362,7 @@ class AppState(
         if (pick != null) {
             spinnerSeenWorkIds += pick.workId
             spinnerRetryCategory = null
-            openLiveSubmission(pick)
+            openStoryFromSubmission(pick)
         } else {
             liveReaderChallengeUrl = challengeUrl
             liveReaderError = errorMessage ?: "No fresh story found. Try the spinner again."
@@ -4352,6 +5058,11 @@ class AppState(
         history = updatedHistory
         offline = updatedOffline
         lists = updatedLists
+        localListMemberWorkIds = withContext(Dispatchers.IO) {
+            runCatching {
+                updatedLists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
+            }.getOrDefault(localListMemberWorkIds)
+        }
         selectedList = currentSelectedList
         listItems = updatedListItems
         storageStats = updatedStats
@@ -4370,5 +5081,63 @@ class AppState(
     fun hasSiteIdentity(work: Work): Boolean =
         work.id.startsWith("lit:") || !work.coverKey.startsWith("work:")
 
+    /** Shared story action policy context so public and member surfaces use one rule set. */
+    internal fun storyActionStatesFor(submission: LiveSubmission? = null, work: Work? = null): StoryActionStates {
+        val liveSub = submission ?: work?.let { liveSubmissions[it.id] }
+        val targetWork = work
+            ?: liveSub?.let { sub -> works.firstOrNull { it.id == sub.workId } ?: sub.toWork() }
+        val workId = targetWork?.id
+        val partial = workId != null && isPartialWork(workId)
+        val hasLocalText = targetWork != null && targetWork.blockCount > 0L
+        val downloaded = workId != null && workId in downloadedIds
+        val allowDownload = when {
+            liveSub == null -> DownloadEligibility.Unknown
+            liveSub.allowDownload -> DownloadEligibility.KnownAllowed
+            else -> DownloadEligibility.KnownDenied
+        }
+        val identity = targetWork != null && hasSiteIdentity(targetWork)
+        val offline = networkStatus() == DownloadConnection.Offline
+        val deferred = targetWork?.isDeferredMedia() ?: (liveSub?.type.equals("audio", ignoreCase = true))
+        val context = StoryActionContext(
+            hasPublicIdentity = identity,
+            hasLocalText = hasLocalText,
+            localPartialIncomplete = partial,
+            isDownloaded = downloaded,
+            allowDownload = allowDownload,
+            canDownloadNow = apiClient != null && !offline && identity,
+            offline = offline,
+            hasAuthorId = (liveSub?.authorId ?: 0) > 0,
+            hasSeries = liveSub?.series != null,
+            isDeferredMedia = deferred,
+            canManageOnWebsite = identity,
+            inReadingQueue = workId != null && isInReadingQueue(workId),
+            inDeviceList = workId != null && workId in localListMemberWorkIds,
+        )
+        return StoryActionPolicy.states(context)
+    }
+
+    /** Real row-open handler for public Search/Browse/member rows: enforces the shared action policy. */
+    suspend fun openStoryFromSubmission(submission: LiveSubmission, cacheBeforeFetch: Boolean = true) {
+        val work = works.firstOrNull { it.id == submission.workId } ?: submission.toWork()
+        val states = storyActionStatesFor(submission, work)
+        when {
+            states.read.enabled -> openLiveSubmission(submission, cacheBeforeFetch)
+            states.details.enabled -> openLiveDetails(submission)
+        }
+    }
+
+    /** Real row-open handler for stored/local or search result work: enforces the shared policy. */
+    suspend fun openStoryFromWork(work: Work) {
+        val submission = liveSubmissions[work.id]
+        val states = storyActionStatesFor(submission, work)
+        when {
+            !states.read.enabled && states.details.enabled -> openDetails(work)
+            states.read.enabled && work.blockCount > 0L -> openReader(work)
+            states.read.enabled && submission != null -> openLiveSubmission(submission)
+            else -> openDetails(work)
+        }
+    }
+
     private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }
+

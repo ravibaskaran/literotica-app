@@ -1,0 +1,71 @@
+package com.litapp.account
+
+/**
+ * Pure ownership token for one member section operation. [begin] starts a new
+ * latest operation, [cancel] invalidates it, and [finish] releases ownership
+ * exactly once so an older coroutine's finally block cannot clear newer busy UI.
+ */
+internal class LatestOperation {
+    private var nextToken: Long = 0L
+
+    @Volatile
+    var current: Long = 0L
+        private set
+
+    @Synchronized
+    fun begin(): Long {
+        nextToken += 1
+        current = nextToken
+        return current
+    }
+
+    @Synchronized
+    fun cancel() {
+        nextToken += 1
+        current = 0L
+    }
+
+    fun isCurrent(token: Long): Boolean = token != 0L && token == current
+
+    @Synchronized
+    fun finish(token: Long): Boolean {
+        if (!isCurrent(token)) return false
+        current = 0L
+        return true
+    }
+}
+
+/** List contents request identity: changing any field requires clearing rows, page and scroll. */
+internal data class MemberListRequestContext(
+    val listId: Int?,
+    val query: String,
+    val page: Int,
+) {
+    fun changedFrom(previous: MemberListRequestContext?): Boolean =
+        previous == null ||
+            listId != previous.listId ||
+            query != previous.query ||
+            page != previous.page
+}
+
+/**
+ * Activity request identity. Only switching Current/Archive clears visible rows;
+ * a load-more page or a same-context retry keeps the existing feed in place.
+ */
+internal data class MemberActivityRequestContext(
+    val archived: Boolean,
+    val cursor: String? = null,
+    val loadMore: Boolean = false,
+) {
+    fun changedFrom(previous: MemberActivityRequestContext?): Boolean =
+        previous == null || archived != previous.archived
+}
+
+internal fun shouldPublishSectionResult(
+    resultGeneration: Long,
+    currentGeneration: Long,
+    operationCurrent: Boolean,
+): Boolean = !isStaleMemberResult(resultGeneration, currentGeneration) && operationCurrent
+
+internal fun shouldClearBusy(operationCurrent: Boolean, generationCurrent: Boolean): Boolean =
+    operationCurrent && generationCurrent

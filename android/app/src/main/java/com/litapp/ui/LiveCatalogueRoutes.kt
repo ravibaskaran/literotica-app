@@ -144,7 +144,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 onMore = { scope.launch { state.loadMoreLiveFeed() } },
                 onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
                 onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
-                onOpenSubmission = { sub -> scope.launch { state.openLiveSubmission(sub) } },
+                onOpenSubmission = { sub -> scope.launch { state.openStoryFromSubmission(sub) } },
                 onDismissReaderError = state::dismissLiveReaderError,
                 onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
                 onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
@@ -309,7 +309,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                         val status = partState?.status ?: state.readingStatusFor(sub.workId)
                         val saved = partState?.savedOffline ?: (sub.workId in state.downloadedIds)
                         LiveSubmissionRow(sub, palette, isSaved = saved) {
-                            scope.launch { state.openLiveSubmission(sub) }
+                            scope.launch { state.openStoryFromSubmission(sub) }
                         }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -664,7 +664,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->
             LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
-                scope.launch { state.openLiveSubmission(sub) }
+                scope.launch { state.openStoryFromSubmission(sub) }
             }
         }
         if (state.liveAuthorPage < state.liveAuthorTotalPages) {

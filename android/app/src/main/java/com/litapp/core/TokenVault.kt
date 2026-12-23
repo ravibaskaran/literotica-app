@@ -2,11 +2,36 @@ package com.litapp.core
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.litapp.account.VAULT_SESSION_STATE_KEY
+import com.litapp.account.VAULT_SESSION_STATE_SIGNED_OUT
+import com.litapp.account.VaultClearOutcome
+import com.litapp.account.VaultFailureReason
+import com.litapp.account.VaultReadOutcome
+import com.litapp.account.VaultWriteOutcome
+import com.litapp.account.classifyVaultRecord
+import com.litapp.account.isSignedOutMarker
+import com.litapp.account.isValidGcmIvSize
+import com.litapp.account.vaultClearOutcome
+import com.litapp.account.vaultSessionOutcome
+import com.litapp.account.vaultWriteOutcome
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
+import java.nio.channels.CancelledKeyException
+import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
+import java.security.cert.CertificateException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -27,45 +52,224 @@ data class MemberSession(
  */
 class TokenVault(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun save(session: MemberSession) {
-        val payload = JSONObject()
-            .put("jwt", session.jwt)
-            .put("userId", session.userId)
-            .put("username", session.username)
-            .put("exp", session.expiresAtEpochSeconds)
-            .toString()
-            .toByteArray(Charsets.UTF_8)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(payload)
-        prefs.edit()
-            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString(KEY_BLOB, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .apply()
+    fun save(session: MemberSession): VaultWriteOutcome = synchronized(lock) {
+        saveLocked(session)
     }
 
-    fun load(): MemberSession? {
-        val ivB64 = prefs.getString(KEY_IV, null) ?: return null
-        val blobB64 = prefs.getString(KEY_BLOB, null) ?: return null
-        return runCatching {
-            val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-            val blob = Base64.decode(blobB64, Base64.NO_WRAP)
-            val key = getOrCreateKey()
+    private fun saveLocked(session: MemberSession): VaultWriteOutcome {
+        val payload = try {
+            JSONObject()
+                .put("jwt", session.jwt)
+                .put("userId", session.userId)
+                .put("username", session.username)
+                .put("exp", session.expiresAtEpochSeconds)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.Unknown)
+        }
+        val key = try {
+            getOrCreateKey()
+        } catch (e: IOException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        } catch (e: GeneralSecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: SecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.Unknown)
+        }
+        val encryptedPair = try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-            val plain = String(cipher.doFinal(blob), Charsets.UTF_8)
-            val json = JSONObject(plain)
-            val jwt = json.getString("jwt")
-            val userId = json.getLong("userId")
-            val username = json.optString("username", "")
-            val exp = json.optLong("exp", 0L)
-            MemberSession(jwt, userId, username, exp)
-        }.getOrNull()
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            cipher.iv to cipher.doFinal(payload)
+        } catch (e: GeneralSecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        } catch (e: ProviderException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        }
+        val (iv, encrypted) = encryptedPair
+        val previousIv = try { prefs.getString(KEY_IV, null) } catch (e: Exception) { null }
+        val previousBlob = try { prefs.getString(KEY_BLOB, null) } catch (e: Exception) { null }
+        val previousState = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
+        val committed = try {
+            prefs.edit()
+                .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .putString(KEY_BLOB, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .remove(VAULT_SESSION_STATE_KEY)
+                .commit()
+        } catch (e: Exception) {
+            false
+        }
+        if (committed) return vaultWriteOutcome(true)
+        // Best-effort rollback keeps an existing valid record or clears an uncommitted write.
+        try {
+            val rollback = prefs.edit()
+            if (previousIv != null && previousBlob != null) {
+                rollback.putString(KEY_IV, previousIv).putString(KEY_BLOB, previousBlob)
+            } else {
+                rollback.remove(KEY_IV).remove(KEY_BLOB)
+            }
+            if (previousState != null) {
+                rollback.putString(VAULT_SESSION_STATE_KEY, previousState)
+            } else {
+                rollback.remove(VAULT_SESSION_STATE_KEY)
+            }
+            rollback.commit()
+        } catch (ignored: Exception) {
+        }
+        return vaultWriteOutcome(false)
     }
 
-    fun clear() {
-        prefs.edit().remove(KEY_IV).remove(KEY_BLOB).apply()
+    fun read(): VaultReadOutcome = synchronized(lock) {
+        try {
+            readInternal()
+        } catch (e: Exception) {
+            VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+    }
+
+    private fun readInternal(): VaultReadOutcome {
+        val marker = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
+        if (isSignedOutMarker(marker)) return VaultReadOutcome.Absent
+        val ivB64 = prefs.getString(KEY_IV, null)
+        val blobB64 = prefs.getString(KEY_BLOB, null)
+        val recordOutcome = classifyVaultRecord(ivB64, blobB64)
+        if (recordOutcome != null) return recordOutcome
+
+        val key = try {
+            getExistingKey()
+        } catch (e: UnrecoverableKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: CancelledKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: KeyStoreException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: IOException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: CertificateException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: GeneralSecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: SecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: Exception) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+        if (key == null) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        }
+
+        val iv = try {
+            Base64.decode(ivB64.orEmpty(), Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+        val blob = try {
+            Base64.decode(blobB64.orEmpty(), Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+        if (!isValidGcmIvSize(iv.size)) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+
+        val plain = try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(blob), Charsets.UTF_8)
+        } catch (e: AEADBadTagException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: BadPaddingException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: IllegalBlockSizeException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: CancelledKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: UnrecoverableKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: InvalidKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: KeyStoreException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: IOException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: SecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: GeneralSecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: Exception) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+
+        return try {
+            val json = JSONObject(plain)
+            vaultSessionOutcome(
+                jwt = json.optString("jwt", ""),
+                userId = json.optLong("userId", 0L),
+                username = json.optString("username", ""),
+                expiresAtEpochSeconds = json.optLong("exp", 0L),
+            )
+        } catch (e: JSONException) {
+            VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: IllegalArgumentException) {
+            VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+    }
+
+    fun getExistingKey(): SecretKey? = synchronized(lock) {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    @Deprecated("Use read() and handle VaultReadOutcome explicitly")
+    fun load(): MemberSession? = (read() as? VaultReadOutcome.Restored)?.session
+
+    fun clear(): Boolean = synchronized(lock) {
+        removeRecordAndMarkSignedOut()
+    }
+
+    /**
+     * Removes the encrypted record and writes the signed-out marker in one commit.
+     * If that commit fails, a marker-only fallback is attempted so a stale record
+     * cannot restore after restart. Never throws.
+     */
+    fun clearDurably(): VaultClearOutcome = synchronized(lock) {
+        if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
+        val marked = try {
+            prefs.edit()
+                .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+                .commit()
+        } catch (e: Exception) {
+            false
+        }
+        vaultClearOutcome(removalCommitted = false, markerCommitted = marked)
+    }
+
+    private fun removeRecordAndMarkSignedOut(): Boolean = try {
+        prefs.edit()
+            .remove(KEY_IV)
+            .remove(KEY_BLOB)
+            .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+            .commit()
+    } catch (e: Exception) {
+        false
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -93,5 +297,6 @@ class TokenVault(context: Context) {
         private const val PREFS_NAME = "litapp_member_vault"
         private const val KEY_IV = "session_iv"
         private const val KEY_BLOB = "session_blob"
+        private const val GCM_TAG_BITS = 128
     }
 }

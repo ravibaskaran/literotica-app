@@ -519,6 +519,8 @@ data class LiveStoryPage(
     val pagesCount: Int,
     val submission: LiveSubmission,
     val paragraphs: List<String>,
+    /** Authoritative returned page position when the response supplies one. */
+    val returnedPosition: Int? = null,
 )
 
 data class LiveComment(
@@ -613,6 +615,12 @@ data class LiveActivityRow(
     val submission: LiveSubmission,
 )
 
+data class LiveActivityPage(
+    val rows: List<LiveActivityRow>,
+    val nextCursor: String?,
+    val rawCount: Int,
+)
+
 data class LiveUserList(
     val id: Int,
     val title: String,
@@ -620,6 +628,10 @@ data class LiveUserList(
     val description: String,
     val storiesCount: Int,
     val isPrivate: Boolean,
+    /** Raw stable media type reported by the list index; used for classification, never title. */
+    val submissionType: String = "story",
+    /** Raw privacy value; null/unknown stays unknown instead of being guessed public. */
+    val privacyRaw: String? = null,
 )
 
 data class LiveUserListContents(
