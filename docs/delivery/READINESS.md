@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.2 / versionCode 9 (`.cache/release/litapp-0.3.2-arm64-v8a-signed.apk`, SHA-256 `2B1EF25EA2EAF4ACF3269F126E84DFD43244A7004656A2A85BB89DBB5BB5ED48`). H-02 v2 SessionOnly (B) native sign-in is implemented and host-tested; persistent (A) is not included. The phone remained disconnected from ADB throughout the 0.3.2 run, so no 0.3.2 device/live pass is recorded: native login, member read, logout and re-login remain OPEN and 0.3.2 is held. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
+**NO-GO for distribution until all required journeys pass on the intended signed artifact.** Current signed candidate: 0.3.2 / versionCode 9 (`.cache/release/litapp-0.3.2-arm64-v8a-signed.apk`, SHA-256 `2B1EF25EA2EAF4ACF3269F126E84DFD43244A7004656A2A85BB89DBB5BB5ED48`). H-02 v2 SessionOnly (B) native sign-in was installed in place and observed live on the owner's Poco handset on the exact digest: login, Current/Archive Activity read, Favorite Stories list search/sort and Reader return, sign-out, re-login and cold-restart guest. Persistent (A) is not included. The remaining device matrix (visual references, accessibility, 200% font, landscape, TalkBack, backup/restore, offline save/search/removal, guest/DEV-01 search, RD-01/RD-02 reproduction, timings) and REL-01 remain OPEN; record them before any distribution decision. [Progress](PROGRESS.md) records evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
 
 ## Host and packaging
 
@@ -8,7 +8,7 @@ Run [Toolchain](TOOLCHAIN.md). Review production callers and negative tests, dat
 
 ## Device and live matrix
 
-**0.3.2 handset gate:** the Poco X6 Pro (`KRTCNJXCR4JZ55OV`) was not connected during the 0.3.2 run. Reconnect and unlock it, establish the actual installed baseline and signer first, upgrade in place with approval, verify the installed digest, then run the membership acceptance (native login, session-dependent member read, sign-out, re-login, cold restart) and the full matrix. Do not assume 0.3.1 was installed.
+**0.3.2 handset gate:** baseline 0.3.0 / versionCode 7 was confirmed and 0.3.2 / versionCode 9 was installed in place with approval; installed digest matches the candidate and `firstInstallTime` was preserved. Native membership acceptance (login, session-dependent member read, sign-out, re-login, cold-restart guest) passed on the exact artifact. The remaining matrix below stays OPEN and requires owner time/targets; 0.3.1 was never installed.
 
 
 Use an approved handset and eligible real content. Stop on denial, rate limiting or challenge. Only the owner may complete manual verification. Do not induce challenges or modify the website. Mark unavailable cases open.
