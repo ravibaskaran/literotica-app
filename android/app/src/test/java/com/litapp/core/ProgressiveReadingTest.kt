@@ -14,21 +14,6 @@ class ProgressiveReadingTest {
         Block(ordinal = ordinal, chapterIndex = chapter, text = text)
 
     @Test
-    fun pageSessionIsBoundedByWorkRevisionAndPage() {
-        val session = partialPageSession("lit:story", 42L, 1, 9)
-        assertEquals("lit:story", session?.workId)
-        assertEquals(42L, session?.revisionId)
-        assertEquals(1, session?.page)
-        assertEquals(9, session?.pagesTotal)
-        assertNull(partialPageSession("", 42L, 1, 9))
-        assertNull(partialPageSession("lit:story", 0L, 1, 9))
-        assertNull(partialPageSession("lit:story", 42L, 0, 9))
-        assertNull(partialPageSession("lit:story", 42L, 10, 9))
-        assertNull(partialPageSession("lit:story", 42L, 1, 0))
-        assertNull(partialPageSession("lit:story", 42L, 1, 201))
-    }
-
-    @Test
     fun nextPageAndPartialFlagsFollowLoadedCount() {
         assertEquals(2, nextPageToFetch(1, 3))
         assertEquals(3, nextPageToFetch(2, 3))

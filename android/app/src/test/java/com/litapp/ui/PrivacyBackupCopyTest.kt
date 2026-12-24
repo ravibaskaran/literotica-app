@@ -127,6 +127,9 @@ class PrivacyBackupCopyTest {
         assertTrue(BACKUP_METADATA_ONLY_COPY.contains("downloaded story text and story prose are excluded"))
         assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains(BACKUP_METADATA_ONLY_COPY))
         assertTrue(restoreScopeCopy().contains(BACKUP_METADATA_ONLY_COPY))
+        assertTrue(restoreScopeCopy().contains("imported text never grants export permission"))
+        assertTrue(restoreScopeCopy().contains("restored for reading on this device only"))
+        assertTrue(restoreScopeCopy().contains("Downloaded stories already on this device stay on this device"))
     }
 
     @Test

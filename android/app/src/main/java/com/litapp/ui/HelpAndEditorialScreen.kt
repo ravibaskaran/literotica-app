@@ -70,7 +70,7 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
                     AccentStatusBanner(
                         isChallenge = false,
                         title = "Couldn’t open browser",
-                        body = "No browser could open Literotica. Check your default browser and retry.",
+                        body = BROWSER_UNAVAILABLE_MESSAGE,
                         palette = palette,
                         modifier = Modifier
                             .padding(top = 12.dp)

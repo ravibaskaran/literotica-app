@@ -39,10 +39,4 @@ class MemberCredentialFormPolicyTest {
         assertFalse(form.toString().contains("secret-value"))
         assertTrue(form.toString().contains("password=<redacted>"))
     }
-
-    @Test
-    fun passwordKeyboardRemainsSensitiveWhileRevealed() {
-        assertTrue(passwordKeyboardIsSensitive(obscure = true))
-        assertTrue(passwordKeyboardIsSensitive(obscure = false))
-    }
 }

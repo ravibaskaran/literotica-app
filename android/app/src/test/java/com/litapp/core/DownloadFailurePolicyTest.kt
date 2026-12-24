@@ -51,7 +51,7 @@ class DownloadFailurePolicyTest {
         assertEquals(DownloadFailureCategory.AuthorDenied, result.category)
         assertFalse(result.retryable)
         assertFalse(result.shouldAutoRetry)
-        assertNull(result.ui().actionLabel)
+        assertNull(downloadFailureUi(result.category).actionLabel)
     }
 
     @Test
@@ -66,7 +66,7 @@ class DownloadFailurePolicyTest {
         assertFalse(fromFlag.retryable)
         assertFalse(fromFlag.shouldAutoRetry)
         assertNull(fromFlag.challengeUrl)
-        assertNull(fromFlag.ui().actionLabel)
+        assertNull(downloadFailureUi(fromFlag.category).actionLabel)
 
         val fromMessage = info(
             error = "Author disabled offline download for this story.",
@@ -144,7 +144,7 @@ class DownloadFailurePolicyTest {
     @Test
     fun unsupportedPaginationHintDoesNotPromptRepeatedFullFetch() {
         val result = info(error = "Story page position could not be verified.")
-        val ui = result.ui()
+        val ui = downloadFailureUi(result.category)
         assertNull(ui.actionLabel)
         assertTrue(ui.actionHint.contains("online", ignoreCase = true))
         assertTrue(result.actionHint.contains("online", ignoreCase = true))
@@ -181,7 +181,7 @@ class DownloadFailurePolicyTest {
         assertEquals(DownloadFailureCategory.Connectivity, offline.category)
         assertTrue(offline.retryable)
         assertTrue(offline.shouldAutoRetry)
-        assertNotNull(offline.ui().actionLabel)
+        assertNotNull(downloadFailureUi(offline.category).actionLabel)
 
         val waiting = info(error = null, jobState = "waiting")
         assertEquals(DownloadFailureCategory.Connectivity, waiting.category)
@@ -220,7 +220,7 @@ class DownloadFailurePolicyTest {
         assertEquals("https://www.literotica.com", result.challengeUrl)
         assertFalse(result.retryable)
         assertFalse(result.shouldAutoRetry)
-        assertEquals("Verify", result.ui().actionLabel)
+        assertEquals("Verify", downloadFailureUi(result.category).actionLabel)
         assertTrue(result.actionHint.contains("verification", ignoreCase = true))
     }
 
@@ -269,7 +269,7 @@ class DownloadFailurePolicyTest {
             assertTrue(first.preserveLastGoodCopy)
             assertTrue(first.canContinueOnlineReading)
             assertFalse(first.message.contains("saved", ignoreCase = true))
-            assertFalse(first.ui().label.contains("saved", ignoreCase = true))
+            assertFalse(downloadFailureUi(first.category).label.contains("saved", ignoreCase = true))
 
             val afterOne = info(error = message, automaticAttempts = 1)
             assertTrue(afterOne.retryable)
@@ -297,7 +297,7 @@ class DownloadFailurePolicyTest {
             assertTrue(result.preserveLastGoodCopy)
             assertTrue(result.canContinueOnlineReading)
             assertFalse(result.message.contains("saved", ignoreCase = true))
-            assertEquals(result.actionHint, result.ui().actionHint)
+            assertEquals(result.actionHint, downloadFailureUi(result.category).actionHint)
         }
     }
 
@@ -320,11 +320,11 @@ class DownloadFailurePolicyTest {
             val result = info(error = message, automaticAttempts = 0)
             assertFalse("auto retry for: $message", result.shouldAutoRetry)
         }
-        assertEquals(DownloadFailureTone.Error, info(error = "Download failed.").ui().tone)
-        assertEquals(DownloadFailureTone.Waiting, info(error = "Waiting for connection").ui().tone)
+        assertEquals(DownloadFailureTone.Error, downloadFailureUi(info(error = "Download failed.").category).tone)
+        assertEquals(DownloadFailureTone.Waiting, downloadFailureUi(info(error = "Waiting for connection").category).tone)
         assertEquals(
             DownloadFailureTone.Neutral,
-            info(error = "Author disabled offline download for this story.").ui().tone,
+            downloadFailureUi(info(error = "Author disabled offline download for this story.").category).tone,
         )
     }
 

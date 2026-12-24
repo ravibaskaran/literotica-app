@@ -282,37 +282,3 @@ internal class StoryPageDiagnosticsObserver(
         synchronized(lock) { records.clear() }
     }
 }
-
-/** First/middle/last categories of the story meta coverage table. */
-internal enum class StoryPageCategory { First, Middle, Last }
-
-internal data class StoryMetaFieldCoverage(
-    val candidate: StoryMetaCandidate,
-    val valueType: StoryMetaValueType,
-    val state: StoryMetaFieldState,
-)
-
-internal data class StoryPageCoverageRow(
-    val category: StoryPageCategory,
-    /** Null until an owner-approved real read fills the row; never fabricated. */
-    val result: StoryPageDiagResult? = null,
-    val fieldTypes: List<StoryMetaFieldCoverage> = emptyList(),
-) {
-    val isUnknown: Boolean get() = result == null && fieldTypes.isEmpty()
-}
-
-/** Empty rows only: no observed values are assumed before approved real reads. */
-internal val defaultStoryPageCoverage: List<StoryPageCoverageRow> =
-    StoryPageCategory.entries.map { StoryPageCoverageRow(it) }
-
-/** Maps one approved real-read report into a coverage row without retaining prose. */
-internal fun storyPageCoverageRow(
-    category: StoryPageCategory,
-    report: StoryPageDiagnosticsReport,
-): StoryPageCoverageRow = StoryPageCoverageRow(
-    category = category,
-    result = report.result,
-    fieldTypes = report.fields
-        .filter { it.valueType != StoryMetaValueType.Absent }
-        .map { StoryMetaFieldCoverage(it.candidate, it.valueType, it.state) },
-)

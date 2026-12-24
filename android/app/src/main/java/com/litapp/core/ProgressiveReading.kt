@@ -5,34 +5,6 @@ import com.litapp.data.Chapter
 import com.litapp.data.ReaderManifest
 import com.litapp.data.Work
 
-/**
- * A bounded page request keyed by work, revision version and page. The Rust
- * revision row is the stored session for the same triple (chapter.idx is the
- * page number minus one).
- */
-data class PartialPageSession(
-    val workId: String,
-    val revisionId: Long,
-    val page: Int,
-    val pagesTotal: Int,
-)
-
-internal fun partialPageSession(
-    workId: String,
-    revisionId: Long,
-    page: Int,
-    pagesTotal: Int,
-): PartialPageSession? =
-    if (workId.isNotBlank() &&
-        revisionId > 0L &&
-        pagesTotal in 1..LiteroticaApiClient.MAX_STORY_PAGES &&
-        page in 1..pagesTotal
-    ) {
-        PartialPageSession(workId, revisionId, page, pagesTotal)
-    } else {
-        null
-    }
-
 /** True while a page-based revision still has unloaded pages. */
 internal fun isPartialPageRevision(partial: Boolean, pagesDone: Int, pagesTotal: Int): Boolean =
     partial && pagesTotal > 0 && pagesDone < pagesTotal

@@ -281,7 +281,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                             else -> Text("No unread parts in this series", color = palette.mut, style = AppType.supporting)
                         }
                     } else {
-                        Text("Series order unavailable", color = palette.mut, style = AppType.supporting)
+                        Text(com.litapp.account.SERIES_ORDER_UNAVAILABLE_LABEL, color = palette.mut, style = AppType.supporting)
                     }
                 }
             }

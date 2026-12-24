@@ -534,7 +534,7 @@ private fun QuickSeriesTab(
             }
         }
         if (!confirmed || progress.unknown) {
-            Text("Series order unavailable", color = palette.mut, style = AppType.supporting)
+            Text(com.litapp.account.SERIES_ORDER_UNAVAILABLE_LABEL, color = palette.mut, style = AppType.supporting)
         } else {
             Text(
                 "${progress.partsCompleted} of ${progress.partsTotal} parts completed",

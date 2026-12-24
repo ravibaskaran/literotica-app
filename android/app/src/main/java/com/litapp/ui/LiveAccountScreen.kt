@@ -2,7 +2,6 @@ package com.litapp.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +49,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -94,7 +92,6 @@ import com.litapp.account.memberListAllowedSorts
 import com.litapp.account.memberSignInValidation
 import com.litapp.account.memberSignInValidationMessage
 import com.litapp.account.normalizeAccountSection
-import com.litapp.account.passwordKeyboardIsSensitive
 import com.litapp.account.resolveResumedListId
 import com.litapp.account.savedLoginRemovalConfirmation
 import com.litapp.account.resumedRouteListId
@@ -368,7 +365,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         VisualTransformation.None
                     },
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = if (passwordKeyboardIsSensitive(form.obscurePassword)) KeyboardType.Password else KeyboardType.Text,
+                        // Keep the sensitive keyboard even while the password is temporarily revealed.
+                        keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(onDone = { submitSignIn() }),
@@ -1826,12 +1824,23 @@ private fun MemberListContentsView(
             }
             MemberCollectionLoadState.ChallengeRequired -> Unit
             MemberCollectionLoadState.Restricted -> item {
-                Text(
-                    "This list can't be loaded for the current account.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                Column(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "This list can't be loaded until your session is verified. Retry, or sign out and sign in again.",
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    AppButton(
+                        label = "Retry list",
+                        onClick = { scope.launch { state.retryMemberListItems() } },
+                        palette = palette,
+                        style = AppButtonStyle.Secondary,
+                    )
+                }
             }
             MemberCollectionLoadState.Empty -> item {
                 Text(
