@@ -113,9 +113,11 @@ class VaultOutcomeTest {
     }
 
     @Test
-    fun failedClearProducesRetryRecommendationAndUserVisibleWarning() {
+    fun clearedHasNoWarningWhileDurableAndFailedWarnTruthfully() {
         assertNull(logoutWarningForClear(VaultClearOutcome.Cleared))
-        assertNull(logoutWarningForClear(VaultClearOutcome.Durable))
+        val durableWarning = logoutWarningForClear(VaultClearOutcome.Durable)
+        assertTrue(durableWarning != null && durableWarning.contains("cleanup"))
+        assertTrue(durableWarning != null && durableWarning.contains("Retry"))
         val warning = logoutWarningForClear(VaultClearOutcome.Failed(retryRecommended = true))
         assertTrue(warning != null && warning.contains("could not"))
     }
@@ -125,5 +127,15 @@ class VaultOutcomeTest {
         assertTrue(isSignedOutMarker("signed_out"))
         assertFalse(isSignedOutMarker(null))
         assertFalse(isSignedOutMarker("signed_in"))
+    }
+
+    @Test
+    fun pendingCleanupRequiresSignedOutMarkerAndLeftoverKeys() {
+        assertFalse(isPendingCleanupState(null, hasIv = true, hasBlob = true))
+        assertFalse(isPendingCleanupState("signed_in", hasIv = true, hasBlob = true))
+        assertFalse(isPendingCleanupState("signed_out", hasIv = false, hasBlob = false))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = true, hasBlob = false))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = false, hasBlob = true))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = true, hasBlob = true))
     }
 }

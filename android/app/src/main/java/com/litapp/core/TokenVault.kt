@@ -6,6 +6,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
 import com.litapp.account.MemberVaultBackend
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.memberTokenSaveAllowed
@@ -16,6 +17,7 @@ import com.litapp.account.VaultFailureReason
 import com.litapp.account.VaultReadOutcome
 import com.litapp.account.VaultWriteOutcome
 import com.litapp.account.classifyVaultRecord
+import com.litapp.account.isPendingCleanupState
 import com.litapp.account.isSignedOutMarker
 import com.litapp.account.isValidGcmIvSize
 import com.litapp.account.vaultClearOutcome
@@ -67,6 +69,7 @@ class TokenVault(context: Context) : MemberVaultBackend {
         if (!memberTokenSaveAllowed(
                 identityContractAvailability(),
                 verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED,
+                restartProofApproved = APPROVED_RESTART_PROOF_INSTALLED,
             )
         ) {
             return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
@@ -261,6 +264,10 @@ class TokenVault(context: Context) : MemberVaultBackend {
      * Removes the encrypted record and writes the signed-out marker in one commit.
      * If that commit fails, a marker-only fallback is attempted so a stale record
      * cannot restore after restart. Never throws.
+     *
+     * `Cleared` means the IV/blob keys and marker committed together (physical deletion).
+     * `Durable` means only the signed-out marker committed; the stale blob is unreadable
+     * but its keys are still stored, so [hasPendingCleanup] reports true after restart.
      */
     override fun clearDurably(): VaultClearOutcome = synchronized(lock) {
         if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
@@ -272,6 +279,20 @@ class TokenVault(context: Context) : MemberVaultBackend {
             false
         }
         vaultClearOutcome(removalCommitted = false, markerCommitted = marked)
+    }
+
+    /**
+     * True when a signed-out marker coexists with leftover IV/blob keys, meaning
+     * physical cleanup is still owed after a `Durable` fallback. A missing or
+     * unreadable prefs entry is treated as no pending cleanup.
+     */
+    override fun hasPendingCleanup(): Boolean = synchronized(lock) {
+        try {
+            val marker = prefs.getString(VAULT_SESSION_STATE_KEY, null)
+            isPendingCleanupState(marker, prefs.contains(KEY_IV), prefs.contains(KEY_BLOB))
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun removeRecordAndMarkSignedOut(): Boolean = try {

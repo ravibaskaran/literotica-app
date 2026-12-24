@@ -1,8 +1,6 @@
 # Public source gate
 
-**Approved by owner (2026-12-14) and wired in code; live handset verification open under RR-10.** Endpoint defaults live in `android/app/src/main/assets/literotica_endpoints.json` and can be overridden at runtime via `filesDir/literotica_endpoints.json`.
-
-**Phase 6.2:** story meta.pages_count is a total, not a returned position. Do not borrow pagination semantics from other routes. See the [page evidence decision table](PHASE-6.2-CONTRACTS.md).
+**Approved by owner (2026-12-14) and wired in code; live handset verification open under QA-01.** Endpoint defaults live in `android/app/src/main/assets/literotica_endpoints.json` and can be overridden at runtime via `filesDir/literotica_endpoints.json`.
 
 ## Documented public endpoint pattern (from Flutter `lib/classes/api.dart` and `lib/env/consts.dart`)
 
@@ -21,7 +19,7 @@ Flutter uses Literotica's JSON endpoints rather than scraping HTML pages, with p
 
 ## Discovery expansion endpoints (verified live 2026-12-20)
 
-Bounded read-only probes against `https://literotica.com/api/3/` verified the contracts for the five requested discovery expansions (`DE-01` through `DE-08` in [Backlog](BACKLOG.md)):
+Bounded read-only probes against `https://literotica.com/api/3/` verified the contracts for the five requested discovery expansions:
 
 | Capability | Endpoint & verified parameters | Response shape & verified caveats |
 |---|---|---|
@@ -34,7 +32,7 @@ Bounded read-only probes against `https://literotica.com/api/3/` verified the co
 
 ## Phase 4 · Feature completeness endpoints (verified live 2026-12-21)
 
-Bounded read-only GET probes verified exact JSON availability for the approved Phase 4 mock screens (`P4-01` through `P4-09` in [Backlog](BACKLOG.md)). **Never scrape HTML**; routes without public JSON endpoints stay behind honest pinned-browser links (`openPinnedSiteBrowser`).
+Bounded read-only GET probes verified exact JSON availability for the approved Phase 4 mock screens. **Never scrape HTML**; routes without public JSON endpoints stay behind honest pinned-browser links (`openPinnedSiteBrowser`).
 
 ### Verified native JSON endpoints
 
@@ -60,7 +58,17 @@ Bounded read-only GET probes verified exact JSON availability for the approved P
 
 **Fallback rule:** Surface clean pinned official HTTPS browser links (`openPinnedSiteBrowser`) for Series Directory (`/series`), Story Comments Hub (`/comments/stories`), Themed Contests/Archives (`/contests/`), Author Favorites/Contact/Support, FAQ (`/faq/`), Writer's Resources, legal policies (TOS, DMCA, 2257), Report a Problem, and Print Books (`/book/`).
 
-## Cloudflare and open gates
+## Download evidence
 
-- Current `AGENTS.md` permits pinned HTTPS requests (`https://literotica.com`, `https://www.literotica.com`, and `https://auth.literotica.com`) and prohibits automated CAPTCHA/Cloudflare bypass. `LiteroticaApiClient.kt` detects `403` / `Cf-Mitigated: challenge` and surfaces `LiveStatusBanner` with **Verify in app** (`CloudflareVerifyScreen.kt`, strictly pinned to official Literotica HTTPS origins, in-memory `cf_clearance` + `User-Agent` only), manual Retry, and an explicit browser link (`openPinnedSiteBrowser`).
-- **Next gate:** Complete eligible downloadable-work live checks (`LIVE-PHONE-TEST-CHECKLIST.md`, RR-10/RR-12) and owner-only Cloudflare challenge verification if prompted.
+The story request's contentPage is an input. The response's meta.pages_count is a total. Neither proves which page came back. For an approved eligible work, inspect only structural evidence on normal first, middle and last reads with the opt-in debug observer. Keep it off in release. Never log IDs, text or responses.
+
+| Evidence | Action |
+|---|---|
+| Authoritative ordinals on every page | Normalize the documented indexing exactly once. Require each ordinal to match the requested logical page and cover 1..N exactly. Retain count, content, permission and identity checks. |
+| Documented equivalent, such as an ordered manifest of stable page IDs bound to the same work revision | Only after review and approval, verify each returned page against its manifest entry and complete coverage. No new route is assumed. Feed the same final proof decision to both callers. |
+| Conflicting, mixed, invalid, repeated or changing evidence | Stop acquisition. Never fall back to a weaker rule on a bad response. Keep the prior good copy. |
+| Only total count and prose available | Keep ordinary reading available and verified downloads disabled for that work. Reject early when no supported proof can be obtained. Request a supported contract. Total, request order, unique text, word counts and repeat fetches do not certify position. |
+
+Both queue and full-story paths use resolveStoryPagePosition. An otherwise valid single page can lack an ordinal. Missing evidence on a multi-page work stops acquisition. Always validate work, revision, permission, count and nonempty content. Retain the previous complete revision and explain recovery. Confirm which field or manifest the provider guarantees before changing the resolver. No extra requests to infer order.
+
+See [transport boundaries](../design/ARCHITECTURE.md) and [live checks](READINESS.md).

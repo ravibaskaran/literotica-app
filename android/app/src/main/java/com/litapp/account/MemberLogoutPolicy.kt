@@ -50,22 +50,28 @@ fun classifyRemoteLogoutStatus(httpOutcome: RemoteLogoutHttpOutcome): RemoteLogo
 }
 
 /**
- * User-facing result of a local sign-out. A durable clear announces the local
- * result. Any other outcome, including a null clear, warns that the saved login
- * could not be fully removed and needs a retry; it never claims a server result.
+ * User-facing result of a local sign-out. Only [VaultClearOutcome.Cleared] claims
+ * physical removal. [VaultClearOutcome.Durable] announces a logical sign-out with
+ * cleanup still needed and a retry path. Failed or null clears warn truthfully that
+ * removal did not fully complete; no outcome ever claims a server result.
  */
-fun localSignOutResultMessage(kind: MemberSignOutKind, clearOutcome: VaultClearOutcome?): String {
-    if (clearOutcome?.isDurableSuccess() == true) {
-        return when (kind) {
-            MemberSignOutKind.LocalRemoval -> "Saved login removed from this device."
-            MemberSignOutKind.ActiveSignOut -> "Signed out on this device."
-        }
+fun localSignOutResultMessage(kind: MemberSignOutKind, clearOutcome: VaultClearOutcome?): String = when (clearOutcome) {
+    VaultClearOutcome.Cleared -> when (kind) {
+        MemberSignOutKind.LocalRemoval -> "Saved login removed from this device."
+        MemberSignOutKind.ActiveSignOut -> "Signed out on this device."
     }
-    return when (kind) {
+    VaultClearOutcome.Durable -> when (kind) {
+        MemberSignOutKind.LocalRemoval ->
+            "Saved login can no longer be restored on this device, but stored login data still needs cleanup. Retry cleanup before closing the app."
+        MemberSignOutKind.ActiveSignOut -> checkNotNull(logoutWarningForClear(VaultClearOutcome.Durable))
+    }
+    is VaultClearOutcome.Failed, null -> when (kind) {
         MemberSignOutKind.LocalRemoval ->
             "Couldn't remove the saved login from this device. Retry before closing the app."
         MemberSignOutKind.ActiveSignOut ->
-            checkNotNull(logoutWarningForClear(clearOutcome as? VaultClearOutcome.Failed ?: VaultClearOutcome.Failed()))
+            checkNotNull(
+                logoutWarningForClear(clearOutcome as? VaultClearOutcome.Failed ?: VaultClearOutcome.Failed()),
+            )
     }
 }
 

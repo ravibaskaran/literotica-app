@@ -60,7 +60,8 @@ internal fun needsVerificationBeforeUse(
     nowEpochSeconds: Long,
 ): Boolean = session != null && (
     (status != MemberSessionStatus.Verified && status != MemberSessionStatus.IdentityLocked) ||
-        isLocallyExpired(session, nowEpochSeconds)
+        (status == MemberSessionStatus.Verified &&
+            checkActivationCandidate(session, nowEpochSeconds) != ActivationCandidateCheck.Eligible)
     )
 
 internal fun classifyMemberCheck(outcome: MemberCheckOutcome): MemberSessionStatus = when (outcome) {

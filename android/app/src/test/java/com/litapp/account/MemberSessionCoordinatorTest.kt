@@ -45,6 +45,23 @@ class MemberSessionCoordinatorTest {
     }
 
     @Test
+    fun acceptVerifiedPromotesOnlyCurrentGenerationAndConsumesPendingRouteOnce() {
+        val coordinator = MemberSessionCoordinator()
+        coordinator.requestRoute(AccountSection.Lists, listId = 21)
+        val staleGeneration = coordinator.beginSignIn()
+        val currentGeneration = coordinator.beginSignIn()
+        assertFalse(coordinator.acceptVerified(session, staleGeneration))
+        assertNull(coordinator.current)
+        assertTrue(coordinator.acceptVerified(session, currentGeneration))
+        assertEquals(MemberSessionStatus.Verified, coordinator.status)
+        assertFalse(coordinator.quarantined)
+        assertTrue(coordinator.canRequestData())
+        assertEquals(21, coordinator.resumedRoute?.listId)
+        assertNull(coordinator.pendingRoute)
+        assertFalse(coordinator.acceptVerified(session, staleGeneration))
+    }
+
+    @Test
     fun concurrentVerificationIsCoalescedForSameGeneration() {
         val coordinator = MemberSessionCoordinator()
         val generation = coordinator.beginSignIn()

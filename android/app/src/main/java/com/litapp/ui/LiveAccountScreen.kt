@@ -95,6 +95,7 @@ import com.litapp.account.MemberCollectionKind
 import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
+import com.litapp.account.NativeAuthMode
 import com.litapp.account.shouldOfferVaultClearRetry
 import com.litapp.account.MemberToolRow
 import com.litapp.account.RawMemberList
@@ -203,7 +204,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             item {
                 Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
                 Text(
-                    "Sign in to view published-story Activity and website Lists. Passwords are never saved to disk. Site sign-in and app sign-in are separate.",
+                    "Sign in to view published-story Activity and website Lists. " +
+                        if (loginPolicy.mode == NativeAuthMode.SessionOnly) {
+                            "This login lasts for this app session only and is not saved on this device. "
+                        } else {
+                            ""
+                        } +
+                        "Passwords are never saved to disk. Site sign-in and app sign-in are separate.",
                     color = palette.mut,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(top = 4.dp),
@@ -407,6 +414,14 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     fontSize = 14.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                state.memberAuthError?.takeIf { it.isNotBlank() }?.let { message ->
+                    Text(
+                        message,
+                        color = palette.act,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
             memberAccountFeedback(state, palette, scope)
             if (retry != AccountRetryAction.None) {
@@ -691,7 +706,11 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "App session only · Website sign-in stays separate.",
+                if (loginPolicy.mode == NativeAuthMode.Persistent) {
+                    "Saved login on this device · Website sign-in stays separate."
+                } else {
+                    "App session only · Website sign-in stays separate."
+                },
                 color = palette.mut,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -1209,7 +1228,7 @@ private fun LazyListScope.memberAccountFeedback(
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(
-                    if (state.memberRemovalBusy) "Removing saved login…" else "Retry removing saved login",
+                    if (state.memberRemovalBusy) "Cleaning saved login…" else "Retry saved-login cleanup",
                     color = palette.acc,
                     fontSize = 14.sp,
                 )

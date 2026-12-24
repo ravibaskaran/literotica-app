@@ -12,6 +12,13 @@ interface MemberVaultBackend {
     fun read(): VaultReadOutcome
     fun save(session: MemberSession): VaultWriteOutcome
     fun clearDurably(): VaultClearOutcome
+
+    /**
+     * True when a prior logical sign-out left physical cleanup unfinished (a signed-out
+     * marker with leftover encrypted keys) that persists across process restart.
+     * Backends without persisted markers keep the default false.
+     */
+    fun hasPendingCleanup(): Boolean = false
 }
 
 /** Identifies one registered logout/invalidation; late completions must present the same token. */
@@ -34,6 +41,18 @@ sealed interface MemberVaultSaveResult {
 /**
  * Process-scoped serializer for vault read, save, invalidation and retry. Holds no Activity
  * or UI state; one instance is shared by every AppState lifecycle.
+ *
+ * Pending-clear rules:
+ * - A pending clear exists after a Failed or Durable invalidation, or when the backend
+ *   reports persisted pending cleanup (marker plus leftover keys) at construction.
+ * - While pending, [read] returns Absent and [retryPendingClear] may finish cleanup.
+ * - Only [VaultClearOutcome.Cleared] resolves pending during invalidation/retry; Durable
+ *   keeps it pending because physical deletion is still owed.
+ * - [save] with pending cleanup clears first, then writes under the current token. A
+ *   Cleared pre-clear resolves pending before the save; a Durable pre-clear resolves only
+ *   if the replacement save commits (a failed save rollback leaves the pending marker/blob).
+ * - Pending epochs are owned by the current invalidation; stale retries skip once a newer
+ *   invalidation or a committed save has replaced/resolved the pending epoch.
  */
 class MemberVaultOwner(private val backend: MemberVaultBackend?) {
     private val mutex = Mutex()
@@ -41,6 +60,23 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
     private var generation = 0L
     private var epoch = 0L
     private var pendingEpoch: Long? = null
+
+    init {
+        // A previous process may have ended after a Durable sign-out committed the marker
+        // but before physical removal. Register that cleanup as pending so restore stays
+        // Absent and retryPendingClear can finish it.
+        val backendPending = try {
+            backend?.hasPendingCleanup() == true
+        } catch (e: Exception) {
+            false
+        }
+        if (backendPending) {
+            synchronized(stateLock) {
+                epoch += 1
+                pendingEpoch = epoch
+            }
+        }
+    }
 
     val isAvailable: Boolean get() = backend != null
 
@@ -66,6 +102,13 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
     }
 
     fun hasPendingClear(): Boolean = synchronized(stateLock) { pendingEpoch != null }
+
+    /** True when the backend still holds a signed-out marker with leftover encrypted keys. */
+    fun hasPersistedPendingCleanup(): Boolean = try {
+        backend?.hasPendingCleanup() == true
+    } catch (_: Exception) {
+        false
+    }
 
     suspend fun read(token: VaultOperationToken): MemberVaultReadResult {
         if (!isCurrent(token)) return MemberVaultReadResult.Stale
@@ -96,6 +139,7 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
                 if (!isCurrent(token)) return@withLock MemberVaultSaveResult.Skipped
                 val pending = synchronized(stateLock) { pendingEpoch }
                 var pendingResolved = false
+                var cleanupStillPending = false
                 if (pending != null) {
                     val cleared = vault.clearDurably()
                     if (!cleared.isDurableSuccess()) {
@@ -106,25 +150,60 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
                             pendingClearResolved = false,
                         )
                     }
-                    synchronized(stateLock) {
-                        if (pendingEpoch == pending) {
-                            pendingEpoch = null
-                            pendingResolved = true
+                    if (cleared is VaultClearOutcome.Cleared) {
+                        // Physical deletion committed; the pending cleanup is complete.
+                        synchronized(stateLock) {
+                            if (pendingEpoch == pending) {
+                                pendingEpoch = null
+                                pendingResolved = true
+                            }
                         }
+                    } else {
+                        // Durable only wrote the signed-out marker. The pending clear stays
+                        // registered until the replacement save actually commits, or the
+                        // save fails and the rollback leaves the old marker/blob pending.
+                        cleanupStillPending = true
                     }
                 }
                 // A newer sign-in/logout invalidates this write; leave any newer pending clear intact.
                 if (!isCurrent(token)) return@withLock MemberVaultSaveResult.Skipped
                 when (val write = vault.save(session)) {
                     VaultWriteOutcome.Saved -> {
+                        if (cleanupStillPending) {
+                            // The committed save replaced the stale record and cleared the marker,
+                            // so the pending cleanup is resolved by replacement.
+                            synchronized(stateLock) {
+                                if (pendingEpoch == pending) {
+                                    pendingEpoch = null
+                                    pendingResolved = true
+                                }
+                            }
+                        }
                         synchronized(stateLock) { epoch += 1 }
                         if (isCurrent(token)) {
                             MemberVaultSaveResult.Saved(pendingResolved)
                         } else {
+                            // The write committed while a newer attempt/invalidation raced.
+                            // Roll it back under the same mutex so a stale candidate cannot be restored.
+                            val rollback = try {
+                                vault.clearDurably()
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (rollback !is VaultClearOutcome.Cleared) {
+                                synchronized(stateLock) {
+                                    if (pendingEpoch == null) {
+                                        epoch += 1
+                                        pendingEpoch = epoch
+                                    }
+                                }
+                            }
                             MemberVaultSaveResult.Skipped
                         }
                     }
                     is VaultWriteOutcome.Failed -> {
+                        // On a Durable fallback the rollback restores the signed-out marker and
+                        // stale blob, so pendingClearResolved stays false and retry remains.
                         if (isCurrent(token)) {
                             MemberVaultSaveResult.Failed(write.reason, pendingResolved)
                         } else {
@@ -141,6 +220,10 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
     /**
      * Cancellation-safe durable clear for a registered invalidation. A completion whose epoch
      * was already resolved or replaced is skipped so it cannot clear a newer account.
+     *
+     * Pending cleanup resolves only on [VaultClearOutcome.Cleared] (physical deletion).
+     * [VaultClearOutcome.Durable] keeps the pending flag so retry remains available;
+     * [VaultClearOutcome.Failed] also keeps it.
      */
     suspend fun completeInvalidation(token: VaultInvalidationToken): VaultClearOutcome? {
         val vault = backend
@@ -157,7 +240,7 @@ class MemberVaultOwner(private val backend: MemberVaultBackend?) {
                 val outcome = vault.clearDurably()
                 synchronized(stateLock) {
                     if (pendingEpoch == token.epoch) {
-                        pendingEpoch = if (outcome.isDurableSuccess()) null else token.epoch
+                        pendingEpoch = if (outcome is VaultClearOutcome.Cleared) null else token.epoch
                     }
                 }
                 outcome

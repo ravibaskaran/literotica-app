@@ -1,11 +1,22 @@
 package com.litapp.account
 
+import com.litapp.core.MemberSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VaultDurabilityTest {
+    @Test
+    fun backendWithoutPendingCleanupSupportDefaultsFalse() {
+        val legacy = object : MemberVaultBackend {
+            override fun read(): VaultReadOutcome = VaultReadOutcome.Absent
+            override fun save(session: MemberSession): VaultWriteOutcome = VaultWriteOutcome.Saved
+            override fun clearDurably(): VaultClearOutcome = VaultClearOutcome.Cleared
+        }
+        assertFalse(legacy.hasPendingCleanup())
+    }
+
     @Test
     fun staleGenerationSaveIsSkipped() {
         assertEquals(

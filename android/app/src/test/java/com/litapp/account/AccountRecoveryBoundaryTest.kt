@@ -210,20 +210,30 @@ class AccountRecoveryBoundaryTest {
     }
 
     @Test
-    fun retryLandingDurableOutcomeKeepsSignedOutMarkerAndAbsentRead() = runBlocking {
+    fun retryLandingDurableOutcomeKeepsSignedOutMarkerPendingCleanupAndAbsentRead() = runBlocking {
         val fake = FakeVaultBackend()
         val owner = MemberVaultOwner(fake)
         fake.seed(session(1L))
         fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible))
         fake.clearPlan.add(VaultClearOutcome.Durable)
+        fake.clearPlan.add(VaultClearOutcome.Cleared)
 
         assertTrue(owner.invalidate() is VaultClearOutcome.Failed)
         assertTrue(owner.hasPendingClear())
 
         assertEquals(VaultClearOutcome.Durable, owner.retryPendingClear())
-        assertFalse(owner.hasPendingClear())
+        assertTrue(owner.hasPendingClear())
         assertTrue(fake.signedOutMarker)
         assertTrue(fake.hasRecord())
+        assertEquals(
+            VaultReadOutcome.Absent,
+            owner.read(owner.beginAttempt()).freshOutcome(),
+        )
+
+        assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
+        assertFalse(owner.hasPendingClear())
+        assertTrue(fake.signedOutMarker)
+        assertFalse(fake.hasRecord())
         assertEquals(
             VaultReadOutcome.Absent,
             owner.read(owner.beginAttempt()).freshOutcome(),
@@ -498,6 +508,8 @@ class AccountRecoveryBoundaryTest {
         }
 
         fun hasRecord(): Boolean = record != null
+
+        override fun hasPendingCleanup(): Boolean = signedOutMarker && record != null
 
         override fun read(): VaultReadOutcome {
             readCallCount.incrementAndGet()

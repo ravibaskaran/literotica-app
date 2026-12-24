@@ -21,7 +21,17 @@ cargo test --workspace --locked --offline
 # Run after native/core changes or if the arm64 JNI binary needs building.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 
-& "<repo-root>\gradlew.bat" :app:lintDebug :app:assembleDebug --offline
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --offline
+# Only for safe release checks, preserving existing signed artifacts:
+.\gradlew.bat :app:lintVitalRelease :app:assembleRelease --offline
 ```
 
-All build caches and temporary artefacts (`GRADLE_USER_HOME`, `ANDROID_USER_HOME`, `CARGO_TARGET_DIR`, `TEMP`, `TMP`, and default `tools/device_*.ps1` outputs) live under `E:\tmp\literotica-app\.cache\` (gitignored) so nothing spills into `C:\Users\Ravi Baskaran`. Run `.\gradlew.bat :app:testDebugUnitTest` when validating host unit tests, and omit `--offline` once network dependencies need refreshing. The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Do not add machine-local settings or signing keystores to Git. Device and release validation remain separate.
+Run from the repo root, not android/. Output: android/app/build/outputs/apk/debug/app-debug.apk. Keep caches under .cache, credentials and signing settings untracked. Ask before installing dependencies or changing tool versions.
+
+## Owner-approved device work only
+
+Use the SDK above and target the Poco X6 Pro (Android 16) explicitly with `adb -s KRTCNJXCR4JZ55OV` for every command. Verify the device and original settings first. Inspect tools/device_checks.ps1 and tools/device_capture.ps1 for device targeting and use output paths outside Git. No private screenshots, XML dumps or logs.
+
+- Force-stop com.litapp before cold launch with a route. Dismiss the keyboard before scrolling.
+- Capture with `shell screencap -p /sdcard/screen.png` then `pull`, never PowerShell stdout redirection.
+- With permission only: use wm size 784x1632 and wm density 320 for 392 x 816 dp. In finally restore and verify original values. Recorded Poco defaults: wm size reset (1220x2712), wm density reset (480), settings put system font_scale 1.0, cmd uimode night no. Preserve different initial settings if found.

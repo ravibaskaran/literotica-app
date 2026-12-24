@@ -172,13 +172,14 @@ class MemberVaultOwnerTest {
     }
 
     @Test
-    fun failedClearRecordsPendingAndRetryWritesMarker() {
+    fun failedClearRecordsPendingAndRetryDurableKeepsPendingUntilCleared() {
         runBlocking {
             val fake = FakeVaultBackend()
             val owner = MemberVaultOwner(fake)
             fake.seed(session(1L))
             fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible))
             fake.clearPlan.add(VaultClearOutcome.Durable)
+            fake.clearPlan.add(VaultClearOutcome.Cleared)
 
             assertTrue(owner.invalidate() is VaultClearOutcome.Failed)
             assertTrue(owner.hasPendingClear())
@@ -190,12 +191,177 @@ class MemberVaultOwnerTest {
             )
 
             assertEquals(VaultClearOutcome.Durable, owner.retryPendingClear())
-            assertFalse(owner.hasPendingClear())
+            assertTrue(owner.hasPendingClear())
             assertTrue(fake.signedOutMarker)
             assertTrue(fake.hasRecord())
             assertEquals(
                 VaultReadOutcome.Absent,
                 owner.read(owner.beginAttempt()).freshOutcome(),
+            )
+
+            assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
+            assertFalse(owner.hasPendingClear())
+            assertTrue(fake.signedOutMarker)
+            assertFalse(fake.hasRecord())
+            assertEquals(
+                VaultReadOutcome.Absent,
+                owner.read(owner.beginAttempt()).freshOutcome(),
+            )
+        }
+    }
+
+    @Test
+    fun failedRetryKeepsPendingClearAndAbsentRead() {
+        runBlocking {
+            val fake = FakeVaultBackend()
+            val owner = MemberVaultOwner(fake)
+            fake.seed(session(1L))
+            fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible))
+            fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.KeyStoreUnavailable))
+            fake.clearPlan.add(VaultClearOutcome.Cleared)
+
+            assertTrue(owner.invalidate() is VaultClearOutcome.Failed)
+            val secondFailure = owner.retryPendingClear()
+            assertEquals(VaultFailureReason.KeyStoreUnavailable, (secondFailure as VaultClearOutcome.Failed).reason)
+            assertTrue(owner.hasPendingClear())
+            assertTrue(fake.hasRecord())
+            assertEquals(
+                VaultReadOutcome.Absent,
+                owner.read(owner.beginAttempt()).freshOutcome(),
+            )
+
+            assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
+            assertFalse(owner.hasPendingClear())
+            assertFalse(fake.hasRecord())
+        }
+    }
+
+    @Test
+    fun newOwnerAfterRestartDetectsPendingCleanupAndRetryCompletes() {
+        runBlocking {
+            val fake = FakeVaultBackend()
+            fake.seed(session(1L))
+            val first = MemberVaultOwner(fake)
+            fake.clearPlan.add(VaultClearOutcome.Durable)
+            assertEquals(VaultClearOutcome.Durable, first.invalidate())
+            assertTrue(first.hasPendingClear())
+            assertTrue(fake.hasPendingCleanup())
+
+            val restarted = MemberVaultOwner(fake)
+            assertTrue(restarted.hasPendingClear())
+            assertEquals(
+                VaultReadOutcome.Absent,
+                restarted.read(restarted.beginAttempt()).freshOutcome(),
+            )
+
+            fake.clearPlan.add(VaultClearOutcome.Cleared)
+            assertEquals(VaultClearOutcome.Cleared, restarted.retryPendingClear())
+            assertFalse(restarted.hasPendingClear())
+            assertTrue(fake.signedOutMarker)
+            assertFalse(fake.hasRecord())
+            assertFalse(fake.hasPendingCleanup())
+            assertEquals(
+                VaultReadOutcome.Absent,
+                restarted.read(restarted.beginAttempt()).freshOutcome(),
+            )
+        }
+    }
+
+    @Test
+    fun restartedOwnerBSignInWithDurableCleanupResolvesByReplacement() {
+        runBlocking {
+            val fake = FakeVaultBackend()
+            fake.seed(session(1L))
+            val first = MemberVaultOwner(fake)
+            fake.clearPlan.add(VaultClearOutcome.Durable)
+            assertEquals(VaultClearOutcome.Durable, first.invalidate())
+
+            val restarted = MemberVaultOwner(fake)
+            assertTrue(restarted.hasPendingClear())
+            // Save pre-clear lands Durable again; a committed replacement save resolves pending.
+            fake.clearPlan.add(VaultClearOutcome.Durable)
+            assertEquals(
+                MemberVaultSaveResult.Saved(pendingClearResolved = true),
+                restarted.save(session(2L), restarted.beginAttempt()),
+            )
+            assertFalse(restarted.hasPendingClear())
+            assertFalse(fake.signedOutMarker)
+            assertEquals(session(2L), fake.record)
+            assertNull(restarted.retryPendingClear())
+            assertEquals(
+                VaultReadOutcome.Restored(session(2L)),
+                restarted.read(restarted.beginAttempt()).freshOutcome(),
+            )
+        }
+    }
+
+    @Test
+    fun durablePendingClearWithFailedReplacementSaveKeepsRetry() {
+        runBlocking {
+            val fake = FakeVaultBackend()
+            fake.seed(session(1L))
+            val owner = MemberVaultOwner(fake)
+            fake.clearPlan.add(VaultClearOutcome.Durable)
+            assertEquals(VaultClearOutcome.Durable, owner.invalidate())
+
+            val tokenB = owner.beginAttempt()
+            fake.clearPlan.add(VaultClearOutcome.Durable)
+            fake.savePlan.add(VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible))
+            assertEquals(
+                MemberVaultSaveResult.Failed(
+                    reason = VaultFailureReason.StorageInaccessible,
+                    pendingClearResolved = false,
+                ),
+                owner.save(session(2L), tokenB),
+            )
+            assertTrue(owner.hasPendingClear())
+            assertTrue(fake.signedOutMarker)
+            assertTrue(fake.hasRecord())
+            assertEquals(
+                VaultReadOutcome.Absent,
+                owner.read(owner.beginAttempt()).freshOutcome(),
+            )
+
+            fake.clearPlan.add(VaultClearOutcome.Cleared)
+            assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
+            assertFalse(owner.hasPendingClear())
+            assertFalse(fake.hasRecord())
+        }
+    }
+
+    @Test
+    fun staleRetryFromRestartedOwnerAfterBSavedCannotEraseB() {
+        val fake = FakeVaultBackend()
+        fake.seed(session(1L))
+        val first = MemberVaultOwner(fake)
+        fake.clearPlan.add(VaultClearOutcome.Durable)
+        runBlocking { assertEquals(VaultClearOutcome.Durable, first.invalidate()) }
+
+        val restarted = MemberVaultOwner(fake)
+        assertTrue(restarted.hasPendingClear())
+
+        val clearEntered = CountDownLatch(1)
+        val releaseClear = CountDownLatch(1)
+        fake.onClear = {
+            clearEntered.countDown()
+            releaseClear.await()
+        }
+        fake.clearPlan.add(VaultClearOutcome.Cleared)
+        runBlocking {
+            val tokenB = restarted.beginAttempt()
+            val saveJob = async(Dispatchers.IO) { restarted.save(session(2L), tokenB) }
+            await(clearEntered)
+            // Captured while B's save owns the mutation; it must be fenced once B commits.
+            val staleRetry = async(Dispatchers.IO) { restarted.retryPendingClear() }
+            releaseClear.countDown()
+
+            assertEquals(MemberVaultSaveResult.Saved(pendingClearResolved = true), saveJob.await())
+            assertNull(staleRetry.await())
+            assertFalse(restarted.hasPendingClear())
+            assertEquals(session(2L), fake.record)
+            assertEquals(
+                VaultReadOutcome.Restored(session(2L)),
+                restarted.read(restarted.beginAttempt()).freshOutcome(),
             )
         }
     }
@@ -406,6 +572,8 @@ class MemberVaultOwnerTest {
         }
 
         fun hasRecord(): Boolean = record != null
+
+        override fun hasPendingCleanup(): Boolean = signedOutMarker && record != null
 
         override fun read(): VaultReadOutcome {
             onRead?.invoke()

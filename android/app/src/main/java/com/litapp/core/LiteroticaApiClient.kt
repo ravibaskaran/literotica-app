@@ -1,6 +1,5 @@
 package com.litapp.core
 
-import android.util.Base64
 import android.util.Log
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.RemoteLogoutHttpOutcome
@@ -10,7 +9,6 @@ import com.litapp.account.identityContractAvailability
 import com.litapp.account.memberLoginGate
 import com.litapp.account.memberSignInAllowed
 import com.litapp.data.SearchSort
-import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -23,6 +21,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -126,25 +125,6 @@ class LiteroticaApiClient(
         if (diagnosticsAllowed) storyPageDiagnostics.setEnabled(enabled)
     }
 
-    private class MemoryCookieJar : CookieJar {
-        private val store = mutableListOf<Cookie>()
-        @Synchronized
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            val names = cookies.map { it.name }.toSet()
-            store.removeAll { it.name in names && it.domain == url.host }
-            store.addAll(cookies)
-        }
-        @Synchronized
-        override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val now = System.currentTimeMillis()
-            store.removeAll { it.expiresAt < now }
-            return store.filter { it.matches(url) }
-        }
-        @Synchronized
-        fun clear() = store.clear()
-    }
-
-    private val authCookies = MemoryCookieJar()
     private val cloudflareCookies = ConcurrentHashMap<String, String>()
     internal val discoveryCache = DiscoveryCache()
     @Volatile
@@ -210,13 +190,18 @@ class LiteroticaApiClient(
         }
         .build()
 
-    private val authClient = OkHttpClient.Builder()
-        .cookieJar(authCookies)
-        .followRedirects(false)
-        .callTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        .addInterceptor(cloudflareHeaderInterceptor)
-        .build()
+    /**
+     * Creates a fresh isolated login attempt. Inherits pinned-origin checks,
+     * redirect policy, bounded timeout and no retry from [publicClient].
+     */
+    internal fun beginAuthAttempt(): AuthAttempt {
+        val cookies = AuthAttemptCookieJar()
+        val client = publicClient.newBuilder().cookieJar(cookies).build()
+        return AuthAttempt(cookies, client)
+    }
+
+    internal fun logoutTransportPlan(): LogoutTransportPlan =
+        LogoutTransportPlan(client = publicClient, cookiesToClearAfter = null)
 
     fun fetchCategories(languageId: Int = config.languageId): LiveResult<List<LiveCategory>> {
         val paramsJson = JSONObject()
@@ -896,7 +881,7 @@ class LiteroticaApiClient(
                 memberLoginGate(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED).explanation,
             )
         }
-        authCookies.clear()
+        val attempt = beginAuthAttempt()
         return try {
             val loginUrl = "${config.authBaseUrl}login"
             val body = JSONObject()
@@ -904,7 +889,7 @@ class LiteroticaApiClient(
                 .put("password", password)
                 .toString()
                 .toRequestBody("application/json; charset=utf-8".toMediaType())
-            when (val loginRes = executePost(authClient, loginUrl, body)) {
+            when (val loginRes = executePost(attempt.client, loginUrl, body)) {
                 is LiveResult.Ok -> Unit
                 is LiveResult.ChallengeRequired -> return loginRes
                 is LiveResult.Offline -> return loginRes
@@ -913,10 +898,11 @@ class LiteroticaApiClient(
                 is LiveResult.NotFound -> return LiveResult.Unauthorized("Invalid username or password.")
                 is LiveResult.Unavailable -> return loginRes
             }
-            val checkUrl = "${config.authBaseUrl}check?timestamp=${System.currentTimeMillis() / 1000L}"
-            val tokenRes = executeGet(authClient, checkUrl)
+            val nowEpochSeconds = System.currentTimeMillis() / 1000L
+            val checkUrl = "${config.authBaseUrl}check?timestamp=$nowEpochSeconds"
+            val tokenRes = executeGet(attempt.client, checkUrl)
             when (tokenRes) {
-                is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), username.trim())
+                is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), nowEpochSeconds)
                     ?.let { LiveResult.Ok(it) }
                     ?: LiveResult.Unauthorized("Could not verify member token.")
                 is LiveResult.ChallengeRequired -> tokenRes
@@ -927,16 +913,20 @@ class LiteroticaApiClient(
                 is LiveResult.Unavailable -> tokenRes
             }
         } finally {
-            // Short-lived login cookies never outlive the attempt, including every failure path.
-            authCookies.clear()
+            // Short-lived login cookies never outlive the attempt, including every exit path.
+            attempt.close()
         }
     }
 
     fun logout(jwt: String): RemoteLogoutStatus {
+        val plan = logoutTransportPlan()
         val url = "${config.authBaseUrl}session/logout"
         val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
-        val res = executePost(publicClient, url, body, jwt)
-        authCookies.clear()
+        val res = try {
+            executePost(plan.client, url, body, jwt)
+        } finally {
+            plan.cookiesToClearAfter?.clear()
+        }
         val outcome = when (res) {
             is LiveResult.Ok -> RemoteLogoutHttpOutcome.Ok
             is LiveResult.Unauthorized -> RemoteLogoutHttpOutcome.Unauthorized
@@ -1271,20 +1261,46 @@ class LiteroticaApiClient(
                 body.contains("__cf_chl_", ignoreCase = true)
         }
 
-        internal fun parseJwtSession(jwt: String, fallbackUsername: String): MemberSession? {
-            val parts = jwt.split('.')
-            if (parts.size < 2 || jwt.isBlank()) return null
+        // Compatibility overload: the submitted username is never used as identity or name.
+        @Suppress("UNUSED_PARAMETER")
+        internal fun parseJwtSession(
+            jwt: String,
+            fallbackUsername: String,
+            nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+        ): MemberSession? = parseJwtSession(jwt, nowEpochSeconds)
+
+        internal fun parseJwtSession(
+            jwt: String,
+            nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+        ): MemberSession? {
+            val trimmed = jwt.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split('.')
+            if (parts.size != 3 || parts.any { it.isEmpty() }) return null
             return runCatching {
-                val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-                val claims = JSONObject(String(payloadBytes, Charsets.UTF_8))
-                val userId = claims.optString("sub").toLongOrNull() ?: claims.optLong("sub", 0L)
+                val payloadBytes = Base64.getUrlDecoder().decode(parts[1])
+                val claims = JwtClaimParser.parseFlatObject(String(payloadBytes, Charsets.UTF_8))
+                    ?: return null
+                val userId = numericClaim(claims["sub"]) ?: return null
                 if (userId <= 0L) return null
-                val exp = claims.optLong("exp", 0L)
-                val name = claims.optString("username").ifBlank {
-                    claims.optString("name").ifBlank { fallbackUsername }
+                val exp = numericClaim(claims["exp"]) ?: return null
+                if (exp <= 0L || nowEpochSeconds >= exp) return null
+                val name = (claims["username"] as? String).orEmpty().trim().ifBlank {
+                    (claims["name"] as? String).orEmpty().trim()
                 }
-                MemberSession(jwt, userId, name, exp)
+                // H-02: claims are decoded labels, not independent identity confirmation.
+                MemberSession(trimmed, userId, name, exp)
             }.getOrNull()
+        }
+
+        private fun numericClaim(raw: Any?): Long? = when (raw) {
+            is Long -> raw
+            is Int -> raw.toLong()
+            is Number -> raw.toDouble()
+                .takeIf { it.isFinite() && it == Math.floor(it) }
+                ?.toLong()
+            is String -> raw.trim().toLongOrNull()
+            else -> null
         }
 
         internal fun parseStoryPageText(raw: String): List<String> {

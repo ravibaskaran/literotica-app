@@ -62,23 +62,34 @@ class MemberLogoutPolicyTest {
     }
 
     @Test
-    fun durableClearAnnouncesLocalResultWithoutServerClaim() {
+    fun clearedAnnouncesDeletionAndDurableAnnouncesPendingCleanup() {
         assertEquals(
             "Saved login removed from this device.",
             localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Cleared),
         )
         assertEquals(
-            "Saved login removed from this device.",
-            localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Durable),
-        )
-        assertEquals(
             "Signed out on this device.",
             localSignOutResultMessage(MemberSignOutKind.ActiveSignOut, VaultClearOutcome.Cleared),
         )
-        assertEquals(
-            "Signed out on this device.",
-            localSignOutResultMessage(MemberSignOutKind.ActiveSignOut, VaultClearOutcome.Durable),
-        )
+
+        val durableLocal = localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Durable)
+        assertNotEquals("Saved login removed from this device.", durableLocal)
+        assertTrue(durableLocal.contains("no longer be restored"))
+        assertTrue(durableLocal.contains("cleanup"))
+        assertTrue(durableLocal.contains("Retry cleanup"))
+        assertFalse(durableLocal.contains("Saved login removed"))
+        assertFalse(durableLocal.contains("Signed out on the site"))
+        assertFalse(durableLocal.contains("server"))
+        assertFalse(durableLocal.contains("Literotica"))
+
+        val durableActive = localSignOutResultMessage(MemberSignOutKind.ActiveSignOut, VaultClearOutcome.Durable)
+        assertTrue(durableActive.contains("Signed out on this device"))
+        assertTrue(durableActive.contains("cleanup"))
+        assertTrue(durableActive.contains("Retry cleanup"))
+        assertFalse(durableActive.contains("removed"))
+        assertFalse(durableActive.contains("Signed out on the site"))
+        assertFalse(durableActive.contains("server"))
+        assertFalse(durableActive.contains("Literotica"))
     }
 
     @Test

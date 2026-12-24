@@ -6,6 +6,10 @@ const val VAULT_SESSION_STATE_SIGNED_OUT = "signed_out"
 
 fun isSignedOutMarker(value: String?): Boolean = value == VAULT_SESSION_STATE_SIGNED_OUT
 
+/** Pending cleanup means the signed-out marker committed but IV/blob keys were left behind. */
+fun isPendingCleanupState(marker: String?, hasIv: Boolean, hasBlob: Boolean): Boolean =
+    isSignedOutMarker(marker) && (hasIv || hasBlob)
+
 /**
  * Generation-tagged permission to touch the vault. Logout, confirmed rejection and a
  * new sign-in advance the generation so delayed saves or cleanup from an older
@@ -14,10 +18,13 @@ fun isSignedOutMarker(value: String?): Boolean = value == VAULT_SESSION_STATE_SI
 data class VaultOperationToken(val accountGeneration: Long)
 
 sealed interface VaultClearOutcome {
-    /** Record removal and signed-out marker committed together. */
+    /** Record removal and signed-out marker committed together (physical deletion complete). */
     data object Cleared : VaultClearOutcome
 
-    /** Record removal failed but the signed-out marker committed; stale blob is unreadable. */
+    /**
+     * Record removal failed but the signed-out marker committed; stale blob is unreadable.
+     * Logical sign-out succeeded, but physical cleanup is still owed and should be retried.
+     */
     data object Durable : VaultClearOutcome
 
     /** Neither record removal nor marker committed; the vault may still restore. */
@@ -27,6 +34,7 @@ sealed interface VaultClearOutcome {
     ) : VaultClearOutcome
 }
 
+/** Logical sign-out succeeded (Cleared or Durable); not proof of physical deletion. */
 fun VaultClearOutcome.isDurableSuccess(): Boolean =
     this is VaultClearOutcome.Cleared || this is VaultClearOutcome.Durable
 
@@ -53,8 +61,11 @@ fun orderingDecision(
         VaultOrderingDecision.Skip
     }
 
+/** Null only for physical deletion; Durable and Failed keep a truthful cleanup warning. */
 fun logoutWarningForClear(outcome: VaultClearOutcome): String? = when (outcome) {
-    VaultClearOutcome.Cleared, VaultClearOutcome.Durable -> null
+    VaultClearOutcome.Cleared -> null
+    VaultClearOutcome.Durable ->
+        "Signed out on this device, but stored login data still needs cleanup. Retry cleanup before closing the app."
     is VaultClearOutcome.Failed ->
-        "Signed out on this device, but the saved login could not be fully removed. Sign out again before closing the app."
+        "Signed out on this device, but the saved login could not be fully removed and may still restore. Sign out again before closing the app."
 }

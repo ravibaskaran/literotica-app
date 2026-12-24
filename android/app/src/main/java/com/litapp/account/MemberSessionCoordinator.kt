@@ -73,6 +73,10 @@ internal class MemberSessionCoordinator {
      */
     fun beginSignIn(): Long {
         val next = nextGeneration()
+        // An account switch must not leave the previous session usable under the new generation.
+        current = null
+        status = MemberSessionStatus.SignedOut
+        quarantined = false
         resumedRoute = null
         return next
     }
@@ -82,6 +86,20 @@ internal class MemberSessionCoordinator {
         current = session
         status = MemberSessionStatus.Verifying
         quarantined = false
+        return true
+    }
+
+    /**
+     * NA-02: promote a candidate only after independent identity verification for the
+     * current generation. Never call this before verification succeeds.
+     */
+    fun acceptVerified(session: MemberSession, generation: Long): Boolean {
+        if (!isCurrent(generation) || !isValidRestoredSession(session)) return false
+        current = session
+        status = MemberSessionStatus.Verified
+        quarantined = false
+        finishVerification(generation)
+        consumePendingRoute(generation)
         return true
     }
 

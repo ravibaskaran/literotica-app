@@ -110,6 +110,8 @@ class MemberSessionPolicyTest {
         assertTrue(needsVerificationBeforeUse(session, MemberSessionStatus.Verifying, nowEpochSeconds = 500L))
         assertFalse(needsVerificationBeforeUse(session, MemberSessionStatus.Verified, nowEpochSeconds = 500L))
         assertTrue(needsVerificationBeforeUse(session, MemberSessionStatus.Verified, nowEpochSeconds = 1_000L))
+        assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = 0L), MemberSessionStatus.Verified, 500L))
+        assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = -1L), MemberSessionStatus.Verified, 500L))
         assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = 0L), MemberSessionStatus.Verifying, 1L))
         assertFalse(needsVerificationBeforeUse(null, MemberSessionStatus.SignedOut, 1L))
     }
