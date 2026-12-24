@@ -1,11 +1,11 @@
 # LitApp 0.4.0 visual proposal: Tactile shelf, quiet page
 
-**Status: DRAFT for owner sign-off. Not binding, not promoted to `docs/design/UI-BASELINE.md`, and not implemented yet.**
+**Status: implementation candidate for owner sign-off. The owner's 0.4.1 assignment directed this direction, and the native Compose implementation is in 0.4.1; `docs/design/UI-BASELINE.md` is not promoted and its paired references are unchanged until explicit owner sign-off.**
 
-Evidence for review (392 x 816 dp, fictional sample content, generated HTML mockups, not device captures; files are in the ignored project-local `.cache/0.4.0-run/design/` directory and are review drafts, not tracked baseline assets):
-- Light: `.cache/0.4.0-run/design/proposal-light.png`
-- Dark: `.cache/0.4.0-run/design/proposal-dark.png`
-- Source mockup: `.cache/0.4.0-run/design/proposal.html`
+Evidence for review (392 x 816 dp, fictional sample content, generated HTML mockups, not device captures; files are in the ignored project-local `.cache/0.4.1-run/design/` directory and are review drafts, not tracked baseline assets):
+- Light: `.cache/0.4.1-run/design/proposal-light.png`
+- Dark: `.cache/0.4.1-run/design/proposal-dark.png`
+- Source mockup: `.cache/0.4.1-run/design/proposal.html`
 
 The mockups show eight representative views per theme: Browse, Search, Story details, Reader, Library, Account guest, Account signed in and a signed-in collection.
 
@@ -103,11 +103,11 @@ Colour-coded collection header chicklet matching the destination tone, explicit 
 
 ## 8. Approval requested
 
-Please approve or amend this direction before it is promoted to `docs/design/UI-BASELINE.md` or implemented as a visual change:
+The owner's 0.4.1 assignment explicitly directed implementation of this direction ("Tactile shelf, quiet page", colourful signed-in Account destination chicklets, unified tags, consistent typography, restrained motion). **0.4.1 implements:**
 
-1. Tactile shelf, quiet page direction and the four Account chicklet tones (Favorites terracotta, Read Later pine, Activity slate, Lists plum).
-2. Unified `TagChip` variants (navigation, selectable, removable, static) and neutral chips in Story details / Reader info.
-3. Expanded-width navigation rail at >=600dp, content max widths and `sp`-scaling navigation labels.
-4. The component consolidation list and removal of decorative `SectionKicker` eyebrows.
+1. Tactile shelf, quiet page direction and the four Account destination tones (Favorites terracotta, Read Later pine, Activity slate, Lists plum) as a compact 2x2 signed-in Account dashboard.
+2. Unified `TagChip` variants (navigation, selectable, removable, static) in Browse/Tags/Search/Story details/Reader info.
+3. `AppType` editorial roles, shared `SectionHeading`/`FieldLabel`/`AppButton`/`SourceBadge` primitives, removal of decorative uppercase `SectionKicker` eyebrows, and motion gated by `rememberMotionEnabled()` (system animator scale).
+4. Accessibility/semantics, 48dp touch targets, density gutters, live regions, large-text wrapping and a bounded cover-parameter cache.
 
-Until sign-off, the binding baseline remains `docs/design/UI-BASELINE.md` unchanged. Independent technical and testing work (accessibility semantics, touch targets, density, states, performance, tests, device checks when available) continues without visual redesign.
+**Still awaiting explicit owner sign-off before promotion:** the binding `docs/design/UI-BASELINE.md` paired references remain unchanged. The expanded-width navigation rail at >=600dp is **not implemented** in 0.4.1 (needs its own approved layout pass and runtime evidence). Rendered light/dark, 200% font, landscape and TalkBack checks remain device-open; the mockup sheets are drafts, not device captures. Independent technical and testing work continues without baseline promotion.

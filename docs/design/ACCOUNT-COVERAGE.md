@@ -1,6 +1,6 @@
 # Account scope and states
 
-**0.3.1:** guest only. **0.3.2 target:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native session, not a browser handoff.
+**0.4.1:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native **SessionOnly (B)** session (process memory only; cold restart returns to guest); Persistent (A) is not included. The signed-in Account home is a compact native dashboard with colourful Favorites / Read Later / Activity / My Lists destination chicklets and a visible Sign out. Account navigation uses `state.memberSection` as the single authoritative section; collection loads distinguish NotRequested / Loading / Loaded / Empty / Interrupted / Failed / Restricted / ChallengeRequired so an interrupted or failed request never renders as an empty list.
 
 | State | Action |
 |---|---|
@@ -8,7 +8,7 @@
 | Guest | Primary native Sign in and continue reading. No generic Control Panel button, auto-launch or removal for absent records. |
 | Locked or unreadable record | Explain the distinction, offer retry for transient errors and confirmed local-only removal. Announce outcome once. |
 | Sign-in available | Native credentials with password visibility, validation, busy and cancel states. Only A offers persistence. Manual verification returns to entry, never replays passwords. |
-| Signed in | Status, published-story Activity, Favorites, Read Later, custom story Lists and visible Sign out. Never present a typed or decoded name as verified. |
+| Signed in | Status, compact 2x2 destination dashboard (Favorites, Read Later, Activity, My Lists), Continue reading, Latest activity preview, grouped Website tools and visible Sign out. Every destination row carries a Website or On this device badge; never present a typed or decoded name as verified. |
 | Denied or expired | Distinguish restricted section from invalid session. Lock private views when uncertain. Retry only the original current action. |
 | Signed out | Discard private state, jobs and navigation immediately. Separate local removal from remote best-effort logout. Preserve device lists, history and saved works. |
 
@@ -36,7 +36,7 @@ Public references: [Control Panel](https://www.literotica.com/faq/control-panel)
 
 ## Member navigation
 
-- Account entry (29–30): explicit native submission, no password retention or replay. B lasts for this process only. A alone offers encrypted Remember after proven restart support. Website sessions remain separate.
+- Account entry (29–30): explicit native submission, no password retention or replay; the form masks and clears the password after submit, cancel or failure and does not keep visibility in saved state. B lasts for this process only. A alone offers encrypted Remember after proven restart support. Website sessions remain separate. In-session collection query drafts survive rotation but never process death, logout or account switch. Activity and Lists load independently under the active generation so one failure does not block the other.
 - Activity (MBR-02, 31)  Within Account after fresh sign-in or successful revalidation, show **Published stories** with **Current** and **Archive**. Refresh and page until the eligible stream ends. Ignore unsupported event types without exposing private raw data. Loading, verified empty, denied/expired and refresh error are distinct. No broader all-activity, following or personal events feed.
 
 Resolve pending section and stable list ID only for the same active session. Keep search, sort, paging and Reader return context. Surface browser launch errors on every branch. Back never implies a website change. Keep local indicators separate from site notifications. Use the [route registry](UI-BASELINE.md) for all paired references.

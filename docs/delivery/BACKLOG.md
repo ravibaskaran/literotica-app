@@ -1,5 +1,27 @@
 # Implementation backlog
 
+## 0.4.1 epic: "Tactile shelf, quiet page" UI implementation and AUTH-01 fixes
+
+Owner assignment 2026-12-24 directed implementation of the [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md) direction. Source changes are host tested; `UI-BASELINE.md` paired references are unchanged until explicit owner sign-off. Device/live/visual checks remain OPEN; multi-page download DL-01 stays blocked and was not weakened.
+
+| ID | Required result | Status |
+|---|---|---|
+| UX-01 Unified design system | `AppType` editorial roles, spacing/typography hierarchy, shared `SectionHeading`, `FieldLabel`, `AppButton`, `SourceBadge`, status banners and unified `TagChip` family; retire decorative uppercase `SectionKicker`. | Host verified 2026-12-24; visual/200%/landscape device checks open |
+| UX-02 Signed-in Account dashboard | Compact 2x2 colourful chicklets (Favorites terracotta, Read Later pine, Activity slate, My Lists plum), Continue reading, Latest activity preview, grouped Website tools, visible Sign out, session-only badge; no generic Control Panel action. | Host verified 2026-12-24; device visual/TalkBack/negative matrix open |
+| UX-03 Tags and discovery | One `TagChip` family with Navigation / Selectable / Removable / Static variants and semantics across Browse, Tags, Search, Details, Reader info; neutral tags around prose, accent in discovery. | Host verified 2026-12-24; device open |
+| UX-04 Member collections and story rows | Coloured collection header, website/read-only badges, shared filter/sort/search, clear loading/empty/retry states, local progress where legitimate; no website mutations. | Host verified 2026-12-24; live/device open |
+| UX-05 Reader, Library and supporting screens | Calm Reader and sheet typography; Details reads/save hierarchy and tag navigation; Library downloads-first with Continue reading emphasis; consistent Search/Offline/Privacy/Device Lists/Settings styling. | Host verified 2026-12-24; device open |
+| UX-06 Motion and interaction | Restrained press/selection motion; motion gated by system animator scale via `rememberMotionEnabled()`; static state cues retained. | Host verified 2026-12-24; reduced-motion device check open |
+| AUTH-01A Password visibility lifecycle | `CredentialFormState` masks and clears password after submit/cancel/failure; not in saved state; password keyboard stays sensitive while revealed; `toString` redacts password. | Host tested (`MemberCredentialFormPolicyTest`); runtime/device open |
+| AUTH-01B Interrupted collection loading | `MemberCollectionLoadState` distinguishes NotRequested/Loading/Loaded/Empty/Interrupted/Failed/Restricted/ChallengeRequired; cancellation shows Interrupted, never false empty; stale errors cleared. | Host tested (`MemberCollectionLoadStateTest`); runtime/device open |
+| AUTH-01C Account navigation consistency | Single authoritative `state.memberSection`; removed competing saved section state; retained AppState across rotation. | Source-verified; device rotation open |
+| AUTH-01D Collection search restoration | In-session `memberListQueryDraft` and `memberListRequestedPage` restored in active session only; cleared on close/logout/account switch; pure helper tested. | Host tested helper; runtime/device open |
+| AUTH-01E Independent member loading | Home Activity and Lists load independently under generation/operation guards; one failure does not block the other. | Source-verified; live/device open |
+| AUTH-01F Logout and account isolation | Private state, draft, flags and pending routes cleared on logout/account clear; local Library preserved; remote logout best effort. | Source-verified; live/offline logout matrix open |
+| PERF-01 Performance and code quality | Bounded cover-parameter LRU cache; Advanced Search category sheet virtualized as lazy rows (single column at >=150% font); reduced motion gate; unused `AccountTextField`/imports removed; `MemberHubModel`/`MemberCapability` retained as pure tested policy models. | Host implemented; device performance open |
+| QA-0.4.1 Independent review | Independent read-only QA over the 0.4.1 tree; resolve confirmed P2 findings and re-check affected paths. | PASS WITH FIXES, no Blocker/P0 or Major/P1; P2 fixes applied; targeted re-check PASS WITH FIXES with no remaining P0/P1 (static source review only; Gradle/Cargo/device separate) |
+| REL-0.4.1 Candidate | Version 0.4.1 / versionCode 11 signed candidate; Rust/Gradle/lint/R8/native checks; docs, cleanup, push. | Host candidate `.cache/release/litapp-0.4.1-arm64-v8a-signed.apk` (4,304,703 bytes, SHA-256 `DD7BE4F29FECD1FAA4AA04DD4CAD400F2C5E772DF03663866BAAD5CEB3F81050`) recorded in [Progress](PROGRESS.md); Poco not connected so device/live gates open; REL-01 not granted |
+
 ## 0.3.2 epic: sign in and read as a member
 
 [H-02 v2](NATIVE-INTEGRATION-EVIDENCE.md) · [Order](IMPLEMENTATION-PLAN.md) · [Proof](READINESS.md). B is the required process-only session. A adds optional encrypted restart. No guest-only 0.3.2.
@@ -39,8 +61,8 @@ Source-only audit at `f093651`; findings and evidence in [UI-AUDIT-0.4.0.md](../
 | UI-05 State honesty and recovery | Offline FTS off main thread with loading/error/retry and generation guard; download progress; always-removable offline copy; Device Lists error recovery; New Stories retry; challenge vs empty; Account empty/loaded gating and copy. | Source-verified + pure helper tests; device flows open |
 | UI-06 Privacy and backup copy | Metadata-only backup copy, explicit includes/excludes, scrollable preview dialogs, skipped-entry counts before restore. | Unit-tested copy/helpers (`PrivacyBackupCopyTest`); SAF round trip open |
 | UI-07 Account accessibility | Account tabs `Role.Tab`, row source/saved semantics, saved badge wording, in-app challenge CTA only, 48dp filter field. | Source-verified; TalkBack/live negative matrix open |
-| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | **DRAFT awaiting owner sign-off; not implemented** |
-| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Open follow-up |
+| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | Implemented in 0.4.1 (see 0.4.1 epic above); expanded-width rail not implemented; `UI-BASELINE.md` promotion awaits owner sign-off |
+| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Addressed in 0.4.1: cover LRU cache, category sheet lazy rows, external Browser CTA removed, reduced-motion gate; `MemberHubModel`/`MemberCapability` retained pure; device checks open |
 
 ## Other required work, independent of authentication
 
