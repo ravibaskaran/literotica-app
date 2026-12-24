@@ -1,10 +1,23 @@
 # Implementation plan
 
-Baseline 0.2.1 is a signed beta, not a release approval. The [requirements](../design/REQUIREMENTS-RESET.md), [UI baseline](../design/UI-BASELINE.md) and [readiness gates](READINESS.md) remain in force.
+## Account recovery, active implementation plan
+
+Target: working native sign-in, a useful member home, persistent sessions and unambiguous sign-out. [Account audit](ACCOUNT-UX-AUDIT.md) defines states and proof. [Backlog](BACKLOG.md) owns acceptance. [OpenCode handoff](ACCOUNT-UX-OPENCODE.md) replaces the broader prompt for this run only.
+
+| Wave | Stories | Integration decision |
+|---|---|---|
+| 1 | AC-01, AC-02, AC-10 | In parallel, review provider evidence, model vault presence and repair website return/errors. Freeze state/action interfaces before touching shared callers. |
+| 2 | AC-03, AC-04, AC-05 | Deliver the guest/removal and logout fixes regardless of provider outcome. Add fresh login only with affirmative evidence. Merge local and active commands before connecting the form. |
+| 3 | AC-06, AC-07, AC-08, AC-09 | After fresh proof, separate restore, rejection handling, challenge recovery and member navigation. Missing restart support blocks restore, not session-only login. |
+| 4 | AC-11 | Integrate and repeat the entire cycle on the candidate. Start regression tests in each wave, do not defer them to wave 4. |
+
+**Stop rule:** If AC-01 cannot establish a provider-supported identity source, record exactly what is missing and ask for provider documentation or an explicit product decision to retain guest-only scope. Do not weaken identity policy. Continue independent repairs and host coverage. A negative investigation does not unblock AC-05. Do not mark A-03/A-04 or release gates passed on copy changes. Multi-page work is unchanged and out of this run.
+
+The [requirements](../design/REQUIREMENTS-RESET.md), [UI baseline](../design/UI-BASELINE.md) and [readiness gates](READINESS.md) remain in force.
 
 ## Phase 6.2: Native login and multi-page recovery
 
-**Current priority:** unblock the two original journeys without treating a disabled feature as a fix. [12 stories](BACKLOG.md) · [Technical investigation and decision gates](PHASE-6.2-CONTRACTS.md) · [Acceptance](PHASE-6.2-ACCEPTANCE.md) · [OpenCode execution prompt](PHASE-6.2-OPENCODE.md).
+**Original Phase 6.2 priority:** unblock the two original journeys without treating a disabled feature as a fix. [12 stories](BACKLOG.md) · [Technical investigation and decision gates](PHASE-6.2-CONTRACTS.md) · [Acceptance](PHASE-6.2-ACCEPTANCE.md) · [OpenCode execution prompt](PHASE-6.2-OPENCODE.md).
 
 Preflight: preserve all existing work and candidates, verify current state, establish host baseline and assign file owners. Check previous evidence before requesting anything. Use the table as a work queue, not a global barrier. A blocked account track must not stall downloads, or vice versa.
 

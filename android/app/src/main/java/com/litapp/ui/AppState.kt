@@ -11,14 +11,24 @@ import com.litapp.account.IdentityUnconfirmedReason
 import com.litapp.account.LatestOperation
 import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
+import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
+import com.litapp.account.MemberSignOutKind
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.MemberLoginPolicy
 import com.litapp.account.MemberVaultOwner
 import com.litapp.account.MemberVaultReadResult
 import com.litapp.account.MemberVaultSaveResult
+import com.litapp.account.canOfferRemoveSavedLogin
+import com.litapp.account.credentialPresenceAfterClearAttempt
+import com.litapp.account.credentialPresenceAfterSave
+import com.litapp.account.credentialPresenceForReadResult
+import com.litapp.account.credentialReadFailureMessage
+import com.litapp.account.localSignOutResultMessage
 import com.litapp.account.memberLoginGate
+import com.litapp.account.shouldCallRemoteLogout
+import com.litapp.account.signOutKindForCurrentState
 import com.litapp.account.memberSignInAllowed
 import com.litapp.account.memberTokenSaveAllowed
 import com.litapp.account.shouldClearBusy
@@ -42,6 +52,8 @@ import com.litapp.account.applyDeliberateOpen
 import com.litapp.account.canUseMemberCredentials
 import com.litapp.account.feedEventFrom
 import com.litapp.account.initializeSeenBaseline
+import com.litapp.account.isAccountSwitchStale
+import com.litapp.account.isLocallyExpired
 import com.litapp.account.isStaleMemberResult
 import com.litapp.account.isValidRestoredSession
 import com.litapp.account.mergeActivityPage
@@ -168,6 +180,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -1257,12 +1270,26 @@ class AppState(
     private var memberRestoreAttempted = false
     var memberVaultClearPending by mutableStateOf(vaultOwner?.hasPendingClear() == true)
         private set
+    private var memberPendingSignOutKind: MemberSignOutKind? = null
+    private var memberChallengeFromSignIn = false
+    private var memberChallengeGeneration: Long = -1L
     val memberLoginPolicy: MemberLoginPolicy
         get() = memberLoginGate(identityContractAvailability(), identityVerifierInstalled)
     private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
         private set
     var memberSessionStatus by mutableStateOf(MemberSessionStatus.SignedOut)
+        private set
+    val memberSessionGeneration: Long get() = memberCoordinator.generation
+    var memberCredentialPresence by mutableStateOf(MemberCredentialPresence.Checking)
+        private set
+    var memberCredentialFailureReason by mutableStateOf<VaultFailureReason?>(null)
+        private set
+    var memberRemovalBusy by mutableStateOf(false)
+        private set
+    var memberSignOutBusy by mutableStateOf(false)
+        private set
+    var memberAccountNotice by mutableStateOf<String?>(null)
         private set
     var memberPersistenceWarning by mutableStateOf<String?>(null)
         private set
@@ -1409,6 +1436,17 @@ class AppState(
             throw cancelled
         } catch (error: Exception) {
             failure = error.message ?: error::class.java.simpleName
+            if (memberCredentialPresence == MemberCredentialPresence.Checking) {
+                if (vaultOwner == null) {
+                    memberCredentialPresence = MemberCredentialPresence.Absent
+                    memberCredentialFailureReason = null
+                } else {
+                    memberCredentialPresence = MemberCredentialPresence.ReadFailed
+                    memberCredentialFailureReason = VaultFailureReason.Unknown
+                    memberSessionStatus = MemberSessionStatus.Unavailable
+                    memberAuthError = credentialReadFailureMessage(VaultFailureReason.Unknown)
+                }
+            }
         }
     }
 
@@ -2888,16 +2926,6 @@ class AppState(
         liveReaderChallengeUrl = null
     }
 
-    private fun memberVaultFailureMessage(reason: com.litapp.account.VaultFailureReason): String = when (reason) {
-        com.litapp.account.VaultFailureReason.StorageInaccessible,
-        com.litapp.account.VaultFailureReason.KeyStoreUnavailable,
-        -> "Couldn't access saved login storage. Your login was not erased; try again."
-        com.litapp.account.VaultFailureReason.KeyMissing,
-        com.litapp.account.VaultFailureReason.CorruptRecord,
-        -> "Saved login couldn't be read. Sign in again."
-        else -> "Saved login couldn't be read. Sign in again."
-    }
-
     private fun clearMemberContentOnly() {
         memberActivity = emptyList()
         memberActivityArchived = false
@@ -2944,42 +2972,65 @@ class AppState(
         memberSessionStatus = status
         memberQuarantined = false
         memberPersistenceWarning = null
+        memberAccountNotice = null
         memberPendingRoute = null
         memberResumedRoute = null
         memberAuthOps.cancel()
         memberAuthBusy = false
         memberAuthError = null
         memberChallengeUrl = null
+        memberChallengeFromSignIn = false
+        memberChallengeGeneration = -1L
         clearMemberSeenMarkers()
         memberCoordinator.markCleared(status)
         clearMemberContentOnly()
     }
 
-    private suspend fun clearMemberSessionAfterConfirmedRejection() {
-        clearMemberPrivateState(MemberSessionStatus.ExpiredOrRevoked)
-        val clearGeneration = memberCoordinator.generation
-        val outcome = invalidateMemberVault()
-        withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
-        if (memberCoordinator.generation != clearGeneration) return
-        val warning = outcome?.let(::logoutWarningForClear)
-        memberPersistenceWarning = warning
-        memberVaultClearPending = vaultOwner?.hasPendingClear() == true
-        memberAuthError = warning ?: "Session expired. Please sign in again."
+    fun clearMemberAccountNotice() {
+        memberAccountNotice = null
+    }
+
+    fun clearMemberChallenge() {
+        memberChallengeUrl = null
+        memberAuthError = null
+        memberChallengeFromSignIn = false
+        memberChallengeGeneration = -1L
     }
 
     private suspend fun invalidateMemberVault(): VaultClearOutcome? = vaultOwner?.invalidate()
 
     suspend fun retryMemberVaultClear() {
-        val outcome = vaultOwner?.retryPendingClear()
-        val pending = vaultOwner?.hasPendingClear() == true
-        memberVaultClearPending = pending
-        if (outcome == null) return
-        val warning = logoutWarningForClear(outcome)
-        memberPersistenceWarning = warning
-        memberAuthError = if (outcome.isDurableSuccess()) {
-            memberAuthError?.takeUnless { it == warning || it.startsWith("Signed out on this device") }
-        } else {
-            warning
+        if (memberRemovalBusy || memberSignOutBusy) return
+        memberRemovalBusy = true
+        try {
+            withContext(NonCancellable) {
+                val priorPresence = memberCredentialPresence
+                val priorReason = memberCredentialFailureReason
+                val outcome = vaultOwner?.retryPendingClear()
+                val pending = vaultOwner?.hasPendingClear() == true
+                memberVaultClearPending = pending
+                if (outcome == null) return@withContext
+                val activeKind = if (memberPendingSignOutKind == MemberSignOutKind.ActiveSignOut && memberSession == null) {
+                    MemberSignOutKind.ActiveSignOut
+                } else {
+                    MemberSignOutKind.LocalRemoval
+                }
+                if (outcome.isDurableSuccess()) {
+                    memberCredentialPresence = MemberCredentialPresence.Absent
+                    memberCredentialFailureReason = null
+                    memberPersistenceWarning = null
+                    memberAccountNotice = localSignOutResultMessage(activeKind, outcome)
+                    memberAuthError = null
+                } else {
+                    memberCredentialPresence = credentialPresenceAfterClearAttempt(outcome, priorPresence)
+                    memberCredentialFailureReason = priorReason
+                    val notice = localSignOutResultMessage(activeKind, outcome)
+                    memberPersistenceWarning = notice
+                    memberAccountNotice = notice
+                }
+            }
+        } finally {
+            memberRemovalBusy = false
         }
     }
 
@@ -2987,28 +3038,42 @@ class AppState(
     private suspend fun restoreMemberSessionOnce(force: Boolean = false) {
         if (memberRestoreAttempted && !force) return
         memberRestoreAttempted = true
-        val owner = vaultOwner ?: return
+        val owner = vaultOwner ?: run {
+            memberCredentialPresence = MemberCredentialPresence.Absent
+            memberCredentialFailureReason = null
+            return
+        }
         val restoreGeneration = memberCoordinator.generation
+        val readToken = owner.beginAttempt()
+        memberCredentialPresence = MemberCredentialPresence.Checking
+        memberCredentialFailureReason = null
         memberSessionStatus = MemberSessionStatus.Restoring
-        val readResult = owner.read(owner.beginAttempt())
-        // A sign-in or invalidation that started while the read was in flight wins.
-        if (memberCoordinator.generation != restoreGeneration) return
+        val readResult = owner.read(readToken)
+        // A sign-in, removal or invalidation that started while the read was in flight wins.
+        if (memberCoordinator.generation != restoreGeneration || !owner.isCurrent(readToken)) return
+        val presence = credentialPresenceForReadResult(readResult) ?: return
         val outcome = when (readResult) {
             MemberVaultReadResult.Stale -> return
             is MemberVaultReadResult.Fresh -> readResult.outcome
         }
         when (outcome) {
             VaultReadOutcome.Absent -> {
+                memberCredentialPresence = presence
+                memberCredentialFailureReason = null
                 memberSession = null
                 memberSessionStatus = MemberSessionStatus.SignedOut
                 memberAuthError = null
             }
             is VaultReadOutcome.Restored -> {
+                memberCredentialPresence = presence
+                memberCredentialFailureReason = null
                 val restored = outcome.session
                 if (!isValidRestoredSession(restored)) {
+                    memberCredentialPresence = MemberCredentialPresence.ReadFailed
+                    memberCredentialFailureReason = VaultFailureReason.CorruptRecord
                     memberSession = null
                     memberSessionStatus = MemberSessionStatus.SignedOut
-                    memberAuthError = "Saved login couldn't be read. Sign in again."
+                    memberAuthError = credentialReadFailureMessage(VaultFailureReason.CorruptRecord)
                 } else {
                     val generation = memberCoordinator.beginRestore(restored) ?: memberCoordinator.nextGeneration()
                     clearMemberContentOnly()
@@ -3016,19 +3081,24 @@ class AppState(
                     memberQuarantined = false
                     memberAuthError = null
                     memberChallengeUrl = null
+                    memberChallengeFromSignIn = false
                     memberSessionStatus = MemberSessionStatus.Verifying
                     memberScope.launch { verifyMemberSession(generation) }
                 }
             }
             is VaultReadOutcome.TransientFailure -> {
+                memberCredentialPresence = presence
+                memberCredentialFailureReason = outcome.reason
                 memberSession = null
                 memberSessionStatus = MemberSessionStatus.Unavailable
-                memberAuthError = memberVaultFailureMessage(outcome.reason)
+                memberAuthError = credentialReadFailureMessage(outcome.reason)
             }
             is VaultReadOutcome.Unrecoverable -> {
+                memberCredentialPresence = presence
+                memberCredentialFailureReason = outcome.reason
                 memberSession = null
                 memberSessionStatus = MemberSessionStatus.SignedOut
-                memberAuthError = memberVaultFailureMessage(outcome.reason)
+                memberAuthError = credentialReadFailureMessage(outcome.reason)
             }
         }
     }
@@ -3057,6 +3127,8 @@ class AppState(
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
         memberChallengeUrl = null
+        memberChallengeFromSignIn = false
+        memberChallengeGeneration = -1L
         syncPendingRoutesFromCoordinator()
         if (session.userId <= 0L) {
             clearMemberPrivateState(MemberSessionStatus.SignedOut)
@@ -3071,9 +3143,14 @@ class AppState(
         val current = memberSession ?: return
         if (current.userId != session.userId || current.jwt != session.jwt) return
         if (!memberCoordinator.markRejected(generation)) return
-        // Confirmed server rejection clears the local session and durably invalidates the vault;
-        // section busy flags are released by their own finally blocks as the content resets.
-        clearMemberSessionAfterConfirmedRejection()
+        // A single section 401 is not confirmed invalid login. Lock private views and quarantine
+        // further data requests, but keep the saved login so a later approved recheck can recover.
+        memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Unavailable)
+        memberSessionStatus = memberCoordinator.status
+        memberQuarantined = memberCoordinator.quarantined
+        memberChallengeUrl = null
+        memberAuthError = "Access denied for this section. Your saved login is kept on this device."
+        syncPendingRoutesFromCoordinator()
     }
 
     /** Recheck a restored session on foreground and retry transient/expired local state once. */
@@ -3094,12 +3171,39 @@ class AppState(
     }
 
     suspend fun retryMemberSession() {
+        // Ignore a late manual-verification callback after logout, removal or account switch.
+        if (memberChallengeFromSignIn && memberChallengeGeneration != memberCoordinator.generation) {
+            return
+        }
+        // A manual challenge during fresh sign-in returns to credential entry and never falls
+        // back to vault restore or replays the cleared password.
+        if (memberChallengeFromSignIn) {
+            clearMemberChallenge()
+            return
+        }
         if (memberSession == null) {
             if (vaultOwner?.isAvailable == true) restoreMemberSessionOnce(force = true)
             return
         }
         val generation = memberCoordinator.generation
         verifyMemberSession(generation)
+    }
+
+    /**
+     * Manual verification completion is bound to the member generation that launched it.
+     * Late callbacks after logout, removal or account switch are ignored.
+     */
+    suspend fun completeMemberChallenge(expectedGeneration: Long, returnToCredentialEntry: Boolean) {
+        if (expectedGeneration != memberCoordinator.generation) return
+        if (returnToCredentialEntry || memberChallengeFromSignIn) {
+            clearMemberChallenge()
+            return
+        }
+        retryMemberSession()
+    }
+
+    suspend fun ifMemberGenerationCurrent(expectedGeneration: Long, action: suspend () -> Unit) {
+        if (expectedGeneration == memberCoordinator.generation) action()
     }
 
     fun requestMemberRoute(section: AccountSection, listId: Int? = null) {
@@ -3135,10 +3239,6 @@ class AppState(
         memberActivityScrollOffset = offset.coerceAtLeast(0)
     }
 
-    fun onMemberBrowserReturn() {
-        // Browser return never assumes a website mutation succeeded; views refresh only on explicit request.
-    }
-
     fun clearResumedMemberRoute() {
         memberCoordinator.clearResumedRoute()
         syncPendingRoutesFromCoordinator()
@@ -3147,6 +3247,24 @@ class AppState(
     private fun memberCanRequestData(): Boolean =
         canUseMemberCredentials(memberSessionStatus, memberQuarantined) &&
             memberSession != null && apiClient != null
+
+    /**
+     * AC-07: check local expiry before every private dispatch, coalescing revalidation through
+     * the coordinator. Expired or unverified sessions never send a private request.
+     */
+    private suspend fun freshMemberSessionForRequest(): MemberSession? {
+        var session = memberSession ?: return null
+        val expired = isLocallyExpired(session, System.currentTimeMillis() / 1000L)
+        if (expired) {
+            val generation = memberCoordinator.generation
+            verifyMemberSession(generation)
+            session = memberSession ?: return null
+        }
+        if (!memberCanRequestData()) return null
+        // Local expiry is advisory: after a confirmed revalidation, allow the dispatch even if
+        // the stored expiry field has not been replaced by a newer token.
+        return session
+    }
 
     suspend fun signInMember(username: String, password: String) {
         val loginPolicy = memberLoginPolicy
@@ -3161,6 +3279,9 @@ class AppState(
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
+        memberChallengeFromSignIn = false
+        memberChallengeGeneration = -1L
+        memberAccountNotice = null
         if (!memberVaultClearPending) memberPersistenceWarning = null
         memberResumedRoute = null
         try {
@@ -3191,6 +3312,10 @@ class AppState(
                     }
                     if (isStaleMemberResult(generation, memberCoordinator.generation) || !memberAuthOps.isCurrent(authOp)) return
                     if (vaultOwner != null && vaultToken != null && !vaultOwner.isCurrent(vaultToken)) return
+                    saveResult?.let(::credentialPresenceAfterSave)?.let { presence ->
+                        memberCredentialPresence = presence
+                        memberCredentialFailureReason = null
+                    }
                     when (saveResult) {
                         is MemberVaultSaveResult.Saved -> {
                             memberVaultClearPending = vaultOwner?.hasPendingClear() == true
@@ -3198,15 +3323,26 @@ class AppState(
                         }
                         is MemberVaultSaveResult.Failed -> {
                             memberVaultClearPending = vaultOwner?.hasPendingClear() == true
+                            if (saveResult.pendingClearResolved) {
+                                memberCredentialPresence = MemberCredentialPresence.Absent
+                                memberCredentialFailureReason = null
+                            }
                             if (!memberVaultClearPending || saveResult.pendingClearResolved) {
                                 memberPersistenceWarning = persistenceWarningForWrite(true)
                             }
                         }
-                        MemberVaultSaveResult.Skipped, null -> Unit
+                        MemberVaultSaveResult.Skipped, null -> {
+                            if (vaultOwner == null) {
+                                memberCredentialPresence = MemberCredentialPresence.Absent
+                                memberCredentialFailureReason = null
+                            }
+                        }
                     }
                     memberScope.launch { verifyMemberSession(generation) }
                 }
                 is LiveResult.ChallengeRequired -> {
+                    memberChallengeFromSignIn = true
+                    memberChallengeGeneration = generation
                     memberChallengeUrl = res.verifyUrl
                     memberAuthError = res.message
                 }
@@ -3225,22 +3361,108 @@ class AppState(
         }
     }
 
-    suspend fun signOutMember() {
-        val jwt = memberSession?.jwt
-        clearMemberPrivateState(MemberSessionStatus.SignedOut)
-        val clearGeneration = memberCoordinator.generation
-        val outcome = invalidateMemberVault()
-        withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
-        if (memberCoordinator.generation != clearGeneration) return
-        seenMarkers = null
-        val warning = outcome?.let(::logoutWarningForClear)
-        memberPersistenceWarning = warning
-        memberVaultClearPending = vaultOwner?.hasPendingClear() == true
-        if (warning != null) memberAuthError = warning
-        if (!jwt.isNullOrBlank() && apiClient != null) {
-            memberScope.launch {
-                withContext(Dispatchers.IO) { runCatching { apiClient.logout(jwt) } }
+    /** Local-only removal: never contacts the site and never touches local Library data. */
+    suspend fun removeSavedMemberLogin() {
+        if (memberRemovalBusy) return
+        if (!canOfferRemoveSavedLogin(memberCredentialPresence)) return
+        val priorPresence = memberCredentialPresence
+        val priorReason = memberCredentialFailureReason
+        memberRemovalBusy = true
+        memberPendingSignOutKind = MemberSignOutKind.LocalRemoval
+        memberCredentialPresence = MemberCredentialPresence.Checking
+        memberCredentialFailureReason = null
+        try {
+            withContext(NonCancellable) {
+                clearMemberPrivateState(MemberSessionStatus.SignedOut)
+                val clearGeneration = memberCoordinator.generation
+                val outcome = invalidateMemberVault()
+                withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+                if (isAccountSwitchStale(clearGeneration, memberCoordinator.generation)) return@withContext
+                seenMarkers = null
+                val effectiveOutcome = if (outcome == null && vaultOwner?.isAvailable != true) {
+                    VaultClearOutcome.Cleared
+                } else {
+                    outcome
+                }
+                memberVaultClearPending = vaultOwner?.hasPendingClear() == true
+                memberCredentialPresence = credentialPresenceAfterClearAttempt(effectiveOutcome, priorPresence)
+                memberCredentialFailureReason = if (memberCredentialPresence == MemberCredentialPresence.Absent) {
+                    null
+                } else {
+                    priorReason
+                }
+                memberPersistenceWarning = null
+                memberAccountNotice = localSignOutResultMessage(MemberSignOutKind.LocalRemoval, effectiveOutcome)
+                memberAuthError = null
             }
+        } finally {
+            if (memberCredentialPresence == MemberCredentialPresence.Checking &&
+                memberSession == null && !memberAuthBusy
+            ) {
+                memberCredentialPresence = priorPresence
+                memberCredentialFailureReason = priorReason
+            }
+            memberRemovalBusy = false
+        }
+    }
+
+    /** Active sign-out: clears private state immediately, then best-effort server logout. */
+    suspend fun signOutActiveMember() {
+        if (memberSignOutBusy) return
+        val priorPresence = memberCredentialPresence
+        val priorReason = memberCredentialFailureReason
+        memberSignOutBusy = true
+        memberPendingSignOutKind = MemberSignOutKind.ActiveSignOut
+        memberCredentialPresence = MemberCredentialPresence.Checking
+        memberCredentialFailureReason = null
+        val jwt = memberSession?.jwt?.takeIf { it.isNotBlank() }
+        try {
+            withContext(NonCancellable) {
+                clearMemberPrivateState(MemberSessionStatus.SignedOut)
+                val clearGeneration = memberCoordinator.generation
+                val outcome = invalidateMemberVault()
+                withContext(Dispatchers.IO) { seenMarkerStore?.clear() }
+                if (isAccountSwitchStale(clearGeneration, memberCoordinator.generation)) return@withContext
+                seenMarkers = null
+                val effectiveOutcome = if (outcome == null && vaultOwner?.isAvailable != true) {
+                    VaultClearOutcome.Cleared
+                } else {
+                    outcome
+                }
+                memberVaultClearPending = vaultOwner?.hasPendingClear() == true
+                memberCredentialPresence = credentialPresenceAfterClearAttempt(effectiveOutcome, priorPresence)
+                memberCredentialFailureReason = if (memberCredentialPresence == MemberCredentialPresence.Absent) {
+                    null
+                } else {
+                    priorReason
+                }
+                memberPersistenceWarning = null
+                memberAccountNotice = localSignOutResultMessage(MemberSignOutKind.ActiveSignOut, effectiveOutcome)
+                memberAuthError = null
+                if (shouldCallRemoteLogout(MemberSignOutKind.ActiveSignOut, jwt != null) && apiClient != null && jwt != null) {
+                    memberScope.launch {
+                        // The UI only ever reports the local sign-out result; remote status stays
+                        // best-effort and is never presented as proof of revocation.
+                        withContext(Dispatchers.IO) { runCatching { apiClient.logout(jwt) } }
+                    }
+                }
+            }
+        } finally {
+            if (memberCredentialPresence == MemberCredentialPresence.Checking &&
+                memberSession == null && !memberAuthBusy
+            ) {
+                memberCredentialPresence = priorPresence
+                memberCredentialFailureReason = priorReason
+            }
+            memberSignOutBusy = false
+        }
+    }
+
+    /** Backward-compatible entry point: locked removal stays local; verified sign-out is active. */
+    suspend fun signOutMember() {
+        when (signOutKindForCurrentState(memberSession != null, memberSessionStatus)) {
+            MemberSignOutKind.ActiveSignOut -> signOutActiveMember()
+            MemberSignOutKind.LocalRemoval -> removeSavedMemberLogin()
         }
     }
 
@@ -3248,11 +3470,10 @@ class AppState(
         get() = activityEmptyMessage(memberActivityFeedState)
 
     suspend fun loadMemberActivity(archived: Boolean = memberActivityArchived, loadMore: Boolean = false) {
-        if (!memberCanRequestData()) return
         if (memberActivityLoading && archived == memberActivityArchived && !loadMore) return
         if (loadMore && !shouldOfferLoadMore(memberActivityFeedState)) return
+        val session = freshMemberSessionForRequest() ?: return
         val client = apiClient ?: return
-        val session = memberSession ?: return
         val generation = memberCoordinator.generation
         val requestContext = MemberActivityRequestContext(
             archived = archived,
@@ -3386,10 +3607,9 @@ class AppState(
     }
 
     suspend fun loadMemberLists(force: Boolean = false) {
-        if (!memberCanRequestData()) return
         if (memberListsLoading && !force) return
+        val session = freshMemberSessionForRequest() ?: return
         val client = apiClient ?: return
-        val session = memberSession ?: return
         val generation = memberCoordinator.generation
         if (!force && memberCoordinator.listsAreLoaded(generation)) return
         val op = memberListsOps.begin()
@@ -3440,9 +3660,8 @@ class AppState(
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
-        if (!memberCanRequestData()) return
+        val session = freshMemberSessionForRequest() ?: return
         val client = apiClient ?: return
-        val session = memberSession ?: return
         val generation = memberCoordinator.generation
         val safePage = page.coerceAtLeast(1)
         val requestContext = MemberListRequestContext(list.id, query, safePage)

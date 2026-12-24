@@ -24,7 +24,7 @@ Record state transitions, not personal data. Use deterministic non-content bound
 
 ## Host evidence checkpoint, 2026-12-23 (candidate 0.2.2 / versionCode 4; NO-GO)
 
-Tested revision: `main` at `e600ba1` plus review fixes `080f96f` and `238707a`, version bump `0820e2c`. Signed candidate: `.cache/release/litapp-arm64-v8a-signed.apk` (copy `phase6.2-litapp-arm64-v8a-signed.apk`), 4,235,070 bytes, SHA-256 `A1D07A7F200AA26B6D46318C11EB1C13C8454F2F5FA41E7EA2FA8E7D30954B9C`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, aapt2 versionCode 4/versionName 0.2.2, 16 KiB zipalign and apksigner verified, packaged native library `C02E90A4FE1D4E4902635320B86432CEDF29E64CAF713CE37C25715456517C66`. Prior Phase 6.1, Phase 6, Phase 5 and Phase 4 signed APKs preserved untouched.
+Tested revision: `main` at `e600ba1` plus review fixes `080f96f` and `238707a`, version bump `0820e2c`. Signed candidate at 2026-12-23 (preserved): `.cache/release/phase6.2-litapp-arm64-v8a-signed.apk`, 4,235,070 bytes, SHA-256 `A1D07A7F200AA26B6D46318C11EB1C13C8454F2F5FA41E7EA2FA8E7D30954B9C`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, aapt2 versionCode 4/versionName 0.2.2, 16 KiB zipalign and apksigner verified, packaged native library `C02E90A4FE1D4E4902635320B86432CEDF29E64CAF713CE37C25715456517C66`. Prior Phase 6.1, Phase 6, Phase 5 and Phase 4 signed APKs preserved untouched.
 
 | Track | Host evidence on this revision | Owner-approved real evidence |
 |---|---|---|
