@@ -472,7 +472,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val homepage = sanitizeExternalHomepage(profile.homepage)
     val favoritesUrl = authorFavoritesUrl(profile.username)
     val contactUrl = authorContactUrl(profile.username)
-    val browserError = "No browser could open this link."
+    val browserError = BROWSER_UNAVAILABLE_MESSAGE
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),

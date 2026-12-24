@@ -3680,7 +3680,7 @@ class AppState(
         syncPendingRoutesFromCoordinator()
     }
 
-    private fun memberCanRequestData(): Boolean =
+    fun memberCanRequestData(): Boolean =
         canUseMemberCredentials(memberSessionStatus, memberQuarantined) &&
             memberSession != null && apiClient != null
 

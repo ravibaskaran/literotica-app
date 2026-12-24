@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -243,11 +244,13 @@ fun AppRoot(state: AppState) {
                                 .systemBarsPadding()
                                 .imePadding(),
                         ) {
-                            NavigationRail(
-                                current = state.tab,
-                                palette = palette,
-                                onSelect = selectDestination,
-                            )
+                            if (state.tab in TOP_LEVEL) {
+                                NavigationRail(
+                                    current = state.tab,
+                                    palette = palette,
+                                    onSelect = selectDestination,
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -517,6 +520,7 @@ private fun NavigationRail(current: Route, palette: Palette, onSelect: (Route) -
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),

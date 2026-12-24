@@ -39,4 +39,20 @@ class SearchPresetCodecTest {
         val invalid = """{"version":1,"query":"x","scope":"Stories","sort":"Title","filters":{"categories":["A"],"excludedCategories":["A"]},"languageId":1}"""
         assertNull(SearchPresetCodec.decode(invalid))
     }
+
+    @Test
+    fun roundTripsEscapedTextAndRejectsTrailingGarbage() {
+        val query = "say \"hi\" \\ path"
+        val spec = SearchSpec(
+            query = query,
+            scope = SearchScope.Stories,
+            sort = SearchSort.WordCount,
+            filters = SearchFilters(tags = setOf("café")),
+        )
+        val encoded = SearchPresetCodec.encode(query, spec, languageId = 8)
+        val decoded = SearchPresetCodec.decode(encoded)
+        assertEquals(spec, decoded?.spec)
+        assertEquals(query, decoded?.query)
+        assertNull(SearchPresetCodec.decode(encoded + " trailing"))
+    }
 }

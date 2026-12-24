@@ -1824,22 +1824,29 @@ private fun MemberListContentsView(
             }
             MemberCollectionLoadState.ChallengeRequired -> Unit
             MemberCollectionLoadState.Restricted -> item {
+                val canRetry = state.memberCanRequestData()
                 Column(
                     modifier = Modifier.padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        "This list can't be loaded until your session is verified. Retry, or sign out and sign in again.",
+                        if (canRetry) {
+                            "This list can't be loaded for the current account. Retry, or sign out and sign in again."
+                        } else {
+                            "This list can't be loaded until your session is verified. Sign out and sign in again."
+                        },
                         color = palette.mut,
                         style = AppType.supporting,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    AppButton(
-                        label = "Retry list",
-                        onClick = { scope.launch { state.retryMemberListItems() } },
-                        palette = palette,
-                        style = AppButtonStyle.Secondary,
-                    )
+                    if (canRetry) {
+                        AppButton(
+                            label = "Retry list",
+                            onClick = { scope.launch { state.retryMemberListItems() } },
+                            palette = palette,
+                            style = AppButtonStyle.Secondary,
+                        )
+                    }
                 }
             }
             MemberCollectionLoadState.Empty -> item {
