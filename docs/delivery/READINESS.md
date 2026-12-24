@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.1 / versionCode 8 (`.cache/release/litapp-0.3.1-arm64-v8a-signed.apk`); native authentication remains unreachable (neither A nor B) and no 0.3.1 device/live pass is recorded. The handset disconnected from ADB before installation, so the 0.3.1 device matrix is OPEN; 0.3.0 device observations are context only. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
+**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.2 / versionCode 9 (`.cache/release/litapp-0.3.2-arm64-v8a-signed.apk`, SHA-256 `2B1EF25EA2EAF4ACF3269F126E84DFD43244A7004656A2A85BB89DBB5BB5ED48`). H-02 v2 SessionOnly (B) native sign-in is implemented and host-tested; persistent (A) is not included. The phone remained disconnected from ADB throughout the 0.3.2 run, so no 0.3.2 device/live pass is recorded: native login, member read, logout and re-login remain OPEN and 0.3.2 is held. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
 
 ## Host and packaging
 
@@ -8,7 +8,7 @@ Run [Toolchain](TOOLCHAIN.md). Review production callers and negative tests, dat
 
 ## Device and live matrix
 
-**0.3.2 handset gate:** establish actual installed baseline and signer first. Upgrade in place with approval, verify installed digest and repeat the full matrix. Do not assume 0.3.1 was installed.
+**0.3.2 handset gate:** the Poco X6 Pro (`KRTCNJXCR4JZ55OV`) was not connected during the 0.3.2 run. Reconnect and unlock it, establish the actual installed baseline and signer first, upgrade in place with approval, verify the installed digest, then run the membership acceptance (native login, session-dependent member read, sign-out, re-login, cold restart) and the full matrix. Do not assume 0.3.1 was installed.
 
 
 Use an approved handset and eligible real content. Stop on denial, rate limiting or challenge. Only the owner may complete manual verification. Do not induce challenges or modify the website. Mark unavailable cases open.
@@ -30,7 +30,7 @@ Use an approved handset and eligible real content. Stop on denial, rate limiting
 
 ### Backup and signed upgrade
 
-Use an approved test state and the Android file picker. In 0.3.1 no approved independent export-permission mechanism exists, so story text must be excluded and exports metadata-only; verify that copy, exclusion counts, cancellation, malformed input, confirmed replacement, kept local downloads and offline reopen. Compare positions, bookmarks, notes, list memberships and exclusions. Use a verified export before changing channels. No clearing storage or uninstall without explicit permission.
+Use an approved test state and the Android file picker. In 0.3.2 no approved independent export-permission mechanism exists, so story text must be excluded and exports metadata-only; verify that copy, exclusion counts, cancellation, malformed input, confirmed replacement, kept local downloads and offline reopen. Compare positions, bookmarks, notes, list memberships and exclusions. Use a verified export before changing channels. No clearing storage or uninstall without explicit permission.
 
 1. Verify package, channel and signer; capture only nonprivate metadata. Check Library, progress, notes, lists and preferences before installation.
 2. Upgrade in place without clearing data. Verify stored stories, reopen offline and test pending transfer recovery where applicable. Verify export/import on the intended signed build before a signing-channel switch.

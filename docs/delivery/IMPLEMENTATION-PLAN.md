@@ -11,3 +11,5 @@
 | 5. Candidate | NA-09. After required approvals, version, sign, verify package and installed digest, repeat acceptance on the exact artifact. | Record A or B accurately. No promotion for missing or failed native login. Distribution separately requires REL-01. |
 
 In parallel: RD-01, RD-02, Search, metadata-only backup, DL-01/02 and QA-01/02/03. Do not weaken page evidence or export controls to unblock account work. One owner integrates shared AppState changes and controls device, build, signing and Git. Record actual results in [Progress](PROGRESS.md), not inferred passes.
+
+**0.3.2 host checkpoint:** waves 1 to 3 are host implemented and the signed 0.3.2 staging candidate is staged (see [Progress](PROGRESS.md)). Wave 4 (NA-08) and wave 5 (NA-09) are open: the handset did not reconnect, so no live login, member read, logout or re-login is recorded. Hold 0.3.2 until those device steps pass; A remains omitted.
