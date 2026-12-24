@@ -24,4 +24,21 @@ class ThemeTest {
             assertTrue(contrast(palette.on, palette.act) >= 4.5)
         }
     }
+
+    @Test
+    fun materialColorSchemeMapsLitAppRolesInBothThemes() {
+        for ((palette, dark) in listOf(LightPalette to false, DarkPalette to true)) {
+            val scheme = materialColorScheme(palette, dark)
+            assertEquals(palette.act, scheme.primary)
+            assertEquals(palette.on, scheme.onPrimary)
+            assertEquals(palette.bg, scheme.background)
+            assertEquals(palette.bg, scheme.surface)
+            assertEquals(palette.ink, scheme.onSurface)
+            assertEquals(palette.panel, scheme.surfaceVariant)
+            assertEquals(palette.panel, scheme.surfaceContainer)
+            assertEquals(palette.bg, scheme.surfaceContainerLow)
+            assertEquals(palette.rule, scheme.outline)
+            assertEquals(palette.acc, scheme.error)
+        }
+    }
 }

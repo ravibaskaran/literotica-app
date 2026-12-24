@@ -3,6 +3,7 @@ package com.litapp.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
@@ -91,6 +95,7 @@ import com.litapp.core.DownloadFailureCategory
 import com.litapp.core.DownloadFailureInput
 import com.litapp.core.classifyDownloadFailure
 import com.litapp.core.downloadFailureUi
+import com.litapp.core.downloadJobProgress
 import com.litapp.core.downloadJobStateLabel
 import com.litapp.core.downloadJobStatusText
 import com.litapp.core.formatByteSize
@@ -186,7 +191,7 @@ fun AppRoot(state: AppState) {
         onBack = back,
     )
 
-    LaunchedEffect(Unit) { state.load() }
+    LaunchedEffect(Unit) { state.loadOnce() }
     SideEffect { activity?.let { applyWindowColors(it, palette) } }
 
     val densityTokens = densityTokensFor(state.layoutDensity)
@@ -194,11 +199,13 @@ fun AppRoot(state: AppState) {
         LocalDensityTokens provides densityTokens,
         LocalIsDarkTheme provides dark,
     ) {
+    MaterialTheme(colorScheme = materialColorScheme(palette, dark)) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.bg)
-            .systemBarsPadding(),
+            .systemBarsPadding()
+            .imePadding(),
     ) {
         // The reader and Cloudflare verification screen draw their own headers.
         if (state.tab != Route.Reader && state.tab != Route.CloudflareVerify) {
@@ -297,6 +304,7 @@ fun AppRoot(state: AppState) {
         )
     }
     }
+    }
 }
 
 @Composable
@@ -359,16 +367,22 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
         items.forEach { (route, label, icon) ->
             val selected = route == current ||
                 (route == Route.Library && current in LIBRARY_CHILDREN)
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable { onSelect(route) }
-                    .padding(horizontal = 12.dp),
+                    .selectable(
+                        selected = selected,
+                        role = Role.Tab,
+                        onClick = { onSelect(route) },
+                    )
+                    .semantics(mergeDescendants = true) { contentDescription = label }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -377,7 +391,7 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
                             if (selected) palette.soft else Color.Transparent,
                             RoundedCornerShape(16.dp),
                         )
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Icon(
                         icon,
@@ -389,13 +403,12 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
                 Text(
                     label,
                     color = if (selected) palette.act else palette.mut,
-                    // A dp-derived size keeps the bar labels from breaking
-                    // mid-word at a 200 percent system font scale; content
-                    // below still scales with the user's setting.
-                    fontSize = with(LocalDensity.current) { 12.dp.toSp() },
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
+                    softWrap = true,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
@@ -1139,11 +1152,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 palette = palette,
                 onOpen = { scope.launch { state.openReader(work) } },
                 savedBytes = savedBytes,
-                onRemove = if (savedBytes != null) {
-                    { scope.launch { state.removeDownloadedCopy(work.id) } }
-                } else {
-                    null
-                },
+                // Removing the local copy must not depend on storage-usage reporting being available.
+                onRemove = { scope.launch { state.removeDownloadedCopy(work.id) } },
                 status = state.readingStatusFor(work.id),
                 estimate = state.readingEstimateFor(work.id, work.wordCount),
                 partialIncomplete = state.isPartialWork(work.id),
@@ -1224,10 +1234,10 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 )
             }
         } else {
-            items(queue, key = { "queue:${it.workId}" }) { item ->
+            itemsIndexed(queue, key = { _, item -> "queue:${item.workId}" }) { index, item ->
                 ReadingQueueRow(
                     item = item,
-                    index = queue.indexOf(item),
+                    index = index,
                     total = queue.size,
                     state = state,
                     palette = palette,
@@ -1723,6 +1733,33 @@ private fun DownloadJobRowCard(
             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
             modifier = Modifier.padding(top = 2.dp),
         )
+        val activeJob = isDownloadStateActive(job.state)
+        if (activeJob || job.pagesDone > 0) {
+            val progress = downloadJobProgress(job.pagesDone, job.pagesTotal)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(4.dp)
+                    .background(palette.panel, RoundedCornerShape(2.dp))
+                    .semantics {
+                        contentDescription = if (progress != null) {
+                            "Download progress, ${(progress * 100).toInt()} percent"
+                        } else {
+                            "Preparing download"
+                        }
+                    },
+            ) {
+                if (progress != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .background(palette.acc, RoundedCornerShape(2.dp)),
+                    )
+                }
+            }
+        }
         val detail = when (job.state) {
             "waiting" -> job.lastError?.takeIf { it.isNotBlank() } ?: "Waiting"
             "failed" -> "Failed: ${job.lastError?.takeIf { it.isNotBlank() } ?: "Download failed"}"

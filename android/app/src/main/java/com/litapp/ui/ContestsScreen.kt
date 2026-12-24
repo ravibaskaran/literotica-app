@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -40,8 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +67,7 @@ internal fun ContestsScreen(
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
     var showCategorySheet by remember { mutableStateOf(false) }
+    var browserError by remember { mutableStateOf(false) }
     val sortChoices = listOf(
         LiveSearchSort.DateDesc to "Newest",
         LiveSearchSort.VoteDesc to "Votes",
@@ -137,20 +141,44 @@ internal fun ContestsScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (dark) ChickletPalettes.GoldDark else ChickletPalettes.contests(false).fill)
-                        .clickable(role = Role.Button) { openPinnedSiteBrowser(context, CONTESTS_URL) }
-                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                        .clickable(role = Role.Button) {
+                            browserError = !openPinnedSiteBrowser(context, CONTESTS_URL)
+                        }
+                        .semantics { contentDescription = "Open contests on the website" }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "Open ↗",
-                        color = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            LitIcons.Globe,
+                            contentDescription = null,
+                            tint = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            "Open site",
+                            color = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
+            }
+            if (browserError) {
+                Text(
+                    "No browser could open Literotica. Check your default browser and retry.",
+                    color = palette.acc,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
 
             EditorialTabRow(

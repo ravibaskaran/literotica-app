@@ -76,7 +76,8 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         },
     )
 
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+    val density = LocalDensityTokens.current
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = density.gutter)) {
         Text(
             "Reading history",
             color = palette.ink,
@@ -266,14 +267,14 @@ private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = "History settings. Pause or clear local history."
+                contentDescription = "Clear reading history"
             }
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("History settings", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Pause or clear local history", color = palette.mut, fontSize = 13.sp)
+            Text("Clear reading history", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Remove local history only", color = palette.mut, fontSize = 13.sp)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }

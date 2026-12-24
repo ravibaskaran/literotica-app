@@ -45,16 +45,24 @@ import java.util.concurrent.atomic.AtomicReference
  */
 private data class SharedStoryIntent(val id: Long, val text: String)
 
+/** Retains the in-memory AppState across configuration changes only, never process death. */
+private data class RetainedApp(
+    val state: AppState,
+    val connectionRef: AtomicReference<DownloadConnection>,
+)
+
 class MainActivity : ComponentActivity() {
     private var sharedStoryCounter = 0L
     private val sharedStoryIntent = mutableStateOf<SharedStoryIntent?>(null)
     private var appState: AppState? = null
+    private var connectionRef: AtomicReference<DownloadConnection>? = null
 
     override fun onStart() {
         super.onStart()
         appState?.onAppForeground()
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
@@ -63,7 +71,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val themeStore = ThemeStore(this)
+        val themeStore = ThemeStore(applicationContext)
         val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val dark = when (themeStore.mode) {
@@ -73,32 +81,34 @@ class MainActivity : ComponentActivity() {
         }
         applyWindowColors(this, if (dark) DarkPalette else LightPalette)
 
-        val repo = Repo(File(filesDir, "litapp.db").absolutePath)
-        val endpointConfig = EndpointConfig.load(this)
-        val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val apiClient = LiteroticaApiClient(endpointConfig, diagnosticsAllowed = debugBuild)
-        if (debugBuild && intent?.getBooleanExtra("page_diagnostics", false) == true) {
-            apiClient.setStoryPageDiagnosticsEnabled(true)
+        val retained = lastCustomNonConfigurationInstance as? RetainedApp
+        val connectionRef = retained?.connectionRef ?: AtomicReference(currentDownloadConnection(this))
+        this.connectionRef = connectionRef
+        val state = retained?.state ?: run {
+            val repo = Repo(File(filesDir, "litapp.db").absolutePath)
+            val endpointConfig = EndpointConfig.load(this)
+            val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+            val apiClient = LiteroticaApiClient(endpointConfig, diagnosticsAllowed = debugBuild)
+            if (debugBuild && intent?.getBooleanExtra("page_diagnostics", false) == true) {
+                apiClient.setStoryPageDiagnosticsEnabled(true)
+            }
+            val vaultOwner = MemberVaultOwnerRegistry.forProcess {
+                TokenVault(applicationContext)
+            }
+            val seenMarkerStore = MemberSeenMarkerPreferences(applicationContext)
+            AppState(
+                repo = repo,
+                themeStore = themeStore,
+                readerSettingsStore = ReaderSettingsStore(applicationContext),
+                apiClient = apiClient,
+                vaultOwner = vaultOwner,
+                seenMarkerStore = seenMarkerStore,
+                networkStatus = { connectionRef.get() },
+            )
         }
-        val vaultOwner = MemberVaultOwnerRegistry.forProcess {
-            TokenVault(applicationContext)
-        }
-        val seenMarkerStore = MemberSeenMarkerPreferences(this)
-        val connectionRef = AtomicReference(currentDownloadConnection(this))
+        appState = state
 
         setContent {
-            val state = androidx.compose.runtime.remember {
-                AppState(
-                    repo = repo,
-                    themeStore = themeStore,
-                    readerSettingsStore = ReaderSettingsStore(this),
-                    apiClient = apiClient,
-                    vaultOwner = vaultOwner,
-                    seenMarkerStore = seenMarkerStore,
-                    networkStatus = { connectionRef.get() },
-                )
-            }
-            appState = state
             DisposableEffect(state) {
                 val connectivityManager =
                     getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -127,9 +137,13 @@ class MainActivity : ComponentActivity() {
                     if (registered) {
                         runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
                     }
-                    if (appState === state) appState = null
-                    state.close()
-                    state.closeSearch()
+                    // Rotation keeps the reading/search/account state for onRetainCustomNonConfigurationInstance;
+                    // finish or process death closes it.
+                    if (!isChangingConfigurations) {
+                        if (appState === state) appState = null
+                        state.close()
+                        state.closeSearch()
+                    }
                 }
             }
             // The capture harness names a route through an intent extra. It is
@@ -151,6 +165,13 @@ class MainActivity : ComponentActivity() {
             }
             AppRoot(state)
         }
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onRetainCustomNonConfigurationInstance(): Any? {
+        val state = appState ?: return null
+        val ref = connectionRef ?: return null
+        return RetainedApp(state, ref)
     }
 
     override fun onNewIntent(intent: Intent) {

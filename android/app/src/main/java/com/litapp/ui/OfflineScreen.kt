@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -89,7 +92,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         searched = state.globalQuery
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = LocalDensityTokens.current.gutter)) {
         Text(
             "Offline library",
             color = palette.ink,
@@ -138,9 +141,27 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 modifier = Modifier.weight(1f),
             )
 
-            // The debounce window: hold the area rather than answer a query the
-            // search has not run yet.
-            searched != query -> Unit
+            // The debounce window or an in-flight search: announce progress rather than an empty result.
+            state.offlineSearchLoading || searched != query -> Text(
+                "Searching stored text…",
+                color = palette.mut,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(top = 24.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+
+            state.offlineSearchError != null -> Column(modifier = Modifier.padding(top = 16.dp)) {
+                Text(
+                    state.offlineSearchError ?: "",
+                    color = palette.acc,
+                    fontSize = 14.sp,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                TextButton(onClick = { scope.launch { state.searchEverywhere(query) } }) {
+                    Text("Retry", color = palette.act, fontWeight = FontWeight.Bold)
+                }
+            }
 
             visibleHits.isEmpty() -> Text(
                 "No matches for \"$query\" in stored text.",

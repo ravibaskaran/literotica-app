@@ -2,6 +2,7 @@ package com.litapp.ui
 
 import com.litapp.data.BackupExportResult
 import com.litapp.data.BackupPreview
+import com.litapp.data.RestorePreview
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
 import com.litapp.data.RestoreSummary
@@ -139,5 +140,35 @@ class PrivacyBackupCopyTest {
     fun restoreDoneMessageOmitsKeptSentenceWhenNone() {
         val message = buildRestoreDoneMessage(restoreSummary())
         assertFalse(message.contains("Kept "))
+    }
+
+    @Test
+    fun restoreSkippedDetailReportsSkippedEntriesBeforeConfirmation() {
+        val skipped = RestorePreview(
+            preview = preview(),
+            availableWorks = 1,
+            unavailableWorks = 2,
+            skippedHistoryCount = 1,
+            skippedPositionCount = 2,
+            skippedBookmarkCount = 0,
+            skippedSavedCount = 3,
+            skippedListItemCount = 4,
+        )
+        val detail = restoreSkippedDetail(skipped)
+        assertTrue(detail != null && detail.contains("1 history"))
+        assertTrue(detail != null && detail.contains("2 positions"))
+        assertTrue(detail != null && detail.contains("3 saved"))
+        assertTrue(detail != null && detail.contains("4 list items"))
+        assertFalse(detail!!.contains("bookmarks"))
+        assertTrue(
+            restoreSkippedDetail(
+                skipped.copy(
+                    skippedHistoryCount = 0,
+                    skippedPositionCount = 0,
+                    skippedSavedCount = 0,
+                    skippedListItemCount = 0,
+                ),
+            ) == null,
+        )
     }
 }

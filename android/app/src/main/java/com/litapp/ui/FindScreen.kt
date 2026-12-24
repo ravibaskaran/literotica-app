@@ -137,7 +137,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
         if (index >= 0) openHit(index)
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = LocalDensityTokens.current.gutter)) {
         Text(
             "Find in story",
             color = palette.ink,
@@ -199,11 +199,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
 
             else -> {
                 val hits = state.findHits
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
                     Text(
                         if (hits.size == 1) "1 match" else "${hits.size} matches",
                         color = palette.ink,
@@ -211,11 +207,20 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Medium,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { openRelative(previous = true) }) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(
+                            onClick = { openRelative(previous = true) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text("Previous", color = palette.act, fontSize = 15.sp)
                         }
-                        TextButton(onClick = { openRelative(previous = false) }) {
+                        TextButton(
+                            onClick = { openRelative(previous = false) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text("Next match", color = palette.act, fontSize = 15.sp)
                         }
                     }

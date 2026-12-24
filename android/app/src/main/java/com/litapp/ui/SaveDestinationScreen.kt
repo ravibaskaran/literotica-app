@@ -31,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -165,7 +167,9 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
                     it,
                     color = palette.acc,
                     fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         } else {
@@ -182,9 +186,9 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
 @Composable
 private fun SavedWorksRow(palette: Palette, saved: Boolean, onToggle: () -> Unit) {
     val detail = if (saved) {
-        "Saved on this device · private, never written to the website"
+        "Saved on this device. This flag is private and never written to the website."
     } else {
-        "Private · available offline"
+        "Save a local flag. This does not download story text."
     }
     Row(
         modifier = Modifier

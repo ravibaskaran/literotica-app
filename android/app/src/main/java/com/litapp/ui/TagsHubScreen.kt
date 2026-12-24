@@ -3,6 +3,8 @@ package com.litapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +34,7 @@ import com.litapp.core.filterAndSortTags
 import kotlinx.coroutines.launch
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun TagsHubScreen(
     state: AppState,
     palette: Palette,
@@ -99,25 +102,23 @@ internal fun TagsHubScreen(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FlowChip(
-                            label = "Most used",
-                            selected = state.tagsHubSort == TagSort.MostUsed,
-                            palette = palette,
-                            onClick = { state.chooseTagsHubSort(TagSort.MostUsed) },
-                        )
-                        FlowChip(
-                            label = "A–Z",
-                            selected = state.tagsHubSort == TagSort.Alphabetical,
-                            palette = palette,
-                            onClick = { state.chooseTagsHubSort(TagSort.Alphabetical) },
-                        )
-                    }
+                    FlowChip(
+                        label = "Most used",
+                        selected = state.tagsHubSort == TagSort.MostUsed,
+                        palette = palette,
+                        onClick = { state.chooseTagsHubSort(TagSort.MostUsed) },
+                    )
+                    FlowChip(
+                        label = "A-Z",
+                        selected = state.tagsHubSort == TagSort.Alphabetical,
+                        palette = palette,
+                        onClick = { state.chooseTagsHubSort(TagSort.Alphabetical) },
+                    )
                     FlowChip(
                         label = "Multi-select",
                         selected = state.tagsHubMultiSelect,
