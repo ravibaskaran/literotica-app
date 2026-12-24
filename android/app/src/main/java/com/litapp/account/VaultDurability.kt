@@ -1,1 +1,71 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCi8qKiBNYXJrZXIgcGVyc2lzdGVkIHdoZW4gYSBtZW1iZXIgc2Vzc2lvbiBpcyBkdXJhYmx5IGludmFsaWRhdGVkLiAqLwpjb25zdCB2YWwgVkFVTFRfU0VTU0lPTl9TVEFURV9LRVkgPSAic2Vzc2lvbl9zdGF0ZSIKY29uc3QgdmFsIFZBVUxUX1NFU1NJT05fU1RBVEVfU0lHTkVEX09VVCA9ICJzaWduZWRfb3V0IgoKZnVuIGlzU2lnbmVkT3V0TWFya2VyKHZhbHVlOiBTdHJpbmc/KTogQm9vbGVhbiA9IHZhbHVlID09IFZBVUxUX1NFU1NJT05fU1RBVEVfU0lHTkVEX09VVAoKLyoqIFBlbmRpbmcgY2xlYW51cCBtZWFucyB0aGUgc2lnbmVkLW91dCBtYXJrZXIgY29tbWl0dGVkIGJ1dCBJVi9ibG9iIGtleXMgd2VyZSBsZWZ0IGJlaGluZC4gKi8KZnVuIGlzUGVuZGluZ0NsZWFudXBTdGF0ZShtYXJrZXI6IFN0cmluZz8sIGhhc0l2OiBCb29sZWFuLCBoYXNCbG9iOiBCb29sZWFuKTogQm9vbGVhbiA9CiAgICBpc1NpZ25lZE91dE1hcmtlcihtYXJrZXIpICYmIChoYXNJdiB8fCBoYXNCbG9iKQoKLyoqCiAqIEdlbmVyYXRpb24tdGFnZ2VkIHBlcm1pc3Npb24gdG8gdG91Y2ggdGhlIHZhdWx0LiBMb2dvdXQsIGNvbmZpcm1lZCByZWplY3Rpb24gYW5kIGEKICogbmV3IHNpZ24taW4gYWR2YW5jZSB0aGUgZ2VuZXJhdGlvbiBzbyBkZWxheWVkIHNhdmVzIG9yIGNsZWFudXAgZnJvbSBhbiBvbGRlcgogKiBhY2NvdW50IGFyZSBza2lwcGVkIGFuZCBjYW5ub3QgcmVzdG9yZSBhY2NvdW50IEEgb3IgZXJhc2UgYWNjb3VudCBCLgogKi8KZGF0YSBjbGFzcyBWYXVsdE9wZXJhdGlvblRva2VuKHZhbCBhY2NvdW50R2VuZXJhdGlvbjogTG9uZykKCnNlYWxlZCBpbnRlcmZhY2UgVmF1bHRDbGVhck91dGNvbWUgewogICAgLyoqIFJlY29yZCByZW1vdmFsIGFuZCBzaWduZWQtb3V0IG1hcmtlciBjb21taXR0ZWQgdG9nZXRoZXIgKHBoeXNpY2FsIGRlbGV0aW9uIGNvbXBsZXRlKS4gKi8KICAgIGRhdGEgb2JqZWN0IENsZWFyZWQgOiBWYXVsdENsZWFyT3V0Y29tZQoKICAgIC8qKgogICAgICogUmVjb3JkIHJlbW92YWwgZmFpbGVkIGJ1dCB0aGUgc2lnbmVkLW91dCBtYXJrZXIgY29tbWl0dGVkOyBzdGFsZSBibG9iIGlzIHVucmVhZGFibGUuCiAgICAgKiBMb2dpY2FsIHNpZ24tb3V0IHN1Y2NlZWRlZCwgYnV0IHBoeXNpY2FsIGNsZWFudXAgaXMgc3RpbGwgb3dlZCBhbmQgc2hvdWxkIGJlIHJldHJpZWQuCiAgICAgKi8KICAgIGRhdGEgb2JqZWN0IER1cmFibGUgOiBWYXVsdENsZWFyT3V0Y29tZQoKICAgIC8qKiBOZWl0aGVyIHJlY29yZCByZW1vdmFsIG5vciBtYXJrZXIgY29tbWl0dGVkOyB0aGUgdmF1bHQgbWF5IHN0aWxsIHJlc3RvcmUuICovCiAgICBkYXRhIGNsYXNzIEZhaWxlZCgKICAgICAgICB2YWwgcmVhc29uOiBWYXVsdEZhaWx1cmVSZWFzb24gPSBWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSwKICAgICAgICB2YWwgcmV0cnlSZWNvbW1lbmRlZDogQm9vbGVhbiA9IHRydWUsCiAgICApIDogVmF1bHRDbGVhck91dGNvbWUKfQoKLyoqIExvZ2ljYWwgc2lnbi1vdXQgc3VjY2VlZGVkIChDbGVhcmVkIG9yIER1cmFibGUpOyBub3QgcHJvb2Ygb2YgcGh5c2ljYWwgZGVsZXRpb24uICovCmZ1biBWYXVsdENsZWFyT3V0Y29tZS5pc0R1cmFibGVTdWNjZXNzKCk6IEJvb2xlYW4gPQogICAgdGhpcyBpcyBWYXVsdENsZWFyT3V0Y29tZS5DbGVhcmVkIHx8IHRoaXMgaXMgVmF1bHRDbGVhck91dGNvbWUuRHVyYWJsZQoKLyoqIE1hcHMgY2F1Z2h0IGNvbW1pdCByZXN1bHRzIChleGNlcHRpb24gY291bnRzIGFzIGZhbHNlKSB0byBhbiBob25lc3QgY2xlYXIgb3V0Y29tZS4gKi8KZnVuIHZhdWx0Q2xlYXJPdXRjb21lKHJlbW92YWxDb21taXR0ZWQ6IEJvb2xlYW4sIG1hcmtlckNvbW1pdHRlZDogQm9vbGVhbik6IFZhdWx0Q2xlYXJPdXRjb21lID0gd2hlbiB7CiAgICByZW1vdmFsQ29tbWl0dGVkIC0+IFZhdWx0Q2xlYXJPdXRjb21lLkNsZWFyZWQKICAgIG1hcmtlckNvbW1pdHRlZCAtPiBWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlCiAgICBlbHNlIC0+IFZhdWx0Q2xlYXJPdXRjb21lLkZhaWxlZChWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSwgcmV0cnlSZWNvbW1lbmRlZCA9IHRydWUpCn0KCmZ1biBzaG91bGRDbGVhclZhdWx0KG9wZXJhdGlvbkdlbmVyYXRpb246IExvbmcsIGN1cnJlbnRHZW5lcmF0aW9uOiBMb25nKTogQm9vbGVhbiA9CiAgICBvcGVyYXRpb25HZW5lcmF0aW9uID09IGN1cnJlbnRHZW5lcmF0aW9uCgplbnVtIGNsYXNzIFZhdWx0T3JkZXJpbmdEZWNpc2lvbiB7IFByb2NlZWQsIFNraXAgfQoKZnVuIG9yZGVyaW5nRGVjaXNpb24oCiAgICB0b2tlbjogVmF1bHRPcGVyYXRpb25Ub2tlbiwKICAgIGN1cnJlbnRHZW5lcmF0aW9uOiBMb25nLAogICAgc2lnbmVkT3V0OiBCb29sZWFuID0gZmFsc2UsCik6IFZhdWx0T3JkZXJpbmdEZWNpc2lvbiA9CiAgICBpZiAoIXNpZ25lZE91dCAmJiB0b2tlbi5hY2NvdW50R2VuZXJhdGlvbiA9PSBjdXJyZW50R2VuZXJhdGlvbikgewogICAgICAgIFZhdWx0T3JkZXJpbmdEZWNpc2lvbi5Qcm9jZWVkCiAgICB9IGVsc2UgewogICAgICAgIFZhdWx0T3JkZXJpbmdEZWNpc2lvbi5Ta2lwCiAgICB9CgovKiogTnVsbCBvbmx5IGZvciBwaHlzaWNhbCBkZWxldGlvbjsgRHVyYWJsZSBhbmQgRmFpbGVkIGtlZXAgYSB0cnV0aGZ1bCBjbGVhbnVwIHdhcm5pbmcuICovCmZ1biBsb2dvdXRXYXJuaW5nRm9yQ2xlYXIob3V0Y29tZTogVmF1bHRDbGVhck91dGNvbWUpOiBTdHJpbmc/ID0gd2hlbiAob3V0Y29tZSkgewogICAgVmF1bHRDbGVhck91dGNvbWUuQ2xlYXJlZCAtPiBudWxsCiAgICBWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlIC0+CiAgICAgICAgIlNpZ25lZCBvdXQgb24gdGhpcyBkZXZpY2UsIGJ1dCBzdG9yZWQgbG9naW4gZGF0YSBzdGlsbCBuZWVkcyBjbGVhbnVwLiBSZXRyeSBjbGVhbnVwIGJlZm9yZSBjbG9zaW5nIHRoZSBhcHAuIgogICAgaXMgVmF1bHRDbGVhck91dGNvbWUuRmFpbGVkIC0+CiAgICAgICAgIlNpZ25lZCBvdXQgb24gdGhpcyBkZXZpY2UsIGJ1dCB0aGUgc2F2ZWQgbG9naW4gY291bGQgbm90IGJlIGZ1bGx5IHJlbW92ZWQgYW5kIG1heSBzdGlsbCByZXN0b3JlLiBTaWduIG91dCBhZ2FpbiBiZWZvcmUgY2xvc2luZyB0aGUgYXBwLiIKfQo=
+package com.litapp.account
+
+/** Marker persisted when a member session is durably invalidated. */
+const val VAULT_SESSION_STATE_KEY = "session_state"
+const val VAULT_SESSION_STATE_SIGNED_OUT = "signed_out"
+
+fun isSignedOutMarker(value: String?): Boolean = value == VAULT_SESSION_STATE_SIGNED_OUT
+
+/** Pending cleanup means the signed-out marker committed but IV/blob keys were left behind. */
+fun isPendingCleanupState(marker: String?, hasIv: Boolean, hasBlob: Boolean): Boolean =
+    isSignedOutMarker(marker) && (hasIv || hasBlob)
+
+/**
+ * Generation-tagged permission to touch the vault. Logout, confirmed rejection and a
+ * new sign-in advance the generation so delayed saves or cleanup from an older
+ * account are skipped and cannot restore account A or erase account B.
+ */
+data class VaultOperationToken(val accountGeneration: Long)
+
+sealed interface VaultClearOutcome {
+    /** Record removal and signed-out marker committed together (physical deletion complete). */
+    data object Cleared : VaultClearOutcome
+
+    /**
+     * Record removal failed but the signed-out marker committed; stale blob is unreadable.
+     * Logical sign-out succeeded, but physical cleanup is still owed and should be retried.
+     */
+    data object Durable : VaultClearOutcome
+
+    /** Neither record removal nor marker committed; the vault may still restore. */
+    data class Failed(
+        val reason: VaultFailureReason = VaultFailureReason.StorageInaccessible,
+        val retryRecommended: Boolean = true,
+    ) : VaultClearOutcome
+}
+
+/** Logical sign-out succeeded (Cleared or Durable); not proof of physical deletion. */
+fun VaultClearOutcome.isDurableSuccess(): Boolean =
+    this is VaultClearOutcome.Cleared || this is VaultClearOutcome.Durable
+
+/** Maps caught commit results (exception counts as false) to an honest clear outcome. */
+fun vaultClearOutcome(removalCommitted: Boolean, markerCommitted: Boolean): VaultClearOutcome = when {
+    removalCommitted -> VaultClearOutcome.Cleared
+    markerCommitted -> VaultClearOutcome.Durable
+    else -> VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible, retryRecommended = true)
+}
+
+fun shouldClearVault(operationGeneration: Long, currentGeneration: Long): Boolean =
+    operationGeneration == currentGeneration
+
+enum class VaultOrderingDecision { Proceed, Skip }
+
+fun orderingDecision(
+    token: VaultOperationToken,
+    currentGeneration: Long,
+    signedOut: Boolean = false,
+): VaultOrderingDecision =
+    if (!signedOut && token.accountGeneration == currentGeneration) {
+        VaultOrderingDecision.Proceed
+    } else {
+        VaultOrderingDecision.Skip
+    }
+
+/** Null only for physical deletion; Durable and Failed keep a truthful cleanup warning. */
+fun logoutWarningForClear(outcome: VaultClearOutcome): String? = when (outcome) {
+    VaultClearOutcome.Cleared -> null
+    VaultClearOutcome.Durable ->
+        "Signed out on this device, but stored login data still needs cleanup. Retry cleanup before closing the app."
+    is VaultClearOutcome.Failed ->
+        "Signed out on this device, but the saved login could not be fully removed and may still restore. Sign out again before closing the app."
+}

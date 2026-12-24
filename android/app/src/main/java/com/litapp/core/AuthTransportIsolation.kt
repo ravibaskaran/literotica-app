@@ -1,1 +1,221 @@
-cGFja2FnZSBjb20ubGl0YXBwLmNvcmUKCmltcG9ydCBva2h0dHAzLkNvb2tpZQppbXBvcnQgb2todHRwMy5Db29raWVKYXIKaW1wb3J0IG9raHR0cDMuSHR0cFVybAppbXBvcnQgb2todHRwMy5Pa0h0dHBDbGllbnQKCi8qKgogKiBDb29raWUgamFyIHNjb3BlZCB0byBhIHNpbmdsZSBsb2dpbiBhdHRlbXB0LiBOZXZlciBzaGFyZWQgYmV0d2VlbiBhdHRlbXB0cwogKiBhbmQgY2xlYXJlZCBpbiBsb2dpbidzIGZpbmFsbHkgYmxvY2sgb24gZXZlcnkgZXhpdCBwYXRoLgogKi8KaW50ZXJuYWwgY2xhc3MgQXV0aEF0dGVtcHRDb29raWVKYXIgOiBDb29raWVKYXIgewogICAgcHJpdmF0ZSB2YWwgc3RvcmUgPSBtdXRhYmxlTGlzdE9mPENvb2tpZT4oKQoKICAgIEBTeW5jaHJvbml6ZWQKICAgIG92ZXJyaWRlIGZ1biBzYXZlRnJvbVJlc3BvbnNlKHVybDogSHR0cFVybCwgY29va2llczogTGlzdDxDb29raWU+KSB7CiAgICAgICAgdmFsIG5hbWVzID0gY29va2llcy5tYXAgeyBpdC5uYW1lIH0udG9TZXQoKQogICAgICAgIHN0b3JlLnJlbW92ZUFsbCB7IGl0Lm5hbWUgaW4gbmFtZXMgJiYgaXQuZG9tYWluID09IHVybC5ob3N0IH0KICAgICAgICBzdG9yZS5hZGRBbGwoY29va2llcykKICAgIH0KCiAgICBAU3luY2hyb25pemVkCiAgICBvdmVycmlkZSBmdW4gbG9hZEZvclJlcXVlc3QodXJsOiBIdHRwVXJsKTogTGlzdDxDb29raWU+IHsKICAgICAgICB2YWwgbm93ID0gU3lzdGVtLmN1cnJlbnRUaW1lTWlsbGlzKCkKICAgICAgICBzdG9yZS5yZW1vdmVBbGwgeyBpdC5leHBpcmVzQXQgPCBub3cgfQogICAgICAgIHJldHVybiBzdG9yZS5maWx0ZXIgeyBpdC5tYXRjaGVzKHVybCkgfQogICAgfQoKICAgIEBTeW5jaHJvbml6ZWQKICAgIGZ1biBjbGVhcigpID0gc3RvcmUuY2xlYXIoKQoKICAgIEBTeW5jaHJvbml6ZWQKICAgIGZ1biBpc0VtcHR5KCk6IEJvb2xlYW4gPSBzdG9yZS5pc0VtcHR5KCkKfQoKLyoqCiAqIE1pbmltYWwgZmxhdC1KU09OIGNsYWltIHJlYWRlciB1c2VkIGJ5IEpXVCBwYXJzaW5nIHNvIGl0IHdvcmtzIGRldGVybWluaXN0aWNhbGx5IGluCiAqIGhvc3QgdW5pdCB0ZXN0cyB3aXRob3V0IEFuZHJvaWQncyBzdHViYmVkIG9yZy5qc29uIGltcGxlbWVudGF0aW9uLiBPbmx5IHRvcC1sZXZlbAogKiBzY2FsYXIgdmFsdWVzIGFyZSBuZWVkZWQgZm9yIHN1Yi9leHAvdXNlcm5hbWUvbmFtZTsgbmVzdGVkIHZhbHVlcyBhcmUgc2tpcHBlZC4KICovCmludGVybmFsIG9iamVjdCBKd3RDbGFpbVBhcnNlciB7CiAgICBmdW4gcGFyc2VGbGF0T2JqZWN0KHBheWxvYWQ6IFN0cmluZyk6IE1hcDxTdHJpbmcsIEFueT8+PyB7CiAgICAgICAgdmFsIHBhcnNlciA9IFBhcnNlcihwYXlsb2FkKQogICAgICAgIHJldHVybiBwYXJzZXIucGFyc2UoKQogICAgfQoKICAgIHByaXZhdGUgY2xhc3MgUGFyc2VyKHByaXZhdGUgdmFsIHRleHQ6IFN0cmluZykgewogICAgICAgIHByaXZhdGUgdmFyIGluZGV4ID0gMAoKICAgICAgICBmdW4gcGFyc2UoKTogTWFwPFN0cmluZywgQW55Pz4/IHsKICAgICAgICAgICAgc2tpcFdoaXRlc3BhY2UoKQogICAgICAgICAgICBpZiAoIWNvbnN1bWUoJ3snKSkgcmV0dXJuIG51bGwKICAgICAgICAgICAgdmFsIG91dCA9IExpbmtlZEhhc2hNYXA8U3RyaW5nLCBBbnk/PigpCiAgICAgICAgICAgIHNraXBXaGl0ZXNwYWNlKCkKICAgICAgICAgICAgaWYgKGNvbnN1bWUoJ30nKSkgewogICAgICAgICAgICAgICAgc2tpcFdoaXRlc3BhY2UoKQogICAgICAgICAgICAgICAgcmV0dXJuIGlmIChpbmRleCA9PSB0ZXh0Lmxlbmd0aCkgb3V0IGVsc2UgbnVsbAogICAgICAgICAgICB9CiAgICAgICAgICAgIHdoaWxlICh0cnVlKSB7CiAgICAgICAgICAgICAgICBza2lwV2hpdGVzcGFjZSgpCiAgICAgICAgICAgICAgICB2YWwga2V5ID0gcmVhZFN0cmluZygpID86IHJldHVybiBudWxsCiAgICAgICAgICAgICAgICBza2lwV2hpdGVzcGFjZSgpCiAgICAgICAgICAgICAgICBpZiAoIWNvbnN1bWUoJzonKSkgcmV0dXJuIG51bGwKICAgICAgICAgICAgICAgIHNraXBXaGl0ZXNwYWNlKCkKICAgICAgICAgICAgICAgIHZhbCB2YWx1ZSA9IHJlYWRWYWx1ZSgpCiAgICAgICAgICAgICAgICBpZiAodmFsdWUgPT09IElOVkFMSUQpIHJldHVybiBudWxsCiAgICAgICAgICAgICAgICBvdXRba2V5XSA9IGlmICh2YWx1ZSA9PT0gSlNPTl9OVUxMKSBudWxsIGVsc2UgdmFsdWUKICAgICAgICAgICAgICAgIHNraXBXaGl0ZXNwYWNlKCkKICAgICAgICAgICAgICAgIGlmIChjb25zdW1lKCcsJykpIGNvbnRpbnVlCiAgICAgICAgICAgICAgICBpZiAoY29uc3VtZSgnfScpKSB7CiAgICAgICAgICAgICAgICAgICAgc2tpcFdoaXRlc3BhY2UoKQogICAgICAgICAgICAgICAgICAgIHJldHVybiBpZiAoaW5kZXggPT0gdGV4dC5sZW5ndGgpIG91dCBlbHNlIG51bGwKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgIHJldHVybiBudWxsCiAgICAgICAgICAgIH0KICAgICAgICB9CgogICAgICAgIHByaXZhdGUgZnVuIHJlYWRWYWx1ZSgpOiBBbnkgewogICAgICAgICAgICBpZiAoaW5kZXggPj0gdGV4dC5sZW5ndGgpIHJldHVybiBJTlZBTElECiAgICAgICAgICAgIHJldHVybiB3aGVuICh0ZXh0W2luZGV4XSkgewogICAgICAgICAgICAgICAgJyInIC0+IHJlYWRTdHJpbmcoKSA/OiBJTlZBTElECiAgICAgICAgICAgICAgICAneycsICdbJyAtPiBza2lwQ29tcG9zaXRlKCkgPzogSU5WQUxJRAogICAgICAgICAgICAgICAgJ3QnIC0+IHJlYWRMaXRlcmFsKCJ0cnVlIiwgdHJ1ZSkKICAgICAgICAgICAgICAgICdmJyAtPiByZWFkTGl0ZXJhbCgiZmFsc2UiLCBmYWxzZSkKICAgICAgICAgICAgICAgICduJyAtPiByZWFkTGl0ZXJhbCgibnVsbCIsIEpTT05fTlVMTCkKICAgICAgICAgICAgICAgICctJywgaW4gJzAnLi4nOScgLT4gcmVhZE51bWJlcigpCiAgICAgICAgICAgICAgICBlbHNlIC0+IElOVkFMSUQKICAgICAgICAgICAgfQogICAgICAgIH0KCiAgICAgICAgcHJpdmF0ZSBmdW4gcmVhZExpdGVyYWwod29yZDogU3RyaW5nLCB2YWx1ZTogQW55KTogQW55IHsKICAgICAgICAgICAgaWYgKCF0ZXh0LnN0YXJ0c1dpdGgod29yZCwgaW5kZXgpKSByZXR1cm4gSU5WQUxJRAogICAgICAgICAgICBpbmRleCArPSB3b3JkLmxlbmd0aAogICAgICAgICAgICByZXR1cm4gdmFsdWUKICAgICAgICB9CgogICAgICAgIHByaXZhdGUgZnVuIHJlYWROdW1iZXIoKTogQW55IHsKICAgICAgICAgICAgdmFsIHN0YXJ0ID0gaW5kZXgKICAgICAgICAgICAgaWYgKHRleHRbaW5kZXhdID09ICctJykgaW5kZXggKz0gMQogICAgICAgICAgICB3aGlsZSAoaW5kZXggPCB0ZXh0Lmxlbmd0aCAmJiB0ZXh0W2luZGV4XSBpbiAnMCcuLic5JykgaW5kZXggKz0gMQogICAgICAgICAgICB2YXIgaXNEZWNpbWFsID0gZmFsc2UKICAgICAgICAgICAgaWYgKGluZGV4IDwgdGV4dC5sZW5ndGggJiYgdGV4dFtpbmRleF0gPT0gJy4nKSB7CiAgICAgICAgICAgICAgICBpc0RlY2ltYWwgPSB0cnVlCiAgICAgICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgICAgICB3aGlsZSAoaW5kZXggPCB0ZXh0Lmxlbmd0aCAmJiB0ZXh0W2luZGV4XSBpbiAnMCcuLic5JykgaW5kZXggKz0gMQogICAgICAgICAgICB9CiAgICAgICAgICAgIGlmIChpbmRleCA8IHRleHQubGVuZ3RoICYmICh0ZXh0W2luZGV4XSA9PSAnZScgfHwgdGV4dFtpbmRleF0gPT0gJ0UnKSkgewogICAgICAgICAgICAgICAgaXNEZWNpbWFsID0gdHJ1ZQogICAgICAgICAgICAgICAgaW5kZXggKz0gMQogICAgICAgICAgICAgICAgaWYgKGluZGV4IDwgdGV4dC5sZW5ndGggJiYgKHRleHRbaW5kZXhdID09ICcrJyB8fCB0ZXh0W2luZGV4XSA9PSAnLScpKSBpbmRleCArPSAxCiAgICAgICAgICAgICAgICB3aGlsZSAoaW5kZXggPCB0ZXh0Lmxlbmd0aCAmJiB0ZXh0W2luZGV4XSBpbiAnMCcuLic5JykgaW5kZXggKz0gMQogICAgICAgICAgICB9CiAgICAgICAgICAgIHZhbCByYXcgPSB0ZXh0LnN1YnN0cmluZyhzdGFydCwgaW5kZXgpCiAgICAgICAgICAgIGlmIChyYXcgPT0gIi0iIHx8IHJhdy5lbmRzV2l0aCgiLiIpIHx8IHJhdy5lbmRzV2l0aCgiZSIpIHx8IHJhdy5lbmRzV2l0aCgiRSIpKSByZXR1cm4gSU5WQUxJRAogICAgICAgICAgICByZXR1cm4gaWYgKGlzRGVjaW1hbCkgcmF3LnRvRG91YmxlT3JOdWxsKCkgPzogSU5WQUxJRCBlbHNlIHJhdy50b0xvbmdPck51bGwoKSA/OiByYXcudG9Eb3VibGVPck51bGwoKSA/OiBJTlZBTElECiAgICAgICAgfQoKICAgICAgICBwcml2YXRlIGZ1biByZWFkU3RyaW5nKCk6IFN0cmluZz8gewogICAgICAgICAgICBpZiAoaW5kZXggPj0gdGV4dC5sZW5ndGggfHwgdGV4dFtpbmRleF0gIT0gJyInKSByZXR1cm4gbnVsbAogICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgIHZhbCBzYiA9IFN0cmluZ0J1aWxkZXIoKQogICAgICAgICAgICB3aGlsZSAoaW5kZXggPCB0ZXh0Lmxlbmd0aCkgewogICAgICAgICAgICAgICAgdmFsIGMgPSB0ZXh0W2luZGV4KytdCiAgICAgICAgICAgICAgICB3aGVuIChjKSB7CiAgICAgICAgICAgICAgICAgICAgJyInIC0+IHJldHVybiBzYi50b1N0cmluZygpCiAgICAgICAgICAgICAgICAgICAgJ1xcJyAtPiB7CiAgICAgICAgICAgICAgICAgICAgICAgIGlmIChpbmRleCA+PSB0ZXh0Lmxlbmd0aCkgcmV0dXJuIG51bGwKICAgICAgICAgICAgICAgICAgICAgICAgd2hlbiAodmFsIGVzY2FwZWQgPSB0ZXh0W2luZGV4KytdKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAnIicsICdcXCcsICcvJyAtPiBzYi5hcHBlbmQoZXNjYXBlZCkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICdiJyAtPiBzYi5hcHBlbmQoJ1xiJykKICAgICAgICAgICAgICAgICAgICAgICAgICAgICdmJyAtPiBzYi5hcHBlbmQoJ1x1MDAwQycpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAnbicgLT4gc2IuYXBwZW5kKCdcbicpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAncicgLT4gc2IuYXBwZW5kKCdccicpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAndCcgLT4gc2IuYXBwZW5kKCdcdCcpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAndScgLT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIChpbmRleCArIDQgPiB0ZXh0Lmxlbmd0aCkgcmV0dXJuIG51bGwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB2YWwgaGV4ID0gdGV4dC5zdWJzdHJpbmcoaW5kZXgsIGluZGV4ICsgNCkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB2YWwgY29kZSA9IGhleC50b0ludE9yTnVsbCgxNikgPzogcmV0dXJuIG51bGwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBzYi5hcHBlbmQoY29kZS50b0NoYXIoKSkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBpbmRleCArPSA0CiAgICAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBlbHNlIC0+IHJldHVybiBudWxsCiAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgZWxzZSAtPiB7CiAgICAgICAgICAgICAgICAgICAgICAgIGlmIChjLmNvZGUgPCAweDIwKSByZXR1cm4gbnVsbAogICAgICAgICAgICAgICAgICAgICAgICBzYi5hcHBlbmQoYykKICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgICAgcmV0dXJuIG51bGwKICAgICAgICB9CgogICAgICAgIHByaXZhdGUgZnVuIHNraXBDb21wb3NpdGUoKTogQW55PyB7CiAgICAgICAgICAgIHZhbCBvcGVuaW5nID0gdGV4dFtpbmRleF0KICAgICAgICAgICAgdmFsIGNsb3NpbmcgPSBpZiAob3BlbmluZyA9PSAneycpICd9JyBlbHNlICddJwogICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgIHZhciBkZXB0aCA9IDEKICAgICAgICAgICAgd2hpbGUgKGluZGV4IDwgdGV4dC5sZW5ndGgpIHsKICAgICAgICAgICAgICAgIHdoZW4gKHZhbCBjID0gdGV4dFtpbmRleCsrXSkgewogICAgICAgICAgICAgICAgICAgICciJyAtPiBpZiAoIXNraXBTdHJpbmcoKSkgcmV0dXJuIG51bGwKICAgICAgICAgICAgICAgICAgICBvcGVuaW5nIC0+IGRlcHRoICs9IDEKICAgICAgICAgICAgICAgICAgICBjbG9zaW5nIC0+IHsKICAgICAgICAgICAgICAgICAgICAgICAgZGVwdGggLT0gMQogICAgICAgICAgICAgICAgICAgICAgICBpZiAoZGVwdGggPT0gMCkgcmV0dXJuIFNLSVBQRUQKICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgZWxzZSAtPiBVbml0CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgICAgcmV0dXJuIG51bGwKICAgICAgICB9CgogICAgICAgIHByaXZhdGUgZnVuIHNraXBTdHJpbmcoKTogQm9vbGVhbiB7CiAgICAgICAgICAgIGlmICh0ZXh0W2luZGV4IC0gMV0gIT0gJyInKSByZXR1cm4gZmFsc2UKICAgICAgICAgICAgd2hpbGUgKGluZGV4IDwgdGV4dC5sZW5ndGgpIHsKICAgICAgICAgICAgICAgIHZhbCBjID0gdGV4dFtpbmRleCsrXQogICAgICAgICAgICAgICAgd2hlbiAoYykgewogICAgICAgICAgICAgICAgICAgICciJyAtPiByZXR1cm4gdHJ1ZQogICAgICAgICAgICAgICAgICAgICdcXCcgLT4gaWYgKGluZGV4ID49IHRleHQubGVuZ3RoKSByZXR1cm4gZmFsc2UgZWxzZSBpbmRleCArPSAxCiAgICAgICAgICAgICAgICAgICAgZWxzZSAtPiBVbml0CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgICAgcmV0dXJuIGZhbHNlCiAgICAgICAgfQoKICAgICAgICBwcml2YXRlIGZ1biBza2lwV2hpdGVzcGFjZSgpIHsKICAgICAgICAgICAgd2hpbGUgKGluZGV4IDwgdGV4dC5sZW5ndGggJiYgdGV4dFtpbmRleF0gaW4gIiBcdFxyXG4iKSBpbmRleCArPSAxCiAgICAgICAgfQoKICAgICAgICBwcml2YXRlIGZ1biBjb25zdW1lKGV4cGVjdGVkOiBDaGFyKTogQm9vbGVhbiB7CiAgICAgICAgICAgIGlmIChpbmRleCA8IHRleHQubGVuZ3RoICYmIHRleHRbaW5kZXhdID09IGV4cGVjdGVkKSB7CiAgICAgICAgICAgICAgICBpbmRleCArPSAxCiAgICAgICAgICAgICAgICByZXR1cm4gdHJ1ZQogICAgICAgICAgICB9CiAgICAgICAgICAgIHJldHVybiBmYWxzZQogICAgICAgIH0KICAgIH0KCiAgICBwcml2YXRlIHZhbCBJTlZBTElEID0gQW55KCkKICAgIHByaXZhdGUgdmFsIFNLSVBQRUQgPSBBbnkoKQogICAgcHJpdmF0ZSB2YWwgSlNPTl9OVUxMID0gQW55KCkKfQoKLyoqCiAqIE9uZSBpbi1mbGlnaHQgbG9naW4gYXR0ZW1wdDogaXRzIG93biBjb29raWUgamFyIGFuZCBIVFRQIGNsaWVudCwgZHJvcHBlZCBvbiBjbG9zZS4KICovCmludGVybmFsIGNsYXNzIEF1dGhBdHRlbXB0IGludGVybmFsIGNvbnN0cnVjdG9yKAogICAgdmFsIGNvb2tpZXM6IEF1dGhBdHRlbXB0Q29va2llSmFyLAogICAgaW50ZXJuYWwgdmFsIGNsaWVudDogT2tIdHRwQ2xpZW50LAopIDogQXV0b0Nsb3NlYWJsZSB7CiAgICBvdmVycmlkZSBmdW4gY2xvc2UoKSA9IGNvb2tpZXMuY2xlYXIoKQp9CgovKioKICogVHJhbnNwb3J0IGNob3NlbiBmb3IgbG9nb3V0LiBMb2dvdXQgdXNlcyB0aGUgcHVibGljIGNsaWVudCBvbmx5IGFuZCBuZXZlcgogKiBjbGVhcnMgYW4gaW4tZmxpZ2h0IGF1dGggYXR0ZW1wdCdzIGNvb2tpZXMuCiAqLwppbnRlcm5hbCBkYXRhIGNsYXNzIExvZ291dFRyYW5zcG9ydFBsYW4oCiAgICB2YWwgY2xpZW50OiBPa0h0dHBDbGllbnQsCiAgICB2YWwgY29va2llc1RvQ2xlYXJBZnRlcjogQXV0aEF0dGVtcHRDb29raWVKYXI/LAopCg==
+package com.litapp.core
+
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+
+/**
+ * Cookie jar scoped to a single login attempt. Never shared between attempts
+ * and cleared in login's finally block on every exit path.
+ */
+internal class AuthAttemptCookieJar : CookieJar {
+    private val store = mutableListOf<Cookie>()
+
+    @Synchronized
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        val names = cookies.map { it.name }.toSet()
+        store.removeAll { it.name in names && it.domain == url.host }
+        store.addAll(cookies)
+    }
+
+    @Synchronized
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        store.removeAll { it.expiresAt < now }
+        return store.filter { it.matches(url) }
+    }
+
+    @Synchronized
+    fun clear() = store.clear()
+
+    @Synchronized
+    fun isEmpty(): Boolean = store.isEmpty()
+}
+
+/**
+ * Minimal flat-JSON claim reader used by JWT parsing so it works deterministically in
+ * host unit tests without Android's stubbed org.json implementation. Only top-level
+ * scalar values are needed for sub/exp/username/name; nested values are skipped.
+ */
+internal object JwtClaimParser {
+    fun parseFlatObject(payload: String): Map<String, Any?>? {
+        val parser = Parser(payload)
+        return parser.parse()
+    }
+
+    private class Parser(private val text: String) {
+        private var index = 0
+
+        fun parse(): Map<String, Any?>? {
+            skipWhitespace()
+            if (!consume('{')) return null
+            val out = LinkedHashMap<String, Any?>()
+            skipWhitespace()
+            if (consume('}')) {
+                skipWhitespace()
+                return if (index == text.length) out else null
+            }
+            while (true) {
+                skipWhitespace()
+                val key = readString() ?: return null
+                skipWhitespace()
+                if (!consume(':')) return null
+                skipWhitespace()
+                val value = readValue()
+                if (value === INVALID) return null
+                out[key] = if (value === JSON_NULL) null else value
+                skipWhitespace()
+                if (consume(',')) continue
+                if (consume('}')) {
+                    skipWhitespace()
+                    return if (index == text.length) out else null
+                }
+                return null
+            }
+        }
+
+        private fun readValue(): Any {
+            if (index >= text.length) return INVALID
+            return when (text[index]) {
+                '"' -> readString() ?: INVALID
+                '{', '[' -> skipComposite() ?: INVALID
+                't' -> readLiteral("true", true)
+                'f' -> readLiteral("false", false)
+                'n' -> readLiteral("null", JSON_NULL)
+                '-', in '0'..'9' -> readNumber()
+                else -> INVALID
+            }
+        }
+
+        private fun readLiteral(word: String, value: Any): Any {
+            if (!text.startsWith(word, index)) return INVALID
+            index += word.length
+            return value
+        }
+
+        private fun readNumber(): Any {
+            val start = index
+            if (text[index] == '-') index += 1
+            while (index < text.length && text[index] in '0'..'9') index += 1
+            var isDecimal = false
+            if (index < text.length && text[index] == '.') {
+                isDecimal = true
+                index += 1
+                while (index < text.length && text[index] in '0'..'9') index += 1
+            }
+            if (index < text.length && (text[index] == 'e' || text[index] == 'E')) {
+                isDecimal = true
+                index += 1
+                if (index < text.length && (text[index] == '+' || text[index] == '-')) index += 1
+                while (index < text.length && text[index] in '0'..'9') index += 1
+            }
+            val raw = text.substring(start, index)
+            if (raw == "-" || raw.endsWith(".") || raw.endsWith("e") || raw.endsWith("E")) return INVALID
+            return if (isDecimal) raw.toDoubleOrNull() ?: INVALID else raw.toLongOrNull() ?: raw.toDoubleOrNull() ?: INVALID
+        }
+
+        private fun readString(): String? {
+            if (index >= text.length || text[index] != '"') return null
+            index += 1
+            val sb = StringBuilder()
+            while (index < text.length) {
+                val c = text[index++]
+                when (c) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        if (index >= text.length) return null
+                        when (val escaped = text[index++]) {
+                            '"', '\\', '/' -> sb.append(escaped)
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'u' -> {
+                                if (index + 4 > text.length) return null
+                                val hex = text.substring(index, index + 4)
+                                val code = hex.toIntOrNull(16) ?: return null
+                                sb.append(code.toChar())
+                                index += 4
+                            }
+                            else -> return null
+                        }
+                    }
+                    else -> {
+                        if (c.code < 0x20) return null
+                        sb.append(c)
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun skipComposite(): Any? {
+            val opening = text[index]
+            val closing = if (opening == '{') '}' else ']'
+            index += 1
+            var depth = 1
+            while (index < text.length) {
+                when (val c = text[index++]) {
+                    '"' -> if (!skipString()) return null
+                    opening -> depth += 1
+                    closing -> {
+                        depth -= 1
+                        if (depth == 0) return SKIPPED
+                    }
+                    else -> Unit
+                }
+            }
+            return null
+        }
+
+        private fun skipString(): Boolean {
+            if (text[index - 1] != '"') return false
+            while (index < text.length) {
+                val c = text[index++]
+                when (c) {
+                    '"' -> return true
+                    '\\' -> if (index >= text.length) return false else index += 1
+                    else -> Unit
+                }
+            }
+            return false
+        }
+
+        private fun skipWhitespace() {
+            while (index < text.length && text[index] in " \t\r\n") index += 1
+        }
+
+        private fun consume(expected: Char): Boolean {
+            if (index < text.length && text[index] == expected) {
+                index += 1
+                return true
+            }
+            return false
+        }
+    }
+
+    private val INVALID = Any()
+    private val SKIPPED = Any()
+    private val JSON_NULL = Any()
+}
+
+/**
+ * One in-flight login attempt: its own cookie jar and HTTP client, dropped on close.
+ */
+internal class AuthAttempt internal constructor(
+    val cookies: AuthAttemptCookieJar,
+    internal val client: OkHttpClient,
+) : AutoCloseable {
+    override fun close() = cookies.clear()
+}
+
+/**
+ * Transport chosen for logout. Logout uses the public client only and never
+ * clears an in-flight auth attempt's cookies.
+ */
+internal data class LogoutTransportPlan(
+    val client: OkHttpClient,
+    val cookiesToClearAfter: AuthAttemptCookieJar?,
+)

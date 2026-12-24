@@ -1,1 +1,37 @@
-IyBUb29sY2hhaW4gYW5kIGhvc3QgY2hlY2tzCgpCdWlsZCBmcm9tIHRoZSByZXBvc2l0b3J5IHJvb3QuIFZlcnNpb24gcGlucyBjb21lIGZyb20gdGhlIGNoZWNrZWQtaW4gR3JhZGxlLCBSdXN0IGFuZCBuYXRpdmUgYnVpbGQgZmlsZXM7IGRvIG5vdCBpbmZlciBpbnN0YWxsZWQgdG9vbHMgZnJvbSBQQVRILgoKfCBDb21wb25lbnQgfCBQcm9qZWN0IHBpbiAvIGxvY2F0aW9uIHwKfC0tLXwtLS18CnwgSkRLIHwgVGVtdXJpbiAyMSBhdCBgQzpcVXNlcnNcUmF2aSBCYXNrYXJhblxBcHBEYXRhXExvY2FsXGxpdGFwcC10b29sc1xqZGtcamRrLTIxLjAuMTMuMSsyYCB8CnwgR3JhZGxlIHwgV3JhcHBlciA5LjYuMDsgbG9jYWwgZGlzdHJpYnV0aW9uIGF0IGBDOlxVc2Vyc1xSYXZpIEJhc2thcmFuXEFwcERhdGFcTG9jYWxcbGl0YXBwLXRvb2xzXGdyYWRsZVxncmFkbGUtOS42LjBgIHwKfCBBcHBsaWNhdGlvbiB8IEFuZHJvaWQgR3JhZGxlIFBsdWdpbiA5LjUuMzsgS290bGluIENvbXBvc2UgcGx1Z2luIDIuMi4xMDsgQ29tcG9zZSBCT00gMjAyNi4xMS4wMSB8CnwgU0RLIHwgYEM6XFVzZXJzXFJhdmkgQmFza2FyYW5cQXBwRGF0YVxMb2NhbFxBbmRyb2lkXFNka2A7IGNvbXBpbGUgQVBJIDM3LjIsIHRhcmdldCAzNiwgbWluaW11bSAyNiB8CnwgTmF0aXZlIGJ1aWxkIHwgTkRLIDMwLjAuMTYyNDgzNzA7IFJ1c3QgMS45OS4xOyBwYWNrYWdlIEFCSSBgYXJtNjQtdjhhYCB8CnwgQURCIGFuZCBwYWNrYWdlIGluc3BlY3Rpb24gfCBTREsgYHBsYXRmb3JtLXRvb2xzXGFkYi5leGVgOyBTREsgYGJ1aWxkLXRvb2xzXDM2LjAuMGAgZm9yIGN1cnJlbnQgbG9jYWwgdmVyaWZpY2F0aW9uIHwKCmBgYHBvd2Vyc2hlbGwKIyBLZWVwIEdyYWRsZSwgQW5kcm9pZCwgQ2FyZ28gdGFyZ2V0LCBhbmQgdGVtcCBjYWNoZXMgdW5kZXIgRTpcdG1wXGxpdGVyb3RpY2EtYXBwXC5jYWNoZQouICIuXHRvb2xzXGJ1aWxkX2Vudi5wczEiCgpjYXJnbyBmbXQgLS1hbGwgLS0gLS1jaGVjawpjYXJnbyB0ZXN0IC0td29ya3NwYWNlIC0tbG9ja2VkIC0tb2ZmbGluZQoKIyBSdW4gYWZ0ZXIgbmF0aXZlL2NvcmUgY2hhbmdlcyBvciBpZiB0aGUgYXJtNjQgSk5JIGJpbmFyeSBuZWVkcyBidWlsZGluZy4KcG93ZXJzaGVsbCAtTm9Qcm9maWxlIC1FeGVjdXRpb25Qb2xpY3kgQnlwYXNzIC1GaWxlICIuXHRvb2xzXGJ1aWxkX25hdGl2ZS5wczEiCgouXGdyYWRsZXcuYmF0IDphcHA6dGVzdERlYnVnVW5pdFRlc3QgOmFwcDpsaW50RGVidWcgOmFwcDphc3NlbWJsZURlYnVnIC0tb2ZmbGluZQojIE9ubHkgZm9yIHNhZmUgcmVsZWFzZSBjaGVja3MsIHByZXNlcnZpbmcgZXhpc3Rpbmcgc2lnbmVkIGFydGlmYWN0czoKLlxncmFkbGV3LmJhdCA6YXBwOmxpbnRWaXRhbFJlbGVhc2UgOmFwcDphc3NlbWJsZVJlbGVhc2UgLS1vZmZsaW5lCmBgYAoKUnVuIGZyb20gdGhlIHJlcG8gcm9vdCwgbm90IGFuZHJvaWQvLiBPdXRwdXQ6IGFuZHJvaWQvYXBwL2J1aWxkL291dHB1dHMvYXBrL2RlYnVnL2FwcC1kZWJ1Zy5hcGsuIEtlZXAgY2FjaGVzIHVuZGVyIC5jYWNoZSwgY3JlZGVudGlhbHMgYW5kIHNpZ25pbmcgc2V0dGluZ3MgdW50cmFja2VkLiBBc2sgYmVmb3JlIGluc3RhbGxpbmcgZGVwZW5kZW5jaWVzIG9yIGNoYW5naW5nIHRvb2wgdmVyc2lvbnMuCgojIyBPd25lci1hcHByb3ZlZCBkZXZpY2Ugd29yayBvbmx5CgpVc2UgdGhlIFNESyBhYm92ZSBhbmQgdGFyZ2V0IHRoZSBQb2NvIFg2IFBybyAoQW5kcm9pZCAxNikgZXhwbGljaXRseSB3aXRoIGBhZGIgLXMgS1JUQ05KWENSNEpaNTVPVmAgZm9yIGV2ZXJ5IGNvbW1hbmQuIFZlcmlmeSB0aGUgZGV2aWNlIGFuZCBvcmlnaW5hbCBzZXR0aW5ncyBmaXJzdC4gSW5zcGVjdCB0b29scy9kZXZpY2VfY2hlY2tzLnBzMSBhbmQgdG9vbHMvZGV2aWNlX2NhcHR1cmUucHMxIGZvciBkZXZpY2UgdGFyZ2V0aW5nIGFuZCB1c2Ugb3V0cHV0IHBhdGhzIG91dHNpZGUgR2l0LiBObyBwcml2YXRlIHNjcmVlbnNob3RzLCBYTUwgZHVtcHMgb3IgbG9ncy4KCi0gRm9yY2Utc3RvcCBjb20ubGl0YXBwIGJlZm9yZSBjb2xkIGxhdW5jaCB3aXRoIGEgcm91dGUuIERpc21pc3MgdGhlIGtleWJvYXJkIGJlZm9yZSBzY3JvbGxpbmcuCi0gQ2FwdHVyZSB3aXRoIGBzaGVsbCBzY3JlZW5jYXAgLXAgL3NkY2FyZC9zY3JlZW4ucG5nYCB0aGVuIGBwdWxsYCwgbmV2ZXIgUG93ZXJTaGVsbCBzdGRvdXQgcmVkaXJlY3Rpb24uCi0gV2l0aCBwZXJtaXNzaW9uIG9ubHk6IHVzZSB3bSBzaXplIDc4NHgxNjMyIGFuZCB3bSBkZW5zaXR5IDMyMCBmb3IgMzkyIHggODE2IGRwLiBJbiBmaW5hbGx5IHJlc3RvcmUgYW5kIHZlcmlmeSBvcmlnaW5hbCB2YWx1ZXMuIFJlY29yZGVkIFBvY28gZGVmYXVsdHM6IHdtIHNpemUgcmVzZXQgKDEyMjB4MjcxMiksIHdtIGRlbnNpdHkgcmVzZXQgKDQ4MCksIHNldHRpbmdzIHB1dCBzeXN0ZW0gZm9udF9zY2FsZSAxLjAsIGNtZCB1aW1vZGUgbmlnaHQgbm8uIFByZXNlcnZlIGRpZmZlcmVudCBpbml0aWFsIHNldHRpbmdzIGlmIGZvdW5kLgo=
+# Toolchain and host checks
+
+Build from the repository root. Version pins come from the checked-in Gradle, Rust and native build files; do not infer installed tools from PATH.
+
+| Component | Project pin / location |
+|---|---|
+| JDK | Temurin 21 at `C:\Users\Ravi Baskaran\AppData\Local\litapp-tools\jdk\jdk-21.0.13.1+2` |
+| Gradle | Wrapper 9.6.0; local distribution at `C:\Users\Ravi Baskaran\AppData\Local\litapp-tools\gradle\gradle-9.6.0` |
+| Application | Android Gradle Plugin 9.5.3; Kotlin Compose plugin 2.2.10; Compose BOM 2026.11.01 |
+| SDK | `C:\Users\Ravi Baskaran\AppData\Local\Android\Sdk`; compile API 37.2, target 36, minimum 26 |
+| Native build | NDK 30.0.16248370; Rust 1.99.1; package ABI `arm64-v8a` |
+| ADB and package inspection | SDK `platform-tools\adb.exe`; SDK `build-tools\36.0.0` for current local verification |
+
+```powershell
+# Keep Gradle, Android, Cargo target, and temp caches under E:\tmp\literotica-app\.cache
+. ".\tools\build_env.ps1"
+
+cargo fmt --all -- --check
+cargo test --workspace --locked --offline
+
+# Run after native/core changes or if the arm64 JNI binary needs building.
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
+
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --offline
+# Only for safe release checks, preserving existing signed artifacts:
+.\gradlew.bat :app:lintVitalRelease :app:assembleRelease --offline
+```
+
+Run from the repo root, not android/. Output: android/app/build/outputs/apk/debug/app-debug.apk. Keep caches under .cache, credentials and signing settings untracked. Ask before installing dependencies or changing tool versions.
+
+## Owner-approved device work only
+
+Use the SDK above and target the Poco X6 Pro (Android 16) explicitly with `adb -s KRTCNJXCR4JZ55OV` for every command. Verify the device and original settings first. Inspect tools/device_checks.ps1 and tools/device_capture.ps1 for device targeting and use output paths outside Git. No private screenshots, XML dumps or logs.
+
+- Force-stop com.litapp before cold launch with a route. Dismiss the keyboard before scrolling.
+- Capture with `shell screencap -p /sdcard/screen.png` then `pull`, never PowerShell stdout redirection.
+- With permission only: use wm size 784x1632 and wm density 320 for 392 x 816 dp. In finally restore and verify original values. Recorded Poco defaults: wm size reset (1220x2712), wm density reset (480), settings put system font_scale 1.0, cmd uimode night no. Preserve different initial settings if found.

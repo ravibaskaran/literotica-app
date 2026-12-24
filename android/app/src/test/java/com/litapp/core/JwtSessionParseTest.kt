@@ -1,1 +1,80 @@
-cGFja2FnZSBjb20ubGl0YXBwLmNvcmUKCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydEVxdWFscwppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnROb3ROdWxsCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydE51bGwKaW1wb3J0IG9yZy5qdW5pdC5UZXN0CmltcG9ydCBqYXZhLnV0aWwuQmFzZTY0CgpjbGFzcyBKd3RTZXNzaW9uUGFyc2VUZXN0IHsKCiAgICBwcml2YXRlIGZ1biBqd3QocGF5bG9hZEpzb246IFN0cmluZyk6IFN0cmluZyB7CiAgICAgICAgdmFsIGVuY29kZXIgPSBCYXNlNjQuZ2V0VXJsRW5jb2RlcigpLndpdGhvdXRQYWRkaW5nKCkKICAgICAgICB2YWwgaGVhZGVyID0gZW5jb2Rlci5lbmNvZGVUb1N0cmluZygiIiJ7ImFsZyI6Im5vbmUifSIiIi50b0J5dGVBcnJheShDaGFyc2V0cy5VVEZfOCkpCiAgICAgICAgdmFsIHBheWxvYWQgPSBlbmNvZGVyLmVuY29kZVRvU3RyaW5nKHBheWxvYWRKc29uLnRvQnl0ZUFycmF5KENoYXJzZXRzLlVURl84KSkKICAgICAgICByZXR1cm4gIiRoZWFkZXIuJHBheWxvYWQuc2lnbmF0dXJlIgogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gdmFsaWRDbGFpbXNQYXJzZSgpIHsKICAgICAgICB2YWwgdG9rZW4gPSBqd3QoIiIieyJzdWIiOjQyLCJ1c2VybmFtZSI6InJlYWRlciIsImV4cCI6MjAwMH0iIiIpCgogICAgICAgIHZhbCBzZXNzaW9uID0gTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24odG9rZW4sIG5vd0Vwb2NoU2Vjb25kcyA9IDEwMDBMKQoKICAgICAgICBhc3NlcnRFcXVhbHMoTWVtYmVyU2Vzc2lvbih0b2tlbiwgNDJMLCAicmVhZGVyIiwgMjAwMEwpLCBzZXNzaW9uKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gbmFtZUNsYWltSXNVc2VkT25seVdoZW5Vc2VybmFtZUNsYWltSXNBYnNlbnQoKSB7CiAgICAgICAgdmFsIHRva2VuID0gand0KCIiInsic3ViIjoiNDIiLCJuYW1lIjoiZGlzcGxheSIsImV4cCI6MjAwMH0iIiIpCgogICAgICAgIHZhbCBzZXNzaW9uID0gTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24odG9rZW4sIG5vd0Vwb2NoU2Vjb25kcyA9IDEwMDBMKQoKICAgICAgICBhc3NlcnROb3ROdWxsKHNlc3Npb24pCiAgICAgICAgYXNzZXJ0RXF1YWxzKDQyTCwgc2Vzc2lvbj8udXNlcklkKQogICAgICAgIGFzc2VydEVxdWFscygiZGlzcGxheSIsIHNlc3Npb24/LnVzZXJuYW1lKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gZmFsbGJhY2tVc2VybmFtZUlzTmV2ZXJVc2VkQXNJZGVudGl0eU9yTmFtZSgpIHsKICAgICAgICB2YWwgdG9rZW4gPSBqd3QoIiIieyJzdWIiOjQyLCJleHAiOjIwMDB9IiIiKQoKICAgICAgICB2YWwgc2Vzc2lvbiA9IExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKHRva2VuLCAidHlwZWQtdXNlcm5hbWUiLCBub3dFcG9jaFNlY29uZHMgPSAxMDAwTCkKCiAgICAgICAgYXNzZXJ0Tm90TnVsbChzZXNzaW9uKQogICAgICAgIGFzc2VydEVxdWFscyg0MkwsIHNlc3Npb24/LnVzZXJJZCkKICAgICAgICBhc3NlcnRFcXVhbHMoIiIsIHNlc3Npb24/LnVzZXJuYW1lKQogICAgICAgIGFzc2VydEVxdWFscygiIiwgTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24odG9rZW4sIDEwMDBMKT8udXNlcm5hbWUpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biByZWplY3RzQmxhbmtBbmRNYWxmb3JtZWRUb2tlbigpIHsKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKCIiLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbigiICAgIiwgMTAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oIm5vdC1hLWp3dCIsIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKCJhLmIiLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbigiYS4uYyIsIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKCJhLiEhIS5jIiwgMTAwMEwpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gcmVqZWN0c01pc3NpbmdPckludmFsaWRTdWJqZWN0KCkgewogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsiZXhwIjoyMDAwfSIiIiksIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKGp3dCgiIiJ7InN1YiI6bnVsbCwiZXhwIjoyMDAwfSIiIiksIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKGp3dCgiIiJ7InN1YiI6ImFiYyIsImV4cCI6MjAwMH0iIiIpLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjAsImV4cCI6MjAwMH0iIiIpLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOi0zLCJleHAiOjIwMDB9IiIiKSwgMTAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjoxLjUsImV4cCI6MjAwMH0iIiIpLCAxMDAwTCkpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biByZWplY3RzTWlzc2luZ0ludmFsaWRaZXJvTmVnYXRpdmVPckV4cGlyZWRFeHBpcnkoKSB7CiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjQyfSIiIiksIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKGp3dCgiIiJ7InN1YiI6NDIsImV4cCI6bnVsbH0iIiIpLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjQyLCJleHAiOiJzb29uIn0iIiIpLCAxMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjQyLCJleHAiOjB9IiIiKSwgMTAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjo0MiwiZXhwIjotMTB9IiIiKSwgMTAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjo0MiwiZXhwIjoxMDAwfSIiIiksIDEwMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKGp3dCgiIiJ7InN1YiI6NDIsImV4cCI6OTAwfSIiIiksIDEwMDBMKSkKICAgIH0KfQo=
+package com.litapp.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.util.Base64
+
+class JwtSessionParseTest {
+
+    private fun jwt(payloadJson: String): String {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val header = encoder.encodeToString("""{"alg":"none"}""".toByteArray(Charsets.UTF_8))
+        val payload = encoder.encodeToString(payloadJson.toByteArray(Charsets.UTF_8))
+        return "$header.$payload.signature"
+    }
+
+    @Test
+    fun validClaimsParse() {
+        val token = jwt("""{"sub":42,"username":"reader","exp":2000}""")
+
+        val session = LiteroticaApiClient.parseJwtSession(token, nowEpochSeconds = 1000L)
+
+        assertEquals(MemberSession(token, 42L, "reader", 2000L), session)
+    }
+
+    @Test
+    fun nameClaimIsUsedOnlyWhenUsernameClaimIsAbsent() {
+        val token = jwt("""{"sub":"42","name":"display","exp":2000}""")
+
+        val session = LiteroticaApiClient.parseJwtSession(token, nowEpochSeconds = 1000L)
+
+        assertNotNull(session)
+        assertEquals(42L, session?.userId)
+        assertEquals("display", session?.username)
+    }
+
+    @Test
+    fun fallbackUsernameIsNeverUsedAsIdentityOrName() {
+        val token = jwt("""{"sub":42,"exp":2000}""")
+
+        val session = LiteroticaApiClient.parseJwtSession(token, "typed-username", nowEpochSeconds = 1000L)
+
+        assertNotNull(session)
+        assertEquals(42L, session?.userId)
+        assertEquals("", session?.username)
+        assertEquals("", LiteroticaApiClient.parseJwtSession(token, 1000L)?.username)
+    }
+
+    @Test
+    fun rejectsBlankAndMalformedToken() {
+        assertNull(LiteroticaApiClient.parseJwtSession("", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("   ", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("not-a-jwt", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("a.b", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("a..c", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("a.!!!.c", 1000L))
+    }
+
+    @Test
+    fun rejectsMissingOrInvalidSubject() {
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":null,"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":"abc","exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":0,"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":-3,"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":1.5,"exp":2000}"""), 1000L))
+    }
+
+    @Test
+    fun rejectsMissingInvalidZeroNegativeOrExpiredExpiry() {
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":null}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":"soon"}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":0}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":-10}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":1000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":900}"""), 1000L))
+    }
+}

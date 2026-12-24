@@ -1,1 +1,33 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgoKLyoqCiAqIFByb2Nlc3Mtc2NvcGVkLCBtZW1vcnktb25seSBob2xkZXIgZm9yIGEgdmVyaWZpZWQgU2Vzc2lvbk9ubHkgKEIpIHNlc3Npb24uCiAqIEl0IHN1cnZpdmVzIEFjdGl2aXR5IHJlY3JlYXRpb24gKHJvdGF0aW9uKSBpbiB0aGUgc2FtZSBwcm9jZXNzLCBpcyBuZXZlciBzZXJpYWxpemVkCiAqIG9yIHdyaXR0ZW4gdG8gZGlzaywgYW5kIGlzIGNsZWFyZWQgb24gc2lnbi1vdXQsIHJlbW92YWwsIGFjY291bnQgc3dpdGNoIG9yIHByb2Nlc3MgZGVhdGguCiAqLwppbnRlcm5hbCBjbGFzcyBNZW1iZXJTZXNzaW9uTWVtb3J5IHsKICAgIHByaXZhdGUgdmFsIGxvY2sgPSBBbnkoKQogICAgcHJpdmF0ZSB2YXIgc2Vzc2lvbjogTWVtYmVyU2Vzc2lvbj8gPSBudWxsCgogICAgZnVuIHN0b3JlKHNlc3Npb246IE1lbWJlclNlc3Npb24pIHsKICAgICAgICBzeW5jaHJvbml6ZWQobG9jaykgeyB0aGlzLnNlc3Npb24gPSBzZXNzaW9uIH0KICAgIH0KCiAgICBmdW4gY3VycmVudCgpOiBNZW1iZXJTZXNzaW9uPyA9IHN5bmNocm9uaXplZChsb2NrKSB7IHNlc3Npb24gfQoKICAgIGZ1biBjbGVhcigpIHsKICAgICAgICBzeW5jaHJvbml6ZWQobG9jaykgeyBzZXNzaW9uID0gbnVsbCB9CiAgICB9Cn0KCmludGVybmFsIG9iamVjdCBNZW1iZXJTZXNzaW9uTWVtb3J5UmVnaXN0cnkgewogICAgcHJpdmF0ZSB2YWwgbWVtb3J5ID0gTWVtYmVyU2Vzc2lvbk1lbW9yeSgpCgogICAgZnVuIGN1cnJlbnQoKTogTWVtYmVyU2Vzc2lvbj8gPSBtZW1vcnkuY3VycmVudCgpCgogICAgZnVuIHN0b3JlKHNlc3Npb246IE1lbWJlclNlc3Npb24pID0gbWVtb3J5LnN0b3JlKHNlc3Npb24pCgogICAgZnVuIGNsZWFyKCkgPSBtZW1vcnkuY2xlYXIoKQp9Cg==
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+
+/**
+ * Process-scoped, memory-only holder for a verified SessionOnly (B) session.
+ * It survives Activity recreation (rotation) in the same process, is never serialized
+ * or written to disk, and is cleared on sign-out, removal, account switch or process death.
+ */
+internal class MemberSessionMemory {
+    private val lock = Any()
+    private var session: MemberSession? = null
+
+    fun store(session: MemberSession) {
+        synchronized(lock) { this.session = session }
+    }
+
+    fun current(): MemberSession? = synchronized(lock) { session }
+
+    fun clear() {
+        synchronized(lock) { session = null }
+    }
+}
+
+internal object MemberSessionMemoryRegistry {
+    private val memory = MemberSessionMemory()
+
+    fun current(): MemberSession? = memory.current()
+
+    fun store(session: MemberSession) = memory.store(session)
+
+    fun clear() = memory.clear()
+}

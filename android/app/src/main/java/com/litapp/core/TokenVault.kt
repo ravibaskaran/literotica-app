@@ -1,1 +1,335 @@
-cGFja2FnZSBjb20ubGl0YXBwLmNvcmUKCmltcG9ydCBhbmRyb2lkLmNvbnRlbnQuQ29udGV4dAppbXBvcnQgYW5kcm9pZC5zZWN1cml0eS5rZXlzdG9yZS5LZXlHZW5QYXJhbWV0ZXJTcGVjCmltcG9ydCBhbmRyb2lkLnNlY3VyaXR5LmtleXN0b3JlLktleVBlcm1hbmVudGx5SW52YWxpZGF0ZWRFeGNlcHRpb24KaW1wb3J0IGFuZHJvaWQuc2VjdXJpdHkua2V5c3RvcmUuS2V5UHJvcGVydGllcwppbXBvcnQgYW5kcm9pZC51dGlsLkJhc2U2NAppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LkFQUFJPVkVEX0lERU5USVRZX1ZFUklGSUVSX0lOU1RBTExFRAppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LkFQUFJPVkVEX1JFU1RBUlRfUFJPT0ZfSU5TVEFMTEVECmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuTWVtYmVyVmF1bHRCYWNrZW5kCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuaWRlbnRpdHlDb250cmFjdEF2YWlsYWJpbGl0eQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50Lm1lbWJlclRva2VuU2F2ZUFsbG93ZWQKaW1wb3J0IGNvbS5saXRhcHAuYWNjb3VudC5WQVVMVF9TRVNTSU9OX1NUQVRFX0tFWQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LlZBVUxUX1NFU1NJT05fU1RBVEVfU0lHTkVEX09VVAppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LlZhdWx0Q2xlYXJPdXRjb21lCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuVmF1bHRGYWlsdXJlUmVhc29uCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuVmF1bHRSZWFkT3V0Y29tZQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LlZhdWx0V3JpdGVPdXRjb21lCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuY2xhc3NpZnlWYXVsdFJlY29yZAppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LmlzUGVuZGluZ0NsZWFudXBTdGF0ZQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LmlzU2lnbmVkT3V0TWFya2VyCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQuaXNWYWxpZEdjbUl2U2l6ZQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LnZhdWx0Q2xlYXJPdXRjb21lCmltcG9ydCBjb20ubGl0YXBwLmFjY291bnQudmF1bHRTZXNzaW9uT3V0Y29tZQppbXBvcnQgY29tLmxpdGFwcC5hY2NvdW50LnZhdWx0V3JpdGVPdXRjb21lCmltcG9ydCBvcmcuanNvbi5KU09ORXhjZXB0aW9uCmltcG9ydCBvcmcuanNvbi5KU09OT2JqZWN0CmltcG9ydCBqYXZhLmlvLklPRXhjZXB0aW9uCmltcG9ydCBqYXZhLm5pby5jaGFubmVscy5DYW5jZWxsZWRLZXlFeGNlcHRpb24KaW1wb3J0IGphdmEuc2VjdXJpdHkuR2VuZXJhbFNlY3VyaXR5RXhjZXB0aW9uCmltcG9ydCBqYXZhLnNlY3VyaXR5LkludmFsaWRLZXlFeGNlcHRpb24KaW1wb3J0IGphdmEuc2VjdXJpdHkuS2V5U3RvcmUKaW1wb3J0IGphdmEuc2VjdXJpdHkuS2V5U3RvcmVFeGNlcHRpb24KaW1wb3J0IGphdmEuc2VjdXJpdHkuUHJvdmlkZXJFeGNlcHRpb24KaW1wb3J0IGphdmEuc2VjdXJpdHkuVW5yZWNvdmVyYWJsZUtleUV4Y2VwdGlvbgppbXBvcnQgamF2YS5zZWN1cml0eS5jZXJ0LkNlcnRpZmljYXRlRXhjZXB0aW9uCmltcG9ydCBqYXZheC5jcnlwdG8uQUVBREJhZFRhZ0V4Y2VwdGlvbgppbXBvcnQgamF2YXguY3J5cHRvLkJhZFBhZGRpbmdFeGNlcHRpb24KaW1wb3J0IGphdmF4LmNyeXB0by5DaXBoZXIKaW1wb3J0IGphdmF4LmNyeXB0by5JbGxlZ2FsQmxvY2tTaXplRXhjZXB0aW9uCmltcG9ydCBqYXZheC5jcnlwdG8uS2V5R2VuZXJhdG9yCmltcG9ydCBqYXZheC5jcnlwdG8uU2VjcmV0S2V5CmltcG9ydCBqYXZheC5jcnlwdG8uc3BlYy5HQ01QYXJhbWV0ZXJTcGVjCgpkYXRhIGNsYXNzIE1lbWJlclNlc3Npb24oCiAgICB2YWwgand0OiBTdHJpbmcsCiAgICB2YWwgdXNlcklkOiBMb25nLAogICAgdmFsIHVzZXJuYW1lOiBTdHJpbmcsCiAgICB2YWwgZXhwaXJlc0F0RXBvY2hTZWNvbmRzOiBMb25nLAopIHsKICAgIGZ1biBpc0V4cGlyZWQobm93RXBvY2hTZWNvbmRzOiBMb25nID0gU3lzdGVtLmN1cnJlbnRUaW1lTWlsbGlzKCkgLyAxMDAwTCk6IEJvb2xlYW4gPQogICAgICAgIGV4cGlyZXNBdEVwb2NoU2Vjb25kcyA+IDBMICYmIG5vd0Vwb2NoU2Vjb25kcyA+PSBleHBpcmVzQXRFcG9jaFNlY29uZHMKfQoKLyoqCiAqIFBlcnNpc3RzIG9ubHkgdGhlIHNlc3Npb24gSldUIGFuZCB1c2VyIGhhbmRsZSB1c2luZyBBbmRyb2lkS2V5U3RvcmUgQUVTLUdDTS4KICogUGFzc3dvcmRzIGFyZSBuZXZlciBzYXZlZCB0byBkaXNrLgogKi8KY2xhc3MgVG9rZW5WYXVsdChjb250ZXh0OiBDb250ZXh0KSA6IE1lbWJlclZhdWx0QmFja2VuZCB7CiAgICBwcml2YXRlIHZhbCBwcmVmcyA9IGNvbnRleHQuZ2V0U2hhcmVkUHJlZmVyZW5jZXMoUFJFRlNfTkFNRSwgQ29udGV4dC5NT0RFX1BSSVZBVEUpCiAgICBwcml2YXRlIHZhbCBsb2NrID0gQW55KCkKCiAgICBvdmVycmlkZSBmdW4gc2F2ZShzZXNzaW9uOiBNZW1iZXJTZXNzaW9uKTogVmF1bHRXcml0ZU91dGNvbWUgPSBzeW5jaHJvbml6ZWQobG9jaykgewogICAgICAgIHNhdmVMb2NrZWQoc2Vzc2lvbikKICAgIH0KCiAgICBwcml2YXRlIGZ1biBzYXZlTG9ja2VkKHNlc3Npb246IE1lbWJlclNlc3Npb24pOiBWYXVsdFdyaXRlT3V0Y29tZSB7CiAgICAgICAgLy8gQS0wMiBkZWZlbnNlIGluIGRlcHRoOiBubyBhcHByb3ZlZCB2ZXJpZmllciBtZWFucyBubyBjcmVkZW50aWFsIHBlcnNpc3RlbmNlLgogICAgICAgIGlmICghbWVtYmVyVG9rZW5TYXZlQWxsb3dlZCgKICAgICAgICAgICAgICAgIGlkZW50aXR5Q29udHJhY3RBdmFpbGFiaWxpdHkoKSwKICAgICAgICAgICAgICAgIHZlcmlmaWVySW5zdGFsbGVkID0gQVBQUk9WRURfSURFTlRJVFlfVkVSSUZJRVJfSU5TVEFMTEVELAogICAgICAgICAgICAgICAgcmVzdGFydFByb29mQXBwcm92ZWQgPSBBUFBST1ZFRF9SRVNUQVJUX1BST09GX0lOU1RBTExFRCwKICAgICAgICAgICAgKQogICAgICAgICkgewogICAgICAgICAgICByZXR1cm4gVmF1bHRXcml0ZU91dGNvbWUuRmFpbGVkKFZhdWx0RmFpbHVyZVJlYXNvbi5FbmNyeXB0aW9uRmFpbGVkKQogICAgICAgIH0KICAgICAgICB2YWwgcGF5bG9hZCA9IHRyeSB7CiAgICAgICAgICAgIEpTT05PYmplY3QoKQogICAgICAgICAgICAgICAgLnB1dCgiand0Iiwgc2Vzc2lvbi5qd3QpCiAgICAgICAgICAgICAgICAucHV0KCJ1c2VySWQiLCBzZXNzaW9uLnVzZXJJZCkKICAgICAgICAgICAgICAgIC5wdXQoInVzZXJuYW1lIiwgc2Vzc2lvbi51c2VybmFtZSkKICAgICAgICAgICAgICAgIC5wdXQoImV4cCIsIHNlc3Npb24uZXhwaXJlc0F0RXBvY2hTZWNvbmRzKQogICAgICAgICAgICAgICAgLnRvU3RyaW5nKCkKICAgICAgICAgICAgICAgIC50b0J5dGVBcnJheShDaGFyc2V0cy5VVEZfOCkKICAgICAgICB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0V3JpdGVPdXRjb21lLkZhaWxlZChWYXVsdEZhaWx1cmVSZWFzb24uVW5rbm93bikKICAgICAgICB9CiAgICAgICAgdmFsIGtleSA9IHRyeSB7CiAgICAgICAgICAgIGdldE9yQ3JlYXRlS2V5KCkKICAgICAgICB9IGNhdGNoIChlOiBJT0V4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRXcml0ZU91dGNvbWUuRmFpbGVkKFZhdWx0RmFpbHVyZVJlYXNvbi5TdG9yYWdlSW5hY2Nlc3NpYmxlKQogICAgICAgIH0gY2F0Y2ggKGU6IEdlbmVyYWxTZWN1cml0eUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRXcml0ZU91dGNvbWUuRmFpbGVkKFZhdWx0RmFpbHVyZVJlYXNvbi5LZXlTdG9yZVVuYXZhaWxhYmxlKQogICAgICAgIH0gY2F0Y2ggKGU6IFNlY3VyaXR5RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFdyaXRlT3V0Y29tZS5GYWlsZWQoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpCiAgICAgICAgfSBjYXRjaCAoZTogUHJvdmlkZXJFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0V3JpdGVPdXRjb21lLkZhaWxlZChWYXVsdEZhaWx1cmVSZWFzb24uS2V5U3RvcmVVbmF2YWlsYWJsZSkKICAgICAgICB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0V3JpdGVPdXRjb21lLkZhaWxlZChWYXVsdEZhaWx1cmVSZWFzb24uVW5rbm93bikKICAgICAgICB9CiAgICAgICAgdmFsIGVuY3J5cHRlZFBhaXIgPSB0cnkgewogICAgICAgICAgICB2YWwgY2lwaGVyID0gQ2lwaGVyLmdldEluc3RhbmNlKFRSQU5TRk9STUFUSU9OKQogICAgICAgICAgICBjaXBoZXIuaW5pdChDaXBoZXIuRU5DUllQVF9NT0RFLCBrZXkpCiAgICAgICAgICAgIGNpcGhlci5pdiB0byBjaXBoZXIuZG9GaW5hbChwYXlsb2FkKQogICAgICAgIH0gY2F0Y2ggKGU6IEdlbmVyYWxTZWN1cml0eUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRXcml0ZU91dGNvbWUuRmFpbGVkKFZhdWx0RmFpbHVyZVJlYXNvbi5FbmNyeXB0aW9uRmFpbGVkKQogICAgICAgIH0gY2F0Y2ggKGU6IFByb3ZpZGVyRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFdyaXRlT3V0Y29tZS5GYWlsZWQoVmF1bHRGYWlsdXJlUmVhc29uLkVuY3J5cHRpb25GYWlsZWQpCiAgICAgICAgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFdyaXRlT3V0Y29tZS5GYWlsZWQoVmF1bHRGYWlsdXJlUmVhc29uLkVuY3J5cHRpb25GYWlsZWQpCiAgICAgICAgfQogICAgICAgIHZhbCAoaXYsIGVuY3J5cHRlZCkgPSBlbmNyeXB0ZWRQYWlyCiAgICAgICAgdmFsIHByZXZpb3VzSXYgPSB0cnkgeyBwcmVmcy5nZXRTdHJpbmcoS0VZX0lWLCBudWxsKSB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsgbnVsbCB9CiAgICAgICAgdmFsIHByZXZpb3VzQmxvYiA9IHRyeSB7IHByZWZzLmdldFN0cmluZyhLRVlfQkxPQiwgbnVsbCkgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7IG51bGwgfQogICAgICAgIHZhbCBwcmV2aW91c1N0YXRlID0gdHJ5IHsgcHJlZnMuZ2V0U3RyaW5nKFZBVUxUX1NFU1NJT05fU1RBVEVfS0VZLCBudWxsKSB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsgbnVsbCB9CiAgICAgICAgdmFsIGNvbW1pdHRlZCA9IHRyeSB7CiAgICAgICAgICAgIHByZWZzLmVkaXQoKQogICAgICAgICAgICAgICAgLnB1dFN0cmluZyhLRVlfSVYsIEJhc2U2NC5lbmNvZGVUb1N0cmluZyhpdiwgQmFzZTY0Lk5PX1dSQVApKQogICAgICAgICAgICAgICAgLnB1dFN0cmluZyhLRVlfQkxPQiwgQmFzZTY0LmVuY29kZVRvU3RyaW5nKGVuY3J5cHRlZCwgQmFzZTY0Lk5PX1dSQVApKQogICAgICAgICAgICAgICAgLnJlbW92ZShWQVVMVF9TRVNTSU9OX1NUQVRFX0tFWSkKICAgICAgICAgICAgICAgIC5jb21taXQoKQogICAgICAgIH0gY2F0Y2ggKGU6IEV4Y2VwdGlvbikgewogICAgICAgICAgICBmYWxzZQogICAgICAgIH0KICAgICAgICBpZiAoY29tbWl0dGVkKSByZXR1cm4gdmF1bHRXcml0ZU91dGNvbWUodHJ1ZSkKICAgICAgICAvLyBCZXN0LWVmZm9ydCByb2xsYmFjayBrZWVwcyBhbiBleGlzdGluZyB2YWxpZCByZWNvcmQgb3IgY2xlYXJzIGFuIHVuY29tbWl0dGVkIHdyaXRlLgogICAgICAgIHRyeSB7CiAgICAgICAgICAgIHZhbCByb2xsYmFjayA9IHByZWZzLmVkaXQoKQogICAgICAgICAgICBpZiAocHJldmlvdXNJdiAhPSBudWxsICYmIHByZXZpb3VzQmxvYiAhPSBudWxsKSB7CiAgICAgICAgICAgICAgICByb2xsYmFjay5wdXRTdHJpbmcoS0VZX0lWLCBwcmV2aW91c0l2KS5wdXRTdHJpbmcoS0VZX0JMT0IsIHByZXZpb3VzQmxvYikKICAgICAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgICAgIHJvbGxiYWNrLnJlbW92ZShLRVlfSVYpLnJlbW92ZShLRVlfQkxPQikKICAgICAgICAgICAgfQogICAgICAgICAgICBpZiAocHJldmlvdXNTdGF0ZSAhPSBudWxsKSB7CiAgICAgICAgICAgICAgICByb2xsYmFjay5wdXRTdHJpbmcoVkFVTFRfU0VTU0lPTl9TVEFURV9LRVksIHByZXZpb3VzU3RhdGUpCiAgICAgICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgICAgICByb2xsYmFjay5yZW1vdmUoVkFVTFRfU0VTU0lPTl9TVEFURV9LRVkpCiAgICAgICAgICAgIH0KICAgICAgICAgICAgcm9sbGJhY2suY29tbWl0KCkKICAgICAgICB9IGNhdGNoIChpZ25vcmVkOiBFeGNlcHRpb24pIHsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHZhdWx0V3JpdGVPdXRjb21lKGZhbHNlKQogICAgfQoKICAgIG92ZXJyaWRlIGZ1biByZWFkKCk6IFZhdWx0UmVhZE91dGNvbWUgPSBzeW5jaHJvbml6ZWQobG9jaykgewogICAgICAgIHRyeSB7CiAgICAgICAgICAgIHJlYWRJbnRlcm5hbCgpCiAgICAgICAgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIFZhdWx0UmVhZE91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShWYXVsdEZhaWx1cmVSZWFzb24uVW5rbm93bikKICAgICAgICB9CiAgICB9CgogICAgcHJpdmF0ZSBmdW4gcmVhZEludGVybmFsKCk6IFZhdWx0UmVhZE91dGNvbWUgewogICAgICAgIHZhbCBtYXJrZXIgPSB0cnkgeyBwcmVmcy5nZXRTdHJpbmcoVkFVTFRfU0VTU0lPTl9TVEFURV9LRVksIG51bGwpIH0gY2F0Y2ggKGU6IEV4Y2VwdGlvbikgeyBudWxsIH0KICAgICAgICBpZiAoaXNTaWduZWRPdXRNYXJrZXIobWFya2VyKSkgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuQWJzZW50CiAgICAgICAgdmFsIGl2QjY0ID0gcHJlZnMuZ2V0U3RyaW5nKEtFWV9JViwgbnVsbCkKICAgICAgICB2YWwgYmxvYkI2NCA9IHByZWZzLmdldFN0cmluZyhLRVlfQkxPQiwgbnVsbCkKICAgICAgICB2YWwgcmVjb3JkT3V0Y29tZSA9IGNsYXNzaWZ5VmF1bHRSZWNvcmQoaXZCNjQsIGJsb2JCNjQpCiAgICAgICAgaWYgKHJlY29yZE91dGNvbWUgIT0gbnVsbCkgcmV0dXJuIHJlY29yZE91dGNvbWUKCiAgICAgICAgdmFsIGtleSA9IHRyeSB7CiAgICAgICAgICAgIGdldEV4aXN0aW5nS2V5KCkKICAgICAgICB9IGNhdGNoIChlOiBVbnJlY292ZXJhYmxlS2V5RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLktleU1pc3NpbmcpCiAgICAgICAgfSBjYXRjaCAoZTogS2V5UGVybWFuZW50bHlJbnZhbGlkYXRlZEV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5LZXlNaXNzaW5nKQogICAgICAgIH0gY2F0Y2ggKGU6IENhbmNlbGxlZEtleUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5LZXlNaXNzaW5nKQogICAgICAgIH0gY2F0Y2ggKGU6IEtleVN0b3JlRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpCiAgICAgICAgfSBjYXRjaCAoZTogSU9FeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSkKICAgICAgICB9IGNhdGNoIChlOiBDZXJ0aWZpY2F0ZUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5UcmFuc2llbnRGYWlsdXJlKFZhdWx0RmFpbHVyZVJlYXNvbi5TdG9yYWdlSW5hY2Nlc3NpYmxlKQogICAgICAgIH0gY2F0Y2ggKGU6IEdlbmVyYWxTZWN1cml0eUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5UcmFuc2llbnRGYWlsdXJlKFZhdWx0RmFpbHVyZVJlYXNvbi5TdG9yYWdlSW5hY2Nlc3NpYmxlKQogICAgICAgIH0gY2F0Y2ggKGU6IFNlY3VyaXR5RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpCiAgICAgICAgfSBjYXRjaCAoZTogUHJvdmlkZXJFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSkKICAgICAgICB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShWYXVsdEZhaWx1cmVSZWFzb24uVW5rbm93bikKICAgICAgICB9CiAgICAgICAgaWYgKGtleSA9PSBudWxsKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLktleU1pc3NpbmcpCiAgICAgICAgfQoKICAgICAgICB2YWwgaXYgPSB0cnkgewogICAgICAgICAgICBCYXNlNjQuZGVjb2RlKGl2QjY0Lm9yRW1wdHkoKSwgQmFzZTY0Lk5PX1dSQVApCiAgICAgICAgfSBjYXRjaCAoZTogSWxsZWdhbEFyZ3VtZW50RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgfQogICAgICAgIHZhbCBibG9iID0gdHJ5IHsKICAgICAgICAgICAgQmFzZTY0LmRlY29kZShibG9iQjY0Lm9yRW1wdHkoKSwgQmFzZTY0Lk5PX1dSQVApCiAgICAgICAgfSBjYXRjaCAoZTogSWxsZWdhbEFyZ3VtZW50RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgfQogICAgICAgIGlmICghaXNWYWxpZEdjbUl2U2l6ZShpdi5zaXplKSkgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5Db3JydXB0UmVjb3JkKQogICAgICAgIH0KCiAgICAgICAgdmFsIHBsYWluID0gdHJ5IHsKICAgICAgICAgICAgdmFsIGNpcGhlciA9IENpcGhlci5nZXRJbnN0YW5jZShUUkFOU0ZPUk1BVElPTikKICAgICAgICAgICAgY2lwaGVyLmluaXQoQ2lwaGVyLkRFQ1JZUFRfTU9ERSwga2V5LCBHQ01QYXJhbWV0ZXJTcGVjKEdDTV9UQUdfQklUUywgaXYpKQogICAgICAgICAgICBTdHJpbmcoY2lwaGVyLmRvRmluYWwoYmxvYiksIENoYXJzZXRzLlVURl84KQogICAgICAgIH0gY2F0Y2ggKGU6IEFFQURCYWRUYWdFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVW5yZWNvdmVyYWJsZShWYXVsdEZhaWx1cmVSZWFzb24uQ29ycnVwdFJlY29yZCkKICAgICAgICB9IGNhdGNoIChlOiBCYWRQYWRkaW5nRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgfSBjYXRjaCAoZTogSWxsZWdhbEJsb2NrU2l6ZUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5Db3JydXB0UmVjb3JkKQogICAgICAgIH0gY2F0Y2ggKGU6IEtleVBlcm1hbmVudGx5SW52YWxpZGF0ZWRFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVW5yZWNvdmVyYWJsZShWYXVsdEZhaWx1cmVSZWFzb24uS2V5TWlzc2luZykKICAgICAgICB9IGNhdGNoIChlOiBDYW5jZWxsZWRLZXlFeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVW5yZWNvdmVyYWJsZShWYXVsdEZhaWx1cmVSZWFzb24uS2V5TWlzc2luZykKICAgICAgICB9IGNhdGNoIChlOiBVbnJlY292ZXJhYmxlS2V5RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLktleU1pc3NpbmcpCiAgICAgICAgfSBjYXRjaCAoZTogSW52YWxpZEtleUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5LZXlNaXNzaW5nKQogICAgICAgIH0gY2F0Y2ggKGU6IElsbGVnYWxBcmd1bWVudEV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5Db3JydXB0UmVjb3JkKQogICAgICAgIH0gY2F0Y2ggKGU6IEtleVN0b3JlRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpCiAgICAgICAgfSBjYXRjaCAoZTogSU9FeGNlcHRpb24pIHsKICAgICAgICAgICAgcmV0dXJuIFZhdWx0UmVhZE91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSkKICAgICAgICB9IGNhdGNoIChlOiBTZWN1cml0eUV4Y2VwdGlvbikgewogICAgICAgICAgICByZXR1cm4gVmF1bHRSZWFkT3V0Y29tZS5UcmFuc2llbnRGYWlsdXJlKFZhdWx0RmFpbHVyZVJlYXNvbi5TdG9yYWdlSW5hY2Nlc3NpYmxlKQogICAgICAgIH0gY2F0Y2ggKGU6IFByb3ZpZGVyRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLktleVN0b3JlVW5hdmFpbGFibGUpCiAgICAgICAgfSBjYXRjaCAoZTogR2VuZXJhbFNlY3VyaXR5RXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLktleVN0b3JlVW5hdmFpbGFibGUpCiAgICAgICAgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLlVua25vd24pCiAgICAgICAgfQoKICAgICAgICByZXR1cm4gdHJ5IHsKICAgICAgICAgICAgdmFsIGpzb24gPSBKU09OT2JqZWN0KHBsYWluKQogICAgICAgICAgICB2YXVsdFNlc3Npb25PdXRjb21lKAogICAgICAgICAgICAgICAgand0ID0ganNvbi5vcHRTdHJpbmcoImp3dCIsICIiKSwKICAgICAgICAgICAgICAgIHVzZXJJZCA9IGpzb24ub3B0TG9uZygidXNlcklkIiwgMEwpLAogICAgICAgICAgICAgICAgdXNlcm5hbWUgPSBqc29uLm9wdFN0cmluZygidXNlcm5hbWUiLCAiIiksCiAgICAgICAgICAgICAgICBleHBpcmVzQXRFcG9jaFNlY29uZHMgPSBqc29uLm9wdExvbmcoImV4cCIsIDBMKSwKICAgICAgICAgICAgKQogICAgICAgIH0gY2F0Y2ggKGU6IEpTT05FeGNlcHRpb24pIHsKICAgICAgICAgICAgVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5Db3JydXB0UmVjb3JkKQogICAgICAgIH0gY2F0Y2ggKGU6IElsbGVnYWxBcmd1bWVudEV4Y2VwdGlvbikgewogICAgICAgICAgICBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgfQogICAgfQoKICAgIGZ1biBnZXRFeGlzdGluZ0tleSgpOiBTZWNyZXRLZXk/ID0gc3luY2hyb25pemVkKGxvY2spIHsKICAgICAgICB2YWwga2V5U3RvcmUgPSBLZXlTdG9yZS5nZXRJbnN0YW5jZShBTkRST0lEX0tFWVNUT1JFKS5hcHBseSB7IGxvYWQobnVsbCkgfQogICAgICAgIGtleVN0b3JlLmdldEtleShLRVlfQUxJQVMsIG51bGwpIGFzPyBTZWNyZXRLZXkKICAgIH0KCiAgICBARGVwcmVjYXRlZCgiVXNlIHJlYWQoKSBhbmQgaGFuZGxlIFZhdWx0UmVhZE91dGNvbWUgZXhwbGljaXRseSIpCiAgICBmdW4gbG9hZCgpOiBNZW1iZXJTZXNzaW9uPyA9IChyZWFkKCkgYXM/IFZhdWx0UmVhZE91dGNvbWUuUmVzdG9yZWQpPy5zZXNzaW9uCgogICAgZnVuIGNsZWFyKCk6IEJvb2xlYW4gPSBzeW5jaHJvbml6ZWQobG9jaykgewogICAgICAgIHJlbW92ZVJlY29yZEFuZE1hcmtTaWduZWRPdXQoKQogICAgfQoKICAgIC8qKgogICAgICogUmVtb3ZlcyB0aGUgZW5jcnlwdGVkIHJlY29yZCBhbmQgd3JpdGVzIHRoZSBzaWduZWQtb3V0IG1hcmtlciBpbiBvbmUgY29tbWl0LgogICAgICogSWYgdGhhdCBjb21taXQgZmFpbHMsIGEgbWFya2VyLW9ubHkgZmFsbGJhY2sgaXMgYXR0ZW1wdGVkIHNvIGEgc3RhbGUgcmVjb3JkCiAgICAgKiBjYW5ub3QgcmVzdG9yZSBhZnRlciByZXN0YXJ0LiBOZXZlciB0aHJvd3MuCiAgICAgKgogICAgICogYENsZWFyZWRgIG1lYW5zIHRoZSBJVi9ibG9iIGtleXMgYW5kIG1hcmtlciBjb21taXR0ZWQgdG9nZXRoZXIgKHBoeXNpY2FsIGRlbGV0aW9uKS4KICAgICAqIGBEdXJhYmxlYCBtZWFucyBvbmx5IHRoZSBzaWduZWQtb3V0IG1hcmtlciBjb21taXR0ZWQ7IHRoZSBzdGFsZSBibG9iIGlzIHVucmVhZGFibGUKICAgICAqIGJ1dCBpdHMga2V5cyBhcmUgc3RpbGwgc3RvcmVkLCBzbyBbaGFzUGVuZGluZ0NsZWFudXBdIHJlcG9ydHMgdHJ1ZSBhZnRlciByZXN0YXJ0LgogICAgICovCiAgICBvdmVycmlkZSBmdW4gY2xlYXJEdXJhYmx5KCk6IFZhdWx0Q2xlYXJPdXRjb21lID0gc3luY2hyb25pemVkKGxvY2spIHsKICAgICAgICBpZiAocmVtb3ZlUmVjb3JkQW5kTWFya1NpZ25lZE91dCgpKSByZXR1cm5Ac3luY2hyb25pemVkIFZhdWx0Q2xlYXJPdXRjb21lLkNsZWFyZWQKICAgICAgICB2YWwgbWFya2VkID0gdHJ5IHsKICAgICAgICAgICAgcHJlZnMuZWRpdCgpCiAgICAgICAgICAgICAgICAucHV0U3RyaW5nKFZBVUxUX1NFU1NJT05fU1RBVEVfS0VZLCBWQVVMVF9TRVNTSU9OX1NUQVRFX1NJR05FRF9PVVQpCiAgICAgICAgICAgICAgICAuY29tbWl0KCkKICAgICAgICB9IGNhdGNoIChlOiBFeGNlcHRpb24pIHsKICAgICAgICAgICAgZmFsc2UKICAgICAgICB9CiAgICAgICAgdmF1bHRDbGVhck91dGNvbWUocmVtb3ZhbENvbW1pdHRlZCA9IGZhbHNlLCBtYXJrZXJDb21taXR0ZWQgPSBtYXJrZWQpCiAgICB9CgogICAgLyoqCiAgICAgKiBUcnVlIHdoZW4gYSBzaWduZWQtb3V0IG1hcmtlciBjb2V4aXN0cyB3aXRoIGxlZnRvdmVyIElWL2Jsb2Iga2V5cywgbWVhbmluZwogICAgICogcGh5c2ljYWwgY2xlYW51cCBpcyBzdGlsbCBvd2VkIGFmdGVyIGEgYER1cmFibGVgIGZhbGxiYWNrLiBBIG1pc3Npbmcgb3IKICAgICAqIHVucmVhZGFibGUgcHJlZnMgZW50cnkgaXMgdHJlYXRlZCBhcyBubyBwZW5kaW5nIGNsZWFudXAuCiAgICAgKi8KICAgIG92ZXJyaWRlIGZ1biBoYXNQZW5kaW5nQ2xlYW51cCgpOiBCb29sZWFuID0gc3luY2hyb25pemVkKGxvY2spIHsKICAgICAgICB0cnkgewogICAgICAgICAgICB2YWwgbWFya2VyID0gcHJlZnMuZ2V0U3RyaW5nKFZBVUxUX1NFU1NJT05fU1RBVEVfS0VZLCBudWxsKQogICAgICAgICAgICBpc1BlbmRpbmdDbGVhbnVwU3RhdGUobWFya2VyLCBwcmVmcy5jb250YWlucyhLRVlfSVYpLCBwcmVmcy5jb250YWlucyhLRVlfQkxPQikpCiAgICAgICAgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIGZhbHNlCiAgICAgICAgfQogICAgfQoKICAgIHByaXZhdGUgZnVuIHJlbW92ZVJlY29yZEFuZE1hcmtTaWduZWRPdXQoKTogQm9vbGVhbiA9IHRyeSB7CiAgICAgICAgcHJlZnMuZWRpdCgpCiAgICAgICAgICAgIC5yZW1vdmUoS0VZX0lWKQogICAgICAgICAgICAucmVtb3ZlKEtFWV9CTE9CKQogICAgICAgICAgICAucHV0U3RyaW5nKFZBVUxUX1NFU1NJT05fU1RBVEVfS0VZLCBWQVVMVF9TRVNTSU9OX1NUQVRFX1NJR05FRF9PVVQpCiAgICAgICAgICAgIC5jb21taXQoKQogICAgfSBjYXRjaCAoZTogRXhjZXB0aW9uKSB7CiAgICAgICAgZmFsc2UKICAgIH0KCiAgICBwcml2YXRlIGZ1biBnZXRPckNyZWF0ZUtleSgpOiBTZWNyZXRLZXkgewogICAgICAgIHZhbCBrZXlTdG9yZSA9IEtleVN0b3JlLmdldEluc3RhbmNlKEFORFJPSURfS0VZU1RPUkUpLmFwcGx5IHsgbG9hZChudWxsKSB9CiAgICAgICAgdmFsIGV4aXN0aW5nID0ga2V5U3RvcmUuZ2V0S2V5KEtFWV9BTElBUywgbnVsbCkgYXM/IFNlY3JldEtleQogICAgICAgIGlmIChleGlzdGluZyAhPSBudWxsKSByZXR1cm4gZXhpc3RpbmcKICAgICAgICB2YWwgZ2VuZXJhdG9yID0gS2V5R2VuZXJhdG9yLmdldEluc3RhbmNlKEtleVByb3BlcnRpZXMuS0VZX0FMR09SSVRITV9BRVMsIEFORFJPSURfS0VZU1RPUkUpCiAgICAgICAgZ2VuZXJhdG9yLmluaXQoCiAgICAgICAgICAgIEtleUdlblBhcmFtZXRlclNwZWMuQnVpbGRlcigKICAgICAgICAgICAgICAgIEtFWV9BTElBUywKICAgICAgICAgICAgICAgIEtleVByb3BlcnRpZXMuUFVSUE9TRV9FTkNSWVBUIG9yIEtleVByb3BlcnRpZXMuUFVSUE9TRV9ERUNSWVBULAogICAgICAgICAgICApCiAgICAgICAgICAgICAgICAuc2V0QmxvY2tNb2RlcyhLZXlQcm9wZXJ0aWVzLkJMT0NLX01PREVfR0NNKQogICAgICAgICAgICAgICAgLnNldEVuY3J5cHRpb25QYWRkaW5ncyhLZXlQcm9wZXJ0aWVzLkVOQ1JZUFRJT05fUEFERElOR19OT05FKQogICAgICAgICAgICAgICAgLnNldEtleVNpemUoMjU2KQogICAgICAgICAgICAgICAgLmJ1aWxkKCksCiAgICAgICAgKQogICAgICAgIHJldHVybiBnZW5lcmF0b3IuZ2VuZXJhdGVLZXkoKQogICAgfQoKICAgIGNvbXBhbmlvbiBvYmplY3QgewogICAgICAgIHByaXZhdGUgY29uc3QgdmFsIEFORFJPSURfS0VZU1RPUkUgPSAiQW5kcm9pZEtleVN0b3JlIgogICAgICAgIHByaXZhdGUgY29uc3QgdmFsIEtFWV9BTElBUyA9ICJsaXRhcHBfbWVtYmVyX2p3dF9rZXkiCiAgICAgICAgcHJpdmF0ZSBjb25zdCB2YWwgVFJBTlNGT1JNQVRJT04gPSAiQUVTL0dDTS9Ob1BhZGRpbmciCiAgICAgICAgcHJpdmF0ZSBjb25zdCB2YWwgUFJFRlNfTkFNRSA9ICJsaXRhcHBfbWVtYmVyX3ZhdWx0IgogICAgICAgIHByaXZhdGUgY29uc3QgdmFsIEtFWV9JViA9ICJzZXNzaW9uX2l2IgogICAgICAgIHByaXZhdGUgY29uc3QgdmFsIEtFWV9CTE9CID0gInNlc3Npb25fYmxvYiIKICAgICAgICBwcml2YXRlIGNvbnN0IHZhbCBHQ01fVEFHX0JJVFMgPSAxMjgKICAgIH0KfQo=
+package com.litapp.core
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
+import com.litapp.account.MemberVaultBackend
+import com.litapp.account.identityContractAvailability
+import com.litapp.account.memberTokenSaveAllowed
+import com.litapp.account.VAULT_SESSION_STATE_KEY
+import com.litapp.account.VAULT_SESSION_STATE_SIGNED_OUT
+import com.litapp.account.VaultClearOutcome
+import com.litapp.account.VaultFailureReason
+import com.litapp.account.VaultReadOutcome
+import com.litapp.account.VaultWriteOutcome
+import com.litapp.account.classifyVaultRecord
+import com.litapp.account.isPendingCleanupState
+import com.litapp.account.isSignedOutMarker
+import com.litapp.account.isValidGcmIvSize
+import com.litapp.account.vaultClearOutcome
+import com.litapp.account.vaultSessionOutcome
+import com.litapp.account.vaultWriteOutcome
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.nio.channels.CancelledKeyException
+import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
+import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
+import java.security.cert.CertificateException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
+import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class MemberSession(
+    val jwt: String,
+    val userId: Long,
+    val username: String,
+    val expiresAtEpochSeconds: Long,
+) {
+    fun isExpired(nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): Boolean =
+        expiresAtEpochSeconds > 0L && nowEpochSeconds >= expiresAtEpochSeconds
+}
+
+/**
+ * Persists only the session JWT and user handle using AndroidKeyStore AES-GCM.
+ * Passwords are never saved to disk.
+ */
+class TokenVault(context: Context) : MemberVaultBackend {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
+
+    override fun save(session: MemberSession): VaultWriteOutcome = synchronized(lock) {
+        saveLocked(session)
+    }
+
+    private fun saveLocked(session: MemberSession): VaultWriteOutcome {
+        // A-02 defense in depth: no approved verifier means no credential persistence.
+        if (!memberTokenSaveAllowed(
+                identityContractAvailability(),
+                verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED,
+                restartProofApproved = APPROVED_RESTART_PROOF_INSTALLED,
+            )
+        ) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        }
+        val payload = try {
+            JSONObject()
+                .put("jwt", session.jwt)
+                .put("userId", session.userId)
+                .put("username", session.username)
+                .put("exp", session.expiresAtEpochSeconds)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.Unknown)
+        }
+        val key = try {
+            getOrCreateKey()
+        } catch (e: IOException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        } catch (e: GeneralSecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: SecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.Unknown)
+        }
+        val encryptedPair = try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            cipher.iv to cipher.doFinal(payload)
+        } catch (e: GeneralSecurityException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        } catch (e: ProviderException) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        } catch (e: Exception) {
+            return VaultWriteOutcome.Failed(VaultFailureReason.EncryptionFailed)
+        }
+        val (iv, encrypted) = encryptedPair
+        val previousIv = try { prefs.getString(KEY_IV, null) } catch (e: Exception) { null }
+        val previousBlob = try { prefs.getString(KEY_BLOB, null) } catch (e: Exception) { null }
+        val previousState = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
+        val committed = try {
+            prefs.edit()
+                .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .putString(KEY_BLOB, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .remove(VAULT_SESSION_STATE_KEY)
+                .commit()
+        } catch (e: Exception) {
+            false
+        }
+        if (committed) return vaultWriteOutcome(true)
+        // Best-effort rollback keeps an existing valid record or clears an uncommitted write.
+        try {
+            val rollback = prefs.edit()
+            if (previousIv != null && previousBlob != null) {
+                rollback.putString(KEY_IV, previousIv).putString(KEY_BLOB, previousBlob)
+            } else {
+                rollback.remove(KEY_IV).remove(KEY_BLOB)
+            }
+            if (previousState != null) {
+                rollback.putString(VAULT_SESSION_STATE_KEY, previousState)
+            } else {
+                rollback.remove(VAULT_SESSION_STATE_KEY)
+            }
+            rollback.commit()
+        } catch (ignored: Exception) {
+        }
+        return vaultWriteOutcome(false)
+    }
+
+    override fun read(): VaultReadOutcome = synchronized(lock) {
+        try {
+            readInternal()
+        } catch (e: Exception) {
+            VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+    }
+
+    private fun readInternal(): VaultReadOutcome {
+        val marker = try { prefs.getString(VAULT_SESSION_STATE_KEY, null) } catch (e: Exception) { null }
+        if (isSignedOutMarker(marker)) return VaultReadOutcome.Absent
+        val ivB64 = prefs.getString(KEY_IV, null)
+        val blobB64 = prefs.getString(KEY_BLOB, null)
+        val recordOutcome = classifyVaultRecord(ivB64, blobB64)
+        if (recordOutcome != null) return recordOutcome
+
+        val key = try {
+            getExistingKey()
+        } catch (e: UnrecoverableKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: CancelledKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: KeyStoreException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: IOException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: CertificateException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: GeneralSecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: SecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: Exception) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+        if (key == null) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        }
+
+        val iv = try {
+            Base64.decode(ivB64.orEmpty(), Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+        val blob = try {
+            Base64.decode(blobB64.orEmpty(), Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+        if (!isValidGcmIvSize(iv.size)) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+
+        val plain = try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(blob), Charsets.UTF_8)
+        } catch (e: AEADBadTagException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: BadPaddingException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: IllegalBlockSizeException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: CancelledKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: UnrecoverableKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: InvalidKeyException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        } catch (e: IllegalArgumentException) {
+            return VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: KeyStoreException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: IOException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: SecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        } catch (e: ProviderException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: GeneralSecurityException) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.KeyStoreUnavailable)
+        } catch (e: Exception) {
+            return VaultReadOutcome.TransientFailure(VaultFailureReason.Unknown)
+        }
+
+        return try {
+            val json = JSONObject(plain)
+            vaultSessionOutcome(
+                jwt = json.optString("jwt", ""),
+                userId = json.optLong("userId", 0L),
+                username = json.optString("username", ""),
+                expiresAtEpochSeconds = json.optLong("exp", 0L),
+            )
+        } catch (e: JSONException) {
+            VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        } catch (e: IllegalArgumentException) {
+            VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        }
+    }
+
+    fun getExistingKey(): SecretKey? = synchronized(lock) {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    @Deprecated("Use read() and handle VaultReadOutcome explicitly")
+    fun load(): MemberSession? = (read() as? VaultReadOutcome.Restored)?.session
+
+    fun clear(): Boolean = synchronized(lock) {
+        removeRecordAndMarkSignedOut()
+    }
+
+    /**
+     * Removes the encrypted record and writes the signed-out marker in one commit.
+     * If that commit fails, a marker-only fallback is attempted so a stale record
+     * cannot restore after restart. Never throws.
+     *
+     * `Cleared` means the IV/blob keys and marker committed together (physical deletion).
+     * `Durable` means only the signed-out marker committed; the stale blob is unreadable
+     * but its keys are still stored, so [hasPendingCleanup] reports true after restart.
+     */
+    override fun clearDurably(): VaultClearOutcome = synchronized(lock) {
+        if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
+        val marked = try {
+            prefs.edit()
+                .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+                .commit()
+        } catch (e: Exception) {
+            false
+        }
+        vaultClearOutcome(removalCommitted = false, markerCommitted = marked)
+    }
+
+    /**
+     * True when a signed-out marker coexists with leftover IV/blob keys, meaning
+     * physical cleanup is still owed after a `Durable` fallback. A missing or
+     * unreadable prefs entry is treated as no pending cleanup.
+     */
+    override fun hasPendingCleanup(): Boolean = synchronized(lock) {
+        try {
+            val marker = prefs.getString(VAULT_SESSION_STATE_KEY, null)
+            isPendingCleanupState(marker, prefs.contains(KEY_IV), prefs.contains(KEY_BLOB))
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun removeRecordAndMarkSignedOut(): Boolean = try {
+        prefs.edit()
+            .remove(KEY_IV)
+            .remove(KEY_BLOB)
+            .putString(VAULT_SESSION_STATE_KEY, VAULT_SESSION_STATE_SIGNED_OUT)
+            .commit()
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "litapp_member_jwt_key"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val PREFS_NAME = "litapp_member_vault"
+        private const val KEY_IV = "session_iv"
+        private const val KEY_BLOB = "session_blob"
+        private const val GCM_TAG_BITS = 128
+    }
+}

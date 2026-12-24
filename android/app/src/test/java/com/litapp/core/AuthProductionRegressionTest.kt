@@ -1,1 +1,119 @@
-cGFja2FnZSBjb20ubGl0YXBwLmNvcmUKCmltcG9ydCBva2h0dHAzLkNvb2tpZQppbXBvcnQgb2todHRwMy5Db29raWVKYXIKaW1wb3J0IG9raHR0cDMuSHR0cFVybC5Db21wYW5pb24udG9IdHRwVXJsCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydEVxdWFscwppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRGYWxzZQppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnROb3ROdWxsCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydE51bGwKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0U2FtZQppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRUcnVlCmltcG9ydCBvcmcuanVuaXQuVGVzdAppbXBvcnQgamF2YS51dGlsLkJhc2U2NAoKLyoqCiAqIE5BLTA1IHByb2R1Y3Rpb24tYm91bmRhcnkgcmVncmVzc2lvbiBjb3ZlcmFnZSBmb3IgdGhlIGF1dGggdHJhbnNwb3J0LCBsb2dpbiBnYXRlCiAqIHNob3J0LWNpcmN1aXQgYW5kIHN0cmljdCBKV1QgcGFyc2luZy4gT2ZmbGluZSwgZGV0ZXJtaW5pc3RpYywgc3ludGhldGljIGRhdGEgb25seS4KICovCmNsYXNzIEF1dGhQcm9kdWN0aW9uUmVncmVzc2lvblRlc3QgewogICAgcHJpdmF0ZSB2YWwgYXBpQ2xpZW50ID0gTGl0ZXJvdGljYUFwaUNsaWVudChFbmRwb2ludENvbmZpZy5kZWZhdWx0KCkpCiAgICBwcml2YXRlIHZhbCBhdXRoVXJsID0gImh0dHBzOi8vYXV0aC5saXRlcm90aWNhLmNvbS9jaGVjayIudG9IdHRwVXJsKCkKICAgIHByaXZhdGUgdmFsIHNpdGVVcmwgPSAiaHR0cHM6Ly9saXRlcm90aWNhLmNvbS9jaGVjayIudG9IdHRwVXJsKCkKCiAgICBwcml2YXRlIGZ1biBqd3QocGF5bG9hZEpzb246IFN0cmluZyk6IFN0cmluZyB7CiAgICAgICAgdmFsIGVuY29kZXIgPSBCYXNlNjQuZ2V0VXJsRW5jb2RlcigpLndpdGhvdXRQYWRkaW5nKCkKICAgICAgICB2YWwgaGVhZGVyID0gZW5jb2Rlci5lbmNvZGVUb1N0cmluZygiIiJ7ImFsZyI6Im5vbmUifSIiIi50b0J5dGVBcnJheShDaGFyc2V0cy5VVEZfOCkpCiAgICAgICAgdmFsIHBheWxvYWQgPSBlbmNvZGVyLmVuY29kZVRvU3RyaW5nKHBheWxvYWRKc29uLnRvQnl0ZUFycmF5KENoYXJzZXRzLlVURl84KSkKICAgICAgICByZXR1cm4gIiRoZWFkZXIuJHBheWxvYWQuc2lnbmF0dXJlIgogICAgfQoKICAgIHByaXZhdGUgZnVuIGNvb2tpZSgKICAgICAgICBuYW1lOiBTdHJpbmcsCiAgICAgICAgdmFsdWU6IFN0cmluZywKICAgICAgICBob3N0OiBTdHJpbmcgPSBhdXRoVXJsLmhvc3QsCiAgICAgICAgcGF0aDogU3RyaW5nID0gIi8iLAogICAgICAgIGV4cGlyZXNBdDogTG9uZyA9IExvbmcuTUFYX1ZBTFVFLAogICAgKTogQ29va2llID0gQ29va2llLkJ1aWxkZXIoKQogICAgICAgIC5uYW1lKG5hbWUpCiAgICAgICAgLnZhbHVlKHZhbHVlKQogICAgICAgIC5ob3N0T25seURvbWFpbihob3N0KQogICAgICAgIC5wYXRoKHBhdGgpCiAgICAgICAgLmV4cGlyZXNBdChleHBpcmVzQXQpCiAgICAgICAgLmJ1aWxkKCkKCiAgICBAVGVzdAogICAgZnVuIGxvZ2luUmVmdXNlc0JlZm9yZU5ldHdvcmtXaGlsZVByb2R1Y3Rpb25HYXRlSXNVbmF2YWlsYWJsZSgpIHsKICAgICAgICB2YWwgcmVzdWx0ID0gYXBpQ2xpZW50LmxvZ2luKCJzeW50aGV0aWMtcmVhZGVyIiwgInN5bnRoZXRpYy1wYXNzd29yZC1ub3QtcmVhbCIpCgogICAgICAgIGFzc2VydFRydWUocmVzdWx0IGlzIExpdmVSZXN1bHQuVW5hdmFpbGFibGUpCiAgICAgICAgdmFsIG1lc3NhZ2UgPSAocmVzdWx0IGFzIExpdmVSZXN1bHQuVW5hdmFpbGFibGUpLm1lc3NhZ2UKICAgICAgICBhc3NlcnRUcnVlKG1lc3NhZ2UuaXNOb3RCbGFuaygpKQogICAgICAgIGFzc2VydFRydWUobWVzc2FnZS5jb250YWlucygiTmF0aXZlIHNpZ24taW4gaXMgZGlzYWJsZWQiLCBpZ25vcmVDYXNlID0gdHJ1ZSkpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBhdHRlbXB0Q29va2llSmFyUmVwbGFjZXNTYW1lTmFtZUtlZXBzSG9zdFNjb3BlQW5kRHJvcHNFeHBpcmVkQ29va2llcygpIHsKICAgICAgICB2YWwgamFyID0gQXV0aEF0dGVtcHRDb29raWVKYXIoKQogICAgICAgIGphci5zYXZlRnJvbVJlc3BvbnNlKGF1dGhVcmwsIGxpc3RPZihjb29raWUoInNpZCIsICJmaXJzdCIpKSkKICAgICAgICBqYXIuc2F2ZUZyb21SZXNwb25zZShhdXRoVXJsLCBsaXN0T2YoY29va2llKCJzaWQiLCAic2Vjb25kIikpKQogICAgICAgIGphci5zYXZlRnJvbVJlc3BvbnNlKGF1dGhVcmwsIGxpc3RPZihjb29raWUoInRoZW1lIiwgImRhcmsiKSkpCiAgICAgICAgamFyLnNhdmVGcm9tUmVzcG9uc2Uoc2l0ZVVybCwgbGlzdE9mKGNvb2tpZSgic2lkIiwgInNpdGUiLCBob3N0ID0gc2l0ZVVybC5ob3N0KSkpCiAgICAgICAgamFyLnNhdmVGcm9tUmVzcG9uc2UoYXV0aFVybCwgbGlzdE9mKGNvb2tpZSgidGVtcCIsICJvbGQiLCBleHBpcmVzQXQgPSAxTCkpKQoKICAgICAgICB2YWwgc2VudFRvQXV0aCA9IGphci5sb2FkRm9yUmVxdWVzdChhdXRoVXJsKQogICAgICAgIGFzc2VydEVxdWFscyhzZXRPZigic2lkIiwgInRoZW1lIiksIHNlbnRUb0F1dGgubWFwIHsgaXQubmFtZSB9LnRvU2V0KCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKCJzZWNvbmQiLCBzZW50VG9BdXRoLmZpcnN0IHsgaXQubmFtZSA9PSAic2lkIiB9LnZhbHVlKQogICAgICAgIGFzc2VydEVxdWFscygyLCBzZW50VG9BdXRoLnNpemUpCgogICAgICAgIHZhbCBzZW50VG9TaXRlID0gamFyLmxvYWRGb3JSZXF1ZXN0KHNpdGVVcmwpCiAgICAgICAgYXNzZXJ0RXF1YWxzKCJzaXRlIiwgc2VudFRvU2l0ZS5maXJzdCB7IGl0Lm5hbWUgPT0gInNpZCIgfS52YWx1ZSkKICAgICAgICBhc3NlcnRUcnVlKHNlbnRUb1NpdGUubm9uZSB7IGl0LnZhbHVlID09ICJzZWNvbmQiIH0pCgogICAgICAgIGFzc2VydEZhbHNlKGphci5pc0VtcHR5KCkpCiAgICAgICAgamFyLmNsZWFyKCkKICAgICAgICBhc3NlcnRUcnVlKGphci5pc0VtcHR5KCkpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBhdXRoQXR0ZW1wdEluaGVyaXRzQm91bmRlZE5vUmVkaXJlY3ROb1JldHJ5VHJhbnNwb3J0KCkgewogICAgICAgIHZhbCBmaXJzdCA9IGFwaUNsaWVudC5iZWdpbkF1dGhBdHRlbXB0KCkKICAgICAgICB2YWwgc2Vjb25kID0gYXBpQ2xpZW50LmJlZ2luQXV0aEF0dGVtcHQoKQoKICAgICAgICBhc3NlcnRGYWxzZShmaXJzdC5jbGllbnQuZm9sbG93UmVkaXJlY3RzKQogICAgICAgIGFzc2VydEZhbHNlKGZpcnN0LmNsaWVudC5yZXRyeU9uQ29ubmVjdGlvbkZhaWx1cmUpCiAgICAgICAgYXNzZXJ0RXF1YWxzKDIwXzAwMCwgZmlyc3QuY2xpZW50LmNhbGxUaW1lb3V0TWlsbGlzKQogICAgICAgIGFzc2VydFNhbWUoZmlyc3QuY29va2llcywgZmlyc3QuY2xpZW50LmNvb2tpZUphcikKICAgICAgICBhc3NlcnRGYWxzZShmaXJzdC5jbGllbnQuY29va2llSmFyID09PSBDb29raWVKYXIuTk9fQ09PS0lFUykKICAgICAgICBhc3NlcnRUcnVlKGZpcnN0LmNsaWVudCAhPT0gc2Vjb25kLmNsaWVudCkKICAgICAgICBhc3NlcnRUcnVlKGZpcnN0LmNsaWVudC5jb29raWVKYXIgIT09IHNlY29uZC5jbGllbnQuY29va2llSmFyKQoKICAgICAgICBmaXJzdC5jbG9zZSgpCiAgICAgICAgc2Vjb25kLmNsb3NlKCkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHN0cmljdEp3dFBhcnNlUmVqZWN0c05vbk9iamVjdFBheWxvYWRUcmFpbGluZ0dhcmJhZ2VBbmRJbnZhbGlkRXhwaXJ5U2hhcGVzKCkgewogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiIlsxLDIsM10iIiIpLCAxXzAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjo0MiwiZXhwIjoyMDAwfSB0cmFpbGluZyIiIiksIDFfMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjQyLCJleHAiOnRydWV9IiIiKSwgMV8wMDBMKSkKICAgICAgICBhc3NlcnROdWxsKExpdGVyb3RpY2FBcGlDbGllbnQucGFyc2VKd3RTZXNzaW9uKGp3dCgiIiJ7InN1YiI6NDIsImV4cCI6WzIwMDBdfSIiIiksIDFfMDAwTCkpCiAgICAgICAgYXNzZXJ0TnVsbChMaXRlcm90aWNhQXBpQ2xpZW50LnBhcnNlSnd0U2Vzc2lvbihqd3QoIiIieyJzdWIiOjQyLCJleHAiOjIwMDAuNX0iIiIpLCAxXzAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjo0MiwiZXhwIjp7fX0iIiIpLCAxXzAwMEwpKQogICAgICAgIGFzc2VydE51bGwoTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24oand0KCIiInsic3ViIjpbNDJdLCJleHAiOjIwMDB9IiIiKSwgMV8wMDBMKSkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHR5cGVkRmFsbGJhY2tVc2VybmFtZUlzSWdub3JlZEFuZEJsYW5rQ2xhaW1GYWxsc0JhY2tUb05hbWVPbmx5KCkgewogICAgICAgIHZhbCB3aXRoQmxhbmtVc2VybmFtZSA9IGp3dCgiIiJ7InN1YiI6NDIsInVzZXJuYW1lIjoiICAgIiwibmFtZSI6ImRpc3BsYXkiLCJleHAiOjIwMDB9IiIiKQogICAgICAgIHZhbCBzZXNzaW9uID0gTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24od2l0aEJsYW5rVXNlcm5hbWUsICJ0eXBlZC1mYWxsYmFjayIsIDFfMDAwTCkKICAgICAgICBhc3NlcnROb3ROdWxsKHNlc3Npb24pCiAgICAgICAgYXNzZXJ0RXF1YWxzKDQyTCwgc2Vzc2lvbj8udXNlcklkKQogICAgICAgIGFzc2VydEVxdWFscygiZGlzcGxheSIsIHNlc3Npb24/LnVzZXJuYW1lKQogICAgICAgIGFzc2VydEZhbHNlKHNlc3Npb24/LnVzZXJuYW1lID09ICJ0eXBlZC1mYWxsYmFjayIpCgogICAgICAgIHZhbCB3aXRob3V0TmFtZSA9IGp3dCgiIiJ7InN1YiI6NDIsImV4cCI6MjAwMH0iIiIpCiAgICAgICAgdmFsIGVtcHR5ID0gTGl0ZXJvdGljYUFwaUNsaWVudC5wYXJzZUp3dFNlc3Npb24od2l0aG91dE5hbWUsICJ0eXBlZC1mYWxsYmFjayIsIDFfMDAwTCkKICAgICAgICBhc3NlcnRFcXVhbHMoIiIsIGVtcHR5Py51c2VybmFtZSkKICAgIH0KfQo=
+package com.litapp.core
+
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+/**
+ * NA-05 production-boundary regression coverage for the auth transport, login gate
+ * short-circuit and strict JWT parsing. Offline, deterministic, synthetic data only.
+ */
+class AuthProductionRegressionTest {
+    private val apiClient = LiteroticaApiClient(EndpointConfig.default())
+    private val authUrl = "https://auth.literotica.com/check".toHttpUrl()
+    private val siteUrl = "https://literotica.com/check".toHttpUrl()
+
+    private fun jwt(payloadJson: String): String {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val header = encoder.encodeToString("""{"alg":"none"}""".toByteArray(Charsets.UTF_8))
+        val payload = encoder.encodeToString(payloadJson.toByteArray(Charsets.UTF_8))
+        return "$header.$payload.signature"
+    }
+
+    private fun cookie(
+        name: String,
+        value: String,
+        host: String = authUrl.host,
+        path: String = "/",
+        expiresAt: Long = Long.MAX_VALUE,
+    ): Cookie = Cookie.Builder()
+        .name(name)
+        .value(value)
+        .hostOnlyDomain(host)
+        .path(path)
+        .expiresAt(expiresAt)
+        .build()
+
+    @Test
+    fun loginRefusesBeforeNetworkWhileProductionGateIsUnavailable() {
+        val result = apiClient.login("synthetic-reader", "synthetic-password-not-real")
+
+        assertTrue(result is LiveResult.Unavailable)
+        val message = (result as LiveResult.Unavailable).message
+        assertTrue(message.isNotBlank())
+        assertTrue(message.contains("Native sign-in is disabled", ignoreCase = true))
+    }
+
+    @Test
+    fun attemptCookieJarReplacesSameNameKeepsHostScopeAndDropsExpiredCookies() {
+        val jar = AuthAttemptCookieJar()
+        jar.saveFromResponse(authUrl, listOf(cookie("sid", "first")))
+        jar.saveFromResponse(authUrl, listOf(cookie("sid", "second")))
+        jar.saveFromResponse(authUrl, listOf(cookie("theme", "dark")))
+        jar.saveFromResponse(siteUrl, listOf(cookie("sid", "site", host = siteUrl.host)))
+        jar.saveFromResponse(authUrl, listOf(cookie("temp", "old", expiresAt = 1L)))
+
+        val sentToAuth = jar.loadForRequest(authUrl)
+        assertEquals(setOf("sid", "theme"), sentToAuth.map { it.name }.toSet())
+        assertEquals("second", sentToAuth.first { it.name == "sid" }.value)
+        assertEquals(2, sentToAuth.size)
+
+        val sentToSite = jar.loadForRequest(siteUrl)
+        assertEquals("site", sentToSite.first { it.name == "sid" }.value)
+        assertTrue(sentToSite.none { it.value == "second" })
+
+        assertFalse(jar.isEmpty())
+        jar.clear()
+        assertTrue(jar.isEmpty())
+    }
+
+    @Test
+    fun authAttemptInheritsBoundedNoRedirectNoRetryTransport() {
+        val first = apiClient.beginAuthAttempt()
+        val second = apiClient.beginAuthAttempt()
+
+        assertFalse(first.client.followRedirects)
+        assertFalse(first.client.retryOnConnectionFailure)
+        assertEquals(20_000, first.client.callTimeoutMillis)
+        assertSame(first.cookies, first.client.cookieJar)
+        assertFalse(first.client.cookieJar === CookieJar.NO_COOKIES)
+        assertTrue(first.client !== second.client)
+        assertTrue(first.client.cookieJar !== second.client.cookieJar)
+
+        first.close()
+        second.close()
+    }
+
+    @Test
+    fun strictJwtParseRejectsNonObjectPayloadTrailingGarbageAndInvalidExpiryShapes() {
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""[1,2,3]"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":2000} trailing"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":true}"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":[2000]}"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":2000.5}"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"exp":{}}"""), 1_000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":[42],"exp":2000}"""), 1_000L))
+    }
+
+    @Test
+    fun typedFallbackUsernameIsIgnoredAndBlankClaimFallsBackToNameOnly() {
+        val withBlankUsername = jwt("""{"sub":42,"username":"   ","name":"display","exp":2000}""")
+        val session = LiteroticaApiClient.parseJwtSession(withBlankUsername, "typed-fallback", 1_000L)
+        assertNotNull(session)
+        assertEquals(42L, session?.userId)
+        assertEquals("display", session?.username)
+        assertFalse(session?.username == "typed-fallback")
+
+        val withoutName = jwt("""{"sub":42,"exp":2000}""")
+        val empty = LiteroticaApiClient.parseJwtSession(withoutName, "typed-fallback", 1_000L)
+        assertEquals("", empty?.username)
+    }
+}

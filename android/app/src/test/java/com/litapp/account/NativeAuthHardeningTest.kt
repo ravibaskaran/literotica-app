@@ -1,1 +1,75 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgppbXBvcnQga290bGlueC5jb3JvdXRpbmVzLnJ1bkJsb2NraW5nCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydEVxdWFscwppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRGYWxzZQppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnROdWxsCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydFRydWUKaW1wb3J0IG9yZy5qdW5pdC5UZXN0CgpjbGFzcyBOYXRpdmVBdXRoSGFyZGVuaW5nVGVzdCB7CiAgICBwcml2YXRlIHZhbCBzZXNzaW9uID0gTWVtYmVyU2Vzc2lvbigic3ludGhldGljLWp3dCIsIDQyTCwgIm1lbWJlciIsIDJfMDAwTCkKCiAgICBAVGVzdAogICAgZnVuIHNlc3Npb25NZW1vcnlTdG9yZXNBbmRDbGVhcnNXaXRob3V0RGlza1N0YXRlKCkgewogICAgICAgIHZhbCBtZW1vcnkgPSBNZW1iZXJTZXNzaW9uTWVtb3J5KCkKICAgICAgICBhc3NlcnROdWxsKG1lbW9yeS5jdXJyZW50KCkpCiAgICAgICAgbWVtb3J5LnN0b3JlKHNlc3Npb24pCiAgICAgICAgYXNzZXJ0RXF1YWxzKHNlc3Npb24sIG1lbW9yeS5jdXJyZW50KCkpCiAgICAgICAgbWVtb3J5LmNsZWFyKCkKICAgICAgICBhc3NlcnROdWxsKG1lbW9yeS5jdXJyZW50KCkpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBiZWdpblNpZ25JbkNsZWFyc1ByZXZpb3VzU2Vzc2lvbkFuZFByZXNlcnZlc1BlbmRpbmdSb3V0ZSgpIHsKICAgICAgICB2YWwgY29vcmRpbmF0b3IgPSBNZW1iZXJTZXNzaW9uQ29vcmRpbmF0b3IoKQogICAgICAgIHZhbCBmaXJzdCA9IGNvb3JkaW5hdG9yLmJlZ2luU2lnbkluKCkKICAgICAgICBhc3NlcnRUcnVlKGNvb3JkaW5hdG9yLmFjY2VwdFZlcmlmaWVkKHNlc3Npb24sIGZpcnN0KSkKICAgICAgICBhc3NlcnRUcnVlKGNvb3JkaW5hdG9yLmNhblJlcXVlc3REYXRhKCkpCiAgICAgICAgY29vcmRpbmF0b3IucmVxdWVzdFJvdXRlKEFjY291bnRTZWN0aW9uLkxpc3RzLCBsaXN0SWQgPSA0KQogICAgICAgIHZhbCBzZWNvbmQgPSBjb29yZGluYXRvci5iZWdpblNpZ25JbigpCiAgICAgICAgYXNzZXJ0RmFsc2UoY29vcmRpbmF0b3IuaXNDdXJyZW50KGZpcnN0KSkKICAgICAgICBhc3NlcnROdWxsKGNvb3JkaW5hdG9yLmN1cnJlbnQpCiAgICAgICAgYXNzZXJ0RXF1YWxzKE1lbWJlclNlc3Npb25TdGF0dXMuU2lnbmVkT3V0LCBjb29yZGluYXRvci5zdGF0dXMpCiAgICAgICAgYXNzZXJ0RmFsc2UoY29vcmRpbmF0b3IuY2FuUmVxdWVzdERhdGEoKSkKICAgICAgICAvLyBBIHNhZmUgcm91dGUgY2hvc2VuIHdoaWxlIHNpZ25lZCBvdXQgc3Vydml2ZXMgZm9yIHRoZSBuZXcgc2lnbi1pbi4KICAgICAgICBjb29yZGluYXRvci5yZXF1ZXN0Um91dGUoQWNjb3VudFNlY3Rpb24uTGlzdHMsIGxpc3RJZCA9IDUpCiAgICAgICAgYXNzZXJ0RXF1YWxzKDUsIGNvb3JkaW5hdG9yLnBlbmRpbmdSb3V0ZT8ubGlzdElkKQogICAgICAgIGFzc2VydFRydWUoY29vcmRpbmF0b3IuYWNjZXB0VmVyaWZpZWQoc2Vzc2lvbi5jb3B5KHVzZXJJZCA9IDc3TCksIHNlY29uZCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKDUsIGNvb3JkaW5hdG9yLnJlc3VtZWRSb3V0ZT8ubGlzdElkKQogICAgfQoKICAgIHByaXZhdGUgY2xhc3MgUm9sbGJhY2tWYXVsdCA6IE1lbWJlclZhdWx0QmFja2VuZCB7CiAgICAgICAgdmFyIHJlY29yZDogTWVtYmVyU2Vzc2lvbj8gPSBudWxsCiAgICAgICAgdmFyIGNsZWFyQ2FsbHMgPSAwCiAgICAgICAgdmFyIG9uU2F2ZTogKCgpIC0+IFVuaXQpPyA9IG51bGwKICAgICAgICBvdmVycmlkZSBmdW4gcmVhZCgpOiBWYXVsdFJlYWRPdXRjb21lID0gcmVjb3JkPy5sZXQgeyBWYXVsdFJlYWRPdXRjb21lLlJlc3RvcmVkKGl0KSB9ID86IFZhdWx0UmVhZE91dGNvbWUuQWJzZW50CiAgICAgICAgb3ZlcnJpZGUgZnVuIHNhdmUoc2Vzc2lvbjogTWVtYmVyU2Vzc2lvbik6IFZhdWx0V3JpdGVPdXRjb21lIHsKICAgICAgICAgICAgcmVjb3JkID0gc2Vzc2lvbgogICAgICAgICAgICBvblNhdmU/Lmludm9rZSgpCiAgICAgICAgICAgIHJldHVybiBWYXVsdFdyaXRlT3V0Y29tZS5TYXZlZAogICAgICAgIH0KICAgICAgICBvdmVycmlkZSBmdW4gY2xlYXJEdXJhYmx5KCk6IFZhdWx0Q2xlYXJPdXRjb21lIHsKICAgICAgICAgICAgY2xlYXJDYWxscyArPSAxCiAgICAgICAgICAgIHJlY29yZCA9IG51bGwKICAgICAgICAgICAgcmV0dXJuIFZhdWx0Q2xlYXJPdXRjb21lLkNsZWFyZWQKICAgICAgICB9CiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBzdGFsZVNhdmVJc1JvbGxlZEJhY2tCZWZvcmVJdENhbkJlUmVzdG9yZWQoKSA9IHJ1bkJsb2NraW5nIHsKICAgICAgICB2YWwgYmFja2VuZCA9IFJvbGxiYWNrVmF1bHQoKQogICAgICAgIHZhbCBvd25lciA9IE1lbWJlclZhdWx0T3duZXIoYmFja2VuZCkKICAgICAgICB2YWwgdG9rZW4gPSBvd25lci5iZWdpbkF0dGVtcHQoKQogICAgICAgIGJhY2tlbmQub25TYXZlID0gewogICAgICAgICAgICAvLyBBIG5ld2VyIHNpZ24taW4gYXR0ZW1wdCBvciBpbnZhbGlkYXRpb24gcmFjZXMgd2hpbGUgdGhlIHdyaXRlIGNvbW1pdHMuCiAgICAgICAgICAgIG93bmVyLmJlZ2luQXR0ZW1wdCgpCiAgICAgICAgfQogICAgICAgIGFzc2VydEVxdWFscyhNZW1iZXJWYXVsdFNhdmVSZXN1bHQuU2tpcHBlZCwgb3duZXIuc2F2ZShzZXNzaW9uLCB0b2tlbikpCiAgICAgICAgYXNzZXJ0RXF1YWxzKDEsIGJhY2tlbmQuY2xlYXJDYWxscykKICAgICAgICBhc3NlcnROdWxsKGJhY2tlbmQucmVjb3JkKQogICAgICAgIHZhbCByZWFkID0gb3duZXIucmVhZChvd25lci5iZWdpbkF0dGVtcHQoKSkgYXMgTWVtYmVyVmF1bHRSZWFkUmVzdWx0LkZyZXNoCiAgICAgICAgYXNzZXJ0RXF1YWxzKFZhdWx0UmVhZE91dGNvbWUuQWJzZW50LCByZWFkLm91dGNvbWUpCiAgICB9Cn0K
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NativeAuthHardeningTest {
+    private val session = MemberSession("synthetic-jwt", 42L, "member", 2_000L)
+
+    @Test
+    fun sessionMemoryStoresAndClearsWithoutDiskState() {
+        val memory = MemberSessionMemory()
+        assertNull(memory.current())
+        memory.store(session)
+        assertEquals(session, memory.current())
+        memory.clear()
+        assertNull(memory.current())
+    }
+
+    @Test
+    fun beginSignInClearsPreviousSessionAndPreservesPendingRoute() {
+        val coordinator = MemberSessionCoordinator()
+        val first = coordinator.beginSignIn()
+        assertTrue(coordinator.acceptVerified(session, first))
+        assertTrue(coordinator.canRequestData())
+        coordinator.requestRoute(AccountSection.Lists, listId = 4)
+        val second = coordinator.beginSignIn()
+        assertFalse(coordinator.isCurrent(first))
+        assertNull(coordinator.current)
+        assertEquals(MemberSessionStatus.SignedOut, coordinator.status)
+        assertFalse(coordinator.canRequestData())
+        // A safe route chosen while signed out survives for the new sign-in.
+        coordinator.requestRoute(AccountSection.Lists, listId = 5)
+        assertEquals(5, coordinator.pendingRoute?.listId)
+        assertTrue(coordinator.acceptVerified(session.copy(userId = 77L), second))
+        assertEquals(5, coordinator.resumedRoute?.listId)
+    }
+
+    private class RollbackVault : MemberVaultBackend {
+        var record: MemberSession? = null
+        var clearCalls = 0
+        var onSave: (() -> Unit)? = null
+        override fun read(): VaultReadOutcome = record?.let { VaultReadOutcome.Restored(it) } ?: VaultReadOutcome.Absent
+        override fun save(session: MemberSession): VaultWriteOutcome {
+            record = session
+            onSave?.invoke()
+            return VaultWriteOutcome.Saved
+        }
+        override fun clearDurably(): VaultClearOutcome {
+            clearCalls += 1
+            record = null
+            return VaultClearOutcome.Cleared
+        }
+    }
+
+    @Test
+    fun staleSaveIsRolledBackBeforeItCanBeRestored() = runBlocking {
+        val backend = RollbackVault()
+        val owner = MemberVaultOwner(backend)
+        val token = owner.beginAttempt()
+        backend.onSave = {
+            // A newer sign-in attempt or invalidation races while the write commits.
+            owner.beginAttempt()
+        }
+        assertEquals(MemberVaultSaveResult.Skipped, owner.save(session, token))
+        assertEquals(1, backend.clearCalls)
+        assertNull(backend.record)
+        val read = owner.read(owner.beginAttempt()) as MemberVaultReadResult.Fresh
+        assertEquals(VaultReadOutcome.Absent, read.outcome)
+    }
+}

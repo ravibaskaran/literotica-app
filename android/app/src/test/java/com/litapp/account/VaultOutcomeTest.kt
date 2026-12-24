@@ -1,1 +1,141 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRFcXVhbHMKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0RmFsc2UKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0TnVsbAppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRUcnVlCmltcG9ydCBvcmcuanVuaXQuVGVzdAoKY2xhc3MgVmF1bHRPdXRjb21lVGVzdCB7CiAgICBAVGVzdAogICAgZnVuIGJvdGhLZXlzTWlzc2luZ0lzQWJzZW50KCkgewogICAgICAgIGFzc2VydEVxdWFscyhWYXVsdFJlYWRPdXRjb21lLkFic2VudCwgY2xhc3NpZnlWYXVsdFJlY29yZChudWxsLCBudWxsKSkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHBhcnRpYWxPckJsYW5rUmVjb3JkSXNDb3JydXB0KCkgewogICAgICAgIHZhbCBjb3JydXB0ID0gVmF1bHRSZWFkT3V0Y29tZS5VbnJlY292ZXJhYmxlKFZhdWx0RmFpbHVyZVJlYXNvbi5Db3JydXB0UmVjb3JkKQogICAgICAgIGFzc2VydEVxdWFscyhjb3JydXB0LCBjbGFzc2lmeVZhdWx0UmVjb3JkKCJpdiIsIG51bGwpKQogICAgICAgIGFzc2VydEVxdWFscyhjb3JydXB0LCBjbGFzc2lmeVZhdWx0UmVjb3JkKG51bGwsICJibG9iIikpCiAgICAgICAgYXNzZXJ0RXF1YWxzKGNvcnJ1cHQsIGNsYXNzaWZ5VmF1bHRSZWNvcmQoIiIsICJibG9iIikpCiAgICAgICAgYXNzZXJ0RXF1YWxzKGNvcnJ1cHQsIGNsYXNzaWZ5VmF1bHRSZWNvcmQoIml2IiwgIiIpKQogICAgICAgIGFzc2VydEVxdWFscyhjb3JydXB0LCBjbGFzc2lmeVZhdWx0UmVjb3JkKCIiLCAiIikpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBjb21wbGV0ZVJlY29yZE5lZWRzS2V5QW5kRGVjcnlwdGlvbigpIHsKICAgICAgICBhc3NlcnROdWxsKGNsYXNzaWZ5VmF1bHRSZWNvcmQoIml2IiwgImJsb2IiKSkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHZhbGlkTGVnYWN5UmVjb3JkRGVmYXVsdHNNaXNzaW5nT3B0aW9uYWxGaWVsZHMoKSB7CiAgICAgICAgdmFsIG91dGNvbWUgPSB2YXVsdFNlc3Npb25PdXRjb21lKAogICAgICAgICAgICBqd3QgPSAiaGVhZGVyLnBheWxvYWQuc2lnbmF0dXJlIiwKICAgICAgICAgICAgdXNlcklkID0gNDJMLAogICAgICAgICAgICB1c2VybmFtZSA9IG51bGwsCiAgICAgICAgICAgIGV4cGlyZXNBdEVwb2NoU2Vjb25kcyA9IDBMLAogICAgICAgICkKICAgICAgICBhc3NlcnRFcXVhbHMoCiAgICAgICAgICAgIFZhdWx0UmVhZE91dGNvbWUuUmVzdG9yZWQoTWVtYmVyU2Vzc2lvbigiaGVhZGVyLnBheWxvYWQuc2lnbmF0dXJlIiwgNDJMLCAiIiwgMEwpKSwKICAgICAgICAgICAgb3V0Y29tZSwKICAgICAgICApCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biBibGFua09yTWlzc2luZ0p3dElzQ29ycnVwdCgpIHsKICAgICAgICB2YWwgY29ycnVwdCA9IFZhdWx0UmVhZE91dGNvbWUuVW5yZWNvdmVyYWJsZShWYXVsdEZhaWx1cmVSZWFzb24uQ29ycnVwdFJlY29yZCkKICAgICAgICBhc3NlcnRFcXVhbHMoY29ycnVwdCwgdmF1bHRTZXNzaW9uT3V0Y29tZShudWxsLCA0MkwsICJyZWFkZXIiLCAwTCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKGNvcnJ1cHQsIHZhdWx0U2Vzc2lvbk91dGNvbWUoIiIsIDQyTCwgInJlYWRlciIsIDBMKSkKICAgICAgICBhc3NlcnRFcXVhbHMoY29ycnVwdCwgdmF1bHRTZXNzaW9uT3V0Y29tZSgiICAgIiwgNDJMLCAicmVhZGVyIiwgMEwpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gbm9uUG9zaXRpdmVVc2VySWRJc0NvcnJ1cHQoKSB7CiAgICAgICAgdmFsIGNvcnJ1cHQgPSBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgYXNzZXJ0RXF1YWxzKGNvcnJ1cHQsIHZhdWx0U2Vzc2lvbk91dGNvbWUoImp3dCIsIDBMLCAicmVhZGVyIiwgMEwpKQogICAgICAgIGFzc2VydEVxdWFscyhjb3JydXB0LCB2YXVsdFNlc3Npb25PdXRjb21lKCJqd3QiLCAtNUwsICJyZWFkZXIiLCAwTCkpCiAgICB9CgogICAgQFRlc3QKICAgIGZ1biB2YWxpZFNlc3Npb25GaWVsZHNBcmVQcmVzZXJ2ZWRXaXRoRXhwaXJ5UnVsZSgpIHsKICAgICAgICB2YWwgb3V0Y29tZSA9IHZhdWx0U2Vzc2lvbk91dGNvbWUoCiAgICAgICAgICAgIGp3dCA9ICJqd3QtdmFsdWUiLAogICAgICAgICAgICB1c2VySWQgPSA3TCwKICAgICAgICAgICAgdXNlcm5hbWUgPSAicmVhZGVyIiwKICAgICAgICAgICAgZXhwaXJlc0F0RXBvY2hTZWNvbmRzID0gMV84MDBfMDAwXzAwMEwsCiAgICAgICAgKSBhcyBWYXVsdFJlYWRPdXRjb21lLlJlc3RvcmVkCiAgICAgICAgYXNzZXJ0RXF1YWxzKCJqd3QtdmFsdWUiLCBvdXRjb21lLnNlc3Npb24uand0KQogICAgICAgIGFzc2VydEVxdWFscyg3TCwgb3V0Y29tZS5zZXNzaW9uLnVzZXJJZCkKICAgICAgICBhc3NlcnRFcXVhbHMoInJlYWRlciIsIG91dGNvbWUuc2Vzc2lvbi51c2VybmFtZSkKICAgICAgICBhc3NlcnRFcXVhbHMoMV84MDBfMDAwXzAwMEwsIG91dGNvbWUuc2Vzc2lvbi5leHBpcmVzQXRFcG9jaFNlY29uZHMpCiAgICAgICAgYXNzZXJ0RmFsc2Uob3V0Y29tZS5zZXNzaW9uLmlzRXhwaXJlZCgxXzc5OV85OTlfOTk5TCkpCiAgICAgICAgYXNzZXJ0VHJ1ZShvdXRjb21lLnNlc3Npb24uaXNFeHBpcmVkKDFfODAwXzAwMF8wMDBMKSkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIGdjbUl2TXVzdEJlVHdlbHZlQnl0ZXMoKSB7CiAgICAgICAgYXNzZXJ0VHJ1ZShpc1ZhbGlkR2NtSXZTaXplKDEyKSkKICAgICAgICBhc3NlcnRGYWxzZShpc1ZhbGlkR2NtSXZTaXplKDApKQogICAgICAgIGFzc2VydEZhbHNlKGlzVmFsaWRHY21JdlNpemUoMTEpKQogICAgICAgIGFzc2VydEZhbHNlKGlzVmFsaWRHY21JdlNpemUoMTYpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gY29tbWl0dGVkV3JpdGVJc1NhdmVkQW5kRmFpbGVkQ29tbWl0SXNTdG9yYWdlSW5hY2Nlc3NpYmxlKCkgewogICAgICAgIGFzc2VydEVxdWFscyhWYXVsdFdyaXRlT3V0Y29tZS5TYXZlZCwgdmF1bHRXcml0ZU91dGNvbWUodHJ1ZSkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKAogICAgICAgICAgICBWYXVsdFdyaXRlT3V0Y29tZS5GYWlsZWQoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpLAogICAgICAgICAgICB2YXVsdFdyaXRlT3V0Y29tZShmYWxzZSksCiAgICAgICAgKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gdHJhbnNpZW50QW5kVW5yZWNvdmVyYWJsZU91dGNvbWVzU3RheURpc3RpbmN0KCkgewogICAgICAgIHZhbCB0cmFuc2llbnQgPSBWYXVsdFJlYWRPdXRjb21lLlRyYW5zaWVudEZhaWx1cmUoVmF1bHRGYWlsdXJlUmVhc29uLlN0b3JhZ2VJbmFjY2Vzc2libGUpCiAgICAgICAgdmFsIG1pc3NpbmdLZXkgPSBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLktleU1pc3NpbmcpCiAgICAgICAgdmFsIGNvcnJ1cHQgPSBWYXVsdFJlYWRPdXRjb21lLlVucmVjb3ZlcmFibGUoVmF1bHRGYWlsdXJlUmVhc29uLkNvcnJ1cHRSZWNvcmQpCiAgICAgICAgYXNzZXJ0VHJ1ZSh0cmFuc2llbnQgIT0gbWlzc2luZ0tleSkKICAgICAgICBhc3NlcnRUcnVlKG1pc3NpbmdLZXkgIT0gY29ycnVwdCkKICAgICAgICBhc3NlcnRUcnVlKGNvcnJ1cHQgIT0gdHJhbnNpZW50KQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gY2xlYXJPdXRjb21lSXNIb25lc3RGb3JSZW1vdmFsTWFya2VyRmFsbGJhY2tBbmRGYWlsdXJlKCkgewogICAgICAgIGFzc2VydEVxdWFscyhWYXVsdENsZWFyT3V0Y29tZS5DbGVhcmVkLCB2YXVsdENsZWFyT3V0Y29tZShyZW1vdmFsQ29tbWl0dGVkID0gdHJ1ZSwgbWFya2VyQ29tbWl0dGVkID0gdHJ1ZSkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKFZhdWx0Q2xlYXJPdXRjb21lLkR1cmFibGUsIHZhdWx0Q2xlYXJPdXRjb21lKHJlbW92YWxDb21taXR0ZWQgPSBmYWxzZSwgbWFya2VyQ29tbWl0dGVkID0gdHJ1ZSkpCiAgICAgICAgdmFsIGZhaWxlZCA9IHZhdWx0Q2xlYXJPdXRjb21lKHJlbW92YWxDb21taXR0ZWQgPSBmYWxzZSwgbWFya2VyQ29tbWl0dGVkID0gZmFsc2UpIGFzIFZhdWx0Q2xlYXJPdXRjb21lLkZhaWxlZAogICAgICAgIGFzc2VydEVxdWFscyhWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSwgZmFpbGVkLnJlYXNvbikKICAgICAgICBhc3NlcnRUcnVlKGZhaWxlZC5yZXRyeVJlY29tbWVuZGVkKQogICAgICAgIGFzc2VydFRydWUoVmF1bHRDbGVhck91dGNvbWUuQ2xlYXJlZC5pc0R1cmFibGVTdWNjZXNzKCkpCiAgICAgICAgYXNzZXJ0VHJ1ZShWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlLmlzRHVyYWJsZVN1Y2Nlc3MoKSkKICAgICAgICBhc3NlcnRGYWxzZShmYWlsZWQuaXNEdXJhYmxlU3VjY2VzcygpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gY2xlYXJlZEhhc05vV2FybmluZ1doaWxlRHVyYWJsZUFuZEZhaWxlZFdhcm5UcnV0aGZ1bGx5KCkgewogICAgICAgIGFzc2VydE51bGwobG9nb3V0V2FybmluZ0ZvckNsZWFyKFZhdWx0Q2xlYXJPdXRjb21lLkNsZWFyZWQpKQogICAgICAgIHZhbCBkdXJhYmxlV2FybmluZyA9IGxvZ291dFdhcm5pbmdGb3JDbGVhcihWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlKQogICAgICAgIGFzc2VydFRydWUoZHVyYWJsZVdhcm5pbmcgIT0gbnVsbCAmJiBkdXJhYmxlV2FybmluZy5jb250YWlucygiY2xlYW51cCIpKQogICAgICAgIGFzc2VydFRydWUoZHVyYWJsZVdhcm5pbmcgIT0gbnVsbCAmJiBkdXJhYmxlV2FybmluZy5jb250YWlucygiUmV0cnkiKSkKICAgICAgICB2YWwgd2FybmluZyA9IGxvZ291dFdhcm5pbmdGb3JDbGVhcihWYXVsdENsZWFyT3V0Y29tZS5GYWlsZWQocmV0cnlSZWNvbW1lbmRlZCA9IHRydWUpKQogICAgICAgIGFzc2VydFRydWUod2FybmluZyAhPSBudWxsICYmIHdhcm5pbmcuY29udGFpbnMoImNvdWxkIG5vdCIpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gc2lnbmVkT3V0TWFya2VyU3VwcHJlc3Nlc1N0YWxlUmVjb3JkQW5kU2F2ZUNsZWFyc01hcmtlcigpIHsKICAgICAgICBhc3NlcnRUcnVlKGlzU2lnbmVkT3V0TWFya2VyKCJzaWduZWRfb3V0IikpCiAgICAgICAgYXNzZXJ0RmFsc2UoaXNTaWduZWRPdXRNYXJrZXIobnVsbCkpCiAgICAgICAgYXNzZXJ0RmFsc2UoaXNTaWduZWRPdXRNYXJrZXIoInNpZ25lZF9pbiIpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gcGVuZGluZ0NsZWFudXBSZXF1aXJlc1NpZ25lZE91dE1hcmtlckFuZExlZnRvdmVyS2V5cygpIHsKICAgICAgICBhc3NlcnRGYWxzZShpc1BlbmRpbmdDbGVhbnVwU3RhdGUobnVsbCwgaGFzSXYgPSB0cnVlLCBoYXNCbG9iID0gdHJ1ZSkpCiAgICAgICAgYXNzZXJ0RmFsc2UoaXNQZW5kaW5nQ2xlYW51cFN0YXRlKCJzaWduZWRfaW4iLCBoYXNJdiA9IHRydWUsIGhhc0Jsb2IgPSB0cnVlKSkKICAgICAgICBhc3NlcnRGYWxzZShpc1BlbmRpbmdDbGVhbnVwU3RhdGUoInNpZ25lZF9vdXQiLCBoYXNJdiA9IGZhbHNlLCBoYXNCbG9iID0gZmFsc2UpKQogICAgICAgIGFzc2VydFRydWUoaXNQZW5kaW5nQ2xlYW51cFN0YXRlKCJzaWduZWRfb3V0IiwgaGFzSXYgPSB0cnVlLCBoYXNCbG9iID0gZmFsc2UpKQogICAgICAgIGFzc2VydFRydWUoaXNQZW5kaW5nQ2xlYW51cFN0YXRlKCJzaWduZWRfb3V0IiwgaGFzSXYgPSBmYWxzZSwgaGFzQmxvYiA9IHRydWUpKQogICAgICAgIGFzc2VydFRydWUoaXNQZW5kaW5nQ2xlYW51cFN0YXRlKCJzaWduZWRfb3V0IiwgaGFzSXYgPSB0cnVlLCBoYXNCbG9iID0gdHJ1ZSkpCiAgICB9Cn0K
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VaultOutcomeTest {
+    @Test
+    fun bothKeysMissingIsAbsent() {
+        assertEquals(VaultReadOutcome.Absent, classifyVaultRecord(null, null))
+    }
+
+    @Test
+    fun partialOrBlankRecordIsCorrupt() {
+        val corrupt = VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        assertEquals(corrupt, classifyVaultRecord("iv", null))
+        assertEquals(corrupt, classifyVaultRecord(null, "blob"))
+        assertEquals(corrupt, classifyVaultRecord("", "blob"))
+        assertEquals(corrupt, classifyVaultRecord("iv", ""))
+        assertEquals(corrupt, classifyVaultRecord("", ""))
+    }
+
+    @Test
+    fun completeRecordNeedsKeyAndDecryption() {
+        assertNull(classifyVaultRecord("iv", "blob"))
+    }
+
+    @Test
+    fun validLegacyRecordDefaultsMissingOptionalFields() {
+        val outcome = vaultSessionOutcome(
+            jwt = "header.payload.signature",
+            userId = 42L,
+            username = null,
+            expiresAtEpochSeconds = 0L,
+        )
+        assertEquals(
+            VaultReadOutcome.Restored(MemberSession("header.payload.signature", 42L, "", 0L)),
+            outcome,
+        )
+    }
+
+    @Test
+    fun blankOrMissingJwtIsCorrupt() {
+        val corrupt = VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        assertEquals(corrupt, vaultSessionOutcome(null, 42L, "reader", 0L))
+        assertEquals(corrupt, vaultSessionOutcome("", 42L, "reader", 0L))
+        assertEquals(corrupt, vaultSessionOutcome("   ", 42L, "reader", 0L))
+    }
+
+    @Test
+    fun nonPositiveUserIdIsCorrupt() {
+        val corrupt = VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        assertEquals(corrupt, vaultSessionOutcome("jwt", 0L, "reader", 0L))
+        assertEquals(corrupt, vaultSessionOutcome("jwt", -5L, "reader", 0L))
+    }
+
+    @Test
+    fun validSessionFieldsArePreservedWithExpiryRule() {
+        val outcome = vaultSessionOutcome(
+            jwt = "jwt-value",
+            userId = 7L,
+            username = "reader",
+            expiresAtEpochSeconds = 1_800_000_000L,
+        ) as VaultReadOutcome.Restored
+        assertEquals("jwt-value", outcome.session.jwt)
+        assertEquals(7L, outcome.session.userId)
+        assertEquals("reader", outcome.session.username)
+        assertEquals(1_800_000_000L, outcome.session.expiresAtEpochSeconds)
+        assertFalse(outcome.session.isExpired(1_799_999_999L))
+        assertTrue(outcome.session.isExpired(1_800_000_000L))
+    }
+
+    @Test
+    fun gcmIvMustBeTwelveBytes() {
+        assertTrue(isValidGcmIvSize(12))
+        assertFalse(isValidGcmIvSize(0))
+        assertFalse(isValidGcmIvSize(11))
+        assertFalse(isValidGcmIvSize(16))
+    }
+
+    @Test
+    fun committedWriteIsSavedAndFailedCommitIsStorageInaccessible() {
+        assertEquals(VaultWriteOutcome.Saved, vaultWriteOutcome(true))
+        assertEquals(
+            VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible),
+            vaultWriteOutcome(false),
+        )
+    }
+
+    @Test
+    fun transientAndUnrecoverableOutcomesStayDistinct() {
+        val transient = VaultReadOutcome.TransientFailure(VaultFailureReason.StorageInaccessible)
+        val missingKey = VaultReadOutcome.Unrecoverable(VaultFailureReason.KeyMissing)
+        val corrupt = VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord)
+        assertTrue(transient != missingKey)
+        assertTrue(missingKey != corrupt)
+        assertTrue(corrupt != transient)
+    }
+
+    @Test
+    fun clearOutcomeIsHonestForRemovalMarkerFallbackAndFailure() {
+        assertEquals(VaultClearOutcome.Cleared, vaultClearOutcome(removalCommitted = true, markerCommitted = true))
+        assertEquals(VaultClearOutcome.Durable, vaultClearOutcome(removalCommitted = false, markerCommitted = true))
+        val failed = vaultClearOutcome(removalCommitted = false, markerCommitted = false) as VaultClearOutcome.Failed
+        assertEquals(VaultFailureReason.StorageInaccessible, failed.reason)
+        assertTrue(failed.retryRecommended)
+        assertTrue(VaultClearOutcome.Cleared.isDurableSuccess())
+        assertTrue(VaultClearOutcome.Durable.isDurableSuccess())
+        assertFalse(failed.isDurableSuccess())
+    }
+
+    @Test
+    fun clearedHasNoWarningWhileDurableAndFailedWarnTruthfully() {
+        assertNull(logoutWarningForClear(VaultClearOutcome.Cleared))
+        val durableWarning = logoutWarningForClear(VaultClearOutcome.Durable)
+        assertTrue(durableWarning != null && durableWarning.contains("cleanup"))
+        assertTrue(durableWarning != null && durableWarning.contains("Retry"))
+        val warning = logoutWarningForClear(VaultClearOutcome.Failed(retryRecommended = true))
+        assertTrue(warning != null && warning.contains("could not"))
+    }
+
+    @Test
+    fun signedOutMarkerSuppressesStaleRecordAndSaveClearsMarker() {
+        assertTrue(isSignedOutMarker("signed_out"))
+        assertFalse(isSignedOutMarker(null))
+        assertFalse(isSignedOutMarker("signed_in"))
+    }
+
+    @Test
+    fun pendingCleanupRequiresSignedOutMarkerAndLeftoverKeys() {
+        assertFalse(isPendingCleanupState(null, hasIv = true, hasBlob = true))
+        assertFalse(isPendingCleanupState("signed_in", hasIv = true, hasBlob = true))
+        assertFalse(isPendingCleanupState("signed_out", hasIv = false, hasBlob = false))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = true, hasBlob = false))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = false, hasBlob = true))
+        assertTrue(isPendingCleanupState("signed_out", hasIv = true, hasBlob = true))
+    }
+}

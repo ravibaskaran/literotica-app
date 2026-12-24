@@ -1,1 +1,247 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgoKLyoqCiAqIFB1cmUgc2Vzc2lvbi9yZXF1ZXN0IGNvb3JkaW5hdG9yIChQNi0wOC4yKTogb3ducyBnZW5lcmF0aW9uLCBzaW5nbGUKICogdmVyaWZpY2F0aW9uIG93bmVyc2hpcCwgcXVhcmFudGluZSwgYWNjb3VudC1zY29wZWQgbG9hZGVkIG1hcmtlcnMgYW5kIHRoZQogKiBvcHRpb25hbCBwZW5kaW5nIHJvdXRlLiBBcHBTdGF0ZSBtaXJyb3JzIG9ic2VydmFibGUgZmllbGRzIGludG8gQ29tcG9zZSBzdGF0ZQogKiBhbmQgY2FsbHMgdGhpcyBvYmplY3QgZm9yIGV2ZXJ5IGxpZmVjeWNsZSBhbmQgbGF0ZS1jYWxsYmFjayBkZWNpc2lvbi4KICovCmludGVybmFsIGNsYXNzIE1lbWJlclNlc3Npb25Db29yZGluYXRvciB7CiAgICBAVm9sYXRpbGUKICAgIHZhciBnZW5lcmF0aW9uOiBMb25nID0gMEwKICAgICAgICBwcml2YXRlIHNldAogICAgcHJpdmF0ZSB2YXIgdmVyaWZpY2F0aW9uSW5GbGlnaHQ6IEJvb2xlYW4gPSBmYWxzZQogICAgcHJpdmF0ZSB2YXIgdmVyaWZpY2F0aW9uR2VuZXJhdGlvbjogTG9uZyA9IC0xTAogICAgcHJpdmF0ZSB2YXIgbGlzdHNMb2FkZWRHZW5lcmF0aW9uOiBMb25nID0gLTFMCgogICAgdmFyIGN1cnJlbnQ6IE1lbWJlclNlc3Npb24/ID0gbnVsbAogICAgICAgIHByaXZhdGUgc2V0CiAgICB2YXIgc3RhdHVzOiBNZW1iZXJTZXNzaW9uU3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5TaWduZWRPdXQKICAgICAgICBwcml2YXRlIHNldAogICAgdmFyIHF1YXJhbnRpbmVkOiBCb29sZWFuID0gZmFsc2UKICAgICAgICBwcml2YXRlIHNldAogICAgdmFyIHBlbmRpbmdSb3V0ZTogUGVuZGluZ01lbWJlclJvdXRlPyA9IG51bGwKICAgICAgICBwcml2YXRlIHNldAogICAgdmFyIHJlc3VtZWRSb3V0ZTogUGVuZGluZ01lbWJlclJvdXRlPyA9IG51bGwKICAgICAgICBwcml2YXRlIHNldAoKICAgIGZ1biBpc0N1cnJlbnQocmVzdWx0R2VuZXJhdGlvbjogTG9uZyk6IEJvb2xlYW4gPQogICAgICAgICFpc1N0YWxlTWVtYmVyUmVzdWx0KHJlc3VsdEdlbmVyYXRpb24sIGdlbmVyYXRpb24pCgogICAgLyoqIEludmFsaWRhdGVzIGFsbCBvbGRlciBjYWxsYmFja3M7IHVzZWQgZm9yIHNpZ24taW4sIGxvZ291dCBhbmQgY29uZmlybWVkIHJlamVjdGlvbi4gKi8KICAgIGZ1biBuZXh0R2VuZXJhdGlvbigpOiBMb25nIHsKICAgICAgICBnZW5lcmF0aW9uICs9IDEKICAgICAgICB2ZXJpZmljYXRpb25JbkZsaWdodCA9IGZhbHNlCiAgICAgICAgdmVyaWZpY2F0aW9uR2VuZXJhdGlvbiA9IC0xTAogICAgICAgIGxpc3RzTG9hZGVkR2VuZXJhdGlvbiA9IC0xTAogICAgICAgIHJldHVybiBnZW5lcmF0aW9uCiAgICB9CgogICAgZnVuIHJlc2V0TG9jYWwoc3RhdHVzOiBNZW1iZXJTZXNzaW9uU3RhdHVzKSB7CiAgICAgICAgbmV4dEdlbmVyYXRpb24oKQogICAgICAgIG1hcmtDbGVhcmVkKHN0YXR1cykKICAgIH0KCiAgICAvKiogQ2xlYXJzIG93bmVyc2hpcCB3aXRob3V0IGNoYW5naW5nIGdlbmVyYXRpb24gKGNhbGxlcnMgYnVtcCBnZW5lcmF0aW9uIGV4cGxpY2l0bHkpLiAqLwogICAgZnVuIG1hcmtDbGVhcmVkKHN0YXR1czogTWVtYmVyU2Vzc2lvblN0YXR1cykgewogICAgICAgIGN1cnJlbnQgPSBudWxsCiAgICAgICAgdGhpcy5zdGF0dXMgPSBzdGF0dXMKICAgICAgICBxdWFyYW50aW5lZCA9IGZhbHNlCiAgICAgICAgdmVyaWZpY2F0aW9uSW5GbGlnaHQgPSBmYWxzZQogICAgICAgIHZlcmlmaWNhdGlvbkdlbmVyYXRpb24gPSAtMUwKICAgICAgICBsaXN0c0xvYWRlZEdlbmVyYXRpb24gPSAtMUwKICAgICAgICBwZW5kaW5nUm91dGUgPSBudWxsCiAgICAgICAgcmVzdW1lZFJvdXRlID0gbnVsbAogICAgfQoKICAgIC8qKiBBY2NlcHRzIGEgdmFsaWRhdGVkIHJlc3RvcmVkIHNlc3Npb247IHJldHVybnMgbnVsbCB3aGVuIHRoZSByZWNvcmQgaXMgdW51c2FibGUuICovCiAgICBmdW4gYmVnaW5SZXN0b3JlKHNlc3Npb246IE1lbWJlclNlc3Npb24pOiBMb25nPyB7CiAgICAgICAgaWYgKCFpc1ZhbGlkUmVzdG9yZWRTZXNzaW9uKHNlc3Npb24pKSByZXR1cm4gbnVsbAogICAgICAgIHZhbCBuZXh0ID0gbmV4dEdlbmVyYXRpb24oKQogICAgICAgIGN1cnJlbnQgPSBzZXNzaW9uCiAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZnlpbmcKICAgICAgICBxdWFyYW50aW5lZCA9IGZhbHNlCiAgICAgICAgcmVzdW1lZFJvdXRlID0gbnVsbAogICAgICAgIHJldHVybiBuZXh0CiAgICB9CgogICAgLyoqCiAgICAgKiBCZWdpbnMgc2lnbi1pbiBvd25lcnNoaXAuIEEgc2FmZSBzaWduZWQtb3V0IGludGVudCAoZm9yIGV4YW1wbGUgb3BlbiBMaXN0cykgaXMgcmV0YWluZWQKICAgICAqIHRocm91Z2ggc2lnbi1pbiB1bnRpbCBpdCBpcyBjb25zdW1lZCBleGFjdGx5IG9uY2UsIG1pc21hdGNoZWQgb3IgZXhwbGljaXRseSBjbGVhcmVkLgogICAgICovCiAgICBmdW4gYmVnaW5TaWduSW4oKTogTG9uZyB7CiAgICAgICAgdmFsIG5leHQgPSBuZXh0R2VuZXJhdGlvbigpCiAgICAgICAgLy8gQW4gYWNjb3VudCBzd2l0Y2ggbXVzdCBub3QgbGVhdmUgdGhlIHByZXZpb3VzIHNlc3Npb24gdXNhYmxlIHVuZGVyIHRoZSBuZXcgZ2VuZXJhdGlvbi4KICAgICAgICBjdXJyZW50ID0gbnVsbAogICAgICAgIHN0YXR1cyA9IE1lbWJlclNlc3Npb25TdGF0dXMuU2lnbmVkT3V0CiAgICAgICAgcXVhcmFudGluZWQgPSBmYWxzZQogICAgICAgIHJlc3VtZWRSb3V0ZSA9IG51bGwKICAgICAgICByZXR1cm4gbmV4dAogICAgfQoKICAgIGZ1biBhY2NlcHRTaWduZWRJbihzZXNzaW9uOiBNZW1iZXJTZXNzaW9uLCBnZW5lcmF0aW9uOiBMb25nKTogQm9vbGVhbiB7CiAgICAgICAgaWYgKCFpc0N1cnJlbnQoZ2VuZXJhdGlvbikgfHwgIWlzVmFsaWRSZXN0b3JlZFNlc3Npb24oc2Vzc2lvbikpIHJldHVybiBmYWxzZQogICAgICAgIGN1cnJlbnQgPSBzZXNzaW9uCiAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZnlpbmcKICAgICAgICBxdWFyYW50aW5lZCA9IGZhbHNlCiAgICAgICAgcmV0dXJuIHRydWUKICAgIH0KCiAgICAvKioKICAgICAqIE5BLTAyOiBwcm9tb3RlIGEgY2FuZGlkYXRlIG9ubHkgYWZ0ZXIgaW5kZXBlbmRlbnQgaWRlbnRpdHkgdmVyaWZpY2F0aW9uIGZvciB0aGUKICAgICAqIGN1cnJlbnQgZ2VuZXJhdGlvbi4gTmV2ZXIgY2FsbCB0aGlzIGJlZm9yZSB2ZXJpZmljYXRpb24gc3VjY2VlZHMuCiAgICAgKi8KICAgIGZ1biBhY2NlcHRWZXJpZmllZChzZXNzaW9uOiBNZW1iZXJTZXNzaW9uLCBnZW5lcmF0aW9uOiBMb25nKTogQm9vbGVhbiB7CiAgICAgICAgaWYgKCFpc0N1cnJlbnQoZ2VuZXJhdGlvbikgfHwgIWlzVmFsaWRSZXN0b3JlZFNlc3Npb24oc2Vzc2lvbikpIHJldHVybiBmYWxzZQogICAgICAgIGN1cnJlbnQgPSBzZXNzaW9uCiAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZAogICAgICAgIHF1YXJhbnRpbmVkID0gZmFsc2UKICAgICAgICBmaW5pc2hWZXJpZmljYXRpb24oZ2VuZXJhdGlvbikKICAgICAgICBjb25zdW1lUGVuZGluZ1JvdXRlKGdlbmVyYXRpb24pCiAgICAgICAgcmV0dXJuIHRydWUKICAgIH0KCiAgICAvKiogU2luZ2xlIG93bmVyIG9mIHZlcmlmaWNhdGlvbjogY29uY3VycmVudCBvciBzdGFsZSByZXF1ZXN0cyBkbyBub3Qgc3RhcnQgYSBzZWNvbmQgY2hlY2suICovCiAgICBmdW4gYmVnaW5WZXJpZmljYXRpb24ocmVzdWx0R2VuZXJhdGlvbjogTG9uZyk6IEJvb2xlYW4gewogICAgICAgIGlmICghaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pKSByZXR1cm4gZmFsc2UKICAgICAgICBpZiAodmVyaWZpY2F0aW9uSW5GbGlnaHQgJiYgdmVyaWZpY2F0aW9uR2VuZXJhdGlvbiA9PSByZXN1bHRHZW5lcmF0aW9uKSByZXR1cm4gZmFsc2UKICAgICAgICB2ZXJpZmljYXRpb25JbkZsaWdodCA9IHRydWUKICAgICAgICB2ZXJpZmljYXRpb25HZW5lcmF0aW9uID0gcmVzdWx0R2VuZXJhdGlvbgogICAgICAgIGlmIChjdXJyZW50ICE9IG51bGwpIHN0YXR1cyA9IE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZ5aW5nCiAgICAgICAgcmV0dXJuIHRydWUKICAgIH0KCiAgICBmdW4gZmluaXNoVmVyaWZpY2F0aW9uKHJlc3VsdEdlbmVyYXRpb246IExvbmcpIHsKICAgICAgICBpZiAodmVyaWZpY2F0aW9uR2VuZXJhdGlvbiA9PSByZXN1bHRHZW5lcmF0aW9uKSB7CiAgICAgICAgICAgIHZlcmlmaWNhdGlvbkluRmxpZ2h0ID0gZmFsc2UKICAgICAgICAgICAgdmVyaWZpY2F0aW9uR2VuZXJhdGlvbiA9IC0xTAogICAgICAgIH0KICAgIH0KCiAgICBmdW4gaXNWZXJpZmljYXRpb25JbkZsaWdodCgpOiBCb29sZWFuID0gdmVyaWZpY2F0aW9uSW5GbGlnaHQKCiAgICBmdW4gYXBwbHlDaGVja091dGNvbWUocmVzdWx0R2VuZXJhdGlvbjogTG9uZywgb3V0Y29tZTogTWVtYmVyQ2hlY2tPdXRjb21lKTogTWVtYmVyU2Vzc2lvblN0YXR1cz8gewogICAgICAgIGlmICghaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pKSByZXR1cm4gbnVsbAogICAgICAgIGZpbmlzaFZlcmlmaWNhdGlvbihyZXN1bHRHZW5lcmF0aW9uKQogICAgICAgIHZhbCBzZXNzaW9uID0gY3VycmVudAogICAgICAgIHJldHVybiB3aGVuIChvdXRjb21lKSB7CiAgICAgICAgICAgIE1lbWJlckNoZWNrT3V0Y29tZS5PayAtPiB7CiAgICAgICAgICAgICAgICBpZiAoc2Vzc2lvbiA9PSBudWxsKSB7CiAgICAgICAgICAgICAgICAgICAgLy8gTm8gdmVyaWZpZWQgc2Vzc2lvbiBvd25zIHRoaXMgcmVzcG9uc2U6IGRvIG5vdCBjb25zdW1lIGEgcGVuZGluZyByb3V0ZS4KICAgICAgICAgICAgICAgICAgICBzdGF0dXMgPSBNZW1iZXJTZXNzaW9uU3RhdHVzLlNpZ25lZE91dAogICAgICAgICAgICAgICAgICAgIHF1YXJhbnRpbmVkID0gZmFsc2UKICAgICAgICAgICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgICAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZAogICAgICAgICAgICAgICAgICAgIHF1YXJhbnRpbmVkID0gZmFsc2UKICAgICAgICAgICAgICAgICAgICBjb25zdW1lUGVuZGluZ1JvdXRlKHJlc3VsdEdlbmVyYXRpb24pCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBzdGF0dXMKICAgICAgICAgICAgfQogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuVW5hdXRob3JpemVkIC0+IHsKICAgICAgICAgICAgICAgIHJlc2V0TG9jYWwoTWVtYmVyU2Vzc2lvblN0YXR1cy5FeHBpcmVkT3JSZXZva2VkKQogICAgICAgICAgICAgICAgbWVtYmVyU2Vzc2lvblN0YXR1c0Zyb21Db29yZGluYXRvcigpCiAgICAgICAgICAgIH0KICAgICAgICAgICAgaXMgTWVtYmVyQ2hlY2tPdXRjb21lLkNoYWxsZW5nZSAtPiB7CiAgICAgICAgICAgICAgICBzdGF0dXMgPSBNZW1iZXJTZXNzaW9uU3RhdHVzLkNoYWxsZW5nZVJlcXVpcmVkCiAgICAgICAgICAgICAgICBxdWFyYW50aW5lZCA9IHRydWUKICAgICAgICAgICAgICAgIHN0YXR1cwogICAgICAgICAgICB9CiAgICAgICAgICAgIE1lbWJlckNoZWNrT3V0Y29tZS5PZmZsaW5lLAogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuTm90Rm91bmQsCiAgICAgICAgICAgIE1lbWJlckNoZWNrT3V0Y29tZS5VbmF2YWlsYWJsZSwKICAgICAgICAgICAgLT4gewogICAgICAgICAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5VbmF2YWlsYWJsZQogICAgICAgICAgICAgICAgcXVhcmFudGluZWQgPSB0cnVlCiAgICAgICAgICAgICAgICBzdGF0dXMKICAgICAgICAgICAgfQogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuUmF0ZUxpbWl0ZWQgLT4gewogICAgICAgICAgICAgICAgc3RhdHVzID0gTWVtYmVyU2Vzc2lvblN0YXR1cy5SYXRlTGltaXRlZAogICAgICAgICAgICAgICAgcXVhcmFudGluZWQgPSB0cnVlCiAgICAgICAgICAgICAgICBzdGF0dXMKICAgICAgICAgICAgfQogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuSWRlbnRpdHlVbmNvbmZpcm1lZCAtPiB7CiAgICAgICAgICAgICAgICBzdGF0dXMgPSBNZW1iZXJTZXNzaW9uU3RhdHVzLklkZW50aXR5TG9ja2VkCiAgICAgICAgICAgICAgICBxdWFyYW50aW5lZCA9IHRydWUKICAgICAgICAgICAgICAgIHN0YXR1cwogICAgICAgICAgICB9CiAgICAgICAgfQogICAgfQoKICAgIHByaXZhdGUgZnVuIG1lbWJlclNlc3Npb25TdGF0dXNGcm9tQ29vcmRpbmF0b3IoKTogTWVtYmVyU2Vzc2lvblN0YXR1cyA9IHN0YXR1cwoKICAgIGZ1biBtYXJrUmVqZWN0ZWQocmVzdWx0R2VuZXJhdGlvbjogTG9uZyk6IEJvb2xlYW4gewogICAgICAgIGlmICghaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pKSByZXR1cm4gZmFsc2UKICAgICAgICBxdWFyYW50aW5lZCA9IHRydWUKICAgICAgICBzdGF0dXMgPSBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmeWluZwogICAgICAgIHJldHVybiB0cnVlCiAgICB9CgogICAgLyoqCiAgICAgKiBRdWFyYW50aW5lIGZ1cnRoZXIgZGF0YSByZXF1ZXN0cyBhZnRlciBhIHNlY3Rpb24tbGV2ZWwgb2ZmbGluZS9jaGFsbGVuZ2UvcmF0ZS1saW1pdC9zZXJ2aWNlCiAgICAgKiBlcnJvciB3aGlsZSBrZWVwaW5nIHRoZSBjdXJyZW50bHkgdmVyaWZpZWQgc2Vzc2lvbiB2aXNpYmxlIHNvIHByaW9yIHJvd3Mgc3RheSBvbiBzY3JlZW4uCiAgICAgKi8KICAgIGZ1biBxdWFyYW50aW5lRGF0YUZhaWx1cmUocmVzdWx0R2VuZXJhdGlvbjogTG9uZyk6IEJvb2xlYW4gewogICAgICAgIGlmICghaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pIHx8IGN1cnJlbnQgPT0gbnVsbCkgcmV0dXJuIGZhbHNlCiAgICAgICAgcXVhcmFudGluZWQgPSB0cnVlCiAgICAgICAgcmV0dXJuIHRydWUKICAgIH0KCiAgICBmdW4gY2FuUmVxdWVzdERhdGEoKTogQm9vbGVhbiA9CiAgICAgICAgY3VycmVudCAhPSBudWxsICYmIGNhblVzZU1lbWJlckNyZWRlbnRpYWxzKHN0YXR1cywgcXVhcmFudGluZWQpCgogICAgZnVuIHNlc3Npb25Gb3JEYXRhUmVxdWVzdChyZXN1bHRHZW5lcmF0aW9uOiBMb25nKTogTWVtYmVyU2Vzc2lvbj8gewogICAgICAgIGlmICghaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pIHx8ICFjYW5SZXF1ZXN0RGF0YSgpKSByZXR1cm4gbnVsbAogICAgICAgIHJldHVybiBjdXJyZW50CiAgICB9CgogICAgZnVuIGxpc3RzQXJlTG9hZGVkKHJlc3VsdEdlbmVyYXRpb246IExvbmcpOiBCb29sZWFuID0KICAgICAgICBpc0N1cnJlbnQocmVzdWx0R2VuZXJhdGlvbikgJiYgbGlzdHNMb2FkZWRHZW5lcmF0aW9uID09IHJlc3VsdEdlbmVyYXRpb24KCiAgICBmdW4gbWFya0xpc3RzTG9hZGVkKHJlc3VsdEdlbmVyYXRpb246IExvbmcpIHsKICAgICAgICBpZiAoaXNDdXJyZW50KHJlc3VsdEdlbmVyYXRpb24pKSBsaXN0c0xvYWRlZEdlbmVyYXRpb24gPSByZXN1bHRHZW5lcmF0aW9uCiAgICB9CgogICAgZnVuIGludmFsaWRhdGVMaXN0cygpIHsKICAgICAgICBsaXN0c0xvYWRlZEdlbmVyYXRpb24gPSAtMUwKICAgIH0KCiAgICBmdW4gcmVxdWVzdFJvdXRlKHNlY3Rpb246IEFjY291bnRTZWN0aW9uLCBsaXN0SWQ6IEludD8gPSBudWxsKSB7CiAgICAgICAgdmFsIHBlbmRpbmcgPSBQZW5kaW5nTWVtYmVyUm91dGUoc2VjdGlvbiwgY3VycmVudD8udXNlcklkLCBsaXN0SWQpCiAgICAgICAgaWYgKGNhblJlcXVlc3REYXRhKCkpIHsKICAgICAgICAgICAgcmVzdW1lZFJvdXRlID0gcGVuZGluZwogICAgICAgICAgICBwZW5kaW5nUm91dGUgPSBudWxsCiAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgcGVuZGluZ1JvdXRlID0gcGVuZGluZwogICAgICAgIH0KICAgIH0KCiAgICBmdW4gZGlzY2FyZFBlbmRpbmdSb3V0ZSgpIHsKICAgICAgICBwZW5kaW5nUm91dGUgPSBudWxsCiAgICB9CgogICAgZnVuIGNsZWFyUmVzdW1lZFJvdXRlKCkgewogICAgICAgIHJlc3VtZWRSb3V0ZSA9IG51bGwKICAgIH0KCiAgICBwcml2YXRlIGZ1biBjb25zdW1lUGVuZGluZ1JvdXRlKHJlc3VsdEdlbmVyYXRpb246IExvbmcpIHsKICAgICAgICB2YWwgcGVuZGluZyA9IHBlbmRpbmdSb3V0ZSA/OiByZXR1cm4KICAgICAgICBwZW5kaW5nUm91dGUgPSBudWxsCiAgICAgICAgaWYgKHBlbmRpbmdSb3V0ZVJlc3VtZXMocGVuZGluZywgcmVzdWx0R2VuZXJhdGlvbiwgY3VycmVudD8udXNlcklkID86IC0xTCkpIHsKICAgICAgICAgICAgcmVzdW1lZFJvdXRlID0gcGVuZGluZwogICAgICAgIH0KICAgIH0KCiAgICBwcml2YXRlIGZ1biBwZW5kaW5nUm91dGVSZXN1bWVzKAogICAgICAgIHBlbmRpbmc6IFBlbmRpbmdNZW1iZXJSb3V0ZSwKICAgICAgICByZXN1bHRHZW5lcmF0aW9uOiBMb25nLAogICAgICAgIHZlcmlmaWVkVXNlcklkOiBMb25nLAogICAgKTogQm9vbGVhbiA9IHNob3VsZFJlc3VtZVBlbmRpbmdSb3V0ZSgKICAgICAgICBwZW5kaW5nID0gcGVuZGluZywKICAgICAgICByZXN1bHRHZW5lcmF0aW9uID0gcmVzdWx0R2VuZXJhdGlvbiwKICAgICAgICBjdXJyZW50R2VuZXJhdGlvbiA9IGdlbmVyYXRpb24sCiAgICAgICAgdmVyaWZpZWRVc2VySWQgPSB2ZXJpZmllZFVzZXJJZCwKICAgICAgICBzdGF0dXMgPSBzdGF0dXMsCiAgICApCn0K
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+
+/**
+ * Pure session/request coordinator (P6-08.2): owns generation, single
+ * verification ownership, quarantine, account-scoped loaded markers and the
+ * optional pending route. AppState mirrors observable fields into Compose state
+ * and calls this object for every lifecycle and late-callback decision.
+ */
+internal class MemberSessionCoordinator {
+    @Volatile
+    var generation: Long = 0L
+        private set
+    private var verificationInFlight: Boolean = false
+    private var verificationGeneration: Long = -1L
+    private var listsLoadedGeneration: Long = -1L
+
+    var current: MemberSession? = null
+        private set
+    var status: MemberSessionStatus = MemberSessionStatus.SignedOut
+        private set
+    var quarantined: Boolean = false
+        private set
+    var pendingRoute: PendingMemberRoute? = null
+        private set
+    var resumedRoute: PendingMemberRoute? = null
+        private set
+
+    fun isCurrent(resultGeneration: Long): Boolean =
+        !isStaleMemberResult(resultGeneration, generation)
+
+    /** Invalidates all older callbacks; used for sign-in, logout and confirmed rejection. */
+    fun nextGeneration(): Long {
+        generation += 1
+        verificationInFlight = false
+        verificationGeneration = -1L
+        listsLoadedGeneration = -1L
+        return generation
+    }
+
+    fun resetLocal(status: MemberSessionStatus) {
+        nextGeneration()
+        markCleared(status)
+    }
+
+    /** Clears ownership without changing generation (callers bump generation explicitly). */
+    fun markCleared(status: MemberSessionStatus) {
+        current = null
+        this.status = status
+        quarantined = false
+        verificationInFlight = false
+        verificationGeneration = -1L
+        listsLoadedGeneration = -1L
+        pendingRoute = null
+        resumedRoute = null
+    }
+
+    /** Accepts a validated restored session; returns null when the record is unusable. */
+    fun beginRestore(session: MemberSession): Long? {
+        if (!isValidRestoredSession(session)) return null
+        val next = nextGeneration()
+        current = session
+        status = MemberSessionStatus.Verifying
+        quarantined = false
+        resumedRoute = null
+        return next
+    }
+
+    /**
+     * Begins sign-in ownership. A safe signed-out intent (for example open Lists) is retained
+     * through sign-in until it is consumed exactly once, mismatched or explicitly cleared.
+     */
+    fun beginSignIn(): Long {
+        val next = nextGeneration()
+        // An account switch must not leave the previous session usable under the new generation.
+        current = null
+        status = MemberSessionStatus.SignedOut
+        quarantined = false
+        resumedRoute = null
+        return next
+    }
+
+    fun acceptSignedIn(session: MemberSession, generation: Long): Boolean {
+        if (!isCurrent(generation) || !isValidRestoredSession(session)) return false
+        current = session
+        status = MemberSessionStatus.Verifying
+        quarantined = false
+        return true
+    }
+
+    /**
+     * NA-02: promote a candidate only after independent identity verification for the
+     * current generation. Never call this before verification succeeds.
+     */
+    fun acceptVerified(session: MemberSession, generation: Long): Boolean {
+        if (!isCurrent(generation) || !isValidRestoredSession(session)) return false
+        current = session
+        status = MemberSessionStatus.Verified
+        quarantined = false
+        finishVerification(generation)
+        consumePendingRoute(generation)
+        return true
+    }
+
+    /** Single owner of verification: concurrent or stale requests do not start a second check. */
+    fun beginVerification(resultGeneration: Long): Boolean {
+        if (!isCurrent(resultGeneration)) return false
+        if (verificationInFlight && verificationGeneration == resultGeneration) return false
+        verificationInFlight = true
+        verificationGeneration = resultGeneration
+        if (current != null) status = MemberSessionStatus.Verifying
+        return true
+    }
+
+    fun finishVerification(resultGeneration: Long) {
+        if (verificationGeneration == resultGeneration) {
+            verificationInFlight = false
+            verificationGeneration = -1L
+        }
+    }
+
+    fun isVerificationInFlight(): Boolean = verificationInFlight
+
+    fun applyCheckOutcome(resultGeneration: Long, outcome: MemberCheckOutcome): MemberSessionStatus? {
+        if (!isCurrent(resultGeneration)) return null
+        finishVerification(resultGeneration)
+        val session = current
+        return when (outcome) {
+            MemberCheckOutcome.Ok -> {
+                if (session == null) {
+                    // No verified session owns this response: do not consume a pending route.
+                    status = MemberSessionStatus.SignedOut
+                    quarantined = false
+                } else {
+                    status = MemberSessionStatus.Verified
+                    quarantined = false
+                    consumePendingRoute(resultGeneration)
+                }
+                status
+            }
+            MemberCheckOutcome.Unauthorized -> {
+                resetLocal(MemberSessionStatus.ExpiredOrRevoked)
+                memberSessionStatusFromCoordinator()
+            }
+            is MemberCheckOutcome.Challenge -> {
+                status = MemberSessionStatus.ChallengeRequired
+                quarantined = true
+                status
+            }
+            MemberCheckOutcome.Offline,
+            MemberCheckOutcome.NotFound,
+            MemberCheckOutcome.Unavailable,
+            -> {
+                status = MemberSessionStatus.Unavailable
+                quarantined = true
+                status
+            }
+            MemberCheckOutcome.RateLimited -> {
+                status = MemberSessionStatus.RateLimited
+                quarantined = true
+                status
+            }
+            MemberCheckOutcome.IdentityUnconfirmed -> {
+                status = MemberSessionStatus.IdentityLocked
+                quarantined = true
+                status
+            }
+        }
+    }
+
+    private fun memberSessionStatusFromCoordinator(): MemberSessionStatus = status
+
+    fun markRejected(resultGeneration: Long): Boolean {
+        if (!isCurrent(resultGeneration)) return false
+        quarantined = true
+        status = MemberSessionStatus.Verifying
+        return true
+    }
+
+    /**
+     * Quarantine further data requests after a section-level offline/challenge/rate-limit/service
+     * error while keeping the currently verified session visible so prior rows stay on screen.
+     */
+    fun quarantineDataFailure(resultGeneration: Long): Boolean {
+        if (!isCurrent(resultGeneration) || current == null) return false
+        quarantined = true
+        return true
+    }
+
+    fun canRequestData(): Boolean =
+        current != null && canUseMemberCredentials(status, quarantined)
+
+    fun sessionForDataRequest(resultGeneration: Long): MemberSession? {
+        if (!isCurrent(resultGeneration) || !canRequestData()) return null
+        return current
+    }
+
+    fun listsAreLoaded(resultGeneration: Long): Boolean =
+        isCurrent(resultGeneration) && listsLoadedGeneration == resultGeneration
+
+    fun markListsLoaded(resultGeneration: Long) {
+        if (isCurrent(resultGeneration)) listsLoadedGeneration = resultGeneration
+    }
+
+    fun invalidateLists() {
+        listsLoadedGeneration = -1L
+    }
+
+    fun requestRoute(section: AccountSection, listId: Int? = null) {
+        val pending = PendingMemberRoute(section, current?.userId, listId)
+        if (canRequestData()) {
+            resumedRoute = pending
+            pendingRoute = null
+        } else {
+            pendingRoute = pending
+        }
+    }
+
+    fun discardPendingRoute() {
+        pendingRoute = null
+    }
+
+    fun clearResumedRoute() {
+        resumedRoute = null
+    }
+
+    private fun consumePendingRoute(resultGeneration: Long) {
+        val pending = pendingRoute ?: return
+        pendingRoute = null
+        if (pendingRouteResumes(pending, resultGeneration, current?.userId ?: -1L)) {
+            resumedRoute = pending
+        }
+    }
+
+    private fun pendingRouteResumes(
+        pending: PendingMemberRoute,
+        resultGeneration: Long,
+        verifiedUserId: Long,
+    ): Boolean = shouldResumePendingRoute(
+        pending = pending,
+        resultGeneration = resultGeneration,
+        currentGeneration = generation,
+        verifiedUserId = verifiedUserId,
+        status = status,
+    )
+}

@@ -1,1 +1,118 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnRFcXVhbHMKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0RmFsc2UKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0Tm90TnVsbAppbXBvcnQgb3JnLmp1bml0LkFzc2VydC5hc3NlcnROdWxsCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydFRydWUKaW1wb3J0IG9yZy5qdW5pdC5UZXN0CgpjbGFzcyBNZW1iZXJTZXNzaW9uUG9saWN5VGVzdCB7CiAgICBwcml2YXRlIHZhbCBzZXNzaW9uID0gTWVtYmVyU2Vzc2lvbigidG9rZW4iLCA0MkwsICJtZW1iZXIiLCAxXzAwMEwpCgogICAgQFRlc3QKICAgIGZ1biB2YWxpZFJlc3RvcmVSZXF1aXJlc1Rva2VuQW5kUG9zaXRpdmVVc2VySWQoKSB7CiAgICAgICAgYXNzZXJ0VHJ1ZShpc1ZhbGlkUmVzdG9yZWRTZXNzaW9uKHNlc3Npb24pKQogICAgICAgIGFzc2VydEZhbHNlKGlzVmFsaWRSZXN0b3JlZFNlc3Npb24oc2Vzc2lvbi5jb3B5KGp3dCA9ICIgICIpKSkKICAgICAgICBhc3NlcnRGYWxzZShpc1ZhbGlkUmVzdG9yZWRTZXNzaW9uKHNlc3Npb24uY29weSh1c2VySWQgPSAwTCkpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gbWlzc2luZ0V4cGlyeUlzTm90VHJlYXRlZEFzS25vd25FeHBpcnlPckxvY2FsRXhwaXJ5KCkgewogICAgICAgIHZhbCBub0V4cGlyeSA9IHNlc3Npb24uY29weShleHBpcmVzQXRFcG9jaFNlY29uZHMgPSAwTCkKICAgICAgICBhc3NlcnRGYWxzZShoYXNLbm93bkxvY2FsRXhwaXJ5KG5vRXhwaXJ5KSkKICAgICAgICBhc3NlcnRGYWxzZShpc0xvY2FsbHlFeHBpcmVkKG5vRXhwaXJ5LCBub3dFcG9jaFNlY29uZHMgPSA5Xzk5OV85OTlMKSkKICAgICAgICBhc3NlcnRGYWxzZShpc0xvY2FsbHlFeHBpcmVkKHNlc3Npb24sIG5vd0Vwb2NoU2Vjb25kcyA9IDk5OUwpKQogICAgICAgIGFzc2VydFRydWUoaXNMb2NhbGx5RXhwaXJlZChzZXNzaW9uLCBub3dFcG9jaFNlY29uZHMgPSAxXzAwMEwpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gb25seVZlcmlmaWVkU3RhdHVzQWxsb3dzQ3JlZGVudGlhbFVzZSgpIHsKICAgICAgICBhc3NlcnRUcnVlKGNhblVzZU1lbWJlckNyZWRlbnRpYWxzKE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQsIHF1YXJhbnRpbmVkID0gZmFsc2UpKQogICAgICAgIGFzc2VydEZhbHNlKGNhblVzZU1lbWJlckNyZWRlbnRpYWxzKE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQsIHF1YXJhbnRpbmVkID0gdHJ1ZSkpCiAgICAgICAgTWVtYmVyU2Vzc2lvblN0YXR1cy5lbnRyaWVzLmZpbHRlck5vdCB7IGl0ID09IE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQgfS5mb3JFYWNoIHsgc3RhdHVzIC0+CiAgICAgICAgICAgIGFzc2VydEZhbHNlKGNhblVzZU1lbWJlckNyZWRlbnRpYWxzKHN0YXR1cywgcXVhcmFudGluZWQgPSBmYWxzZSkpCiAgICAgICAgfQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gY2hlY2tPdXRjb21lc0NsYXNzaWZ5V2l0aG91dENsZWFyaW5nT25UcmFuc2llbnRGYWlsdXJlKCkgewogICAgICAgIGFzc2VydEVxdWFscyhNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmaWVkLCBjbGFzc2lmeU1lbWJlckNoZWNrKE1lbWJlckNoZWNrT3V0Y29tZS5PaykpCiAgICAgICAgYXNzZXJ0RXF1YWxzKE1lbWJlclNlc3Npb25TdGF0dXMuRXhwaXJlZE9yUmV2b2tlZCwgY2xhc3NpZnlNZW1iZXJDaGVjayhNZW1iZXJDaGVja091dGNvbWUuVW5hdXRob3JpemVkKSkKICAgICAgICBhc3NlcnRFcXVhbHMoTWVtYmVyU2Vzc2lvblN0YXR1cy5VbmF2YWlsYWJsZSwgY2xhc3NpZnlNZW1iZXJDaGVjayhNZW1iZXJDaGVja091dGNvbWUuT2ZmbGluZSkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKE1lbWJlclNlc3Npb25TdGF0dXMuVW5hdmFpbGFibGUsIGNsYXNzaWZ5TWVtYmVyQ2hlY2soTWVtYmVyQ2hlY2tPdXRjb21lLk5vdEZvdW5kKSkKICAgICAgICBhc3NlcnRFcXVhbHMoTWVtYmVyU2Vzc2lvblN0YXR1cy5VbmF2YWlsYWJsZSwgY2xhc3NpZnlNZW1iZXJDaGVjayhNZW1iZXJDaGVja091dGNvbWUuVW5hdmFpbGFibGUpKQogICAgICAgIGFzc2VydEVxdWFscyhNZW1iZXJTZXNzaW9uU3RhdHVzLlJhdGVMaW1pdGVkLCBjbGFzc2lmeU1lbWJlckNoZWNrKE1lbWJlckNoZWNrT3V0Y29tZS5SYXRlTGltaXRlZCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKAogICAgICAgICAgICBNZW1iZXJTZXNzaW9uU3RhdHVzLkNoYWxsZW5nZVJlcXVpcmVkLAogICAgICAgICAgICBjbGFzc2lmeU1lbWJlckNoZWNrKE1lbWJlckNoZWNrT3V0Y29tZS5DaGFsbGVuZ2UoImh0dHBzOi8vd3d3LmxpdGVyb3RpY2EuY29tL3ZlcmlmeSIpKSwKICAgICAgICApCiAgICAgICAgYXNzZXJ0VHJ1ZShzaG91bGRDbGVhclNlc3Npb25BZnRlclJlY2hlY2soTWVtYmVyQ2hlY2tPdXRjb21lLlVuYXV0aG9yaXplZCkpCiAgICAgICAgbGlzdE9mKAogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuT2ssCiAgICAgICAgICAgIE1lbWJlckNoZWNrT3V0Y29tZS5PZmZsaW5lLAogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuUmF0ZUxpbWl0ZWQsCiAgICAgICAgICAgIE1lbWJlckNoZWNrT3V0Y29tZS5Ob3RGb3VuZCwKICAgICAgICAgICAgTWVtYmVyQ2hlY2tPdXRjb21lLlVuYXZhaWxhYmxlLAogICAgICAgICAgICBNZW1iZXJDaGVja091dGNvbWUuQ2hhbGxlbmdlKG51bGwpLAogICAgICAgICkuZm9yRWFjaCB7IGFzc2VydEZhbHNlKHNob3VsZENsZWFyU2Vzc2lvbkFmdGVyUmVjaGVjayhpdCkpIH0KICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHN0YWxlR2VuZXJhdGlvblJlc3VsdHNBcmVJZ25vcmVkKCkgewogICAgICAgIGFzc2VydEZhbHNlKGlzU3RhbGVNZW1iZXJSZXN1bHQoM0wsIDNMKSkKICAgICAgICBhc3NlcnRUcnVlKGlzU3RhbGVNZW1iZXJSZXN1bHQoMkwsIDNMKSkKICAgIH0KCiAgICBAVGVzdAogICAgZnVuIHBlbmRpbmdSb3V0ZVJlc3VtZXNPbmx5Rm9yU2FtZVZlcmlmaWVkQWNjb3VudEFuZEN1cnJlbnRHZW5lcmF0aW9uKCkgewogICAgICAgIHZhbCByb3V0ZSA9IFBlbmRpbmdNZW1iZXJSb3V0ZShBY2NvdW50U2VjdGlvbi5MaXN0cywgZXhwZWN0ZWRVc2VySWQgPSA0MkwpCiAgICAgICAgYXNzZXJ0VHJ1ZShzaG91bGRSZXN1bWVQZW5kaW5nUm91dGUocm91dGUsIDdMLCA3TCwgNDJMLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmaWVkKSkKICAgICAgICBhc3NlcnRGYWxzZShzaG91bGRSZXN1bWVQZW5kaW5nUm91dGUocm91dGUsIDZMLCA3TCwgNDJMLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmaWVkKSkKICAgICAgICBhc3NlcnRGYWxzZShzaG91bGRSZXN1bWVQZW5kaW5nUm91dGUocm91dGUsIDdMLCA3TCwgOTlMLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmaWVkKSkKICAgICAgICBhc3NlcnRGYWxzZShzaG91bGRSZXN1bWVQZW5kaW5nUm91dGUocm91dGUsIDdMLCA3TCwgNDJMLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmeWluZykpCiAgICAgICAgYXNzZXJ0RmFsc2Uoc2hvdWxkUmVzdW1lUGVuZGluZ1JvdXRlKHJvdXRlLCA3TCwgN0wsIDQyTCwgTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZCwgY2FuY2VsbGVkID0gdHJ1ZSkpCiAgICAgICAgYXNzZXJ0VHJ1ZSgKICAgICAgICAgICAgc2hvdWxkUmVzdW1lUGVuZGluZ1JvdXRlKHJvdXRlLmNvcHkoZXhwZWN0ZWRVc2VySWQgPSBudWxsKSwgN0wsIDdMLCA5OUwsIE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQpLAogICAgICAgICkKICAgICAgICBhc3NlcnRGYWxzZShzaG91bGRSZXN1bWVQZW5kaW5nUm91dGUobnVsbCwgN0wsIDdMLCA0MkwsIE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gd3JpdGVGYWlsdXJlUHJvZHVjZXNIb25lc3RQZXJzaXN0ZW5jZVdhcm5pbmcoKSB7CiAgICAgICAgYXNzZXJ0TnVsbChwZXJzaXN0ZW5jZVdhcm5pbmdGb3JXcml0ZShmYWlsZWQgPSBmYWxzZSkpCiAgICAgICAgYXNzZXJ0Tm90TnVsbChwZXJzaXN0ZW5jZVdhcm5pbmdGb3JXcml0ZShmYWlsZWQgPSB0cnVlKSkKICAgICAgICBhc3NlcnRUcnVlKHBlcnNpc3RlbmNlV2FybmluZ0ZvcldyaXRlKGZhaWxlZCA9IHRydWUpISEuY29udGFpbnMoImNvdWxkIG5vdCBiZSBzYXZlZCIpKQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gcmVjb3ZlcnlNZXNzYWdlc0FuZExhYmVsc0NvdmVyRXZlcnlTdGF0dXMoKSB7CiAgICAgICAgTWVtYmVyU2Vzc2lvblN0YXR1cy5lbnRyaWVzLmZvckVhY2ggeyBzdGF0dXMgLT4KICAgICAgICAgICAgYXNzZXJ0VHJ1ZShtZW1iZXJTdGF0dXNMYWJlbChzdGF0dXMpLmlzTm90QmxhbmsoKSkKICAgICAgICB9CiAgICAgICAgYXNzZXJ0TnVsbChtZW1iZXJSZWNvdmVyeU1lc3NhZ2UoTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZCkpCiAgICAgICAgYXNzZXJ0TnVsbChtZW1iZXJSZWNvdmVyeU1lc3NhZ2UoTWVtYmVyU2Vzc2lvblN0YXR1cy5TaWduZWRPdXQpKQogICAgICAgIGxpc3RPZigKICAgICAgICAgICAgTWVtYmVyU2Vzc2lvblN0YXR1cy5SZXN0b3JpbmcsCiAgICAgICAgICAgIE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZ5aW5nLAogICAgICAgICAgICBNZW1iZXJTZXNzaW9uU3RhdHVzLlVuYXZhaWxhYmxlLAogICAgICAgICAgICBNZW1iZXJTZXNzaW9uU3RhdHVzLkNoYWxsZW5nZVJlcXVpcmVkLAogICAgICAgICAgICBNZW1iZXJTZXNzaW9uU3RhdHVzLkV4cGlyZWRPclJldm9rZWQsCiAgICAgICAgICAgIE1lbWJlclNlc3Npb25TdGF0dXMuUmF0ZUxpbWl0ZWQsCiAgICAgICAgKS5mb3JFYWNoIHsgc3RhdHVzIC0+CiAgICAgICAgICAgIGFzc2VydE5vdE51bGwobWVtYmVyUmVjb3ZlcnlNZXNzYWdlKHN0YXR1cykpCiAgICAgICAgfQogICAgfQoKICAgIEBUZXN0CiAgICBmdW4gdmVyaWZpY2F0aW9uSXNSZXF1aXJlZEZvckV4cGlyZWRPclVua25vd25TZXNzaW9uQW5kVmVyaWZpZWRTdGF0dXMoKSB7CiAgICAgICAgYXNzZXJ0VHJ1ZShuZWVkc1ZlcmlmaWNhdGlvbkJlZm9yZVVzZShzZXNzaW9uLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmeWluZywgbm93RXBvY2hTZWNvbmRzID0gNTAwTCkpCiAgICAgICAgYXNzZXJ0RmFsc2UobmVlZHNWZXJpZmljYXRpb25CZWZvcmVVc2Uoc2Vzc2lvbiwgTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZCwgbm93RXBvY2hTZWNvbmRzID0gNTAwTCkpCiAgICAgICAgYXNzZXJ0VHJ1ZShuZWVkc1ZlcmlmaWNhdGlvbkJlZm9yZVVzZShzZXNzaW9uLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmaWVkLCBub3dFcG9jaFNlY29uZHMgPSAxXzAwMEwpKQogICAgICAgIGFzc2VydFRydWUobmVlZHNWZXJpZmljYXRpb25CZWZvcmVVc2Uoc2Vzc2lvbi5jb3B5KGV4cGlyZXNBdEVwb2NoU2Vjb25kcyA9IDBMKSwgTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZCwgNTAwTCkpCiAgICAgICAgYXNzZXJ0VHJ1ZShuZWVkc1ZlcmlmaWNhdGlvbkJlZm9yZVVzZShzZXNzaW9uLmNvcHkoZXhwaXJlc0F0RXBvY2hTZWNvbmRzID0gLTFMKSwgTWVtYmVyU2Vzc2lvblN0YXR1cy5WZXJpZmllZCwgNTAwTCkpCiAgICAgICAgYXNzZXJ0VHJ1ZShuZWVkc1ZlcmlmaWNhdGlvbkJlZm9yZVVzZShzZXNzaW9uLmNvcHkoZXhwaXJlc0F0RXBvY2hTZWNvbmRzID0gMEwpLCBNZW1iZXJTZXNzaW9uU3RhdHVzLlZlcmlmeWluZywgMUwpKQogICAgICAgIGFzc2VydEZhbHNlKG5lZWRzVmVyaWZpY2F0aW9uQmVmb3JlVXNlKG51bGwsIE1lbWJlclNlc3Npb25TdGF0dXMuU2lnbmVkT3V0LCAxTCkpCiAgICB9Cn0K
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MemberSessionPolicyTest {
+    private val session = MemberSession("token", 42L, "member", 1_000L)
+
+    @Test
+    fun validRestoreRequiresTokenAndPositiveUserId() {
+        assertTrue(isValidRestoredSession(session))
+        assertFalse(isValidRestoredSession(session.copy(jwt = "  ")))
+        assertFalse(isValidRestoredSession(session.copy(userId = 0L)))
+    }
+
+    @Test
+    fun missingExpiryIsNotTreatedAsKnownExpiryOrLocalExpiry() {
+        val noExpiry = session.copy(expiresAtEpochSeconds = 0L)
+        assertFalse(hasKnownLocalExpiry(noExpiry))
+        assertFalse(isLocallyExpired(noExpiry, nowEpochSeconds = 9_999_999L))
+        assertFalse(isLocallyExpired(session, nowEpochSeconds = 999L))
+        assertTrue(isLocallyExpired(session, nowEpochSeconds = 1_000L))
+    }
+
+    @Test
+    fun onlyVerifiedStatusAllowsCredentialUse() {
+        assertTrue(canUseMemberCredentials(MemberSessionStatus.Verified, quarantined = false))
+        assertFalse(canUseMemberCredentials(MemberSessionStatus.Verified, quarantined = true))
+        MemberSessionStatus.entries.filterNot { it == MemberSessionStatus.Verified }.forEach { status ->
+            assertFalse(canUseMemberCredentials(status, quarantined = false))
+        }
+    }
+
+    @Test
+    fun checkOutcomesClassifyWithoutClearingOnTransientFailure() {
+        assertEquals(MemberSessionStatus.Verified, classifyMemberCheck(MemberCheckOutcome.Ok))
+        assertEquals(MemberSessionStatus.ExpiredOrRevoked, classifyMemberCheck(MemberCheckOutcome.Unauthorized))
+        assertEquals(MemberSessionStatus.Unavailable, classifyMemberCheck(MemberCheckOutcome.Offline))
+        assertEquals(MemberSessionStatus.Unavailable, classifyMemberCheck(MemberCheckOutcome.NotFound))
+        assertEquals(MemberSessionStatus.Unavailable, classifyMemberCheck(MemberCheckOutcome.Unavailable))
+        assertEquals(MemberSessionStatus.RateLimited, classifyMemberCheck(MemberCheckOutcome.RateLimited))
+        assertEquals(
+            MemberSessionStatus.ChallengeRequired,
+            classifyMemberCheck(MemberCheckOutcome.Challenge("https://www.literotica.com/verify")),
+        )
+        assertTrue(shouldClearSessionAfterRecheck(MemberCheckOutcome.Unauthorized))
+        listOf(
+            MemberCheckOutcome.Ok,
+            MemberCheckOutcome.Offline,
+            MemberCheckOutcome.RateLimited,
+            MemberCheckOutcome.NotFound,
+            MemberCheckOutcome.Unavailable,
+            MemberCheckOutcome.Challenge(null),
+        ).forEach { assertFalse(shouldClearSessionAfterRecheck(it)) }
+    }
+
+    @Test
+    fun staleGenerationResultsAreIgnored() {
+        assertFalse(isStaleMemberResult(3L, 3L))
+        assertTrue(isStaleMemberResult(2L, 3L))
+    }
+
+    @Test
+    fun pendingRouteResumesOnlyForSameVerifiedAccountAndCurrentGeneration() {
+        val route = PendingMemberRoute(AccountSection.Lists, expectedUserId = 42L)
+        assertTrue(shouldResumePendingRoute(route, 7L, 7L, 42L, MemberSessionStatus.Verified))
+        assertFalse(shouldResumePendingRoute(route, 6L, 7L, 42L, MemberSessionStatus.Verified))
+        assertFalse(shouldResumePendingRoute(route, 7L, 7L, 99L, MemberSessionStatus.Verified))
+        assertFalse(shouldResumePendingRoute(route, 7L, 7L, 42L, MemberSessionStatus.Verifying))
+        assertFalse(shouldResumePendingRoute(route, 7L, 7L, 42L, MemberSessionStatus.Verified, cancelled = true))
+        assertTrue(
+            shouldResumePendingRoute(route.copy(expectedUserId = null), 7L, 7L, 99L, MemberSessionStatus.Verified),
+        )
+        assertFalse(shouldResumePendingRoute(null, 7L, 7L, 42L, MemberSessionStatus.Verified))
+    }
+
+    @Test
+    fun writeFailureProducesHonestPersistenceWarning() {
+        assertNull(persistenceWarningForWrite(failed = false))
+        assertNotNull(persistenceWarningForWrite(failed = true))
+        assertTrue(persistenceWarningForWrite(failed = true)!!.contains("could not be saved"))
+    }
+
+    @Test
+    fun recoveryMessagesAndLabelsCoverEveryStatus() {
+        MemberSessionStatus.entries.forEach { status ->
+            assertTrue(memberStatusLabel(status).isNotBlank())
+        }
+        assertNull(memberRecoveryMessage(MemberSessionStatus.Verified))
+        assertNull(memberRecoveryMessage(MemberSessionStatus.SignedOut))
+        listOf(
+            MemberSessionStatus.Restoring,
+            MemberSessionStatus.Verifying,
+            MemberSessionStatus.Unavailable,
+            MemberSessionStatus.ChallengeRequired,
+            MemberSessionStatus.ExpiredOrRevoked,
+            MemberSessionStatus.RateLimited,
+        ).forEach { status ->
+            assertNotNull(memberRecoveryMessage(status))
+        }
+    }
+
+    @Test
+    fun verificationIsRequiredForExpiredOrUnknownSessionAndVerifiedStatus() {
+        assertTrue(needsVerificationBeforeUse(session, MemberSessionStatus.Verifying, nowEpochSeconds = 500L))
+        assertFalse(needsVerificationBeforeUse(session, MemberSessionStatus.Verified, nowEpochSeconds = 500L))
+        assertTrue(needsVerificationBeforeUse(session, MemberSessionStatus.Verified, nowEpochSeconds = 1_000L))
+        assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = 0L), MemberSessionStatus.Verified, 500L))
+        assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = -1L), MemberSessionStatus.Verified, 500L))
+        assertTrue(needsVerificationBeforeUse(session.copy(expiresAtEpochSeconds = 0L), MemberSessionStatus.Verifying, 1L))
+        assertFalse(needsVerificationBeforeUse(null, MemberSessionStatus.SignedOut, 1L))
+    }
+}

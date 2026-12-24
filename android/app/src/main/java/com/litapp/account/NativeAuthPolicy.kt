@@ -1,1 +1,84 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTWVtYmVyU2Vzc2lvbgoKLyoqCiAqIE5BLTAyIHB1cmUgY2FuZGlkYXRlIGNoZWNrcy4gQSBzaWduLWluIHRva2VuIGNhbmRpZGF0ZSBpcyBlbGlnaWJsZSB0byBiZSBoZWxkCiAqIGZvciB2ZXJpZmljYXRpb24gb25seSB3aXRoIGEgbm9uYmxhbmsgSldULCBhIHBvc2l0aXZlIHN1YmplY3QgYW5kIGEga25vd24KICogcG9zaXRpdmUgZXhwaXJ5IHN0cmljdGx5IGluIHRoZSBmdXR1cmUuIFRoZSB1c2VybmFtZSBpcyBkaXNwbGF5LW9ubHkgYW5kCiAqIG5ldmVyIHNhdGlzZmllcyBpZGVudGl0eS4KICovCmludGVybmFsIGVudW0gY2xhc3MgQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrIHsKICAgIEVsaWdpYmxlLAogICAgSW52YWxpZFRva2VuLAogICAgSW52YWxpZFN1YmplY3QsCiAgICBNaXNzaW5nRXhwaXJ5LAogICAgTWFsZm9ybWVkRXhwaXJ5LAogICAgRXhwaXJlZCwKfQoKaW50ZXJuYWwgZnVuIGNoZWNrQWN0aXZhdGlvbkNhbmRpZGF0ZSgKICAgIHNlc3Npb246IE1lbWJlclNlc3Npb24sCiAgICBub3dFcG9jaFNlY29uZHM6IExvbmcsCik6IEFjdGl2YXRpb25DYW5kaWRhdGVDaGVjayA9IHdoZW4gewogICAgc2Vzc2lvbi5qd3QuaXNCbGFuaygpIC0+IEFjdGl2YXRpb25DYW5kaWRhdGVDaGVjay5JbnZhbGlkVG9rZW4KICAgIHNlc3Npb24udXNlcklkIDw9IDBMIC0+IEFjdGl2YXRpb25DYW5kaWRhdGVDaGVjay5JbnZhbGlkU3ViamVjdAogICAgc2Vzc2lvbi5leHBpcmVzQXRFcG9jaFNlY29uZHMgPT0gMEwgLT4gQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLk1pc3NpbmdFeHBpcnkKICAgIHNlc3Npb24uZXhwaXJlc0F0RXBvY2hTZWNvbmRzIDwgMEwgLT4gQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLk1hbGZvcm1lZEV4cGlyeQogICAgc2Vzc2lvbi5leHBpcmVzQXRFcG9jaFNlY29uZHMgPD0gbm93RXBvY2hTZWNvbmRzIC0+IEFjdGl2YXRpb25DYW5kaWRhdGVDaGVjay5FeHBpcmVkCiAgICBlbHNlIC0+IEFjdGl2YXRpb25DYW5kaWRhdGVDaGVjay5FbGlnaWJsZQp9CgppbnRlcm5hbCBlbnVtIGNsYXNzIENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbCB7CiAgICBTdGFsZUdlbmVyYXRpb24sCiAgICBJZGVudGl0eU5vdENvbmZpcm1lZCwKICAgIENhbmRpZGF0ZU5vdEVsaWdpYmxlLAogICAgQWNjb3VudE1pc21hdGNoLAogICAgTW9kZVVuYXZhaWxhYmxlLAp9CgppbnRlcm5hbCBkYXRhIGNsYXNzIENhbmRpZGF0ZVByb21vdGlvbkRlY2lzaW9uKAogICAgdmFsIHByb21vdGVkOiBCb29sZWFuLAogICAgdmFsIHNob3VsZFBlcnNpc3Q6IEJvb2xlYW4sCiAgICB2YWwgZGVuaWFsOiBDYW5kaWRhdGVQcm9tb3Rpb25EZW5pYWw/LAopIHsKICAgIHZhbCBwcmVzZXJ2ZXNHdWVzdEFjY2VzczogQm9vbGVhbiBnZXQoKSA9IHRydWUKfQoKcHJpdmF0ZSBmdW4gZGVueVByb21vdGlvbihkZW5pYWw6IENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbCk6IENhbmRpZGF0ZVByb21vdGlvbkRlY2lzaW9uID0KICAgIENhbmRpZGF0ZVByb21vdGlvbkRlY2lzaW9uKHByb21vdGVkID0gZmFsc2UsIHNob3VsZFBlcnNpc3QgPSBmYWxzZSwgZGVuaWFsID0gZGVuaWFsKQoKLyoqCiAqIFByb21vdGVzIGEgcHJpdmF0ZWx5IGhlbGQgY2FuZGlkYXRlIG9ubHkgZm9yIHRoZSBjdXJyZW50IGdlbmVyYXRpb24gYWZ0ZXIgYW4KICogYXBwcm92ZWQgdmVyaWZpZXIgY29uZmlybWVkIHRoZSBzYW1lIHBvc2l0aXZlIHVzZXJJZCBhbmQgdGhlIGNhbmRpZGF0ZSBoYXMgYQogKiBzdHJpY3RseSBmdXR1cmUgZXhwaXJ5LiBQZXJzaXN0ZW5jZSBpcyBncmFudGVkIG9ubHkgaW4gUGVyc2lzdGVudCBtb2RlLgogKiBUaGUgdXNlcm5hbWUgaXMgbmV2ZXIgY29uc3VsdGVkLgogKi8KaW50ZXJuYWwgZnVuIGRlY2lkZUNhbmRpZGF0ZVByb21vdGlvbigKICAgIGNhbmRpZGF0ZTogTWVtYmVyU2Vzc2lvbiwKICAgIG5vd0Vwb2NoU2Vjb25kczogTG9uZywKICAgIHJlc3VsdEdlbmVyYXRpb246IExvbmcsCiAgICBjdXJyZW50R2VuZXJhdGlvbjogTG9uZywKICAgIGlkZW50aXR5T3V0Y29tZTogSWRlbnRpdHlDb25maXJtYXRpb25PdXRjb21lLAogICAgbW9kZTogTmF0aXZlQXV0aE1vZGUsCik6IENhbmRpZGF0ZVByb21vdGlvbkRlY2lzaW9uIHsKICAgIGlmIChpc1N0YWxlTWVtYmVyUmVzdWx0KHJlc3VsdEdlbmVyYXRpb24sIGN1cnJlbnRHZW5lcmF0aW9uKSkgewogICAgICAgIHJldHVybiBkZW55UHJvbW90aW9uKENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbC5TdGFsZUdlbmVyYXRpb24pCiAgICB9CiAgICB2YWwgY29uZmlybWVkID0gaWRlbnRpdHlPdXRjb21lIGFzPyBJZGVudGl0eUNvbmZpcm1hdGlvbk91dGNvbWUuQ29uZmlybWVkCiAgICAgICAgPzogcmV0dXJuIGRlbnlQcm9tb3Rpb24oQ2FuZGlkYXRlUHJvbW90aW9uRGVuaWFsLklkZW50aXR5Tm90Q29uZmlybWVkKQogICAgaWYgKGNoZWNrQWN0aXZhdGlvbkNhbmRpZGF0ZShjYW5kaWRhdGUsIG5vd0Vwb2NoU2Vjb25kcykgIT0gQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLkVsaWdpYmxlKSB7CiAgICAgICAgcmV0dXJuIGRlbnlQcm9tb3Rpb24oQ2FuZGlkYXRlUHJvbW90aW9uRGVuaWFsLkNhbmRpZGF0ZU5vdEVsaWdpYmxlKQogICAgfQogICAgaWYgKGNvbmZpcm1lZC5hY2NvdW50VXNlcklkIDw9IDBMIHx8IGNvbmZpcm1lZC5hY2NvdW50VXNlcklkICE9IGNhbmRpZGF0ZS51c2VySWQpIHsKICAgICAgICByZXR1cm4gZGVueVByb21vdGlvbihDYW5kaWRhdGVQcm9tb3Rpb25EZW5pYWwuQWNjb3VudE1pc21hdGNoKQogICAgfQogICAgaWYgKG1vZGUgPT0gTmF0aXZlQXV0aE1vZGUuVW5hdmFpbGFibGUpIHsKICAgICAgICByZXR1cm4gZGVueVByb21vdGlvbihDYW5kaWRhdGVQcm9tb3Rpb25EZW5pYWwuTW9kZVVuYXZhaWxhYmxlKQogICAgfQogICAgcmV0dXJuIENhbmRpZGF0ZVByb21vdGlvbkRlY2lzaW9uKAogICAgICAgIHByb21vdGVkID0gdHJ1ZSwKICAgICAgICBzaG91bGRQZXJzaXN0ID0gbW9kZSA9PSBOYXRpdmVBdXRoTW9kZS5QZXJzaXN0ZW50LAogICAgICAgIGRlbmlhbCA9IG51bGwsCiAgICApCn0K
+package com.litapp.account
+
+import com.litapp.core.MemberSession
+
+/**
+ * NA-02 pure candidate checks. A sign-in token candidate is eligible to be held
+ * for verification only with a nonblank JWT, a positive subject and a known
+ * positive expiry strictly in the future. The username is display-only and
+ * never satisfies identity.
+ */
+internal enum class ActivationCandidateCheck {
+    Eligible,
+    InvalidToken,
+    InvalidSubject,
+    MissingExpiry,
+    MalformedExpiry,
+    Expired,
+}
+
+internal fun checkActivationCandidate(
+    session: MemberSession,
+    nowEpochSeconds: Long,
+): ActivationCandidateCheck = when {
+    session.jwt.isBlank() -> ActivationCandidateCheck.InvalidToken
+    session.userId <= 0L -> ActivationCandidateCheck.InvalidSubject
+    session.expiresAtEpochSeconds == 0L -> ActivationCandidateCheck.MissingExpiry
+    session.expiresAtEpochSeconds < 0L -> ActivationCandidateCheck.MalformedExpiry
+    session.expiresAtEpochSeconds <= nowEpochSeconds -> ActivationCandidateCheck.Expired
+    else -> ActivationCandidateCheck.Eligible
+}
+
+internal enum class CandidatePromotionDenial {
+    StaleGeneration,
+    IdentityNotConfirmed,
+    CandidateNotEligible,
+    AccountMismatch,
+    ModeUnavailable,
+}
+
+internal data class CandidatePromotionDecision(
+    val promoted: Boolean,
+    val shouldPersist: Boolean,
+    val denial: CandidatePromotionDenial?,
+) {
+    val preservesGuestAccess: Boolean get() = true
+}
+
+private fun denyPromotion(denial: CandidatePromotionDenial): CandidatePromotionDecision =
+    CandidatePromotionDecision(promoted = false, shouldPersist = false, denial = denial)
+
+/**
+ * Promotes a privately held candidate only for the current generation after an
+ * approved verifier confirmed the same positive userId and the candidate has a
+ * strictly future expiry. Persistence is granted only in Persistent mode.
+ * The username is never consulted.
+ */
+internal fun decideCandidatePromotion(
+    candidate: MemberSession,
+    nowEpochSeconds: Long,
+    resultGeneration: Long,
+    currentGeneration: Long,
+    identityOutcome: IdentityConfirmationOutcome,
+    mode: NativeAuthMode,
+): CandidatePromotionDecision {
+    if (isStaleMemberResult(resultGeneration, currentGeneration)) {
+        return denyPromotion(CandidatePromotionDenial.StaleGeneration)
+    }
+    val confirmed = identityOutcome as? IdentityConfirmationOutcome.Confirmed
+        ?: return denyPromotion(CandidatePromotionDenial.IdentityNotConfirmed)
+    if (checkActivationCandidate(candidate, nowEpochSeconds) != ActivationCandidateCheck.Eligible) {
+        return denyPromotion(CandidatePromotionDenial.CandidateNotEligible)
+    }
+    if (confirmed.accountUserId <= 0L || confirmed.accountUserId != candidate.userId) {
+        return denyPromotion(CandidatePromotionDenial.AccountMismatch)
+    }
+    if (mode == NativeAuthMode.Unavailable) {
+        return denyPromotion(CandidatePromotionDenial.ModeUnavailable)
+    }
+    return CandidatePromotionDecision(
+        promoted = true,
+        shouldPersist = mode == NativeAuthMode.Persistent,
+        denial = null,
+    )
+}

@@ -1,1 +1,191 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCmltcG9ydCBjb20ubGl0YXBwLmNvcmUuTGl2ZVJlc3VsdAppbXBvcnQgY29tLmxpdGFwcC5jb3JlLk1lbWJlclNlc3Npb24KaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5DYW5jZWxsYXRpb25FeGNlcHRpb24KCi8qKiBQcm9kdWN0aW9uIHNlYW0gYXJvdW5kIHRoZSBwaW5uZWQgYXV0aCB0cmFuc3BvcnQ7IHRlc3RzIGluamVjdCBhIGZha2Ugd2l0aG91dCBuZXR3b3JrLiAqLwppbnRlcm5hbCBpbnRlcmZhY2UgTmF0aXZlQXV0aFRyYW5zcG9ydCB7CiAgICBzdXNwZW5kIGZ1biBsb2dpbih1c2VybmFtZTogU3RyaW5nLCBwYXNzd29yZDogU3RyaW5nKTogTGl2ZVJlc3VsdDxNZW1iZXJTZXNzaW9uPgp9CgovKioKICogSW5kZXBlbmRlbnQgaWRlbnRpdHkgdmVyaWZpZXIgc2VhbS4gUHJvZHVjdGlvbiBoYXMgbm8gYXBwcm92ZWQgdmVyaWZpZXIgYW5kIG11c3Qgc3RheQogKiBmYWlsLWNsb3NlZDsgdGVzdHMgbWF5IGluamVjdCBhIHZlcmlmaWVyIG9ubHkgZm9yIHRoZSBhcHByb3ZlZC1jb250cmFjdCBjb2RlIHBhdGguCiAqLwppbnRlcm5hbCBpbnRlcmZhY2UgTmF0aXZlSWRlbnRpdHlWZXJpZmllciB7CiAgICBzdXNwZW5kIGZ1biB2ZXJpZnkoY2FuZGlkYXRlOiBNZW1iZXJTZXNzaW9uLCBnZW5lcmF0aW9uOiBMb25nKTogSWRlbnRpdHlDb25maXJtYXRpb25PdXRjb21lCn0KCmludGVybmFsIG9iamVjdCBGYWlsQ2xvc2VkTmF0aXZlSWRlbnRpdHlWZXJpZmllciA6IE5hdGl2ZUlkZW50aXR5VmVyaWZpZXIgewogICAgb3ZlcnJpZGUgc3VzcGVuZCBmdW4gdmVyaWZ5KGNhbmRpZGF0ZTogTWVtYmVyU2Vzc2lvbiwgZ2VuZXJhdGlvbjogTG9uZyk6IElkZW50aXR5Q29uZmlybWF0aW9uT3V0Y29tZSA9CiAgICAgICAgSWRlbnRpdHlDb25maXJtYXRpb25PdXRjb21lLlVuY29uZmlybWVkKElkZW50aXR5VW5jb25maXJtZWRSZWFzb24uTm9BcHByb3ZlZENvbnRyYWN0KQp9CgppbnRlcm5hbCBzZWFsZWQgaW50ZXJmYWNlIE5hdGl2ZUF1dGhQZXJzaXN0ZW5jZSB7CiAgICAvKiogU2Vzc2lvbi1vbmx5IChCKTogbm8gdmF1bHQgcmVhZCwgYXR0ZW1wdCwgc2F2ZSBvciBjbGVhbnVwIGlzIHBlcmZvcm1lZC4gKi8KICAgIGRhdGEgb2JqZWN0IE5vdFBlcnNpc3RlZCA6IE5hdGl2ZUF1dGhQZXJzaXN0ZW5jZQogICAgZGF0YSBjbGFzcyBTYXZlZCh2YWwgcGVuZGluZ0NsZWFyUmVzb2x2ZWQ6IEJvb2xlYW4pIDogTmF0aXZlQXV0aFBlcnNpc3RlbmNlCiAgICBkYXRhIGNsYXNzIEZhaWxlZCgKICAgICAgICB2YWwgcmVhc29uOiBWYXVsdEZhaWx1cmVSZWFzb24sCiAgICAgICAgdmFsIHBlbmRpbmdDbGVhclJlc29sdmVkOiBCb29sZWFuLAogICAgKSA6IE5hdGl2ZUF1dGhQZXJzaXN0ZW5jZQp9CgppbnRlcm5hbCBzZWFsZWQgaW50ZXJmYWNlIE5hdGl2ZUF1dGhPdXRjb21lIHsKICAgIGRhdGEgY2xhc3MgQmxvY2tlZCh2YWwgbWVzc2FnZTogU3RyaW5nKSA6IE5hdGl2ZUF1dGhPdXRjb21lCiAgICBkYXRhIGNsYXNzIENoYWxsZW5nZSh2YWwgdmVyaWZ5VXJsOiBTdHJpbmcsIHZhbCBtZXNzYWdlOiBTdHJpbmcpIDogTmF0aXZlQXV0aE91dGNvbWUKICAgIGRhdGEgY2xhc3MgRmFpbHVyZSh2YWwgbWVzc2FnZTogU3RyaW5nKSA6IE5hdGl2ZUF1dGhPdXRjb21lCiAgICBkYXRhIGNsYXNzIFVuY29uZmlybWVkKHZhbCBkZWNpc2lvbjogSWRlbnRpdHlEZWNpc2lvbikgOiBOYXRpdmVBdXRoT3V0Y29tZQogICAgZGF0YSBjbGFzcyBSZWplY3RlZCh2YWwgZGVjaXNpb246IElkZW50aXR5RGVjaXNpb24pIDogTmF0aXZlQXV0aE91dGNvbWUKICAgIGRhdGEgY2xhc3MgVmVyaWZpZWQoCiAgICAgICAgdmFsIHNlc3Npb246IE1lbWJlclNlc3Npb24sCiAgICAgICAgdmFsIHBlcnNpc3RlbmNlOiBOYXRpdmVBdXRoUGVyc2lzdGVuY2UsCiAgICApIDogTmF0aXZlQXV0aE91dGNvbWUKICAgIGRhdGEgb2JqZWN0IFN0YWxlIDogTmF0aXZlQXV0aE91dGNvbWUKfQoKLyoqCiAqIEFjdHVhbCBzaWduLWluIG9yY2hlc3RyYXRpb24gdXNlZCBieSBBcHBTdGF0ZTogZ2F0ZSAtPiB0cmFuc3BvcnQgLT4gYWN0aXZhdGlvbiBjYW5kaWRhdGUKICogY2hlY2tzIC0+IGluZGVwZW5kZW50IHZlcmlmaWNhdGlvbiAtPiBjdXJyZW50LWdlbmVyYXRpb24gcHJvbW90aW9uIC0+IG9wdGlvbmFsIHBlcnNpc3RlbmNlLgogKiBObyBjYW5kaWRhdGUgaXMgcHJvbW90ZWQgb3Igc2F2ZWQgYmVmb3JlIHZlcmlmaWNhdGlvbiwgYW5kIFNlc3Npb25Pbmx5IG5ldmVyIHRvdWNoZXMgdGhlIHZhdWx0LgogKi8KaW50ZXJuYWwgY2xhc3MgTmF0aXZlQXV0aE9yY2hlc3RyYXRvcigKICAgIHByaXZhdGUgdmFsIHRyYW5zcG9ydDogTmF0aXZlQXV0aFRyYW5zcG9ydD8sCiAgICBwcml2YXRlIHZhbCB2ZXJpZmllcjogTmF0aXZlSWRlbnRpdHlWZXJpZmllciA9IEZhaWxDbG9zZWROYXRpdmVJZGVudGl0eVZlcmlmaWVyLAogICAgcHJpdmF0ZSB2YWwgdmF1bHRPd25lcjogTWVtYmVyVmF1bHRPd25lcj8gPSBudWxsLAogICAgcHJpdmF0ZSB2YWwgZ2F0ZTogKCkgLT4gTWVtYmVyTG9naW5Qb2xpY3ksCiAgICBwcml2YXRlIHZhbCBub3dFcG9jaFNlY29uZHM6ICgpIC0+IExvbmcgPSB7IFN5c3RlbS5jdXJyZW50VGltZU1pbGxpcygpIC8gMTAwMEwgfSwKKSB7CiAgICBzdXNwZW5kIGZ1biBhdHRlbXB0U2lnbkluKAogICAgICAgIHVzZXJuYW1lOiBTdHJpbmcsCiAgICAgICAgcGFzc3dvcmQ6IFN0cmluZywKICAgICAgICBnZW5lcmF0aW9uOiBMb25nLAogICAgICAgIGlzQ3VycmVudDogKExvbmcpIC0+IEJvb2xlYW4sCiAgICAgICAgcHJvbW90ZTogKE1lbWJlclNlc3Npb24sIExvbmcpIC0+IEJvb2xlYW4sCiAgICApOiBOYXRpdmVBdXRoT3V0Y29tZSB7CiAgICAgICAgdmFsIGxvZ2luUG9saWN5ID0gZ2F0ZSgpCiAgICAgICAgaWYgKGxvZ2luUG9saWN5Lm1vZGUgPT0gTmF0aXZlQXV0aE1vZGUuVW5hdmFpbGFibGUgfHwKICAgICAgICAgICAgIWxvZ2luUG9saWN5LmNhblNob3dDcmVkZW50aWFsRm9ybSB8fAogICAgICAgICAgICAhbG9naW5Qb2xpY3kuY2FuQ2FsbExvZ2luTmV0d29yawogICAgICAgICkgewogICAgICAgICAgICByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuQmxvY2tlZChsb2dpblBvbGljeS5leHBsYW5hdGlvbikKICAgICAgICB9CiAgICAgICAgaWYgKCFpc0N1cnJlbnQoZ2VuZXJhdGlvbikpIHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5TdGFsZQogICAgICAgIHZhbCBjbGllbnQgPSB0cmFuc3BvcnQgPzogcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLkZhaWx1cmUoIlNpZ24gaW4gaXMgdW5hdmFpbGFibGUgcmlnaHQgbm93LiIpCgogICAgICAgIHZhbCBwZXJzaXN0ZW50ID0gbG9naW5Qb2xpY3kubW9kZSA9PSBOYXRpdmVBdXRoTW9kZS5QZXJzaXN0ZW50CiAgICAgICAgdmFsIHZhdWx0VG9rZW4gPSBpZiAocGVyc2lzdGVudCkgdmF1bHRPd25lcj8uYmVnaW5BdHRlbXB0KCkgZWxzZSBudWxsCgogICAgICAgIHZhbCBsb2dpblJlc3VsdCA9IHRyeSB7CiAgICAgICAgICAgIGNsaWVudC5sb2dpbih1c2VybmFtZSwgcGFzc3dvcmQpCiAgICAgICAgfSBjYXRjaCAoY2FuY2VsbGVkOiBDYW5jZWxsYXRpb25FeGNlcHRpb24pIHsKICAgICAgICAgICAgdGhyb3cgY2FuY2VsbGVkCiAgICAgICAgfSBjYXRjaCAoXzogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5GYWlsdXJlKCJDb3VsZCBub3Qgc2lnbiBpbi4gVHJ5IGFnYWluLiIpCiAgICAgICAgfQogICAgICAgIGlmICghaXNDdXJyZW50KGdlbmVyYXRpb24pKSByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuU3RhbGUKICAgICAgICB2YWwgY2FuZGlkYXRlID0gd2hlbiAobG9naW5SZXN1bHQpIHsKICAgICAgICAgICAgaXMgTGl2ZVJlc3VsdC5PayAtPiBsb2dpblJlc3VsdC52YWx1ZQogICAgICAgICAgICBpcyBMaXZlUmVzdWx0LkNoYWxsZW5nZVJlcXVpcmVkIC0+IHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5DaGFsbGVuZ2UoCiAgICAgICAgICAgICAgICB2ZXJpZnlVcmwgPSBsb2dpblJlc3VsdC52ZXJpZnlVcmwsCiAgICAgICAgICAgICAgICBtZXNzYWdlID0gbG9naW5SZXN1bHQubWVzc2FnZSwKICAgICAgICAgICAgKQogICAgICAgICAgICBpcyBMaXZlUmVzdWx0LlVuYXV0aG9yaXplZCAtPiByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuRmFpbHVyZShsb2dpblJlc3VsdC5tZXNzYWdlKQogICAgICAgICAgICBpcyBMaXZlUmVzdWx0Lk9mZmxpbmUgLT4gcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLkZhaWx1cmUobG9naW5SZXN1bHQubWVzc2FnZSkKICAgICAgICAgICAgaXMgTGl2ZVJlc3VsdC5SYXRlTGltaXRlZCAtPiByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuRmFpbHVyZShsb2dpblJlc3VsdC5tZXNzYWdlKQogICAgICAgICAgICBpcyBMaXZlUmVzdWx0Lk5vdEZvdW5kIC0+IHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5GYWlsdXJlKGxvZ2luUmVzdWx0Lm1lc3NhZ2UpCiAgICAgICAgICAgIGlzIExpdmVSZXN1bHQuVW5hdmFpbGFibGUgLT4gcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLkZhaWx1cmUobG9naW5SZXN1bHQubWVzc2FnZSkKICAgICAgICB9CgogICAgICAgIHdoZW4gKGNoZWNrQWN0aXZhdGlvbkNhbmRpZGF0ZShjYW5kaWRhdGUsIG5vd0Vwb2NoU2Vjb25kcygpKSkgewogICAgICAgICAgICBBY3RpdmF0aW9uQ2FuZGlkYXRlQ2hlY2suRWxpZ2libGUgLT4gVW5pdAogICAgICAgICAgICBBY3RpdmF0aW9uQ2FuZGlkYXRlQ2hlY2suTWlzc2luZ0V4cGlyeSwKICAgICAgICAgICAgQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLk1hbGZvcm1lZEV4cGlyeSwKICAgICAgICAgICAgLT4gcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLkZhaWx1cmUoIlNpZ24taW4gcmVzcG9uc2UgaXMgbWlzc2luZyBhIHZhbGlkIGV4cGlyeS4gU2lnbiBpbiBhZ2Fpbi4iKQogICAgICAgICAgICBBY3RpdmF0aW9uQ2FuZGlkYXRlQ2hlY2suRXhwaXJlZCAtPiByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuRmFpbHVyZSgiU2lnbi1pbiBzZXNzaW9uIGV4cGlyZWQuIFNpZ24gaW4gYWdhaW4uIikKICAgICAgICAgICAgQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLkludmFsaWRUb2tlbiwKICAgICAgICAgICAgQWN0aXZhdGlvbkNhbmRpZGF0ZUNoZWNrLkludmFsaWRTdWJqZWN0LAogICAgICAgICAgICAtPiByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuRmFpbHVyZSgiQ291bGQgbm90IHZlcmlmeSB0aGlzIHNpZ24taW4uIFRyeSBhZ2Fpbi4iKQogICAgICAgIH0KCiAgICAgICAgdmFsIHZlcmlmaWNhdGlvbk91dGNvbWUgPSB0cnkgewogICAgICAgICAgICB2ZXJpZmllci52ZXJpZnkoY2FuZGlkYXRlLCBnZW5lcmF0aW9uKQogICAgICAgIH0gY2F0Y2ggKGNhbmNlbGxlZDogQ2FuY2VsbGF0aW9uRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHRocm93IGNhbmNlbGxlZAogICAgICAgIH0gY2F0Y2ggKF86IEV4Y2VwdGlvbikgewogICAgICAgICAgICBJZGVudGl0eUNvbmZpcm1hdGlvbk91dGNvbWUuVHJhbnNpZW50RmFpbHVyZShJZGVudGl0eVRyYW5zaWVudFJlYXNvbi5TZXJ2aWNlVW5hdmFpbGFibGUpCiAgICAgICAgfQogICAgICAgIGlmICghaXNDdXJyZW50KGdlbmVyYXRpb24pKSByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuU3RhbGUKICAgICAgICB2YWwgcHJvbW90aW9uID0gZGVjaWRlQ2FuZGlkYXRlUHJvbW90aW9uKAogICAgICAgICAgICBjYW5kaWRhdGUgPSBjYW5kaWRhdGUsCiAgICAgICAgICAgIG5vd0Vwb2NoU2Vjb25kcyA9IG5vd0Vwb2NoU2Vjb25kcygpLAogICAgICAgICAgICByZXN1bHRHZW5lcmF0aW9uID0gZ2VuZXJhdGlvbiwKICAgICAgICAgICAgY3VycmVudEdlbmVyYXRpb24gPSBnZW5lcmF0aW9uLAogICAgICAgICAgICBpZGVudGl0eU91dGNvbWUgPSB2ZXJpZmljYXRpb25PdXRjb21lLAogICAgICAgICAgICBtb2RlID0gbG9naW5Qb2xpY3kubW9kZSwKICAgICAgICApCiAgICAgICAgaWYgKCFwcm9tb3Rpb24ucHJvbW90ZWQpIHsKICAgICAgICAgICAgcmV0dXJuIHdoZW4gKHByb21vdGlvbi5kZW5pYWwpIHsKICAgICAgICAgICAgICAgIENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbC5TdGFsZUdlbmVyYXRpb24gLT4gTmF0aXZlQXV0aE91dGNvbWUuU3RhbGUKICAgICAgICAgICAgICAgIENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbC5DYW5kaWRhdGVOb3RFbGlnaWJsZSAtPgogICAgICAgICAgICAgICAgICAgIE5hdGl2ZUF1dGhPdXRjb21lLkZhaWx1cmUoIlNpZ24taW4gc2Vzc2lvbiBleHBpcmVkLiBTaWduIGluIGFnYWluLiIpCiAgICAgICAgICAgICAgICBDYW5kaWRhdGVQcm9tb3Rpb25EZW5pYWwuQWNjb3VudE1pc21hdGNoIC0+CiAgICAgICAgICAgICAgICAgICAgTmF0aXZlQXV0aE91dGNvbWUuUmVqZWN0ZWQoCiAgICAgICAgICAgICAgICAgICAgICAgIGRlY2lkZUlkZW50aXR5KAogICAgICAgICAgICAgICAgICAgICAgICAgICAgSWRlbnRpdHlDb25maXJtYXRpb25PdXRjb21lLlJlamVjdGVkKElkZW50aXR5UmVqZWN0ZWRSZWFzb24uQWNjb3VudE1pc21hdGNoKSwKICAgICAgICAgICAgICAgICAgICAgICAgKSwKICAgICAgICAgICAgICAgICAgICApCiAgICAgICAgICAgICAgICBDYW5kaWRhdGVQcm9tb3Rpb25EZW5pYWwuTW9kZVVuYXZhaWxhYmxlIC0+CiAgICAgICAgICAgICAgICAgICAgTmF0aXZlQXV0aE91dGNvbWUuQmxvY2tlZChsb2dpblBvbGljeS5leHBsYW5hdGlvbikKICAgICAgICAgICAgICAgIENhbmRpZGF0ZVByb21vdGlvbkRlbmlhbC5JZGVudGl0eU5vdENvbmZpcm1lZCAtPiB7CiAgICAgICAgICAgICAgICAgICAgdmFsIGRlY2lzaW9uID0gZGVjaWRlSWRlbnRpdHkodmVyaWZpY2F0aW9uT3V0Y29tZSkKICAgICAgICAgICAgICAgICAgICBpZiAodmVyaWZpY2F0aW9uT3V0Y29tZSBpcyBJZGVudGl0eUNvbmZpcm1hdGlvbk91dGNvbWUuUmVqZWN0ZWQpIHsKICAgICAgICAgICAgICAgICAgICAgICAgTmF0aXZlQXV0aE91dGNvbWUuUmVqZWN0ZWQoZGVjaXNpb24pCiAgICAgICAgICAgICAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgICAgICAgICAgICAgTmF0aXZlQXV0aE91dGNvbWUuVW5jb25maXJtZWQoZGVjaXNpb24pCiAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgbnVsbCAtPiBOYXRpdmVBdXRoT3V0Y29tZS5GYWlsdXJlKCJDb3VsZCBub3QgdmVyaWZ5IHRoaXMgc2lnbi1pbi4gVHJ5IGFnYWluLiIpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgaWYgKCFpc0N1cnJlbnQoZ2VuZXJhdGlvbikpIHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5TdGFsZQogICAgICAgIGlmICghcHJvbW90ZShjYW5kaWRhdGUsIGdlbmVyYXRpb24pKSByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuU3RhbGUKICAgICAgICBpZiAoIWlzQ3VycmVudChnZW5lcmF0aW9uKSkgcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLlN0YWxlCgogICAgICAgIGlmICghcGVyc2lzdGVudCkgewogICAgICAgICAgICByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuVmVyaWZpZWQoY2FuZGlkYXRlLCBOYXRpdmVBdXRoUGVyc2lzdGVuY2UuTm90UGVyc2lzdGVkKQogICAgICAgIH0KICAgICAgICB2YWwgb3duZXIgPSB2YXVsdE93bmVyCiAgICAgICAgdmFsIHRva2VuID0gdmF1bHRUb2tlbgogICAgICAgIGlmIChvd25lciA9PSBudWxsIHx8IHRva2VuID09IG51bGwpIHsKICAgICAgICAgICAgcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLlZlcmlmaWVkKAogICAgICAgICAgICAgICAgY2FuZGlkYXRlLAogICAgICAgICAgICAgICAgTmF0aXZlQXV0aFBlcnNpc3RlbmNlLkZhaWxlZChWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSwgcGVuZGluZ0NsZWFyUmVzb2x2ZWQgPSBmYWxzZSksCiAgICAgICAgICAgICkKICAgICAgICB9CiAgICAgICAgdmFsIHNhdmVSZXN1bHQgPSB0cnkgewogICAgICAgICAgICBvd25lci5zYXZlKGNhbmRpZGF0ZSwgdG9rZW4pCiAgICAgICAgfSBjYXRjaCAoY2FuY2VsbGVkOiBDYW5jZWxsYXRpb25FeGNlcHRpb24pIHsKICAgICAgICAgICAgdGhyb3cgY2FuY2VsbGVkCiAgICAgICAgfSBjYXRjaCAoXzogRXhjZXB0aW9uKSB7CiAgICAgICAgICAgIHJldHVybiBOYXRpdmVBdXRoT3V0Y29tZS5WZXJpZmllZCgKICAgICAgICAgICAgICAgIGNhbmRpZGF0ZSwKICAgICAgICAgICAgICAgIE5hdGl2ZUF1dGhQZXJzaXN0ZW5jZS5GYWlsZWQoVmF1bHRGYWlsdXJlUmVhc29uLlVua25vd24sIHBlbmRpbmdDbGVhclJlc29sdmVkID0gZmFsc2UpLAogICAgICAgICAgICApCiAgICAgICAgfQogICAgICAgIGlmICghaXNDdXJyZW50KGdlbmVyYXRpb24pKSByZXR1cm4gTmF0aXZlQXV0aE91dGNvbWUuU3RhbGUKICAgICAgICB2YWwgcGVyc2lzdGVuY2UgPSB3aGVuIChzYXZlUmVzdWx0KSB7CiAgICAgICAgICAgIGlzIE1lbWJlclZhdWx0U2F2ZVJlc3VsdC5TYXZlZCAtPiBOYXRpdmVBdXRoUGVyc2lzdGVuY2UuU2F2ZWQoc2F2ZVJlc3VsdC5wZW5kaW5nQ2xlYXJSZXNvbHZlZCkKICAgICAgICAgICAgaXMgTWVtYmVyVmF1bHRTYXZlUmVzdWx0LkZhaWxlZCAtPiBOYXRpdmVBdXRoUGVyc2lzdGVuY2UuRmFpbGVkKAogICAgICAgICAgICAgICAgc2F2ZVJlc3VsdC5yZWFzb24sCiAgICAgICAgICAgICAgICBzYXZlUmVzdWx0LnBlbmRpbmdDbGVhclJlc29sdmVkLAogICAgICAgICAgICApCiAgICAgICAgICAgIE1lbWJlclZhdWx0U2F2ZVJlc3VsdC5Ta2lwcGVkIC0+IE5hdGl2ZUF1dGhQZXJzaXN0ZW5jZS5GYWlsZWQoCiAgICAgICAgICAgICAgICBWYXVsdEZhaWx1cmVSZWFzb24uU3RvcmFnZUluYWNjZXNzaWJsZSwKICAgICAgICAgICAgICAgIHBlbmRpbmdDbGVhclJlc29sdmVkID0gZmFsc2UsCiAgICAgICAgICAgICkKICAgICAgICB9CiAgICAgICAgcmV0dXJuIE5hdGl2ZUF1dGhPdXRjb21lLlZlcmlmaWVkKGNhbmRpZGF0ZSwgcGVyc2lzdGVuY2UpCiAgICB9Cn0K
+package com.litapp.account
+
+import com.litapp.core.LiveResult
+import com.litapp.core.MemberSession
+import kotlinx.coroutines.CancellationException
+
+/** Production seam around the pinned auth transport; tests inject a fake without network. */
+internal interface NativeAuthTransport {
+    suspend fun login(username: String, password: String): LiveResult<MemberSession>
+}
+
+/**
+ * Independent identity verifier seam. Production has no approved verifier and must stay
+ * fail-closed; tests may inject a verifier only for the approved-contract code path.
+ */
+internal interface NativeIdentityVerifier {
+    suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome
+}
+
+internal object FailClosedNativeIdentityVerifier : NativeIdentityVerifier {
+    override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome =
+        IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract)
+}
+
+internal sealed interface NativeAuthPersistence {
+    /** Session-only (B): no vault read, attempt, save or cleanup is performed. */
+    data object NotPersisted : NativeAuthPersistence
+    data class Saved(val pendingClearResolved: Boolean) : NativeAuthPersistence
+    data class Failed(
+        val reason: VaultFailureReason,
+        val pendingClearResolved: Boolean,
+    ) : NativeAuthPersistence
+}
+
+internal sealed interface NativeAuthOutcome {
+    data class Blocked(val message: String) : NativeAuthOutcome
+    data class Challenge(val verifyUrl: String, val message: String) : NativeAuthOutcome
+    data class Failure(val message: String) : NativeAuthOutcome
+    data class Unconfirmed(val decision: IdentityDecision) : NativeAuthOutcome
+    data class Rejected(val decision: IdentityDecision) : NativeAuthOutcome
+    data class Verified(
+        val session: MemberSession,
+        val persistence: NativeAuthPersistence,
+    ) : NativeAuthOutcome
+    data object Stale : NativeAuthOutcome
+}
+
+/**
+ * Actual sign-in orchestration used by AppState: gate -> transport -> activation candidate
+ * checks -> independent verification -> current-generation promotion -> optional persistence.
+ * No candidate is promoted or saved before verification, and SessionOnly never touches the vault.
+ */
+internal class NativeAuthOrchestrator(
+    private val transport: NativeAuthTransport?,
+    private val verifier: NativeIdentityVerifier = FailClosedNativeIdentityVerifier,
+    private val vaultOwner: MemberVaultOwner? = null,
+    private val gate: () -> MemberLoginPolicy,
+    private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
+) {
+    suspend fun attemptSignIn(
+        username: String,
+        password: String,
+        generation: Long,
+        isCurrent: (Long) -> Boolean,
+        promote: (MemberSession, Long) -> Boolean,
+    ): NativeAuthOutcome {
+        val loginPolicy = gate()
+        if (loginPolicy.mode == NativeAuthMode.Unavailable ||
+            !loginPolicy.canShowCredentialForm ||
+            !loginPolicy.canCallLoginNetwork
+        ) {
+            return NativeAuthOutcome.Blocked(loginPolicy.explanation)
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        val client = transport ?: return NativeAuthOutcome.Failure("Sign in is unavailable right now.")
+
+        val persistent = loginPolicy.mode == NativeAuthMode.Persistent
+        val vaultToken = if (persistent) vaultOwner?.beginAttempt() else null
+
+        val loginResult = try {
+            client.login(username, password)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return NativeAuthOutcome.Failure("Could not sign in. Try again.")
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        val candidate = when (loginResult) {
+            is LiveResult.Ok -> loginResult.value
+            is LiveResult.ChallengeRequired -> return NativeAuthOutcome.Challenge(
+                verifyUrl = loginResult.verifyUrl,
+                message = loginResult.message,
+            )
+            is LiveResult.Unauthorized -> return NativeAuthOutcome.Failure(loginResult.message)
+            is LiveResult.Offline -> return NativeAuthOutcome.Failure(loginResult.message)
+            is LiveResult.RateLimited -> return NativeAuthOutcome.Failure(loginResult.message)
+            is LiveResult.NotFound -> return NativeAuthOutcome.Failure(loginResult.message)
+            is LiveResult.Unavailable -> return NativeAuthOutcome.Failure(loginResult.message)
+        }
+
+        when (checkActivationCandidate(candidate, nowEpochSeconds())) {
+            ActivationCandidateCheck.Eligible -> Unit
+            ActivationCandidateCheck.MissingExpiry,
+            ActivationCandidateCheck.MalformedExpiry,
+            -> return NativeAuthOutcome.Failure("Sign-in response is missing a valid expiry. Sign in again.")
+            ActivationCandidateCheck.Expired -> return NativeAuthOutcome.Failure("Sign-in session expired. Sign in again.")
+            ActivationCandidateCheck.InvalidToken,
+            ActivationCandidateCheck.InvalidSubject,
+            -> return NativeAuthOutcome.Failure("Could not verify this sign-in. Try again.")
+        }
+
+        val verificationOutcome = try {
+            verifier.verify(candidate, generation)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ServiceUnavailable)
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        val promotion = decideCandidatePromotion(
+            candidate = candidate,
+            nowEpochSeconds = nowEpochSeconds(),
+            resultGeneration = generation,
+            currentGeneration = generation,
+            identityOutcome = verificationOutcome,
+            mode = loginPolicy.mode,
+        )
+        if (!promotion.promoted) {
+            return when (promotion.denial) {
+                CandidatePromotionDenial.StaleGeneration -> NativeAuthOutcome.Stale
+                CandidatePromotionDenial.CandidateNotEligible ->
+                    NativeAuthOutcome.Failure("Sign-in session expired. Sign in again.")
+                CandidatePromotionDenial.AccountMismatch ->
+                    NativeAuthOutcome.Rejected(
+                        decideIdentity(
+                            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.AccountMismatch),
+                        ),
+                    )
+                CandidatePromotionDenial.ModeUnavailable ->
+                    NativeAuthOutcome.Blocked(loginPolicy.explanation)
+                CandidatePromotionDenial.IdentityNotConfirmed -> {
+                    val decision = decideIdentity(verificationOutcome)
+                    if (verificationOutcome is IdentityConfirmationOutcome.Rejected) {
+                        NativeAuthOutcome.Rejected(decision)
+                    } else {
+                        NativeAuthOutcome.Unconfirmed(decision)
+                    }
+                }
+                null -> NativeAuthOutcome.Failure("Could not verify this sign-in. Try again.")
+            }
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        if (!promote(candidate, generation)) return NativeAuthOutcome.Stale
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+
+        if (!persistent) {
+            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.NotPersisted)
+        }
+        val owner = vaultOwner
+        val token = vaultToken
+        if (owner == null || token == null) {
+            return NativeAuthOutcome.Verified(
+                candidate,
+                NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
+            )
+        }
+        val saveResult = try {
+            owner.save(candidate, token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return NativeAuthOutcome.Verified(
+                candidate,
+                NativeAuthPersistence.Failed(VaultFailureReason.Unknown, pendingClearResolved = false),
+            )
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        val persistence = when (saveResult) {
+            is MemberVaultSaveResult.Saved -> NativeAuthPersistence.Saved(saveResult.pendingClearResolved)
+            is MemberVaultSaveResult.Failed -> NativeAuthPersistence.Failed(
+                saveResult.reason,
+                saveResult.pendingClearResolved,
+            )
+            MemberVaultSaveResult.Skipped -> NativeAuthPersistence.Failed(
+                VaultFailureReason.StorageInaccessible,
+                pendingClearResolved = false,
+            )
+        }
+        return NativeAuthOutcome.Verified(candidate, persistence)
+    }
+}

@@ -1,1 +1,127 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCi8qKgogKiBOYXRpdmUgc2lnbi1pbiBjYXBhYmlsaXR5IHNwbGl0LiBVbmF2YWlsYWJsZSByZXF1ZXN0cyBubyBjcmVkZW50aWFscy4KICogU2Vzc2lvbk9ubHkgYWxsb3dzIGEgdmVyaWZpZWQgbG9naW4gZm9yIHRoaXMgcHJvY2VzcyBvbmx5IGFuZCBuZXZlciBwZXJzaXN0cy4KICogUGVyc2lzdGVudCBhZGRpdGlvbmFsbHkgYWxsb3dzIGEgc2F2ZWQgdG9rZW4gdG8gYmUgcmVzdG9yZWQgYW5kIHJlY2hlY2tlZCBhZnRlcgogKiByZXN0YXJ0LCBhbmQgaXMgb25seSBncmFudGVkIHdpdGggYW4gYXBwcm92ZWQgcmVzdGFydCBwcm9vZi4KICovCmVudW0gY2xhc3MgTmF0aXZlQXV0aE1vZGUgewogICAgVW5hdmFpbGFibGUsCiAgICBTZXNzaW9uT25seSwKICAgIFBlcnNpc3RlbnQsCn0KCi8qKgogKiBBLTAyIGxvZ2luIGdhdGUuIE5hdGl2ZSBjcmVkZW50aWFsIGNvbGxlY3Rpb24gYW5kIG5ldHdvcmsgc2lnbi1pbiByZXF1aXJlIGFuCiAqIGFwcHJvdmVkIGlkZW50aXR5IGNvbnRyYWN0IGFuZCBhIHVzYWJsZSBpbnN0YWxsZWQgdmVyaWZpZXIuIFRva2VuIHBlcnNpc3RlbmNlCiAqIGFuZCBjb2xkIHJlc3RvcmUgYWRkaXRpb25hbGx5IHJlcXVpcmUgYW4gYXBwcm92ZWQgcmVzdGFydCBwcm9vZi4gVGhlIGdhdGUKICogbmV2ZXIgY29uZmlybXMgaWRlbnRpdHkgaXRzZWxmLgogKi8KZGF0YSBjbGFzcyBNZW1iZXJMb2dpblBvbGljeSgKICAgIHZhbCBjYW5TaG93Q3JlZGVudGlhbEZvcm06IEJvb2xlYW4sCiAgICB2YWwgY2FuQ2FsbExvZ2luTmV0d29yazogQm9vbGVhbiwKICAgIHZhbCBjYW5TYXZlVG9rZW46IEJvb2xlYW4sCiAgICB2YWwgY2FuUmVzdG9yZVRvVmVyaWZpZWQ6IEJvb2xlYW4sCiAgICB2YWwgc2hvd0Jyb3dzZXJDb250cm9sUGFuZWw6IEJvb2xlYW4sCiAgICB2YWwgc2hvd0NsZWFyU2F2ZWRMb2dpbjogQm9vbGVhbiwKICAgIHZhbCBoZWFkbGluZTogU3RyaW5nLAogICAgdmFsIGV4cGxhbmF0aW9uOiBTdHJpbmcsCiAgICB2YWwgYnJvd3NlckJ1dHRvbkxhYmVsOiBTdHJpbmcsCiAgICB2YWwgbW9kZTogTmF0aXZlQXV0aE1vZGUgPSBOYXRpdmVBdXRoTW9kZS5VbmF2YWlsYWJsZSwKKSB7CiAgICB2YWwgcHJlc2VydmVzR3Vlc3RBY2Nlc3M6IEJvb2xlYW4gZ2V0KCkgPSB0cnVlCn0KCnByaXZhdGUgY29uc3QgdmFsIExPR0lOX0FWQUlMQUJMRV9IRUFETElORSA9ICJOYXRpdmUgc2lnbi1pbiBhdmFpbGFibGUiCgovKiogU2luZ2xlIHByb2R1Y3Rpb24gc3dpdGNoOiBubyBhcHByb3ZlZCB2ZXJpZmllciBhZGFwdGVyIGlzIGluc3RhbGxlZCB1bnRpbCBBLTAzIGVuYWJsZXMgaXQuICovCmludGVybmFsIGNvbnN0IHZhbCBBUFBST1ZFRF9JREVOVElUWV9WRVJJRklFUl9JTlNUQUxMRUQgPSBmYWxzZQoKLyoqIE5vIGFwcHJvdmVkIHBhc3N3b3JkLWZyZWUgcmVzdGFydCBwcm9vZiBleGlzdHMsIHNvIFBlcnNpc3RlbnQgKEEpIHN0YXlzIG9mZiBpbiBwcm9kdWN0aW9uLiAqLwppbnRlcm5hbCBjb25zdCB2YWwgQVBQUk9WRURfUkVTVEFSVF9QUk9PRl9JTlNUQUxMRUQgPSBmYWxzZQoKaW50ZXJuYWwgZnVuIG1lbWJlckxvZ2luR2F0ZSgKICAgIGNvbnRyYWN0OiBJZGVudGl0eUNvbnRyYWN0QXZhaWxhYmlsaXR5PywKICAgIHZlcmlmaWVySW5zdGFsbGVkOiBCb29sZWFuID0gZmFsc2UsCiAgICByZXN0YXJ0UHJvb2ZBcHByb3ZlZDogQm9vbGVhbiA9IGZhbHNlLAopOiBNZW1iZXJMb2dpblBvbGljeSB7CiAgICB2YWwgYXBwcm92ZWQgPSBjb250cmFjdCAhPSBudWxsICYmCiAgICAgICAgY29udHJhY3QgaXMgSWRlbnRpdHlDb250cmFjdEF2YWlsYWJpbGl0eS5BcHByb3ZlZCAmJgogICAgICAgIGhhc0FwcHJvdmVkSW5kZXBlbmRlbnRJZGVudGl0eUNvbnRyYWN0KGNvbnRyYWN0KQogICAgdmFsIGJyb3dzZXJMYWJlbCA9IEJyb3dzZXJEZXN0aW5hdGlvbi5BY2NvdW50LmFjdGlvbgogICAgdmFsIG1vZGUgPSB3aGVuIHsKICAgICAgICAhYXBwcm92ZWQgfHwgIXZlcmlmaWVySW5zdGFsbGVkIC0+IE5hdGl2ZUF1dGhNb2RlLlVuYXZhaWxhYmxlCiAgICAgICAgcmVzdGFydFByb29mQXBwcm92ZWQgLT4gTmF0aXZlQXV0aE1vZGUuUGVyc2lzdGVudAogICAgICAgIGVsc2UgLT4gTmF0aXZlQXV0aE1vZGUuU2Vzc2lvbk9ubHkKICAgIH0KICAgIGlmIChtb2RlID09IE5hdGl2ZUF1dGhNb2RlLlBlcnNpc3RlbnQpIHsKICAgICAgICByZXR1cm4gTWVtYmVyTG9naW5Qb2xpY3koCiAgICAgICAgICAgIGNhblNob3dDcmVkZW50aWFsRm9ybSA9IHRydWUsCiAgICAgICAgICAgIGNhbkNhbGxMb2dpbk5ldHdvcmsgPSB0cnVlLAogICAgICAgICAgICBjYW5TYXZlVG9rZW4gPSB0cnVlLAogICAgICAgICAgICBjYW5SZXN0b3JlVG9WZXJpZmllZCA9IHRydWUsCiAgICAgICAgICAgIHNob3dCcm93c2VyQ29udHJvbFBhbmVsID0gdHJ1ZSwKICAgICAgICAgICAgc2hvd0NsZWFyU2F2ZWRMb2dpbiA9IHRydWUsCiAgICAgICAgICAgIGhlYWRsaW5lID0gTE9HSU5fQVZBSUxBQkxFX0hFQURMSU5FLAogICAgICAgICAgICBleHBsYW5hdGlvbiA9ICJBbiBhcHByb3ZlZCBpZGVudGl0eSB2ZXJpZmllciBpcyBpbnN0YWxsZWQgYW5kIHJlc3RhcnQgcHJvb2YgaXMgYXBwcm92ZWQsIHNvIG5hdGl2ZSAiICsKICAgICAgICAgICAgICAgICJzaWduLWluIGlzIGVuYWJsZWQgZm9yIHRoaXMgc2Vzc2lvbiBhbmQgY2FuIGJlIHNhdmVkIGZvciBwYXNzd29yZC1mcmVlIHJlc3RhcnQuICIgKwogICAgICAgICAgICAgICAgIklkZW50aXR5IGlzIGNvbmZpcm1lZCBvbmx5IGJ5IHRoZSB2ZXJpZmllciByZXN1bHQ7IHNpZ24taW4gaXMgbm90IGFzc3VtZWQgdG8gdW5sb2NrIG1lbWJlciBmZWF0dXJlcy4gIiArCiAgICAgICAgICAgICAgICAiUmVzdG9yaW5nIGFmdGVyIHJlc3RhcnQgc3RpbGwgcmVxdWlyZXMgYW4gYXBwcm92ZWQgaWRlbnRpdHkgcmVjaGVjay4iLAogICAgICAgICAgICBicm93c2VyQnV0dG9uTGFiZWwgPSBicm93c2VyTGFiZWwsCiAgICAgICAgICAgIG1vZGUgPSBOYXRpdmVBdXRoTW9kZS5QZXJzaXN0ZW50LAogICAgICAgICkKICAgIH0KICAgIGlmIChtb2RlID09IE5hdGl2ZUF1dGhNb2RlLlNlc3Npb25Pbmx5KSB7CiAgICAgICAgcmV0dXJuIE1lbWJlckxvZ2luUG9saWN5KAogICAgICAgICAgICBjYW5TaG93Q3JlZGVudGlhbEZvcm0gPSB0cnVlLAogICAgICAgICAgICBjYW5DYWxsTG9naW5OZXR3b3JrID0gdHJ1ZSwKICAgICAgICAgICAgY2FuU2F2ZVRva2VuID0gZmFsc2UsCiAgICAgICAgICAgIGNhblJlc3RvcmVUb1ZlcmlmaWVkID0gZmFsc2UsCiAgICAgICAgICAgIHNob3dCcm93c2VyQ29udHJvbFBhbmVsID0gdHJ1ZSwKICAgICAgICAgICAgc2hvd0NsZWFyU2F2ZWRMb2dpbiA9IHRydWUsCiAgICAgICAgICAgIGhlYWRsaW5lID0gTE9HSU5fQVZBSUxBQkxFX0hFQURMSU5FLAogICAgICAgICAgICBleHBsYW5hdGlvbiA9ICJBbiBhcHByb3ZlZCBpZGVudGl0eSB2ZXJpZmllciBpcyBpbnN0YWxsZWQsIHNvIG5hdGl2ZSBzaWduLWluIGlzIGVuYWJsZWQgaW4gc2Vzc2lvbi1vbmx5ICIgKwogICAgICAgICAgICAgICAgIm1vZGUuIElkZW50aXR5IGlzIGNvbmZpcm1lZCBvbmx5IGJ5IHRoZSB2ZXJpZmllciByZXN1bHQ7IHNpZ24taW4gaXMgbm90IGFzc3VtZWQgdG8gdW5sb2NrIG1lbWJlciAiICsKICAgICAgICAgICAgICAgICJmZWF0dXJlcy4gTm8gcGVyc2lzdGVuY2U6IHRoZSBsb2dpbiBpcyBub3Qgc2F2ZWQgb24gdGhpcyBkZXZpY2UsIGFuZCBjb2xkIHJlc3RvcmUgc3RheXMgZGlzYWJsZWQgIiArCiAgICAgICAgICAgICAgICAidW50aWwgYSBzZXBhcmF0ZSByZXN0YXJ0IHByb29mIGlzIGFwcHJvdmVkLiIsCiAgICAgICAgICAgIGJyb3dzZXJCdXR0b25MYWJlbCA9IGJyb3dzZXJMYWJlbCwKICAgICAgICAgICAgbW9kZSA9IE5hdGl2ZUF1dGhNb2RlLlNlc3Npb25Pbmx5LAogICAgICAgICkKICAgIH0KICAgIHZhbCByZWNvdmVyeSA9IG1lbWJlclJlY292ZXJ5TWVzc2FnZShNZW1iZXJTZXNzaW9uU3RhdHVzLklkZW50aXR5TG9ja2VkKS5vckVtcHR5KCkKICAgIHZhbCByZWFzb24gPSBpZiAoYXBwcm92ZWQpIHsKICAgICAgICAiQW4gYXBwcm92ZWQgaWRlbnRpdHkgY29udHJhY3QgaXMgcmVjb3JkZWQsIGJ1dCBubyB1c2FibGUgdmVyaWZpZXIgaXMgaW5zdGFsbGVkIGluIHRoaXMgYnVpbGQuIgogICAgfSBlbHNlIHsKICAgICAgICBOT19BUFBST1ZFRF9JREVOVElUWV9DT05UUkFDVF9SRUFTT04KICAgIH0KICAgIHJldHVybiBNZW1iZXJMb2dpblBvbGljeSgKICAgICAgICBjYW5TaG93Q3JlZGVudGlhbEZvcm0gPSBmYWxzZSwKICAgICAgICBjYW5DYWxsTG9naW5OZXR3b3JrID0gZmFsc2UsCiAgICAgICAgY2FuU2F2ZVRva2VuID0gZmFsc2UsCiAgICAgICAgY2FuUmVzdG9yZVRvVmVyaWZpZWQgPSBmYWxzZSwKICAgICAgICBzaG93QnJvd3NlckNvbnRyb2xQYW5lbCA9IHRydWUsCiAgICAgICAgc2hvd0NsZWFyU2F2ZWRMb2dpbiA9IHRydWUsCiAgICAgICAgaGVhZGxpbmUgPSBtZW1iZXJTdGF0dXNMYWJlbChNZW1iZXJTZXNzaW9uU3RhdHVzLklkZW50aXR5TG9ja2VkKSwKICAgICAgICBleHBsYW5hdGlvbiA9ICIkcmVjb3ZlcnkgJHJlYXNvbiBOYXRpdmUgc2lnbi1pbiBpcyBkaXNhYmxlZCBhbmQgbm8gY3JlZGVudGlhbHMgYXJlIHJlcXVlc3RlZC4gIiArCiAgICAgICAgICAgICJXZWJzaXRlIHNpZ24taW4gZG9lcyBub3Qgc2lnbiB5b3UgaW4gdG8gdGhpcyBhcHAuIFlvdSBjYW4gY2xlYXIgYSBwcmV2aW91c2x5IHNhdmVkIGxvZ2luIG9uIHRoaXMgZGV2aWNlOyAiICsKICAgICAgICAgICAgImxvY2FsIExpYnJhcnkgc3RheXMgdW50b3VjaGVkLiIsCiAgICAgICAgYnJvd3NlckJ1dHRvbkxhYmVsID0gYnJvd3NlckxhYmVsLAogICAgICAgIG1vZGUgPSBOYXRpdmVBdXRoTW9kZS5VbmF2YWlsYWJsZSwKICAgICkKfQoKaW50ZXJuYWwgZnVuIG1lbWJlclNpZ25JbkFsbG93ZWQoCiAgICBjb250cmFjdDogSWRlbnRpdHlDb250cmFjdEF2YWlsYWJpbGl0eT8sCiAgICB2ZXJpZmllckluc3RhbGxlZDogQm9vbGVhbiA9IGZhbHNlLAogICAgcmVzdGFydFByb29mQXBwcm92ZWQ6IEJvb2xlYW4gPSBmYWxzZSwKKTogQm9vbGVhbiB7CiAgICB2YWwgZ2F0ZSA9IG1lbWJlckxvZ2luR2F0ZShjb250cmFjdCwgdmVyaWZpZXJJbnN0YWxsZWQsIHJlc3RhcnRQcm9vZkFwcHJvdmVkKQogICAgcmV0dXJuIGdhdGUuY2FuU2hvd0NyZWRlbnRpYWxGb3JtICYmIGdhdGUuY2FuQ2FsbExvZ2luTmV0d29yawp9CgppbnRlcm5hbCBmdW4gbWVtYmVyVG9rZW5TYXZlQWxsb3dlZCgKICAgIGNvbnRyYWN0OiBJZGVudGl0eUNvbnRyYWN0QXZhaWxhYmlsaXR5PywKICAgIHZlcmlmaWVySW5zdGFsbGVkOiBCb29sZWFuID0gZmFsc2UsCiAgICByZXN0YXJ0UHJvb2ZBcHByb3ZlZDogQm9vbGVhbiA9IGZhbHNlLAopOiBCb29sZWFuID0gbWVtYmVyTG9naW5HYXRlKGNvbnRyYWN0LCB2ZXJpZmllckluc3RhbGxlZCwgcmVzdGFydFByb29mQXBwcm92ZWQpLmNhblNhdmVUb2tlbgo=
+package com.litapp.account
+
+/**
+ * Native sign-in capability split. Unavailable requests no credentials.
+ * SessionOnly allows a verified login for this process only and never persists.
+ * Persistent additionally allows a saved token to be restored and rechecked after
+ * restart, and is only granted with an approved restart proof.
+ */
+enum class NativeAuthMode {
+    Unavailable,
+    SessionOnly,
+    Persistent,
+}
+
+/**
+ * A-02 login gate. Native credential collection and network sign-in require an
+ * approved identity contract and a usable installed verifier. Token persistence
+ * and cold restore additionally require an approved restart proof. The gate
+ * never confirms identity itself.
+ */
+data class MemberLoginPolicy(
+    val canShowCredentialForm: Boolean,
+    val canCallLoginNetwork: Boolean,
+    val canSaveToken: Boolean,
+    val canRestoreToVerified: Boolean,
+    val showBrowserControlPanel: Boolean,
+    val showClearSavedLogin: Boolean,
+    val headline: String,
+    val explanation: String,
+    val browserButtonLabel: String,
+    val mode: NativeAuthMode = NativeAuthMode.Unavailable,
+) {
+    val preservesGuestAccess: Boolean get() = true
+}
+
+private const val LOGIN_AVAILABLE_HEADLINE = "Native sign-in available"
+
+/** Single production switch: no approved verifier adapter is installed until A-03 enables it. */
+internal const val APPROVED_IDENTITY_VERIFIER_INSTALLED = false
+
+/** No approved password-free restart proof exists, so Persistent (A) stays off in production. */
+internal const val APPROVED_RESTART_PROOF_INSTALLED = false
+
+internal fun memberLoginGate(
+    contract: IdentityContractAvailability?,
+    verifierInstalled: Boolean = false,
+    restartProofApproved: Boolean = false,
+): MemberLoginPolicy {
+    val approved = contract != null &&
+        contract is IdentityContractAvailability.Approved &&
+        hasApprovedIndependentIdentityContract(contract)
+    val browserLabel = BrowserDestination.Account.action
+    val mode = when {
+        !approved || !verifierInstalled -> NativeAuthMode.Unavailable
+        restartProofApproved -> NativeAuthMode.Persistent
+        else -> NativeAuthMode.SessionOnly
+    }
+    if (mode == NativeAuthMode.Persistent) {
+        return MemberLoginPolicy(
+            canShowCredentialForm = true,
+            canCallLoginNetwork = true,
+            canSaveToken = true,
+            canRestoreToVerified = true,
+            showBrowserControlPanel = true,
+            showClearSavedLogin = true,
+            headline = LOGIN_AVAILABLE_HEADLINE,
+            explanation = "An approved identity verifier is installed and restart proof is approved, so native " +
+                "sign-in is enabled for this session and can be saved for password-free restart. " +
+                "Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member features. " +
+                "Restoring after restart still requires an approved identity recheck.",
+            browserButtonLabel = browserLabel,
+            mode = NativeAuthMode.Persistent,
+        )
+    }
+    if (mode == NativeAuthMode.SessionOnly) {
+        return MemberLoginPolicy(
+            canShowCredentialForm = true,
+            canCallLoginNetwork = true,
+            canSaveToken = false,
+            canRestoreToVerified = false,
+            showBrowserControlPanel = true,
+            showClearSavedLogin = true,
+            headline = LOGIN_AVAILABLE_HEADLINE,
+            explanation = "An approved identity verifier is installed, so native sign-in is enabled in session-only " +
+                "mode. Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member " +
+                "features. No persistence: the login is not saved on this device, and cold restore stays disabled " +
+                "until a separate restart proof is approved.",
+            browserButtonLabel = browserLabel,
+            mode = NativeAuthMode.SessionOnly,
+        )
+    }
+    val recovery = memberRecoveryMessage(MemberSessionStatus.IdentityLocked).orEmpty()
+    val reason = if (approved) {
+        "An approved identity contract is recorded, but no usable verifier is installed in this build."
+    } else {
+        NO_APPROVED_IDENTITY_CONTRACT_REASON
+    }
+    return MemberLoginPolicy(
+        canShowCredentialForm = false,
+        canCallLoginNetwork = false,
+        canSaveToken = false,
+        canRestoreToVerified = false,
+        showBrowserControlPanel = true,
+        showClearSavedLogin = true,
+        headline = memberStatusLabel(MemberSessionStatus.IdentityLocked),
+        explanation = "$recovery $reason Native sign-in is disabled and no credentials are requested. " +
+            "Website sign-in does not sign you in to this app. You can clear a previously saved login on this device; " +
+            "local Library stays untouched.",
+        browserButtonLabel = browserLabel,
+        mode = NativeAuthMode.Unavailable,
+    )
+}
+
+internal fun memberSignInAllowed(
+    contract: IdentityContractAvailability?,
+    verifierInstalled: Boolean = false,
+    restartProofApproved: Boolean = false,
+): Boolean {
+    val gate = memberLoginGate(contract, verifierInstalled, restartProofApproved)
+    return gate.canShowCredentialForm && gate.canCallLoginNetwork
+}
+
+internal fun memberTokenSaveAllowed(
+    contract: IdentityContractAvailability?,
+    verifierInstalled: Boolean = false,
+    restartProofApproved: Boolean = false,
+): Boolean = memberLoginGate(contract, verifierInstalled, restartProofApproved).canSaveToken

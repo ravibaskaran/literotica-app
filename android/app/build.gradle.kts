@@ -1,1 +1,95 @@
-aW1wb3J0IGphdmEudXRpbC5Qcm9wZXJ0aWVzCgpwbHVnaW5zIHsKICAgIC8vIEFHUCA5IGhhcyBidWlsdC1pbiBLb3RsaW4gc3VwcG9ydCwgc28gbm8gS290bGluIHBsdWdpbiBpcyBhcHBsaWVkIGhlcmUuCiAgICBpZCgiY29tLmFuZHJvaWQuYXBwbGljYXRpb24iKQogICAgaWQoIm9yZy5qZXRicmFpbnMua290bGluLnBsdWdpbi5jb21wb3NlIikKfQoKYW5kcm9pZCB7CiAgICBuYW1lc3BhY2UgPSAiY29tLmxpdGFwcCIKICAgIC8vIFRoZSBDb21wb3NlIEJPTSdzIGFuZHJvaWR4LmNvcmUgcmVxdWlyZXMgY29tcGlsaW5nIGFnYWluc3QgQVBJIDM3IG9yIGxhdGVyLAogICAgLy8gYW5kIENvbXBvc2UgMS4xMyByZXF1aXJlcyB0aGUgMzcuMSBtaW5vciB2ZXJzaW9uLgogICAgY29tcGlsZVNkayA9IDM3CiAgICBjb21waWxlU2RrTWlub3IgPSAyCgogICAgZGVmYXVsdENvbmZpZyB7CiAgICAgICAgYXBwbGljYXRpb25JZCA9ICJjb20ubGl0YXBwIgogICAgICAgIG1pblNkayA9IDI2CiAgICAgICAgdGFyZ2V0U2RrID0gMzYKICAgICAgICB2ZXJzaW9uQ29kZSA9IDYKICAgICAgICB2ZXJzaW9uTmFtZSA9ICIwLjIuNCIKICAgICAgICB0ZXN0SW5zdHJ1bWVudGF0aW9uUnVubmVyID0gImFuZHJvaWR4LnRlc3QucnVubmVyLkFuZHJvaWRKVW5pdFJ1bm5lciIKICAgICAgICBuZGsgewogICAgICAgICAgICBhYmlGaWx0ZXJzICs9IGxpc3RPZigiYXJtNjQtdjhhIikKICAgICAgICB9CiAgICB9CgogICAgdmFsIGtleXN0b3JlUHJvcHNGaWxlID0gcm9vdFByb2plY3QuZmlsZSgia2V5c3RvcmUucHJvcGVydGllcyIpCiAgICB2YWwga2V5c3RvcmVQcm9wcyA9IFByb3BlcnRpZXMoKS5hcHBseSB7CiAgICAgICAgaWYgKGtleXN0b3JlUHJvcHNGaWxlLmlzRmlsZSkgewogICAgICAgICAgICBrZXlzdG9yZVByb3BzRmlsZS5pbnB1dFN0cmVhbSgpLnVzZSB7IGxvYWQoaXQpIH0KICAgICAgICB9CiAgICB9CgogICAgc2lnbmluZ0NvbmZpZ3MgewogICAgICAgIGNyZWF0ZSgicmVsZWFzZSIpIHsKICAgICAgICAgICAgdmFsIGZpbGVQYXRoID0ga2V5c3RvcmVQcm9wcy5nZXRQcm9wZXJ0eSgic3RvcmVGaWxlIikKICAgICAgICAgICAgICAgID86IFN5c3RlbS5nZXRlbnYoIkxJVEFQUF9LRVlTVE9SRV9QQVRIIikKICAgICAgICAgICAgaWYgKCFmaWxlUGF0aC5pc051bGxPckJsYW5rKCkpIHsKICAgICAgICAgICAgICAgIHN0b3JlRmlsZSA9IGZpbGUoZmlsZVBhdGgpCiAgICAgICAgICAgICAgICBzdG9yZVBhc3N3b3JkID0ga2V5c3RvcmVQcm9wcy5nZXRQcm9wZXJ0eSgic3RvcmVQYXNzd29yZCIpCiAgICAgICAgICAgICAgICAgICAgPzogU3lzdGVtLmdldGVudigiTElUQVBQX0tFWVNUT1JFX1BBU1NXT1JEIikKICAgICAgICAgICAgICAgIGtleUFsaWFzID0ga2V5c3RvcmVQcm9wcy5nZXRQcm9wZXJ0eSgia2V5QWxpYXMiKQogICAgICAgICAgICAgICAgICAgID86IFN5c3RlbS5nZXRlbnYoIkxJVEFQUF9LRVlfQUxJQVMiKQogICAgICAgICAgICAgICAga2V5UGFzc3dvcmQgPSBrZXlzdG9yZVByb3BzLmdldFByb3BlcnR5KCJrZXlQYXNzd29yZCIpCiAgICAgICAgICAgICAgICAgICAgPzogU3lzdGVtLmdldGVudigiTElUQVBQX0tFWV9QQVNTV09SRCIpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICB9CgogICAgYnVpbGRUeXBlcyB7CiAgICAgICAgZGVidWcgewogICAgICAgICAgICBpc01pbmlmeUVuYWJsZWQgPSBmYWxzZQogICAgICAgIH0KICAgICAgICByZWxlYXNlIHsKICAgICAgICAgICAgaXNNaW5pZnlFbmFibGVkID0gdHJ1ZQogICAgICAgICAgICBpc1Nocmlua1Jlc291cmNlcyA9IHRydWUKICAgICAgICAgICAgcHJvZ3VhcmRGaWxlcyhnZXREZWZhdWx0UHJvZ3VhcmRGaWxlKCJwcm9ndWFyZC1hbmRyb2lkLW9wdGltaXplLnR4dCIpLCAicHJvZ3VhcmQtcnVsZXMucHJvIikKICAgICAgICAgICAgdmFsIHJlbGVhc2VTaWduaW5nID0gc2lnbmluZ0NvbmZpZ3MuZ2V0QnlOYW1lKCJyZWxlYXNlIikKICAgICAgICAgICAgaWYgKHJlbGVhc2VTaWduaW5nLnN0b3JlRmlsZSAhPSBudWxsKSB7CiAgICAgICAgICAgICAgICBzaWduaW5nQ29uZmlnID0gcmVsZWFzZVNpZ25pbmcKICAgICAgICAgICAgfQogICAgICAgIH0KICAgIH0KCiAgICBjb21waWxlT3B0aW9ucyB7CiAgICAgICAgc291cmNlQ29tcGF0aWJpbGl0eSA9IEphdmFWZXJzaW9uLlZFUlNJT05fMTcKICAgICAgICB0YXJnZXRDb21wYXRpYmlsaXR5ID0gSmF2YVZlcnNpb24uVkVSU0lPTl8xNwogICAgfQoKICAgIGJ1aWxkRmVhdHVyZXMgewogICAgICAgIGNvbXBvc2UgPSB0cnVlCiAgICB9CgogICAgcGFja2FnaW5nIHsKICAgICAgICBqbmlMaWJzIHsKICAgICAgICAgICAgdXNlTGVnYWN5UGFja2FnaW5nID0gZmFsc2UKICAgICAgICB9CiAgICB9Cn0KCmRlcGVuZGVuY2llcyB7CiAgICBpbXBsZW1lbnRhdGlvbihwbGF0Zm9ybSgiYW5kcm9pZHguY29tcG9zZTpjb21wb3NlLWJvbToyMDI2LjExLjAxIikpCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS51aTp1aSIpCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS5tYXRlcmlhbDM6bWF0ZXJpYWwzIikKICAgIC8vIENvbXBvc2UgTWF0ZXJpYWwgMyBkb2VzIG5vdCBicmluZyB0aGUgaWNvbiBzZXQsIGFuZCB0aGUgYmFzZWxpbmUgdXNlcyBpY29ucwogICAgLy8gb24gZXZlcnkgbmF2aWdhdGlvbiBhbmQgbGlzdCByb3cuCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS5tYXRlcmlhbDptYXRlcmlhbC1pY29ucy1jb3JlIikKICAgIGltcGxlbWVudGF0aW9uKCJhbmRyb2lkeC5hY3Rpdml0eTphY3Rpdml0eS1jb21wb3NlOjEuMTMuMCIpCiAgICAvLyBXaW5kb3dDb21wYXQgZm9yIHRoZSBzdGF0dXMgYW5kIG5hdmlnYXRpb24gYmFyIGFwcGVhcmFuY2UuCiAgICBpbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29yZTpjb3JlLWt0eDoxLjE5LjAiKQogICAgZGVidWdJbXBsZW1lbnRhdGlvbigiYW5kcm9pZHguY29tcG9zZS51aTp1aS10b29saW5nIikKICAgIGltcGxlbWVudGF0aW9uKCJjb20uc3F1YXJldXAub2todHRwMzpva2h0dHA6NC4xMi4xIikKICAgIHRlc3RJbXBsZW1lbnRhdGlvbigianVuaXQ6anVuaXQ6NC4xMy4yIikKfQo=
+import java.util.Properties
+
+plugins {
+    // AGP 9 has built-in Kotlin support, so no Kotlin plugin is applied here.
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.litapp"
+    // The Compose BOM's androidx.core requires compiling against API 37 or later,
+    // and Compose 1.13 requires the 37.1 minor version.
+    compileSdk = 37
+    compileSdkMinor = 2
+
+    defaultConfig {
+        applicationId = "com.litapp"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 6
+        versionName = "0.2.4"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.isFile) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val filePath = keystoreProps.getProperty("storeFile")
+                ?: System.getenv("LITAPP_KEYSTORE_PATH")
+            if (!filePath.isNullOrBlank()) {
+                storeFile = file(filePath)
+                storePassword = keystoreProps.getProperty("storePassword")
+                    ?: System.getenv("LITAPP_KEYSTORE_PASSWORD")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                    ?: System.getenv("LITAPP_KEY_ALIAS")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                    ?: System.getenv("LITAPP_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    // Compose Material 3 does not bring the icon set, and the baseline uses icons
+    // on every navigation and list row.
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    // WindowCompat for the status and navigation bar appearance.
+    implementation("androidx.core:core-ktx:1.19.0")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    testImplementation("junit:junit:4.13.2")
+}

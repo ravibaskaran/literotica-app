@@ -1,1 +1,80 @@
-cGFja2FnZSBjb20ubGl0YXBwLmFjY291bnQKCi8qKiBSZW1vdmluZyBhIHNhdmVkIGxvZ2luIGlzIGxvY2FsLW9ubHk7IGFuIGFjdGl2ZSBzaWduLW91dCBob2xkcyBhIHNlc3Npb24uICovCmVudW0gY2xhc3MgTWVtYmVyU2lnbk91dEtpbmQgeyBMb2NhbFJlbW92YWwsIEFjdGl2ZVNpZ25PdXQgfQoKLyoqIE9ubHkgYW4gYWN0aXZlIHNpZ24tb3V0IGhvbGRpbmcgYSBzZXNzaW9uIEpXVCBtYXkgY29udGFjdCB0aGUgc2l0ZS4gKi8KZnVuIHNob3VsZENhbGxSZW1vdGVMb2dvdXQoa2luZDogTWVtYmVyU2lnbk91dEtpbmQsIGhhc1Nlc3Npb25Kd3Q6IEJvb2xlYW4pOiBCb29sZWFuID0KICAgIGtpbmQgPT0gTWVtYmVyU2lnbk91dEtpbmQuQWN0aXZlU2lnbk91dCAmJiBoYXNTZXNzaW9uSnd0CgovKiogU2hhcmVkIGNvbW1hbmQgc2VsZWN0aW9uOiBvbmx5IGEgdmVyaWZpZWQgaW4tbWVtb3J5IHNlc3Npb24gaXMgYW4gYWN0aXZlIHNpZ24tb3V0LiAqLwpmdW4gc2lnbk91dEtpbmRGb3JDdXJyZW50U3RhdGUoaGFzU2Vzc2lvbjogQm9vbGVhbiwgc3RhdHVzOiBNZW1iZXJTZXNzaW9uU3RhdHVzKTogTWVtYmVyU2lnbk91dEtpbmQgPQogICAgaWYgKGhhc1Nlc3Npb24gJiYgc3RhdHVzID09IE1lbWJlclNlc3Npb25TdGF0dXMuVmVyaWZpZWQpIHsKICAgICAgICBNZW1iZXJTaWduT3V0S2luZC5BY3RpdmVTaWduT3V0CiAgICB9IGVsc2UgewogICAgICAgIE1lbWJlclNpZ25PdXRLaW5kLkxvY2FsUmVtb3ZhbAogICAgfQoKZW51bSBjbGFzcyBSZW1vdGVMb2dvdXRTdGF0dXMgeyBOb3RBdHRlbXB0ZWQsIEFjY2VwdGVkLCBSZWplY3RlZCwgVW5rbm93biB9CgovKiogQm91bmRlZCBIVFRQIG91dGNvbWVzIHRoYXQgbWF5IHJlc3VsdCBmcm9tIGEgcmVtb3RlIGxvZ291dCBhdHRlbXB0LiAqLwplbnVtIGNsYXNzIFJlbW90ZUxvZ291dEh0dHBPdXRjb21lIHsKICAgIE5vdEF0dGVtcHRlZCwKICAgIE9rLAogICAgVW5hdXRob3JpemVkLAogICAgTm90Rm91bmQsCiAgICBDaGFsbGVuZ2UsCiAgICBPZmZsaW5lLAogICAgUmF0ZUxpbWl0ZWQsCiAgICBVbmF2YWlsYWJsZSwKfQoKLyoqCiAqIE9ubHkgW1JlbW90ZUxvZ291dEh0dHBPdXRjb21lLk9rXSBwcm92ZXMgdGhlIHNlcnZlciBhY2NlcHRlZCB0aGUgbG9nb3V0LgogKgogKiBVbmF1dGhvcml6ZWQgaXMgUmVqZWN0ZWQ6IHRoZSBzZXJ2ZXIgcmVmdXNlZCB0aGUgdG9rZW4sIHdoaWNoIGRvZXMgbm90IHByb3ZlCiAqIHJldm9jYXRpb24gYmVjYXVzZSB0aGUgdG9rZW4gbWF5IGFscmVhZHkgYmUgZXhwaXJlZCBvciByZWZ1c2VkLiBOb3RGb3VuZCBhbmQKICogdHJhbnNwb3J0LCBjaGFsbGVuZ2UgYW5kIHJhdGUtbGltaXQgb3V0Y29tZXMgYXJlIFVua25vd247IGEgNDA0IG11c3QgbmV2ZXIgYmUKICogcmVhZCBhcyBzdWNjZXNzIGJlY2F1c2UgaXQgZG9lcyBub3QgcHJvdmUgdGhlIHNlc3Npb24gZW5kZWQuCiAqLwpmdW4gY2xhc3NpZnlSZW1vdGVMb2dvdXRTdGF0dXMoaHR0cE91dGNvbWU6IFJlbW90ZUxvZ291dEh0dHBPdXRjb21lKTogUmVtb3RlTG9nb3V0U3RhdHVzID0gd2hlbiAoaHR0cE91dGNvbWUpIHsKICAgIFJlbW90ZUxvZ291dEh0dHBPdXRjb21lLk9rIC0+IFJlbW90ZUxvZ291dFN0YXR1cy5BY2NlcHRlZAogICAgUmVtb3RlTG9nb3V0SHR0cE91dGNvbWUuVW5hdXRob3JpemVkIC0+IFJlbW90ZUxvZ291dFN0YXR1cy5SZWplY3RlZAogICAgUmVtb3RlTG9nb3V0SHR0cE91dGNvbWUuTm90QXR0ZW1wdGVkIC0+IFJlbW90ZUxvZ291dFN0YXR1cy5Ob3RBdHRlbXB0ZWQKICAgIFJlbW90ZUxvZ291dEh0dHBPdXRjb21lLk5vdEZvdW5kLAogICAgUmVtb3RlTG9nb3V0SHR0cE91dGNvbWUuQ2hhbGxlbmdlLAogICAgUmVtb3RlTG9nb3V0SHR0cE91dGNvbWUuT2ZmbGluZSwKICAgIFJlbW90ZUxvZ291dEh0dHBPdXRjb21lLlJhdGVMaW1pdGVkLAogICAgUmVtb3RlTG9nb3V0SHR0cE91dGNvbWUuVW5hdmFpbGFibGUsCiAgICAtPiBSZW1vdGVMb2dvdXRTdGF0dXMuVW5rbm93bgp9CgovKioKICogVXNlci1mYWNpbmcgcmVzdWx0IG9mIGEgbG9jYWwgc2lnbi1vdXQuIE9ubHkgW1ZhdWx0Q2xlYXJPdXRjb21lLkNsZWFyZWRdIGNsYWltcwogKiBwaHlzaWNhbCByZW1vdmFsLiBbVmF1bHRDbGVhck91dGNvbWUuRHVyYWJsZV0gYW5ub3VuY2VzIGEgbG9naWNhbCBzaWduLW91dCB3aXRoCiAqIGNsZWFudXAgc3RpbGwgbmVlZGVkIGFuZCBhIHJldHJ5IHBhdGguIEZhaWxlZCBvciBudWxsIGNsZWFycyB3YXJuIHRydXRoZnVsbHkgdGhhdAogKiByZW1vdmFsIGRpZCBub3QgZnVsbHkgY29tcGxldGU7IG5vIG91dGNvbWUgZXZlciBjbGFpbXMgYSBzZXJ2ZXIgcmVzdWx0LgogKi8KZnVuIGxvY2FsU2lnbk91dFJlc3VsdE1lc3NhZ2Uoa2luZDogTWVtYmVyU2lnbk91dEtpbmQsIGNsZWFyT3V0Y29tZTogVmF1bHRDbGVhck91dGNvbWU/KTogU3RyaW5nID0gd2hlbiAoY2xlYXJPdXRjb21lKSB7CiAgICBWYXVsdENsZWFyT3V0Y29tZS5DbGVhcmVkIC0+IHdoZW4gKGtpbmQpIHsKICAgICAgICBNZW1iZXJTaWduT3V0S2luZC5Mb2NhbFJlbW92YWwgLT4gIlNhdmVkIGxvZ2luIHJlbW92ZWQgZnJvbSB0aGlzIGRldmljZS4iCiAgICAgICAgTWVtYmVyU2lnbk91dEtpbmQuQWN0aXZlU2lnbk91dCAtPiAiU2lnbmVkIG91dCBvbiB0aGlzIGRldmljZS4iCiAgICB9CiAgICBWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlIC0+IHdoZW4gKGtpbmQpIHsKICAgICAgICBNZW1iZXJTaWduT3V0S2luZC5Mb2NhbFJlbW92YWwgLT4KICAgICAgICAgICAgIlNhdmVkIGxvZ2luIGNhbiBubyBsb25nZXIgYmUgcmVzdG9yZWQgb24gdGhpcyBkZXZpY2UsIGJ1dCBzdG9yZWQgbG9naW4gZGF0YSBzdGlsbCBuZWVkcyBjbGVhbnVwLiBSZXRyeSBjbGVhbnVwIGJlZm9yZSBjbG9zaW5nIHRoZSBhcHAuIgogICAgICAgIE1lbWJlclNpZ25PdXRLaW5kLkFjdGl2ZVNpZ25PdXQgLT4gY2hlY2tOb3ROdWxsKGxvZ291dFdhcm5pbmdGb3JDbGVhcihWYXVsdENsZWFyT3V0Y29tZS5EdXJhYmxlKSkKICAgIH0KICAgIGlzIFZhdWx0Q2xlYXJPdXRjb21lLkZhaWxlZCwgbnVsbCAtPiB3aGVuIChraW5kKSB7CiAgICAgICAgTWVtYmVyU2lnbk91dEtpbmQuTG9jYWxSZW1vdmFsIC0+CiAgICAgICAgICAgICJDb3VsZG4ndCByZW1vdmUgdGhlIHNhdmVkIGxvZ2luIGZyb20gdGhpcyBkZXZpY2UuIFJldHJ5IGJlZm9yZSBjbG9zaW5nIHRoZSBhcHAuIgogICAgICAgIE1lbWJlclNpZ25PdXRLaW5kLkFjdGl2ZVNpZ25PdXQgLT4KICAgICAgICAgICAgY2hlY2tOb3ROdWxsKAogICAgICAgICAgICAgICAgbG9nb3V0V2FybmluZ0ZvckNsZWFyKGNsZWFyT3V0Y29tZSBhcz8gVmF1bHRDbGVhck91dGNvbWUuRmFpbGVkID86IFZhdWx0Q2xlYXJPdXRjb21lLkZhaWxlZCgpKSwKICAgICAgICAgICAgKQogICAgfQp9CgovKiogQSBsYXRlIGNhbGxiYWNrIGZyb20gYSBwcmV2aW91cyBhY2NvdW50IGdlbmVyYXRpb24gbXVzdCBub3QgdG91Y2ggdGhlIG5ldyBhY2NvdW50LiAqLwpmdW4gaXNBY2NvdW50U3dpdGNoU3RhbGUocmVzdWx0R2VuZXJhdGlvbjogTG9uZywgY3VycmVudEdlbmVyYXRpb246IExvbmcpOiBCb29sZWFuID0KICAgIHJlc3VsdEdlbmVyYXRpb24gIT0gY3VycmVudEdlbmVyYXRpb24K
+package com.litapp.account
+
+/** Removing a saved login is local-only; an active sign-out holds a session. */
+enum class MemberSignOutKind { LocalRemoval, ActiveSignOut }
+
+/** Only an active sign-out holding a session JWT may contact the site. */
+fun shouldCallRemoteLogout(kind: MemberSignOutKind, hasSessionJwt: Boolean): Boolean =
+    kind == MemberSignOutKind.ActiveSignOut && hasSessionJwt
+
+/** Shared command selection: only a verified in-memory session is an active sign-out. */
+fun signOutKindForCurrentState(hasSession: Boolean, status: MemberSessionStatus): MemberSignOutKind =
+    if (hasSession && status == MemberSessionStatus.Verified) {
+        MemberSignOutKind.ActiveSignOut
+    } else {
+        MemberSignOutKind.LocalRemoval
+    }
+
+enum class RemoteLogoutStatus { NotAttempted, Accepted, Rejected, Unknown }
+
+/** Bounded HTTP outcomes that may result from a remote logout attempt. */
+enum class RemoteLogoutHttpOutcome {
+    NotAttempted,
+    Ok,
+    Unauthorized,
+    NotFound,
+    Challenge,
+    Offline,
+    RateLimited,
+    Unavailable,
+}
+
+/**
+ * Only [RemoteLogoutHttpOutcome.Ok] proves the server accepted the logout.
+ *
+ * Unauthorized is Rejected: the server refused the token, which does not prove
+ * revocation because the token may already be expired or refused. NotFound and
+ * transport, challenge and rate-limit outcomes are Unknown; a 404 must never be
+ * read as success because it does not prove the session ended.
+ */
+fun classifyRemoteLogoutStatus(httpOutcome: RemoteLogoutHttpOutcome): RemoteLogoutStatus = when (httpOutcome) {
+    RemoteLogoutHttpOutcome.Ok -> RemoteLogoutStatus.Accepted
+    RemoteLogoutHttpOutcome.Unauthorized -> RemoteLogoutStatus.Rejected
+    RemoteLogoutHttpOutcome.NotAttempted -> RemoteLogoutStatus.NotAttempted
+    RemoteLogoutHttpOutcome.NotFound,
+    RemoteLogoutHttpOutcome.Challenge,
+    RemoteLogoutHttpOutcome.Offline,
+    RemoteLogoutHttpOutcome.RateLimited,
+    RemoteLogoutHttpOutcome.Unavailable,
+    -> RemoteLogoutStatus.Unknown
+}
+
+/**
+ * User-facing result of a local sign-out. Only [VaultClearOutcome.Cleared] claims
+ * physical removal. [VaultClearOutcome.Durable] announces a logical sign-out with
+ * cleanup still needed and a retry path. Failed or null clears warn truthfully that
+ * removal did not fully complete; no outcome ever claims a server result.
+ */
+fun localSignOutResultMessage(kind: MemberSignOutKind, clearOutcome: VaultClearOutcome?): String = when (clearOutcome) {
+    VaultClearOutcome.Cleared -> when (kind) {
+        MemberSignOutKind.LocalRemoval -> "Saved login removed from this device."
+        MemberSignOutKind.ActiveSignOut -> "Signed out on this device."
+    }
+    VaultClearOutcome.Durable -> when (kind) {
+        MemberSignOutKind.LocalRemoval ->
+            "Saved login can no longer be restored on this device, but stored login data still needs cleanup. Retry cleanup before closing the app."
+        MemberSignOutKind.ActiveSignOut -> checkNotNull(logoutWarningForClear(VaultClearOutcome.Durable))
+    }
+    is VaultClearOutcome.Failed, null -> when (kind) {
+        MemberSignOutKind.LocalRemoval ->
+            "Couldn't remove the saved login from this device. Retry before closing the app."
+        MemberSignOutKind.ActiveSignOut ->
+            checkNotNull(
+                logoutWarningForClear(clearOutcome as? VaultClearOutcome.Failed ?: VaultClearOutcome.Failed()),
+            )
+    }
+}
+
+/** A late callback from a previous account generation must not touch the new account. */
+fun isAccountSwitchStale(resultGeneration: Long, currentGeneration: Long): Boolean =
+    resultGeneration != currentGeneration
