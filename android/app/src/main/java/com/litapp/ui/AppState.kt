@@ -29,7 +29,6 @@ import com.litapp.account.NativeAuthPersistence
 import com.litapp.account.NativeAuthTransport
 import com.litapp.account.checkActivationCandidate
 import com.litapp.account.MemberVaultReadResult
-import com.litapp.account.MemberVaultSaveResult
 import com.litapp.account.canOfferRemoveSavedLogin
 import com.litapp.account.credentialPresenceAfterClearAttempt
 import com.litapp.account.credentialPresenceForReadResult
@@ -47,7 +46,6 @@ import com.litapp.account.MemberSessionStateRegistry
 import com.litapp.account.MemberVerificationOrigin
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.MemberSessionCoordinator
-import com.litapp.account.MemberSectionRequestCounts
 import com.litapp.account.MemberSessionStatus
 import com.litapp.account.PendingMemberRoute
 import com.litapp.account.SeenMarkerSnapshot
@@ -346,11 +344,6 @@ class AppState(
         private set
     var lastReaderOpenMetrics by mutableStateOf<ReaderOpenMetrics?>(null)
         private set
-    var storyPageFetchCount by mutableStateOf(0L)
-        private set
-    /** Reader page requests (open page one plus adjacent prefetch), without content. */
-    var readerPageFetchCount by mutableStateOf(0L)
-        private set
     var contents by mutableStateOf<ContentsState?>(null)
         private set
     var contentsTab by mutableStateOf(0)
@@ -415,7 +408,7 @@ class AppState(
     var searchHasSubmitted by mutableStateOf(false)
         private set
     private var searchOrigin by mutableStateOf<Route?>(null)
-    private var searchDetailsReturn by mutableStateOf<Pair<Work, Route>?>(null)
+    private var searchDetailsReturn by mutableStateOf<DetailsHistorySnapshot?>(null)
     val searchFromBrowse: Boolean get() = searchOrigin != null
     var searchEntryFocusRequested by mutableStateOf(false)
         private set
@@ -1364,7 +1357,7 @@ class AppState(
         transport = nativeAuthTransport,
         vaultOwner = vaultOwner,
         gate = { memberLoginPolicy },
-        expectedAuthOrigin = apiClient?.authOrigin() ?: "https://auth.literotica.com",
+        expectedAuthOrigin = apiClient?.authOrigin() ?: com.litapp.core.DEFAULT_AUTH_ORIGIN,
     )
     private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
@@ -1413,22 +1406,6 @@ class AppState(
         private set
     var memberActivityLoaded by mutableStateOf(false)
         private set
-    var memberVerificationRequestCount by mutableStateOf(0)
-        private set
-    var memberActivityRequestCount by mutableStateOf(0)
-        private set
-    var memberListIndexRequestCount by mutableStateOf(0)
-        private set
-    var memberListItemsRequestCount by mutableStateOf(0)
-        private set
-    val memberSectionRequestCounts: MemberSectionRequestCounts
-        get() = MemberSectionRequestCounts(
-            verificationChecks = memberVerificationRequestCount,
-            activityPages = memberActivityRequestCount,
-            listIndexLoads = memberListIndexRequestCount,
-            listItemPages = memberListItemsRequestCount,
-        )
-
     fun memberListsAreLoaded(): Boolean = memberCoordinator.listsAreLoaded(memberCoordinator.generation)
     private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
     private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
@@ -2238,7 +2215,6 @@ class AppState(
                         return
                     }
                 }
-                storyPageFetchCount += 1
                 val res = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, pageNumber) }
                 when (res) {
                     is LiveResult.Ok -> {
@@ -2703,7 +2679,7 @@ class AppState(
     fun openSearchFromTags(tags: Set<String>, origin: Route) {
         val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         if (clean.isEmpty()) return
-        searchDetailsReturn = if (origin == Route.Details && selected != null) selected!! to detailsFrom else null
+        searchDetailsReturn = captureDetailsHistory(origin, selected, detailsFrom, detailsStack)
         searchOrigin = origin
         searchEntryFocusRequested = false
         searchAutoPresetPending = false
@@ -2911,15 +2887,11 @@ class AppState(
         liveReaderError = result.message ?: "Could not open this story."
     }
 
-    private suspend fun fetchStoryPageCounted(
+    private suspend fun fetchStoryPage(
         client: LiteroticaApiClient,
         slug: String,
         page: Int,
-    ): LiveResult<LiveStoryPage> {
-        storyPageFetchCount += 1
-        readerPageFetchCount += 1
-        return withContext(Dispatchers.IO) { client.fetchStoryPage(slug, page) }
-    }
+    ): LiveResult<LiveStoryPage> = withContext(Dispatchers.IO) { client.fetchStoryPage(slug, page) }
 
     /**
      * Opens a live work progressively: a valid local copy (downloaded, complete
@@ -2968,7 +2940,7 @@ class AppState(
         }
         val client = apiClient
             ?: return ProgressiveOpenResult(false, message = "Live reading needs a connection.")
-        val page = when (val res = fetchStoryPageCounted(client, cleanSlug, 1)) {
+        val page = when (val res = fetchStoryPage(client, cleanSlug, 1)) {
             is LiveResult.Ok -> {
                 val fetched = res.value
                 val problem = validateFetchedPage(cleanSlug, 1, fetched)
@@ -3708,7 +3680,7 @@ class AppState(
         syncPendingRoutesFromCoordinator()
     }
 
-    private fun memberCanRequestData(): Boolean =
+    fun memberCanRequestData(): Boolean =
         canUseMemberCredentials(memberSessionStatus, memberQuarantined) &&
             memberSession != null && apiClient != null
 
@@ -4039,7 +4011,6 @@ class AppState(
         memberActivityError = null
         memberActivityChallengeUrl = null
         val cursor = if (loadMore) memberActivityFeedState.cursor else null
-        memberActivityRequestCount += 1
         try {
             val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived, cursor) }
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberActivityOps.isCurrent(op))) return
@@ -4157,7 +4128,6 @@ class AppState(
         memberListsLoading = true
         memberListsError = null
         memberListsChallengeUrl = null
-        memberListIndexRequestCount += 1
         try {
             val res = withContext(Dispatchers.IO) { client.fetchUserLists(session.jwt, session.userId) }
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListsOps.isCurrent(op))) return
@@ -4201,10 +4171,27 @@ class AppState(
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
+        val safePage = page.coerceAtLeast(1)
+        val requestContext = MemberListRequestContext(list.id, query, safePage)
+        val previousContext = memberListRequestContext
+        val changedContext = requestContext.changedFrom(previousContext)
+        val queryChanged = changedContext && (previousContext == null || previousContext.listId != list.id || previousContext.query != query)
         val session = freshMemberSessionForRequest()
         val client = apiClient
         if (session == null || client == null) {
+            memberListItemsOps.cancel()
+            memberListRequestContext = requestContext
+            if (changedContext) {
+                memberListScrollIndex = 0
+                memberListScrollOffset = 0
+                memberListItems = emptyList()
+                memberListLastPage = 1
+                memberListPage = safePage
+            }
             memberSelectedList = list
+            memberListQuery = query
+            memberListQueryDraft = nextMemberListQueryDraft(memberListQueryDraft, query, queryChanged)
+            memberListRequestedPage = safePage
             memberListItemsLoading = false
             memberListItemsLoaded = false
             memberListItemsInterrupted = false
@@ -4214,13 +4201,8 @@ class AppState(
             return
         }
         val generation = memberCoordinator.generation
-        val safePage = page.coerceAtLeast(1)
-        val requestContext = MemberListRequestContext(list.id, query, safePage)
-        val previousContext = memberListRequestContext
-        val changedContext = requestContext.changedFrom(previousContext)
-        val queryChanged = changedContext && (previousContext == null || previousContext.listId != list.id || previousContext.query != query)
-        memberListRequestContext = requestContext
         val op = memberListItemsOps.begin()
+        memberListRequestContext = requestContext
         if (changedContext) {
             memberListScrollIndex = 0
             memberListScrollOffset = 0
@@ -4238,7 +4220,6 @@ class AppState(
         memberListItemsRestricted = false
         memberListItemsError = null
         memberListItemsChallengeUrl = null
-        memberListItemsRequestCount += 1
         try {
             val res = withContext(Dispatchers.IO) {
                 client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, safePage)
@@ -5061,10 +5042,11 @@ class AppState(
                 val returnToDetails = searchDetailsReturn
                 searchDetailsReturn = null
                 if (origin == Route.Details && returnToDetails != null) {
-                    val (work, from) = returnToDetails
+                    val work = returnToDetails.selected
                     selected = work
-                    detailsFrom = from
+                    detailsFrom = returnToDetails.from
                     detailsStack.clear()
+                    detailsStack.addAll(returnToDetails.stack)
                     similarStories = emptyList()
                     similarError = null
                     detailsDownloadMessage = null
@@ -5564,7 +5546,7 @@ class AppState(
             val state = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
             if (!state.loading) return
             if (pageNumber !in 1..state.pagesTotal) return
-            val res = fetchStoryPageCounted(client, slug, pageNumber)
+            val res = fetchStoryPage(client, slug, pageNumber)
             val currentState = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
             val currentReader = reader ?: return
             when (res) {

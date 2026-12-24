@@ -281,7 +281,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                             else -> Text("No unread parts in this series", color = palette.mut, style = AppType.supporting)
                         }
                     } else {
-                        Text("Series order unavailable", color = palette.mut, style = AppType.supporting)
+                        Text(com.litapp.account.SERIES_ORDER_UNAVAILABLE_LABEL, color = palette.mut, style = AppType.supporting)
                     }
                 }
             }
@@ -472,7 +472,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val homepage = sanitizeExternalHomepage(profile.homepage)
     val favoritesUrl = authorFavoritesUrl(profile.username)
     val contactUrl = authorContactUrl(profile.username)
-    val browserError = "No browser could open this link."
+    val browserError = BROWSER_UNAVAILABLE_MESSAGE
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),

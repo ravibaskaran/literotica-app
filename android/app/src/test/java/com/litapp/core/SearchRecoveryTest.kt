@@ -33,35 +33,6 @@ class SearchRecoveryTest {
     )
 
     @Test
-    fun shouldShowSearchRecoveryOnlyForCleanZeroServerResults() {
-        assertTrue(
-            shouldShowSearchRecovery(
-                hasSubmitted = true,
-                loading = false,
-                failure = null,
-                challengeUrl = null,
-                unsupported = false,
-                total = 0,
-                hiddenCount = 0,
-            ),
-        )
-        // Not submitted
-        assertFalse(shouldShowSearchRecovery(false, false, null, null, false, 0, 0))
-        // Loading
-        assertFalse(shouldShowSearchRecovery(true, true, null, null, false, 0, 0))
-        // Failure
-        assertFalse(shouldShowSearchRecovery(true, false, "Offline", null, false, 0, 0))
-        // Challenge
-        assertFalse(shouldShowSearchRecovery(true, false, "Verify", "https://example.invalid", false, 0, 0))
-        // Unsupported
-        assertFalse(shouldShowSearchRecovery(true, false, null, null, true, 0, 0))
-        // Server returned results
-        assertFalse(shouldShowSearchRecovery(true, false, null, null, false, 5, 0))
-        // Page locally hidden
-        assertFalse(shouldShowSearchRecovery(true, false, null, null, false, 0, 3))
-    }
-
-    @Test
     fun removeConstraintClearsOnlyTheChosenConstraint() {
         val draft = richDraft()
         val queryRemoved = removeConstraint(draft, SearchConstraintKind.Query)

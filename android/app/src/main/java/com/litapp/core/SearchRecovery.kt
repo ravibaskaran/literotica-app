@@ -105,19 +105,3 @@ internal fun activeSearchConstraints(draft: SearchDraftState): List<Pair<SearchC
 
 internal fun searchDraftHasConstraints(draft: SearchDraftState): Boolean =
     activeSearchConstraints(draft).isNotEmpty()
-
-internal fun shouldShowSearchRecovery(
-    hasSubmitted: Boolean,
-    loading: Boolean,
-    failure: String?,
-    challengeUrl: String?,
-    unsupported: Boolean,
-    total: Int,
-    hiddenCount: Int,
-): Boolean = hasSubmitted &&
-    !loading &&
-    failure == null &&
-    challengeUrl == null &&
-    !unsupported &&
-    total == 0 &&
-    hiddenCount == 0

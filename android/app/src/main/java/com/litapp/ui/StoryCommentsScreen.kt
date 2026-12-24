@@ -201,7 +201,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                 }
                 if (browserFailed) {
                     Text(
-                        "No browser could open Literotica.",
+                        BROWSER_UNAVAILABLE_MESSAGE,
                         color = palette.acc,
                         style = AppType.supporting,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

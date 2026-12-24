@@ -334,13 +334,6 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                             style = AppType.supporting,
                         )
                     }
-                    if (p.storyTextIncluded) {
-                        Text(
-                            "Downloaded story text from this file is restored for reading on this device. Imported text never grants export permission, so backups from this device stay metadata only.",
-                            color = palette.mut,
-                            style = AppType.supporting,
-                        )
-                    }
                 }
             },
             confirmButton = {
@@ -441,6 +434,7 @@ private fun buildExportDoneMessage(export: BackupExportResult): String {
 internal fun restoreScopeCopy(): String =
     "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. " +
         BACKUP_METADATA_ONLY_COPY + " " +
+        "A backup file from another build may also contain downloaded story text. If it does, that text is restored for reading on this device only, and imported text never grants export permission. " +
         "Downloaded stories already on this device stay on this device, and they stay readable after restore. " +
         "Version 1 and version 2 backup files are accepted. If restore fails, existing data stays intact."
 

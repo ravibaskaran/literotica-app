@@ -8,12 +8,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -30,6 +34,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -195,115 +200,197 @@ fun AppRoot(state: AppState) {
     SideEffect { activity?.let { applyWindowColors(it, palette) } }
 
     val densityTokens = densityTokensFor(state.layoutDensity)
+    val selectDestination: (Route) -> Unit = { route ->
+        if (route == Route.Search) {
+            if (state.tab != Route.Search) state.openSearch(fromBrowse = false)
+        } else {
+            state.tab = route
+        }
+    }
     CompositionLocalProvider(
         LocalDensityTokens provides densityTokens,
         LocalIsDarkTheme provides dark,
     ) {
-    MaterialTheme(colorScheme = materialColorScheme(palette, dark)) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.bg)
-            .systemBarsPadding()
-            .imePadding(),
-    ) {
-        // The reader and Cloudflare verification screen draw their own headers.
-        if (state.tab != Route.Reader && state.tab != Route.CloudflareVerify) {
-            when {
-                state.tab == Route.Search && state.searchFromBrowse -> SubScreenBar(palette, back)
-                state.tab in TOP_LEVEL -> WordmarkBar(state, palette, onOpenLanguage = { showLanguageSheet = true })
-                else -> SubScreenBar(palette, back)
-            }
-        }
-        if (state.sharedStoryOpening) {
-            Text(
-                "Opening shared story…",
-                color = palette.mut,
-                fontSize = 12.5.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        state.sharedStoryNotice?.let { notice ->
-            AccentStatusBanner(
-                isChallenge = false,
-                title = "Shared story",
-                body = notice,
-                palette = palette,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            ) {
-                TextButton(
-                    onClick = state::dismissSharedStoryNotice,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+        MaterialTheme(colorScheme = materialColorScheme(palette, dark)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val layout = navigationLayoutForWidth(maxWidth.value)
+                when (layout) {
+                    NavigationLayout.BottomBar -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(palette.bg)
+                                .systemBarsPadding()
+                                .imePadding(),
+                        ) {
+                            AppRootContent(
+                                state = state,
+                                palette = palette,
+                                scope = scope,
+                                libraryList = libraryList,
+                                catalogue = catalogue,
+                                layout = layout,
+                                onBack = back,
+                                onOpenLanguage = { showLanguageSheet = true },
+                                onSelectDestination = selectDestination,
+                            )
+                        }
+                    }
+                    NavigationLayout.NavigationRail -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(palette.bg)
+                                .systemBarsPadding()
+                                .imePadding(),
+                        ) {
+                            if (state.tab in TOP_LEVEL) {
+                                NavigationRail(
+                                    current = state.tab,
+                                    palette = palette,
+                                    onSelect = selectDestination,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                val contentCap = contentMaxWidthDp(layout)
+                                Column(
+                                    modifier = if (contentCap != null) {
+                                        Modifier.widthIn(max = contentCap.dp).fillMaxSize()
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    },
+                                ) {
+                                    AppRootContent(
+                                        state = state,
+                                        palette = palette,
+                                        scope = scope,
+                                        libraryList = libraryList,
+                                        catalogue = catalogue,
+                                        layout = layout,
+                                        onBack = back,
+                                        onOpenLanguage = { showLanguageSheet = true },
+                                        onSelectDestination = selectDestination,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
-
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                state.tab == Route.CloudflareVerify -> {
-                    val verifyUrl = state.cloudflareVerifyUrl ?: "https://literotica.com/"
-                    CloudflareVerifyScreen(
-                        challengeUrl = verifyUrl,
-                        palette = palette,
-                        onVerified = { ua, cookies -> scope.launch { state.finishCloudflareVerify(ua, cookies) } },
-                        onCancel = state::cancelCloudflareVerify,
-                    )
-                }
-                state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
-                state.failure != null -> Column(Modifier.padding(22.dp)) {
-                    Text("Couldn’t load stories.", color = palette.ink)
-                    TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
-                }
-                !state.ready -> Message("Loading…", palette)
-                state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(state, catalogue, palette)
-                state.tab == Route.Search -> SearchScreen(state, palette)
-                state.tab == Route.AdvancedFilters -> SearchFiltersScreen(state, palette)
-                state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
-                state.tab == Route.Appearance -> AppearanceScreen(state, palette)
-                state.tab == Route.Details -> DetailsScreen(state, palette, scope)
-                state.tab == Route.StoryComments -> StoryCommentsScreen(state, palette)
-                state.tab == Route.HelpEditorial -> HelpAndEditorialScreen(palette)
-                state.tab == Route.Reader -> ReaderScreen(state, palette, scope)
-                state.tab == Route.Contents -> ContentsScreen(state, palette)
-                state.tab == Route.Find -> FindScreen(state, palette)
-                state.tab == Route.History -> HistoryScreen(state, palette)
-                state.tab == Route.Privacy -> PrivacyScreen(state, palette)
-                state.tab == Route.ReaderSettings -> ReaderSettingsScreen(state, palette)
-                state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
-                state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
-                state.tab == Route.Offline -> OfflineScreen(state, palette)
+            if (showLanguageSheet) {
+                LanguageSheet(
+                    selected = state.language,
+                    palette = palette,
+                    onSelect = { lang ->
+                        showLanguageSheet = false
+                        scope.launch { state.chooseLanguage(lang) }
+                    },
+                    onDismiss = { showLanguageSheet = false },
+                )
             }
-        }
-
-        if (state.tab in TOP_LEVEL) {
-            BottomBar(current = state.tab, palette = palette, onSelect = {
-                if (it == Route.Search) {
-                    if (state.tab != Route.Search) state.openSearch(fromBrowse = false)
-                } else {
-                    state.tab = it
-                }
-            })
         }
     }
-    if (showLanguageSheet) {
-        LanguageSheet(
-            selected = state.language,
-            palette = palette,
-            onSelect = { lang ->
-                showLanguageSheet = false
-                scope.launch { state.chooseLanguage(lang) }
-            },
-            onDismiss = { showLanguageSheet = false },
+}
+
+@Composable
+private fun ColumnScope.AppRootContent(
+    state: AppState,
+    palette: Palette,
+    scope: kotlinx.coroutines.CoroutineScope,
+    libraryList: LazyListState,
+    catalogue: LiveCatalogueNavigation,
+    layout: NavigationLayout,
+    onBack: () -> Unit,
+    onOpenLanguage: () -> Unit,
+    onSelectDestination: (Route) -> Unit,
+) {
+    // The reader and Cloudflare verification screen draw their own headers.
+    if (state.tab != Route.Reader && state.tab != Route.CloudflareVerify) {
+        when {
+            state.tab == Route.Search && state.searchFromBrowse -> SubScreenBar(palette, onBack)
+            state.tab in TOP_LEVEL -> WordmarkBar(state, palette, onOpenLanguage = onOpenLanguage)
+            else -> SubScreenBar(palette, onBack)
+        }
+    }
+    if (state.sharedStoryOpening) {
+        Text(
+            "Opening shared story…",
+            color = palette.mut,
+            fontSize = 12.5.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
+    state.sharedStoryNotice?.let { notice ->
+        AccentStatusBanner(
+            isChallenge = false,
+            title = "Shared story",
+            body = notice,
+            palette = palette,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            TextButton(
+                onClick = state::dismissSharedStoryNotice,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+            }
+        }
     }
+
+    Box(modifier = Modifier.weight(1f)) {
+        when {
+            state.tab == Route.CloudflareVerify -> {
+                val verifyUrl = state.cloudflareVerifyUrl ?: "https://literotica.com/"
+                CloudflareVerifyScreen(
+                    challengeUrl = verifyUrl,
+                    palette = palette,
+                    onVerified = { ua, cookies -> scope.launch { state.finishCloudflareVerify(ua, cookies) } },
+                    onCancel = state::cancelCloudflareVerify,
+                )
+            }
+            state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
+            state.failure != null -> Column(Modifier.padding(22.dp)) {
+                Text("Couldn’t load stories.", color = palette.ink)
+                TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
+            }
+            !state.ready -> Message("Loading…", palette)
+            state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(state, catalogue, palette)
+            state.tab == Route.Search -> SearchScreen(state, palette)
+            state.tab == Route.AdvancedFilters -> SearchFiltersScreen(state, palette)
+            state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
+            state.tab == Route.Appearance -> AppearanceScreen(state, palette)
+            state.tab == Route.Details -> DetailsScreen(state, palette, scope)
+            state.tab == Route.StoryComments -> StoryCommentsScreen(state, palette)
+            state.tab == Route.HelpEditorial -> HelpAndEditorialScreen(palette)
+            state.tab == Route.Reader -> ReaderScreen(
+                state,
+                palette,
+                scope,
+                proseMaxWidthDp = readerProseMaxWidthDp(layout),
+            )
+            state.tab == Route.Contents -> ContentsScreen(state, palette)
+            state.tab == Route.Find -> FindScreen(state, palette)
+            state.tab == Route.History -> HistoryScreen(state, palette)
+            state.tab == Route.Privacy -> PrivacyScreen(state, palette)
+            state.tab == Route.ReaderSettings -> ReaderSettingsScreen(state, palette)
+            state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
+            state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
+            state.tab == Route.Offline -> OfflineScreen(state, palette)
+        }
+    }
+
+    if (state.tab in TOP_LEVEL && layout == NavigationLayout.BottomBar) {
+        BottomBar(current = state.tab, palette = palette, onSelect = onSelectDestination)
     }
 }
 
@@ -412,6 +499,81 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
             }
         }
         }
+    }
+}
+
+@Composable
+private fun NavigationRail(current: Route, palette: Palette, onSelect: (Route) -> Unit) {
+    val items = listOf(
+        Triple(Route.Browse, "Browse", Icons.Filled.Home),
+        Triple(Route.Search, "Search", Icons.Filled.Search),
+        Triple(Route.Library, "Library", Icons.AutoMirrored.Filled.List),
+        Triple(Route.LiveAccount, "Account", Icons.Filled.Person),
+    )
+    Row(
+        modifier = Modifier
+            .width(88.dp)
+            .fillMaxHeight()
+            .background(palette.bg),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items.forEach { (route, label, icon) ->
+                val selected = route == current ||
+                    (route == Route.Library && current in LIBRARY_CHILDREN)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelect(route) },
+                        )
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (selected) palette.soft else Color.Transparent,
+                                RoundedCornerShape(16.dp),
+                            )
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (selected) palette.act else palette.mut,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        label,
+                        color = if (selected) palette.act else palette.mut,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 2,
+                        softWrap = true,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(palette.rule),
+        )
     }
 }
 
@@ -1902,6 +2064,7 @@ private fun ReaderScreen(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
+    proseMaxWidthDp: Int? = null,
 ) {
     val reader = state.reader ?: return
     val settings = state.readerSettings
@@ -2261,10 +2424,18 @@ private fun ReaderScreen(
             }
         }
 
+        val proseWidthModifier = if (proseMaxWidthDp != null) {
+            Modifier
+                .widthIn(max = proseMaxWidthDp.dp)
+                .align(Alignment.CenterHorizontally)
+        } else {
+            Modifier
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
+                .then(proseWidthModifier)
                 .fillMaxWidth()
                 .padding(horizontal = settings.margin.dp),
             verticalArrangement = Arrangement.spacedBy((12 * settings.lineSpacing).dp),

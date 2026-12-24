@@ -155,20 +155,11 @@ internal fun classifyMemberList(
 internal fun classifyMemberList(list: RawMemberList): MemberCollectionInfo =
     classifyMemberList(list.id, list.urlName, list.submissionType, list.privacyRaw, list.title)
 
-internal fun classifyMemberLists(lists: List<RawMemberList>): List<MemberCollectionInfo> =
-    lists.map { classifyMemberList(it) }
-
 internal fun findFavoriteStories(lists: List<RawMemberList>): RawMemberList? =
     lists.firstOrNull { classifyMemberList(it).kind == MemberCollectionKind.FavoriteStories }
 
 internal fun findReadLater(lists: List<RawMemberList>): RawMemberList? =
     lists.firstOrNull { classifyMemberList(it).kind == MemberCollectionKind.ReadLater }
-
-internal fun supportedStoryCollections(lists: List<RawMemberList>): List<RawMemberList> =
-    lists.filter { classifyMemberList(it).supportedForNativeRead }
-
-internal fun unsupportedCollections(lists: List<RawMemberList>): List<RawMemberList> =
-    lists.filterNot { classifyMemberList(it).supportedForNativeRead }
 
 // P6-04.3 page-local sorting helpers. Sorting never claims global list order.
 

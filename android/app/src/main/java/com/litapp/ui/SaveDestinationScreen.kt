@@ -2,12 +2,10 @@ package com.litapp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.litapp.R
 import com.litapp.account.BrowserDestination
 import com.litapp.data.LocalList
-import com.litapp.data.Work
 import kotlinx.coroutines.launch
 
 /**

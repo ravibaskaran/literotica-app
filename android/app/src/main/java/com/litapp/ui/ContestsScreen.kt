@@ -172,7 +172,7 @@ internal fun ContestsScreen(
             }
             if (browserError) {
                 Text(
-                    "No browser could open Literotica. Check your default browser and retry.",
+                    BROWSER_UNAVAILABLE_MESSAGE,
                     color = palette.acc,
                     fontSize = 12.5.sp,
                     modifier = Modifier

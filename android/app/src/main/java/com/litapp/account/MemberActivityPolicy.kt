@@ -189,12 +189,6 @@ internal fun isolateOnSwitch(markers: SeenMarkerSnapshot, newUserId: Long): Seen
         SeenMarkerSnapshot(accountUserId = newUserId, seenIds = emptySet(), hasBaseline = false)
     }
 
-internal fun newIndicatorLabel(count: Int): String? = when {
-    count <= 0 -> null
-    count == 1 -> "1 new story"
-    else -> "$count new stories"
-}
-
 interface SeenMarkerStore {
     fun load(accountUserId: Long): SeenMarkerSnapshot?
     fun save(snapshot: SeenMarkerSnapshot)
@@ -229,7 +223,7 @@ data class SeriesUpdateLink(
     val label: String,
 )
 
-private const val SERIES_ORDER_UNAVAILABLE_LABEL = "Series order unavailable"
+internal const val SERIES_ORDER_UNAVAILABLE_LABEL = "Series order unavailable"
 
 private fun isSupportedSeriesSubmission(submission: LiveSubmission): Boolean {
     val type = submission.type.trim().lowercase(Locale.US)
@@ -288,10 +282,6 @@ internal fun activitySeriesLink(
     )
 }
 
-/** Stable link identity is work id plus series id; duplicates keep their first occurrence. */
-internal fun dedupeSeriesUpdateLinks(links: List<SeriesUpdateLink>): List<SeriesUpdateLink> =
-    links.distinctBy { it.workId to it.seriesId }
-
 // P6-06.4: shared work identity and deduplicated queue ids.
 
 internal fun canonicalWorkId(raw: String): String? {
@@ -308,13 +298,4 @@ internal fun matchedReadingStatus(
 ): ReadingStatus {
     val canonical = canonicalWorkId(workId) ?: return localStatusFallback
     return readingStatusForWork(canonical)
-}
-
-internal fun uniqueQueueIds(ids: Iterable<String>): List<String> {
-    val out = LinkedHashSet<String>()
-    ids.forEach { raw ->
-        val id = raw.trim()
-        if (id.isNotEmpty()) out.add(id)
-    }
-    return out.toList()
 }

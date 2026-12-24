@@ -194,9 +194,7 @@ class MemberCollectionsTest {
     }
 
     @Test
-    fun classifyMemberListsHandlesEmptyAndPreservesOrder() {
-        assertTrue(classifyMemberLists(emptyList()).isEmpty())
-
+    fun classifyMemberListPreservesOrderAndSupportedFlagsAcrossLists() {
         val lists = listOf(
             RawMemberList(id = 1, urlName = "custom-a", submissionType = "story", privacyRaw = 0, title = "A"),
             RawMemberList(id = 2, urlName = "favorite-stories", submissionType = "story", privacyRaw = 1, title = "Renamed"),
@@ -204,7 +202,7 @@ class MemberCollectionsTest {
             RawMemberList(id = 4, urlName = "read-later", submissionType = "story", privacyRaw = 0, title = "Later"),
             RawMemberList(id = 5, urlName = null, submissionType = null, privacyRaw = null, title = "Mystery"),
         )
-        val classified = classifyMemberLists(lists)
+        val classified = lists.map { classifyMemberList(it) }
 
         assertEquals(5, classified.size)
         assertEquals(
@@ -237,11 +235,11 @@ class MemberCollectionsTest {
         assertNull(findFavoriteStories(listOf(custom, media, unknown)))
         assertNull(findReadLater(listOf(custom, media, unknown)))
 
-        assertEquals(listOf(custom, favorite, readLater), supportedStoryCollections(lists))
-        assertEquals(listOf(media, unknown), unsupportedCollections(lists))
-        assertEquals(lists.size, supportedStoryCollections(lists).size + unsupportedCollections(lists).size)
-        assertTrue(supportedStoryCollections(emptyList()).isEmpty())
-        assertTrue(unsupportedCollections(emptyList()).isEmpty())
+        val supported = lists.filter { classifyMemberList(it).supportedForNativeRead }
+        val unsupported = lists.filterNot { classifyMemberList(it).supportedForNativeRead }
+        assertEquals(listOf(custom, favorite, readLater), supported)
+        assertEquals(listOf(media, unknown), unsupported)
+        assertEquals(lists.size, supported.size + unsupported.size)
     }
 
     @Test

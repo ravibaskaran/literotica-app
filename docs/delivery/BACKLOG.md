@@ -1,5 +1,17 @@
 # Implementation backlog
 
+## 0.4.2 epic: adaptive rail, Details history and code-quality cleanup
+
+Owner follow-up 2026-12-24 continued the approved UI implementation without promoting `UI-BASELINE.md`. Host changes only; device/live/visual checks remain OPEN and no authentication, download, backup or data-preservation rule was weakened.
+
+| ID | Required result | Status |
+|---|---|---|
+| UI-10 Adaptive width navigation | Expanded width `>=600dp` uses a four-destination navigation rail; content capped at 640dp and Reader prose at 560dp; compact keeps the bottom bar; pure width-class helper tested. | Host verified; expanded-width device visual/landscape open |
+| UI-11 Details history stack | Tag search opened from Details restores the originating Details work, Back origin and deeper details stack; other origins do not capture. | Host tested (`DetailsHistoryPolicyTest`); device open |
+| UI-12 Code-quality cleanup | Pure Kotlin `SearchPresetCodec` without JVM `org.json`; remove unused `MemberCapability`, `MemberHubModel`, `MemberPerformance` and test-only/dead helpers, page-fetch counters, duplicate copy and unused imports; keep metadata-only backup copy honest. | Host verified; focused tests pass; device open |
+| QA-0.4.2 Independent review | Read-only review of the 0.4.2 diff; resolve confirmed findings and re-check affected paths. | PASS WITH FIXES; fixes applied (rail scroll and top-level-only rail, gated restricted-list Retry, consolidated browser copy, corrected docs, extra codec test); targeted re-check PASS with no new Blocker/Major; static review only, device/visual open |
+| REL-0.4.2 Candidate | Version 0.4.2 / versionCode 12 signed candidate; Rust/Gradle/lint/R8/native checks; docs, cleanup, push. | Host candidate `.cache/release/litapp-0.4.2-arm64-v8a-signed.apk` (4,321,087 bytes, SHA-256 `E00CC37362073C09AE58B0C2CE7D7D64E9287F1AC982B412ACBA734BE270D701`) recorded in [Progress](PROGRESS.md); Poco not connected so device/live gates open; REL-01 not granted |
+
 ## 0.4.1 epic: "Tactile shelf, quiet page" UI implementation and AUTH-01 fixes
 
 Owner assignment 2026-12-24 directed implementation of the [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md) direction. Source changes are host tested; `UI-BASELINE.md` paired references are unchanged until explicit owner sign-off. Device/live/visual checks remain OPEN; multi-page download DL-01 stays blocked and was not weakened.
@@ -18,7 +30,7 @@ Owner assignment 2026-12-24 directed implementation of the [UI-PROPOSAL-0.4.0.md
 | AUTH-01D Collection search restoration | In-session `memberListQueryDraft` and `memberListRequestedPage` restored in active session only; cleared on close/logout/account switch; pure helper tested. | Host tested helper; runtime/device open |
 | AUTH-01E Independent member loading | Home Activity and Lists load independently under generation/operation guards; one failure does not block the other. | Source-verified; live/device open |
 | AUTH-01F Logout and account isolation | Private state, draft, flags and pending routes cleared on logout/account clear; local Library preserved; remote logout best effort. | Source-verified; live/offline logout matrix open |
-| PERF-01 Performance and code quality | Bounded cover-parameter LRU cache; Advanced Search category sheet virtualized as lazy rows (single column at >=150% font); reduced motion gate; unused `AccountTextField`/imports removed; `MemberHubModel`/`MemberCapability` retained as pure tested policy models. | Host implemented; device performance open |
+| PERF-01 Performance and code quality | Bounded cover-parameter LRU cache; Advanced Search category sheet virtualized as lazy rows (single column at >=150% font); reduced motion gate; unused `AccountTextField`/imports removed; `MemberHubModel`/`MemberCapability` retained as pure tested policy models then removed as unused in 0.4.2. | Host implemented; device performance open |
 | QA-0.4.1 Independent review | Independent read-only QA over the 0.4.1 tree; resolve confirmed P2 findings and re-check affected paths. | PASS WITH FIXES, no Blocker/P0 or Major/P1; P2 fixes applied; targeted re-check PASS WITH FIXES with no remaining P0/P1 (static source review only; Gradle/Cargo/device separate) |
 | REL-0.4.1 Candidate | Version 0.4.1 / versionCode 11 signed candidate; Rust/Gradle/lint/R8/native checks; docs, cleanup, push. | Host candidate `.cache/release/litapp-0.4.1-arm64-v8a-signed.apk` (4,304,703 bytes, SHA-256 `DD7BE4F29FECD1FAA4AA04DD4CAD400F2C5E772DF03663866BAAD5CEB3F81050`) recorded in [Progress](PROGRESS.md); Poco not connected so device/live gates open; REL-01 not granted |
 
@@ -61,8 +73,8 @@ Source-only audit at `f093651`; findings and evidence in [UI-AUDIT-0.4.0.md](../
 | UI-05 State honesty and recovery | Offline FTS off main thread with loading/error/retry and generation guard; download progress; always-removable offline copy; Device Lists error recovery; New Stories retry; challenge vs empty; Account empty/loaded gating and copy. | Source-verified + pure helper tests; device flows open |
 | UI-06 Privacy and backup copy | Metadata-only backup copy, explicit includes/excludes, scrollable preview dialogs, skipped-entry counts before restore. | Unit-tested copy/helpers (`PrivacyBackupCopyTest`); SAF round trip open |
 | UI-07 Account accessibility | Account tabs `Role.Tab`, row source/saved semantics, saved badge wording, in-app challenge CTA only, 48dp filter field. | Source-verified; TalkBack/live negative matrix open |
-| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | Implemented in 0.4.1 (see 0.4.1 epic above); expanded-width rail not implemented; `UI-BASELINE.md` promotion awaits owner sign-off |
-| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Addressed in 0.4.1: cover LRU cache, category sheet lazy rows, external Browser CTA removed, reduced-motion gate; `MemberHubModel`/`MemberCapability` retained pure; device checks open |
+| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | Implemented in 0.4.1-0.4.2 (see 0.4.2 epic above); `UI-BASELINE.md` promotion awaits owner sign-off |
+| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Addressed in 0.4.1-0.4.2: cover LRU cache, category sheet lazy rows, external Browser CTA removed, reduced-motion gate; unused `MemberHubModel`/`MemberCapability` removed in 0.4.2; device checks open |
 
 ## Other required work, independent of authentication
 

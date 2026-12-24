@@ -249,12 +249,3 @@ internal object StoryActionPolicy {
         else -> ActionState(visible = true, enabled = true)
     }
 }
-
-internal fun storyActionPolicy(context: StoryActionContext): StoryActionStates =
-    StoryActionPolicy.states(context)
-
-internal fun actionFor(action: StoryAction, context: StoryActionContext): ActionState =
-    StoryActionPolicy.actionFor(action, context)
-
-internal fun availableActions(context: StoryActionContext): List<StoryAction> =
-    StoryActionPolicy.availableActions(context)

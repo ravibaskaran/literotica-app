@@ -400,28 +400,4 @@ class StoryPageDiagnosticsTest {
         assertEquals(2, snapshot.last().requestedPage)
         assertTrue(snapshot.all { it.render().length <= MAX_STORY_DIAG_REPORT_CHARS })
     }
-
-    @Test
-    fun coverageTableDefaultsUnknownAndMapsReports() {
-        assertEquals(
-            listOf(StoryPageCategory.First, StoryPageCategory.Middle, StoryPageCategory.Last),
-            defaultStoryPageCoverage.map { it.category },
-        )
-        assertTrue(defaultStoryPageCoverage.all { it.isUnknown })
-        assertTrue(defaultStoryPageCoverage.all { it.result == null && it.fieldTypes.isEmpty() })
-
-        val report = buildStoryPageDiagnostics(
-            requestedPage = 1,
-            meta = mapOf(
-                "current_page" to StoryMetaValue.Integer(1),
-                "pages_count" to StoryMetaValue.Integer(2),
-            ),
-        )
-        val row = storyPageCoverageRow(StoryPageCategory.First, report)
-        assertFalse(row.isUnknown)
-        assertEquals(StoryPageDiagResult.Present, row.result)
-        assertEquals(2, row.fieldTypes.size)
-        assertEquals(StoryMetaCandidate.CurrentPage, row.fieldTypes.first().candidate)
-        assertTrue(row.fieldTypes.all { it.valueType != StoryMetaValueType.Absent })
-    }
 }

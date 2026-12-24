@@ -107,8 +107,6 @@ internal fun downloadFailureUi(category: DownloadFailureCategory): DownloadFailu
     )
 }
 
-internal fun DownloadFailureInfo.ui(): DownloadFailureUi = downloadFailureUi(category)
-
 internal fun classifyDownloadFailure(input: DownloadFailureInput): DownloadFailureInfo {
     val raw = input.lastError?.trim().orEmpty()
     val message = raw.lowercase()

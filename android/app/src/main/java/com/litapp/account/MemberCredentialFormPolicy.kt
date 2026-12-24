@@ -25,6 +25,3 @@ internal fun CredentialFormState.afterCancel(): CredentialFormState =
 
 internal fun CredentialFormState.togglePasswordVisibility(): CredentialFormState =
     copy(obscurePassword = !obscurePassword)
-
-/** Password keyboards stay in password mode even while the user explicitly reveals text. */
-internal fun passwordKeyboardIsSensitive(obscure: Boolean): Boolean = true

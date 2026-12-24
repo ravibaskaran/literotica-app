@@ -4,11 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,9 +23,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+internal const val BROWSER_UNAVAILABLE_MESSAGE =
+    "No browser could open Literotica. Check your default browser and retry."
 
 internal fun openPinnedSiteBrowser(context: Context, url: String): Boolean {
     val parsed = Uri.parse(url)
@@ -104,7 +102,7 @@ internal fun LiveStatusBanner(
     }
     if (browserFailed) {
         Text(
-            "No browser could open Literotica. Check your default browser and retry.",
+            BROWSER_UNAVAILABLE_MESSAGE,
             color = palette.acc,
             fontSize = 12.5.sp,
             modifier = Modifier

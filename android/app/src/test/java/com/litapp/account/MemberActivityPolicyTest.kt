@@ -315,14 +315,6 @@ class MemberActivityPolicyTest {
     }
 
     @Test
-    fun newIndicatorLabelIsEmptyForZeroAndPluralizes() {
-        assertNull(newIndicatorLabel(0))
-        assertNull(newIndicatorLabel(-2))
-        assertEquals("1 new story", newIndicatorLabel(1))
-        assertEquals("3 new stories", newIndicatorLabel(3))
-    }
-
-    @Test
     fun confirmedOrderProducesPartLabelAndNextUnread() {
         val s = series(listOf(11, 22, 33), listOf(item(11), item(22), item(33)))
         val link = activitySeriesLink(
@@ -453,14 +445,6 @@ class MemberActivityPolicyTest {
     }
 
     @Test
-    fun seriesUpdateLinksDedupeByWorkAndSeriesIdentity() {
-        val a = SeriesUpdateLink("lit:a", 7, 1, 2, true, null, null, "Part 1 of 2")
-        val duplicate = a.copy(partNumber = 2)
-        val otherSeries = a.copy(seriesId = 8)
-        assertEquals(listOf(a, otherSeries), dedupeSeriesUpdateLinks(listOf(a, duplicate, otherSeries)))
-    }
-
-    @Test
     fun unsupportedMediaAndSerieslessUpdatesReturnNull() {
         val s = series(listOf(11, 22), listOf(item(11), item(22)))
         listOf("audio", "poem", "illustra", "sg", "video").forEach { type ->
@@ -522,12 +506,4 @@ class MemberActivityPolicyTest {
         assertEquals("lit:story-1", canonicalWorkId("  lit:story-1/ "))
     }
 
-    @Test
-    fun uniqueQueueIdsDeduplicatesAndPreservesOrder() {
-        val ids = listOf("lit:b", "lit:a", "lit:b", " ", "lit:a", " lit:c ")
-        val unique = uniqueQueueIds(ids)
-        assertEquals(listOf("lit:b", "lit:a", "lit:c"), unique)
-        assertEquals(unique, uniqueQueueIds(unique + ids))
-        assertTrue(uniqueQueueIds(emptyList()).isEmpty())
-    }
 }

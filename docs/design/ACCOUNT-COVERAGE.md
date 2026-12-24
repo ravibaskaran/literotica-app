@@ -1,6 +1,6 @@
 # Account scope and states
 
-**0.4.1:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native **SessionOnly (B)** session (process memory only; cold restart returns to guest); Persistent (A) is not included. The signed-in Account home is a compact native dashboard with colourful Favorites / Read Later / Activity / My Lists destination chicklets and a visible Sign out. Account navigation uses `state.memberSection` as the single authoritative section; collection loads distinguish NotRequested / Loading / Loaded / Empty / Interrupted / Failed / Restricted / ChallengeRequired so an interrupted or failed request never renders as an empty list.
+**0.4.1-0.4.2:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native **SessionOnly (B)** session (process memory only; cold restart returns to guest); Persistent (A) is not included. The signed-in Account home is a compact native dashboard with colourful Favorites / Read Later / Activity / My Lists destination chicklets and a visible Sign out. Account navigation uses `state.memberSection` as the single authoritative section; collection loads distinguish NotRequested / Loading / Loaded / Empty / Interrupted / Failed / Restricted / ChallengeRequired so an interrupted or failed request never renders as an empty list.
 
 | State | Action |
 |---|---|
