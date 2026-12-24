@@ -1,6 +1,6 @@
 # Candidate evidence
 
-**0.2.4 / versionCode 6, com.litapp, arm64-v8a, source e41fbd9 plus native authentication host hardening on main. Not release-ready.** No newer APK is implied by a documentation change.
+**0.2.4 / versionCode 6, com.litapp, arm64-v8a, source commit 5b7879e (based on e41fbd9) plus this evidence update. Not release-ready.** No newer APK is implied by a documentation change.
 
 ## Host
 
