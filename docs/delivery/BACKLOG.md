@@ -48,9 +48,9 @@ Source-only audit at `f093651`; findings and evidence in [UI-AUDIT-0.4.0.md](../
 |---|---|---|
 | DL-01 | Establish authoritative returned positions on an approved eligible multi-page work. Apply [page rules](PUBLIC-FOCUS-SOURCE.md) consistently in queue and full fetch. | Blocked on evidence; resolver fails closed for unapproved aliases |
 | DL-02 | Verify single and multi-page download, interruption, retry, offline search, refresh rollback, export eligibility and removal on device. | Single-page checks open; multi needs DL-01 |
-| QA-01 | Run visual, accessibility, guest, search, share, Reader, queue and navigation regressions on the exact build. | Partial: guest DEV-01 search result messaging observed on 0.3.2; visual/accessibility/Reader/queue/share/navigation matrix open |
+| QA-01 | Run visual, accessibility, guest, search, share, Reader, queue and navigation regressions on the exact build. | Partial: guest DEV-01 search result messaging observed on 0.3.2; 0.4.0 candidate host verified only and not installed; visual/accessibility/rotation/Reader/queue/share/navigation matrix open |
 | QA-02 | Compare first-paragraph timing to the full-fetch baseline using the paired protocol. | Live baseline required |
 | QA-03 | Prove backup, controlled restore and signed upgrade without data loss. | Owner/device required |
-| REL-01 | Check final artifact and reconcile NA-09, DL and QA evidence, approvals, unresolved warnings and independent review. | No distribution approval |
+| REL-01 | Check final artifact and reconcile NA-09, DL and QA evidence, approvals, unresolved warnings and independent review. | No distribution approval; 0.4.0 signed testing candidate recorded, device/live matrix open |
 
 [Readiness](READINESS.md) owns the full test matrix. Update this queue only when state changes. Keep test results in [Progress](PROGRESS.md).
