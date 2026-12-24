@@ -15,3 +15,5 @@
 | 5. Candidate and sync | Bump to 0.4.0 / versionCode 10, run Rust/Gradle/lint/R8/native checks, sign a new artifact preserving prior APKs, update docs, clean disposable artifacts, commit and push normally. | Signed candidate identity recorded; remaining gates reported honestly; REL-01 not granted. |
 
 Do not weaken page-evidence rules, export controls, authentication boundaries or data preservation to make tests pass. Multi-page downloads (DL-01) remain fail-closed until authoritative returned-position evidence exists.
+
+**0.4.0 checkpoint:** waves 1 to 3 are host implemented and committed at `3cf8703bb7062dafc0dc2aaf0a3d10800bf021b9`; the signed 0.4.0 / versionCode 10 testing candidate is `.cache/release/litapp-0.4.0-arm64-v8a-signed.apk` (SHA-256 `B020E80AD83DB0E562179FE978BCA38CCBC15739AEBCF0EB6A9AD514FE7F2F46`). Host gates passed (Rust 97 / Clippy 0; JUnit 71 suites / 645 tests; lint 0 errors / 21 warnings / 34 hints; debug and release chains). Wave 4 (device/live) was not run because the Poco was not connected; wave 5 sync is recorded in [Progress](PROGRESS.md). Design proposal UI-08 remains DRAFT awaiting owner sign-off; REL-01 is not granted.
