@@ -24,6 +24,6 @@ This is the target, not a list of passing tests. Use [current evidence](../deliv
 
 ## Membership and boundaries
 
-[Account coverage](ACCOUNT-COVERAGE.md) defines native and browser scope. Native sign-in requires independent identity and authorized reads. Verify restart separately. Keep public discovery, Reader and existing eligible copies usable while signed out. Unsupported site tools, registration, recovery, posting, ratings, following and all website edits stay in the browser.
+[Account coverage](ACCOUNT-COVERAGE.md) defines native and browser scope. 0.3.2 requires [fresh native sign-in](../delivery/NATIVE-INTEGRATION-EVIDENCE.md), scoped member reads, sign-out and re-entry without password retention. Verify encrypted token-only restart separately. Keep public discovery, Reader and existing eligible copies usable while signed out. Unsupported site tools, registration, recovery, posting, ratings, following and all website edits stay in the browser.
 
 No private-reading epic, new media routes, scraping, unattended challenge handling, background collection, analytics, redesign or distribution permission is implied. Audio, poetry and creator management are not native launch targets.

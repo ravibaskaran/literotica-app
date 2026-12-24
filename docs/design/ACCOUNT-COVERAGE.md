@@ -1,14 +1,14 @@
 # Account scope and states
 
-**0.3.1:** Native login is disabled in production and stays fail-closed. Host-tested hardening covers section-401 quarantine across Activity recreation, unified verification decisions for fresh sign-in/foreground retry/cold restore, explicit opt-in before any Persistent save, failed-save warnings without claiming a saved login, and expanded account lifecycle tests for guest, removal/failure, rotation, expiry, account switch and logout during verification. Authentication remains reachable as neither A nor B because independent identity proof and restart proof are blocked. A saved login is not proof of an active session. App and browser sessions are separate. [Authentication evidence](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) defines what can unlock these states.
+**0.3.1:** guest only. **0.3.2 target:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native session, not a browser handoff.
 
 | State | Action |
 |---|---|
 | Checking | Show progress. No private data, login form or destructive control. Resolve failures explicitly. |
-| Guest, unavailable | Short explanation, usable Library and explicit website access. Do not show removal with no saved record. |
+| Guest | Primary native Sign in and continue reading. No generic Control Panel button, auto-launch or removal for absent records. |
 | Locked or unreadable record | Explain the distinction, offer retry for transient errors and confirmed local-only removal. Announce outcome once. |
 | Sign-in available | Native credentials with password visibility, validation, busy and cancel states. Only A offers persistence. Manual verification returns to entry, never replays passwords. |
-| Verified | Show confirmed identity, scoped Activity, Favorites, Read Later and Lists. Support visible Sign out on hub and detail. |
+| Signed in | Status, published-story Activity, Favorites, Read Later, custom story Lists and visible Sign out. Never present a typed or decoded name as verified. |
 | Denied or expired | Distinguish restricted section from invalid session. Lock private views when uncertain. Retry only the original current action. |
 | Signed out | Discard private state, jobs and navigation immediately. Separate local removal from remote best-effort logout. Preserve device lists, history and saved works. |
 
@@ -28,7 +28,7 @@
 | Options: My Profile, My Options, My Notifications | Website settings links only. Local new indicators do not change notification settings. |
 | Editors Program, Help, New Feedback, My Feedback and FAQ | Browser support links. Feedback destinations observed in navigation only. No composer or message inspection. |
 
-**Capability rule:** the native scope above remains the ceiling until an authorized contract is confirmed. A visible link, a browser fragment, a public profile count or a successful browser session is not a native read contract. Do not enumerate endpoints or inspect browser storage. Unknown capability means labelled website access through the verified parent or [Control Panel root](https://www.literotica.com/my/). No hidden native requests. Record native, browser, unsupported and unverified outcomes separately.
+**Capability rule:** the native scope above remains the ceiling until an authorized contract is confirmed. A visible link, a browser fragment, a public profile count or a successful browser session is not a native read contract. Do not enumerate endpoints or inspect browser storage. Hide unknown actions. Offer specific approved destinations only under secondary Website tools, never a generic parent fallback. No hidden native requests. Record native, browser, unsupported and unverified outcomes separately.
 
 Browser routes observed under the official /my/ parent include #/activity/all, #/activity/latest_works, #/lists, #/lists/favorite-stories, #/following, #/works/stories/published, #/series/stories, #/user/profile and #/editors/editors. Revalidate typed destinations before enabling links, never interpolate arbitrary user input. Site sign-in and app sign-in are independent.
 
@@ -36,7 +36,7 @@ Public references: [Control Panel](https://www.literotica.com/faq/control-panel)
 
 ## Member navigation
 
-- Account entry (`LiveAccount`, 29–30)  Supports native `auth.literotica.com` sign-in (`TokenVault` AES-GCM encrypted JWT, no plaintext password persisted) plus explicit pinned browser launch (`https://www.literotica.com/my/`) for registration, recovery, and site writes. Expiry/sign-out clears native member lists/activity while preserving local Library data.
-- Activity (MBR-02, 31)  Within Account after verified identity, show **Published stories** with **Current** and **Archive**. Refresh and page until the eligible stream ends. Ignore unsupported event types without exposing private raw data. Loading, verified empty, denied/expired and refresh error are distinct. No broader all-activity, following or personal events feed.
+- Account entry (29–30): explicit native submission, no password retention or replay. B lasts for this process only. A alone offers encrypted Remember after proven restart support. Website sessions remain separate.
+- Activity (MBR-02, 31)  Within Account after fresh sign-in or successful revalidation, show **Published stories** with **Current** and **Archive**. Refresh and page until the eligible stream ends. Ignore unsupported event types without exposing private raw data. Loading, verified empty, denied/expired and refresh error are distinct. No broader all-activity, following or personal events feed.
 
-Resolve pending section and stable list ID only for the same verified member. Keep search, sort, paging and Reader return context. Surface browser launch errors on every branch. Back never implies a website change. Keep local indicators separate from site notifications. Use the [route registry](UI-BASELINE.md) for all paired references.
+Resolve pending section and stable list ID only for the same active session. Keep search, sort, paging and Reader return context. Surface browser launch errors on every branch. Back never implies a website change. Keep local indicators separate from site notifications. Use the [route registry](UI-BASELINE.md) for all paired references.

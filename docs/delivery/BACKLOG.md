@@ -1,29 +1,32 @@
 # Implementation backlog
 
-## Native authentication: next work queue
+## 0.3.2 epic: sign in and read as a member
 
-[Investigation and proof matrix](NATIVE-INTEGRATION-EVIDENCE.md) · [Plan](IMPLEMENTATION-PLAN.md) · [OpenCode](HANDOFF.md). Dependencies are prerequisites, not approval to access an account.
+[H-02 v2](NATIVE-INTEGRATION-EVIDENCE.md) · [Order](IMPLEMENTATION-PLAN.md) · [Proof](READINESS.md). B is the required process-only session. A adds optional encrypted restart. No guest-only 0.3.2.
 
 | Story | Priority | Needs | Acceptance criteria | Status |
 |---|---|---|---|---|
-| NA-01 Evaluate new evidence | P0 | None | Record fresh identity, permitted reads and password-free restore separately. Flutter snapshot traced. Reopen only for new authoritative evidence. | Investigated: neither supported by current evidence |
-| NA-02 Separate candidate and verified states | P0 | None | Split fresh and restore capabilities. Require verified current-generation identity before acceptance, saving or reads. Reject missing/invalid expiry. No stuck checking, stale promotion, fallback-name identity or save in B. | Host verified 2026-12-24; activation blocked |
+| NA-01 Review H-02 | P0 | None | Separate fresh issuance from verified profile and token-only restart. | Decision updated, not live proof |
+| NA-02 Separate candidate and verified states | P0 | None | Split fresh and restore capabilities. Require current-generation session proof before acceptance, saving or reads. Reject missing/invalid expiry. No stuck checking, stale promotion, fallback-name identity or save in B. | Host verified 2026-12-24; retest under H-02 v2 |
 | NA-03 Isolate authentication transport | P0 | None | Per-attempt temporary cookies, bounded pinned requests, clear on every exit. Late logout and overlapping attempts cannot share or erase each other's cookies. No password retention, replay or secret logging. | Host verified 2026-12-24 |
 | NA-04 Make sign-out results precise | P1 | None | Distinguish deletion from durable signed-out marker, allow safe cleanup retry across restart. Separate local forget from best-effort remote logout. No stale retry clears a newer credential. | Host verified 2026-12-24 |
 | NA-05 Prove production wiring | P0 | NA-02, NA-03, NA-04 | Exercise actual production orchestration and controls, not a parallel model. Cover failure, lifecycle, account switch, absence of vault writes in B, and guest regression. Keep live gate separate. | Host tested at production boundaries; AppState/Compose runtime and device/live gate open |
-| NA-06 Verify fresh sign-in (shared A/B) | P0 | NA-01, NA-05 | With approved fresh proof, integrate verifier and authorize only approved reads. No private flash. Test rejection, expiry, manual challenge and re-login. B retains memory across rotation only, clears on logout/process death. | Blocked: fresh proof and read scope |
-| NA-07 Add password-free restart (A) | P0 | NA-06 | With supported revalidation, opt in to encrypted storage of verified credentials. Revalidate without login cookies or password. Opt-out, expiry, revocation, offline and failed save are explicit. | Blocked: restart proof |
-| NA-08 Validate core and B fallback | P0 | NA-06 | Exercise the B journey on an approved device build, including no persistence after process death. Do not mark persistent login complete. | Open |
-| NA-09 Validate A and release evidence | P0 | NA-07, NA-08 | Run A matrix on exact candidate, including opt-out, logout, second restart and re-login. Reconcile identity, restart and end-to-end proof; preserve unrelated release gates. | Open |
-### 0.3.1 defect fixes (2026-12-24)
+| NA-06 Native exchange | P0 | NA-01, NA-05 | Implement H-02 v2 through the production client, coordinator and AppState. Only fresh bound success promotes B. No verifier stub, saved password, arbitrary token promotion or B vault save. | Open |
+| SI-01 Sign in | P0 | NA-06 | From cold Account, enter login and masked password, reveal accessibly, submit once, cancel or recover. Never restore the password. Keep guest reading. No generic Control Panel action on any branch. | Open |
+| SI-02 Member home | P0 | SI-01 | Show signed-in status, Activity, Favorites, Read Later, custom Lists and Sign out. No unverified identity or false saved indicator. Distinguish local and website data. | Open |
+| SI-03 Published stories | P0 | SI-02 | Current and Archive: load, page, refresh, handle empty, partial, denied and retry. Filter to supported story events. Ignore stale replies. | Open |
+| SI-04 Website collections | P0 | SI-02 | Resolve Favorites, Read Later and custom story lists by stable IDs, not names. Search, page and offer only supported sort. No website mutations. | Open |
+| SI-05 Return to source | P0 | SI-03, SI-04 | Open Details or Reader and return to same section, list, query, order and position. Discard private return intent on logout, expiry or switch. | Open |
+| SI-06 Sign out and switch | P0 | SI-02 | Immediately hide member data, invalidate work and clear session, including on offline logout. Report removal vs pending cleanup vs failure. Preserve local Library. Re-login cannot reveal previous account data. | Open |
+| SI-07 Recover safely | P0 | SI-06 | Separate bad credentials, offline, timeout, manual challenge, section denial and expired session. Lock rejected credentials, offer explicit retry or re-entry. No retry loop or stuck progress. | Open |
+| SI-08 Runtime coverage | P0 | SI-05, SI-07 | Exercise production AppState and rendered Compose controls through success and negative transitions including rotation, concurrent logout, stale responses, Back and process recreation. | Open |
+| NA-08 Prove B | P0 | SI-08 | Owner completes native login, session-dependent read, sign-out, re-login and cold restart on device. No password retention, Remember option or saved B token. | Open |
+| NA-07 Remember session | P1 | NA-06 | Only if supported, opt in to encrypted token-only restart. Revalidate same account before private display. Handle revoked, offline, corrupt, legacy and expired records safely. | Conditional, unproven |
+| NA-09 Candidate proof | P0 | NA-08 | Repeat B on exact signed artifact. If A included also require NA-07 and full A matrix. Record build and evidence separately. | Open |
+| RD-01 Bookmark anchor | P1 | None | Tap A, scroll to B, bookmark, reopen at B. Keep deliberate active selection and prevent duplicates. | Reproduce and fix |
+| RD-02 Find retry | P1 | None | Retry unchanged query after failure. Separate empty results, preserve match on return and invalidate stale work. | Reproduce and fix |
 
-Host-tested additions: search distinguishes unsupported media, local exclusions, hidden read results, empty pages and API errors while preserving server totals and pagination; Find in story preserves query, results, selected match and list position for the same work/revision with Previous/Next wrapping and windowed-story passage precision; bookmarking prefers the passive reading anchor when no explicit selection exists, avoids same-position duplicates and announces saved/already-saved feedback; backup story-text export has no approved independent permission mechanism in this build, migration 9 removes old download-derived permission rows, replacement/removal clears stale permission rows, export stays metadata-only with separate exclusion counts, and restore keeps local downloads absent from the backup with explicit preview/confirm copy; download author-denial precedence, interrupted-job labels, cancel counters and pause error clearing are hardened; checksum manifests are generated from the final signed APK rather than copied values. Host evidence only: production auth remains fail-closed (neither A nor B), DL-01 stays blocked, and the device/live matrix remains open.
-
-### 0.3.0 host hardening (2026-12-24)
-
-Host-tested additions: section-401 quarantine survives Activity recreation without promoting Verified or fetching private content; fresh sign-in, foreground retry and cold restore use one verification decision with distinct transport capabilities; Persistent requires explicit opt-in and committed save, opt-out/SessionOnly make no vault write and failed saves keep a warning across rotation; local backup story-text export requires independent per-work/revision permission with permission/count/validation/size exclusion counts and re-import never grants permission; multi-page downloads fail closed consistently in queue and full-fetch; dead vault/parser APIs removed and overlapping account tests consolidated. Host evidence only: production remains fail-closed Unavailable (neither A nor B), DL-01 stays blocked, and the device/live matrix is open.
-
-## Other required work, not part of the authentication run
+## Other required work, independent of authentication
 
 | ID | Required result | Status |
 |---|---|---|

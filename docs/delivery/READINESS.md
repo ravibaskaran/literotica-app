@@ -8,7 +8,8 @@ Run [Toolchain](TOOLCHAIN.md). Review production callers and negative tests, dat
 
 ## Device and live matrix
 
-**0.3.1 handset gate:** install `.cache/release/litapp-0.3.1-arm64-v8a-signed.apk` in place over 0.3.0 with the same signer, verify the installed SHA-256, then rerun the affected Search (author-only/audio-filtered), Find/Bookmark, backup preview/restore and download checks plus the full matrix. The phone was disconnected during this run; no 0.3.1 device result may be inferred from host tests or the earlier 0.3.0 run.
+**0.3.2 handset gate:** establish actual installed baseline and signer first. Upgrade in place with approval, verify installed digest and repeat the full matrix. Do not assume 0.3.1 was installed.
+
 
 Use an approved handset and eligible real content. Stop on denial, rate limiting or challenge. Only the owner may complete manual verification. Do not induce challenges or modify the website. Mark unavailable cases open.
 
@@ -22,11 +23,10 @@ Use an approved handset and eligible real content. Stop on denial, rate limiting
 
 ### Membership acceptance
 
-Host: exercise production orchestration and UI boundaries, including denied, offline, cancellation, mismatch, delayed account switch, failed write/clear and challenge return. No real credentials or private fixtures. Device: inspect paired light/dark references, accessibility, rotation and process restart. Live: owner manually signs in on an approved build, sees confirmed member home, opens permitted content and signs out. Verify local Library preservation and no private history in Back or logs.
-
-- **A:** opt in, force-stop, reopen without entering a password, verify a live member read. Then sign out, force-stop again and confirm guest state. Check opt-out and expiry separately.
-- **B:** no remember option. Sign in, rotate, read, sign out, re-login, force-stop while signed in, confirm guest state and no saved B credential. No password replay. Record B separately, leaving NA-07 and NA-09 open.
-- **Neither:** no credentials collected. Complete independent hardening only. Report one missing-evidence request, not another release candidate.
+- **Host and runtime:** prove the real production wiring reaches Sign in. Test login rejection, missing or cross-attempt cookies, challenge/HTML, malformed, stale, expired and mismatched tokens, cancellation, account switch, unavailable network, section denial, logout races and legacy vault handling. Verify no password persistence, logging or replay. Separate runtime UI results from JVM checks.
+- **B required:** owner manually signs in from cold Account. No browser CTA, no Remember. Demonstrate a session-dependent member read per [H-02](NATIVE-INTEGRATION-EVIDENCE.md). Check Current/Archive, story Lists, Reader return and rotation. Sign out, confirm private Back stack gone and Library intact, reopen, sign in again, force-stop while signed in and confirm guest on restart. Repeat offline logout.
+- **A if included:** also test opt-in, encrypted restart, successful same-account live revalidation before member display, offline lock, revoked/expired token, opt-out and sign-out across restart. No password replay.
+- **Proof:** record sanitized stage, outcome, build SHA-256 and mode only, not account details, credentials, cookies or private content. Repeat on exact signed candidate. Without observed login, member read, logout and re-login, hold 0.3.2. No guest substitute.
 
 ### Backup and signed upgrade
 
