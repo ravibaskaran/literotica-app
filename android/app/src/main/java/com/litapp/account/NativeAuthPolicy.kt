@@ -1,6 +1,9 @@
 package com.litapp.account
 
+import com.litapp.core.FreshAuthAttemptToken
+import com.litapp.core.FreshIssuanceProof
 import com.litapp.core.MemberSession
+import com.litapp.core.sessionBindingDigest
 
 /**
  * NA-02 pure candidate checks. A sign-in token candidate is eligible to be held
@@ -27,6 +30,49 @@ internal fun checkActivationCandidate(
     session.expiresAtEpochSeconds < 0L -> ActivationCandidateCheck.MalformedExpiry
     session.expiresAtEpochSeconds <= nowEpochSeconds -> ActivationCandidateCheck.Expired
     else -> ActivationCandidateCheck.Eligible
+}
+
+internal enum class FreshProofValidation {
+    Valid,
+    Missing,
+    WrongAttempt,
+    WrongOrigin,
+    WrongGeneration,
+    StaleGeneration,
+    CredentialMismatch,
+    SessionMismatch,
+}
+
+/**
+ * H-02 v2 proof binding: the proof must come from this pending attempt token, the exact
+ * pinned auth origin, the expected current generation, the credential submitted on this
+ * attempt, and the candidate session. Pasted, cached or restored token text cannot pass.
+ */
+internal fun validateFreshIssuanceProof(
+    proof: FreshIssuanceProof?,
+    attempt: FreshAuthAttemptToken,
+    expectedOrigin: String,
+    expectedGeneration: Long,
+    currentGeneration: Long,
+    candidate: MemberSession,
+): FreshProofValidation {
+    if (proof == null) return FreshProofValidation.Missing
+    if (proof.attempt !== attempt) return FreshProofValidation.WrongAttempt
+    if (expectedOrigin.isBlank() ||
+        proof.origin != expectedOrigin ||
+        attempt.expectedOrigin != expectedOrigin
+    ) {
+        return FreshProofValidation.WrongOrigin
+    }
+    if (proof.expectedGeneration != expectedGeneration || attempt.generation != expectedGeneration) {
+        return FreshProofValidation.WrongGeneration
+    }
+    if (expectedGeneration != currentGeneration) return FreshProofValidation.StaleGeneration
+    if (proof.credentialDigest != attempt.credentialDigest) return FreshProofValidation.CredentialMismatch
+    if (proof.sessionDigest != sessionBindingDigest(candidate.userId, candidate.jwt)) {
+        return FreshProofValidation.SessionMismatch
+    }
+    return FreshProofValidation.Valid
 }
 
 internal enum class CandidatePromotionDenial {

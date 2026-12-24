@@ -1,17 +1,24 @@
 package com.litapp.account
 
+import com.litapp.core.MemberReadAcceptance
+import com.litapp.core.MemberReadIssue
+
 /**
  * H-02 identity policy. List success, decoded JWT claims, a fresh login response
- * and local expiry are never independent identity confirmation. Only an approved
- * independent contract bound to the expected account may confirm identity.
+ * and local expiry are never independent identity confirmation. H-02 v2 uses an
+ * application trust decision: a fresh attempt-bound issuance followed by a
+ * session-dependent Current Activity member read. Cold restore remains separate
+ * and fail-closed until an approved restart proof exists.
  */
 internal enum class IdentityConfirmationMethod {
     IndependentApproved,
+    FreshSessionMemberRead,
     LoginResponseOnly,
     None,
 }
 
 internal const val DEFAULT_IDENTITY_RECHECK_BOUND = 1
+internal const val H02_V2_FRESH_SESSION_CONTRACT_REFERENCE = "h-02-v2-fresh-session-member-read"
 internal const val NO_APPROVED_IDENTITY_CONTRACT_REASON =
     "No approved independent identity confirmation contract is available."
 
@@ -29,9 +36,12 @@ internal sealed interface IdentityContractAvailability {
     ) : IdentityContractAvailability
 }
 
-/** Current production state: no approved independent identity confirmation contract exists. */
+/** Production H-02 v2 state: fresh session issuance + session-dependent member read is approved. */
 internal fun identityContractAvailability(): IdentityContractAvailability =
-    IdentityContractAvailability.Unavailable()
+    IdentityContractAvailability.Approved(
+        contractReference = H02_V2_FRESH_SESSION_CONTRACT_REFERENCE,
+        method = IdentityConfirmationMethod.FreshSessionMemberRead,
+    )
 
 internal fun hasApprovedIndependentIdentityContract(
     contract: IdentityContractAvailability = identityContractAvailability(),
@@ -39,6 +49,15 @@ internal fun hasApprovedIndependentIdentityContract(
     val approved = contract as? IdentityContractAvailability.Approved ?: return false
     return approved.method == IdentityConfirmationMethod.IndependentApproved &&
         approved.contractReference.isNotBlank()
+}
+
+internal fun hasApprovedFreshSessionContract(
+    contract: IdentityContractAvailability?,
+): Boolean {
+    val approved = contract as? IdentityContractAvailability.Approved ?: return false
+    if (approved.contractReference.isBlank()) return false
+    return approved.method == IdentityConfirmationMethod.IndependentApproved ||
+        approved.method == IdentityConfirmationMethod.FreshSessionMemberRead
 }
 
 internal enum class IdentityUnconfirmedReason {
@@ -147,6 +166,39 @@ internal fun evaluateExpiryAdvisory(advisory: ExpiryAdvisory): IdentityConfirmat
     -> IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.ExpiryAdvisoryOnly)
 }
 
+/**
+ * Maps the session-dependent Current Activity acceptance read into the shared identity
+ * outcome. Accepted empty and accepted rows both confirm only the session's parsed
+ * subject as routing hints; the server still controls access to every endpoint.
+ */
+internal fun classifyMemberReadAcceptance(
+    acceptance: MemberReadAcceptance,
+    accountUserId: Long,
+): IdentityConfirmationOutcome = when (acceptance) {
+    is MemberReadAcceptance.Accepted ->
+        if (accountUserId <= 0L) {
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.InvalidExpectedAccount)
+        } else {
+            IdentityConfirmationOutcome.Confirmed(accountUserId, H02_V2_FRESH_SESSION_CONTRACT_REFERENCE)
+        }
+    is MemberReadAcceptance.Rejected -> when (acceptance.issue) {
+        MemberReadIssue.GuestFallback,
+        MemberReadIssue.UnexpectedShape,
+        MemberReadIssue.InvalidToken,
+        -> IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.MalformedReturnedIdentity)
+    }
+    is MemberReadAcceptance.Challenge ->
+        IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ChallengeRequired)
+    is MemberReadAcceptance.Unauthorized ->
+        IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials)
+    is MemberReadAcceptance.Offline ->
+        IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.Offline)
+    is MemberReadAcceptance.RateLimited ->
+        IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.RateLimited)
+    is MemberReadAcceptance.Unavailable ->
+        IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ServiceUnavailable)
+}
+
 internal fun evaluateReturnedIdentity(
     expectedUserId: Long,
     returnedUserId: Long?,
@@ -203,6 +255,7 @@ internal fun classifyIdentityCheckSignal(signal: IdentityCheckSignal): IdentityC
 internal fun decideIdentity(
     outcome: IdentityConfirmationOutcome,
     retryBound: Int = DEFAULT_IDENTITY_RECHECK_BOUND,
+    sessionOnly: Boolean = false,
 ): IdentityDecision = when (outcome) {
     is IdentityConfirmationOutcome.Confirmed -> IdentityDecision(
         outcome = outcome,
@@ -220,7 +273,7 @@ internal fun decideIdentity(
         shouldQuarantineCredentials = true,
         shouldClearSession = false,
         nextStatusHint = IdentityStatusHint.Locked,
-        explanation = identityExplanationFor(outcome.reason),
+        explanation = identityExplanationFor(outcome.reason, sessionOnly),
         allowRetry = false,
         retryBound = 0,
     )
@@ -230,7 +283,7 @@ internal fun decideIdentity(
         shouldQuarantineCredentials = true,
         shouldClearSession = true,
         nextStatusHint = IdentityStatusHint.SessionEnded,
-        explanation = identityExplanationFor(outcome.reason),
+        explanation = identityExplanationFor(outcome.reason, sessionOnly),
         allowRetry = false,
         retryBound = 0,
     )
@@ -250,7 +303,7 @@ internal fun decideIdentity(
                 IdentityTransientReason.NotFound,
                 -> IdentityStatusHint.Unavailable
             },
-            explanation = identityExplanationFor(outcome.reason),
+            explanation = identityExplanationFor(outcome.reason, sessionOnly),
             allowRetry = bound > 0,
             retryBound = bound,
         )
@@ -301,7 +354,10 @@ internal fun decideIdentityRecheck(
     return IdentityRecheckDecision.Recheck(resultGeneration, bound)
 }
 
-private fun identityExplanationFor(reason: IdentityUnconfirmedReason): String = when (reason) {
+private fun identityExplanationFor(
+    reason: IdentityUnconfirmedReason,
+    sessionOnly: Boolean = false,
+): String = when (reason) {
     IdentityUnconfirmedReason.NoApprovedContract ->
         "Private account content stays locked because this app has no approved independent way to confirm " +
             "your Literotica identity. This is a known native blocker, not a section error, and signing in " +
@@ -322,40 +378,88 @@ private fun identityExplanationFor(reason: IdentityUnconfirmedReason): String = 
         "Private account content stays locked. The device clock changed, so local expiry cannot confirm " +
             "your identity. Retry an approved check when the clock is stable."
     IdentityUnconfirmedReason.RestrictedScope ->
-        "Private account content stays locked because Literotica did not allow enough access to confirm " +
-            "this account. Your saved login is kept on this device."
+        if (sessionOnly) {
+            "Private account content stays locked because Literotica did not allow enough access to confirm " +
+                "this account. Sign in again."
+        } else {
+            "Private account content stays locked because Literotica did not allow enough access to confirm " +
+                "this account. Your saved login is kept on this device."
+        }
     IdentityUnconfirmedReason.MalformedReturnedIdentity ->
-        "Private account content stays locked because the identity response was missing or malformed. " +
-            "Your saved login is kept on this device; retry later."
+        if (sessionOnly) {
+            "Private account content stays locked because the confirmation response was missing or malformed. " +
+                "Sign in again."
+        } else {
+            "Private account content stays locked because the identity response was missing or malformed. " +
+                "Your saved login is kept on this device; retry later."
+        }
     IdentityUnconfirmedReason.RestartProofNotApproved ->
-        "Saved login cannot be restored to a verified session without an approved password-free restart " +
-            "proof. Sign in again for this session; private account content stays locked."
+        if (sessionOnly) {
+            "Sign in again for this session; private account content stays locked."
+        } else {
+            "Saved login cannot be restored to a verified session without an approved password-free restart " +
+                "proof. Sign in again for this session; private account content stays locked."
+        }
 }
 
-private fun identityExplanationFor(reason: IdentityRejectedReason): String = when (reason) {
+private fun identityExplanationFor(
+    reason: IdentityRejectedReason,
+    sessionOnly: Boolean = false,
+): String = when (reason) {
     IdentityRejectedReason.RevokedCredentials ->
         "Your session has ended or was revoked. Sign in again to view member content."
     IdentityRejectedReason.AccountMismatch ->
-        "The confirmed identity did not match the account saved on this device. Sign in again to view member content."
+        if (sessionOnly) {
+            "The confirmed account did not match this sign-in. Sign in again to view member content."
+        } else {
+            "The confirmed identity did not match the account saved on this device. Sign in again to view member content."
+        }
     IdentityRejectedReason.InvalidExpectedAccount ->
-        "The saved account could not be identified safely. Sign in again to view member content."
+        if (sessionOnly) {
+            "This sign-in could not be identified safely. Sign in again to view member content."
+        } else {
+            "The saved account could not be identified safely. Sign in again to view member content."
+        }
 }
 
-private fun identityExplanationFor(reason: IdentityTransientReason): String = when (reason) {
+private fun identityExplanationFor(
+    reason: IdentityTransientReason,
+    sessionOnly: Boolean = false,
+): String = when (reason) {
     IdentityTransientReason.ChallengeRequired ->
         "Literotica needs a manual verification before member content can load. Complete verification in " +
             "the app, then retry."
     IdentityTransientReason.Offline ->
-        "Couldn't reach Literotica to confirm your session. Your saved login is quarantined on this device; " +
-            "retry when connected."
+        if (sessionOnly) {
+            "Couldn't reach Literotica to confirm this session. Retry when connected."
+        } else {
+            "Couldn't reach Literotica to confirm your session. Your saved login is quarantined on this device; " +
+                "retry when connected."
+        }
     IdentityTransientReason.Timeout ->
-        "Literotica took too long to confirm your session. Your saved login is quarantined on this device; " +
-            "retry when connected."
+        if (sessionOnly) {
+            "Literotica took too long to confirm this session. Retry when connected."
+        } else {
+            "Literotica took too long to confirm your session. Your saved login is quarantined on this device; " +
+                "retry when connected."
+        }
     IdentityTransientReason.RateLimited ->
-        "Literotica is rate limiting identity checks. Your saved login is quarantined on this device; retry later."
+        if (sessionOnly) {
+            "Literotica is rate limiting requests. Retry later."
+        } else {
+            "Literotica is rate limiting identity checks. Your saved login is quarantined on this device; retry later."
+        }
     IdentityTransientReason.ServiceUnavailable ->
-        "Literotica could not confirm your session right now. Your saved login is quarantined on this device; " +
-            "retry later."
+        if (sessionOnly) {
+            "Literotica could not confirm this session right now. Retry later."
+        } else {
+            "Literotica could not confirm your session right now. Your saved login is quarantined on this device; " +
+                "retry later."
+        }
     IdentityTransientReason.NotFound ->
-        "The identity check was not available. Your saved login is quarantined on this device; retry later."
+        if (sessionOnly) {
+            "The confirmation check was not available. Retry later."
+        } else {
+            "The identity check was not available. Your saved login is quarantined on this device; retry later."
+        }
 }

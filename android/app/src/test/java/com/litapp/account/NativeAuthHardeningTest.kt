@@ -40,6 +40,42 @@ class NativeAuthHardeningTest {
         assertEquals(5, coordinator.resumedRoute?.listId)
     }
 
+    @Test
+    fun sessionOnlyFailureCopyNeverClaimsASavedOrQuarantinedLogin() {
+        val policy = memberLoginGate(
+            IdentityContractAvailability.Approved(
+                contractReference = H02_V2_FRESH_SESSION_CONTRACT_REFERENCE,
+                method = IdentityConfirmationMethod.FreshSessionMemberRead,
+            ),
+            verifierInstalled = true,
+        )
+        assertEquals(NativeAuthMode.SessionOnly, policy.mode)
+        val unconfirmed = decideMemberVerification(
+            MemberVerificationOrigin.FreshSignIn,
+            IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.MalformedReturnedIdentity),
+            policy,
+        )
+        val rejected = decideMemberVerification(
+            MemberVerificationOrigin.FreshSignIn,
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.AccountMismatch),
+            policy,
+        )
+        val offline = decideMemberVerification(
+            MemberVerificationOrigin.FreshSignIn,
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.Offline),
+            policy,
+        )
+        listOf(unconfirmed, rejected, offline).forEach { decision ->
+            val text = decision.explanation.orEmpty().lowercase()
+            assertFalse(text.contains("saved login"))
+            assertFalse(text.contains("saved session"))
+            assertFalse(text.contains("quarantin"))
+        }
+        val recovery = memberRecoveryMessage(MemberSessionStatus.Unavailable, sessionOnly = true).orEmpty().lowercase()
+        assertFalse(recovery.contains("saved login"))
+        assertFalse(memberRecoveryMessage(MemberSessionStatus.RateLimited, sessionOnly = true).orEmpty().lowercase().contains("saved"))
+    }
+
     private class RollbackVault : MemberVaultBackend {
         var record: MemberSession? = null
         var clearCalls = 0

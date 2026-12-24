@@ -5,6 +5,7 @@ import com.litapp.core.findCoverageLabel
 import com.litapp.core.findHighlightNeedle
 import com.litapp.core.findMatchOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +33,14 @@ class FindScreenTest {
         assertEquals(-1, empty.previousMatchIndex())
         assertNull(empty.selectedHit)
         assertEquals("a+b [c]", findHighlightNeedle("\"a+b [c]\""))
+    }
+
+    @Test
+    fun failureCopyAppearsOnlyForTheUnchangedFailedQuery() {
+        assertTrue(findFailureVisible("quiet", "quiet", searchFailed = true))
+        assertFalse(findFailureVisible("quiet", "quiet", searchFailed = false))
+        assertFalse(findFailureVisible("quiet sea", "quiet", searchFailed = true))
+        assertFalse(findFailureVisible("", "", searchFailed = true))
     }
 
     @Test

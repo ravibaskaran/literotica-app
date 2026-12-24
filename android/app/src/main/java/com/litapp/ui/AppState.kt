@@ -16,8 +16,8 @@ import com.litapp.account.MemberSignOutKind
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
 import com.litapp.account.ActivationCandidateCheck
-import com.litapp.account.FailClosedNativeIdentityVerifier
 import com.litapp.account.MemberLoginPolicy
+import com.litapp.account.NativeMemberRecheckOutcome
 import com.litapp.account.MemberVaultOwner
 import com.litapp.account.NativeAuthMode
 import com.litapp.account.NativeAuthOrchestrator
@@ -42,7 +42,6 @@ import com.litapp.account.MemberMemoryPersistence
 import com.litapp.account.MemberSessionRestore
 import com.litapp.account.MemberSessionStateRegistry
 import com.litapp.account.MemberVerificationOrigin
-import com.litapp.account.failClosedVerificationDecision
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.MemberSessionCoordinator
 import com.litapp.account.MemberSectionRequestCounts
@@ -105,6 +104,9 @@ import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveTag
 import com.litapp.core.seriesWorkId
 import com.litapp.core.LiveUserList
+import com.litapp.core.FreshAuthAttemptToken
+import com.litapp.core.FreshAuthTransportResult
+import com.litapp.core.MemberReadAcceptance
 import com.litapp.core.LitLanguage
 import com.litapp.core.MemberSession
 import com.litapp.core.ReadingSuggestion
@@ -139,6 +141,8 @@ import com.litapp.core.bookmarkSavedMessage
 import com.litapp.core.bookmarkUnavailableMessage
 import com.litapp.core.canAppendStoryPage
 import com.litapp.core.findMatchOffset
+import com.litapp.core.findResultIsCurrent
+import com.litapp.core.findSearchSkippable
 import com.litapp.core.findStateFor
 import com.litapp.core.isAccidentalDuplicateBookmark
 import com.litapp.core.isSameBookmarkPosition
@@ -259,6 +263,8 @@ data class ReaderState(
     val passivePosition: ReaderPositionTarget? = null,
     /** True only after an intentional reader choice; restored focus is not a selection. */
     val hasExplicitSelection: Boolean = false,
+    /** True after a passive viewport sample commits following an explicit selection. */
+    val passiveSinceSelection: Boolean = false,
 )
 
 /** Immediate, work-scoped bookmark result for accessible announcements. */
@@ -348,8 +354,7 @@ class AppState(
     var findWork by mutableStateOf<Work?>(null)
     var findState by mutableStateOf(ReaderFindState())
         private set
-    var findSearchFailed by mutableStateOf(false)
-        private set
+    val findSearchFailed: Boolean get() = findState.searchFailed
     val findQuery: String get() = findState.query
     val findHits: List<SearchHit> get() = findState.hits
     val findSelectedIndex: Int get() = findState.selectedIndex
@@ -370,6 +375,7 @@ class AppState(
                 passiveOrdinal = current.passivePosition?.ordinal,
                 passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
                 blockCount = current.manifest.blockCount,
+                passiveIsNewer = current.passiveSinceSelection,
             ) != null
         } == true
     var saveSheetWork by mutableStateOf<Work?>(null)
@@ -1337,15 +1343,24 @@ class AppState(
         )
     private val nativeAuthTransport: NativeAuthTransport? = apiClient?.let { client ->
         object : NativeAuthTransport {
-            override suspend fun login(username: String, password: String): LiveResult<MemberSession> =
-                withContext(Dispatchers.IO) { client.login(username, password) }
+            override suspend fun exchangeFresh(
+                username: String,
+                password: String,
+                generation: Long,
+                attempt: FreshAuthAttemptToken,
+            ): FreshAuthTransportResult = withContext(Dispatchers.IO) {
+                client.exchangeFresh(username, password, attempt)
+            }
+
+            override suspend fun verifyMemberRead(jwt: String): MemberReadAcceptance =
+                withContext(Dispatchers.IO) { client.verifyMemberRead(jwt) }
         }
     }
     private val nativeAuthOrchestrator = NativeAuthOrchestrator(
         transport = nativeAuthTransport,
-        verifier = FailClosedNativeIdentityVerifier,
         vaultOwner = vaultOwner,
         gate = { memberLoginPolicy },
+        expectedAuthOrigin = apiClient?.authOrigin() ?: "https://auth.literotica.com",
     )
     private var memberQuarantined = false
     var memberSession by mutableStateOf<MemberSession?>(null)
@@ -1515,7 +1530,7 @@ class AppState(
         } catch (error: Exception) {
             failure = error.message ?: error::class.java.simpleName
             if (memberCredentialPresence == MemberCredentialPresence.Checking) {
-                if (vaultOwner == null) {
+                if (vaultOwner == null || memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
                     memberCredentialPresence = MemberCredentialPresence.Absent
                     memberCredentialFailureReason = null
                 } else {
@@ -3116,6 +3131,7 @@ class AppState(
             }
         } finally {
             memberRemovalBusy = false
+            memberPendingSignOutKind = null
         }
     }
 
@@ -3329,15 +3345,103 @@ class AppState(
             memberAuthError = candidateCheckMessage(candidateCheck)
             return
         }
-        // A list response, decoded JWT claims or the sign-in response alone are not independent
-        // identity confirmation. No approved independent verifier is wired in this build, so
-        // fail closed and keep private member UI locked with the unconfirmed credential quarantined.
-        val decision = failClosedVerificationDecision(origin, memberLoginPolicy)
-        memberSessionState.clear()
-        if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
-            // SessionOnly has no saved credential to lock; an unverifiable memory session
-            // returns to explicit sign-in instead of a locked dead-end surface.
+        // H-02 v2: a held session is rechecked only through the session-dependent member read.
+        // Cold restore remains fail-closed inside the orchestrator; fresh sign-in uses attemptSignIn.
+        val recheck = nativeAuthOrchestrator.recheckHeldSession(
+            session = session,
+            generation = generation,
+            origin = origin,
+            isCurrent = { memberCoordinator.isCurrent(it) },
+        )
+        if (!memberCoordinator.isCurrent(generation)) {
             memberCoordinator.finishVerification(generation)
+            return
+        }
+        when (recheck) {
+            NativeMemberRecheckOutcome.Stale -> {
+                memberCoordinator.finishVerification(generation)
+                return
+            }
+            is NativeMemberRecheckOutcome.Verified -> {
+                memberCoordinator.finishVerification(generation)
+                memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok)
+                memberSession = recheck.session
+                memberQuarantined = memberCoordinator.quarantined
+                memberSessionStatus = memberCoordinator.status
+                memberSessionState.rememberVerified(
+                    recheck.session,
+                    persistence = MemberMemoryPersistence.SessionOnly,
+                    presence = memberCredentialPresence,
+                )
+                memberAuthError = null
+                memberChallengeUrl = null
+                memberChallengeFromSignIn = false
+                memberChallengeGeneration = -1L
+                syncPendingRoutesFromCoordinator()
+            }
+            is NativeMemberRecheckOutcome.Challenge -> {
+                memberSessionState.onSectionRejected(session)
+                memberCoordinator.finishVerification(generation)
+                memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Challenge(recheck.verifyUrl))
+                memberSessionStatus = memberCoordinator.status
+                memberQuarantined = memberCoordinator.quarantined
+                memberChallengeUrl = recheck.verifyUrl
+                memberChallengeFromSignIn = false
+                memberChallengeGeneration = -1L
+                syncPendingRoutesFromCoordinator()
+                memberAuthError = recheck.message
+            }
+            is NativeMemberRecheckOutcome.Rejected -> {
+                memberSessionState.onExpired(session)
+                memberCoordinator.finishVerification(generation)
+                memberCoordinator.markCleared(MemberSessionStatus.ExpiredOrRevoked)
+                clearMemberContentOnly()
+                memberSession = null
+                memberSessionStatus = MemberSessionStatus.ExpiredOrRevoked
+                memberQuarantined = false
+                memberChallengeUrl = null
+                memberChallengeFromSignIn = false
+                memberChallengeGeneration = -1L
+                syncPendingRoutesFromCoordinator()
+                memberAuthError = recheck.decision.explanation
+            }
+            is NativeMemberRecheckOutcome.Unconfirmed -> {
+                memberSessionState.clear()
+                if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
+                    // SessionOnly has no saved credential to lock; an unverifiable memory session
+                    // returns to explicit sign-in instead of a locked dead-end surface.
+                    memberCoordinator.finishVerification(generation)
+                    memberCoordinator.markCleared(MemberSessionStatus.SignedOut)
+                    clearMemberContentOnly()
+                    memberSession = null
+                    memberSessionStatus = MemberSessionStatus.SignedOut
+                    memberQuarantined = false
+                    memberChallengeUrl = null
+                    memberChallengeFromSignIn = false
+                    memberChallengeGeneration = -1L
+                    syncPendingRoutesFromCoordinator()
+                    memberAuthError = recheck.decision.explanation ?: "Could not verify this session. Sign in again."
+                    return
+                }
+                memberCoordinator.finishVerification(generation)
+                memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
+                memberSessionStatus = memberCoordinator.status
+                memberQuarantined = memberCoordinator.quarantined
+                memberChallengeUrl = null
+                memberChallengeFromSignIn = false
+                memberChallengeGeneration = -1L
+                syncPendingRoutesFromCoordinator()
+                memberAuthError = recheck.decision.explanation
+            }
+            is NativeMemberRecheckOutcome.Failure -> applyRecheckFailure(generation, session, recheck.message)
+            is NativeMemberRecheckOutcome.Blocked -> applyRecheckFailure(generation, session, recheck.message)
+        }
+    }
+
+    private fun applyRecheckFailure(generation: Long, session: MemberSession, message: String) {
+        memberCoordinator.finishVerification(generation)
+        if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
+            memberSessionState.onExpired(session)
             memberCoordinator.markCleared(MemberSessionStatus.SignedOut)
             clearMemberContentOnly()
             memberSession = null
@@ -3347,29 +3451,39 @@ class AppState(
             memberChallengeFromSignIn = false
             memberChallengeGeneration = -1L
             syncPendingRoutesFromCoordinator()
-            memberAuthError = decision.explanation ?: "Could not verify this session. Sign in again."
+            memberAuthError = message.ifBlank { "Could not verify this session. Sign in again." }
             return
         }
-        memberCoordinator.finishVerification(generation)
-        memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
+        memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Unavailable)
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
         memberChallengeUrl = null
         memberChallengeFromSignIn = false
         memberChallengeGeneration = -1L
         syncPendingRoutesFromCoordinator()
-        memberAuthError = decision.explanation
+        memberAuthError = message.ifBlank { "Could not verify this session. Try again." }
     }
 
-    private fun candidateCheckMessage(check: ActivationCandidateCheck): String = when (check) {
-        ActivationCandidateCheck.MissingExpiry,
-        ActivationCandidateCheck.MalformedExpiry,
-        ActivationCandidateCheck.Expired,
-        -> "Your saved session is expired or has no valid expiry. Sign in again or remove the saved login."
-        ActivationCandidateCheck.InvalidToken,
-        ActivationCandidateCheck.InvalidSubject,
-        -> "Saved login could not be verified. Sign in again or remove the saved login."
-        ActivationCandidateCheck.Eligible -> ""
+    private fun candidateCheckMessage(check: ActivationCandidateCheck): String {
+        val sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly
+        return when (check) {
+            ActivationCandidateCheck.MissingExpiry,
+            ActivationCandidateCheck.MalformedExpiry,
+            ActivationCandidateCheck.Expired,
+            -> if (sessionOnly) {
+                "Your sign-in session expired or has no valid expiry. Sign in again."
+            } else {
+                "Your saved session is expired or has no valid expiry. Sign in again or remove the saved login."
+            }
+            ActivationCandidateCheck.InvalidToken,
+            ActivationCandidateCheck.InvalidSubject,
+            -> if (sessionOnly) {
+                "This sign-in could not be verified. Sign in again."
+            } else {
+                "Saved login could not be verified. Sign in again or remove the saved login."
+            }
+            ActivationCandidateCheck.Eligible -> ""
+        }
     }
 
     private suspend fun handleMemberUnauthorized(generation: Long, session: MemberSession) {
@@ -3674,6 +3788,15 @@ class AppState(
         }
     }
 
+    /** Explicit sign-in cancel: drops the in-flight attempt and returns to guest without touching the vault or Library. */
+    fun cancelMemberSignIn() {
+        nativeAuthOrchestrator.cancelPendingAttempt()
+        clearMemberPrivateState(MemberSessionStatus.SignedOut)
+        memberAuthBusy = false
+        memberAccountNotice = null
+        memberPersistenceWarning = null
+    }
+
     /** Local-only removal: never contacts the site and never touches local Library data. */
     suspend fun removeSavedMemberLogin() {
         if (memberRemovalBusy) return
@@ -3716,6 +3839,7 @@ class AppState(
                 memberCredentialFailureReason = priorReason
             }
             memberRemovalBusy = false
+            memberPendingSignOutKind = null
         }
     }
 
@@ -3768,6 +3892,7 @@ class AppState(
                 memberCredentialFailureReason = priorReason
             }
             memberSignOutBusy = false
+            memberPendingSignOutKind = null
         }
     }
 
@@ -5457,6 +5582,7 @@ class AppState(
             selectedOrdinal = ordinal,
             selectedOffset = offset,
             hasExplicitSelection = true,
+            passiveSinceSelection = false,
         )
     }
 
@@ -5495,6 +5621,7 @@ class AppState(
             if (readerEpoch == epoch) {
                 reader = reader?.takeIf { it.epoch == epoch }?.copy(
                     passivePosition = ReaderPositionTarget(ordinal, anchor.utf16Offset),
+                    passiveSinceSelection = true,
                 )
             }
             true
@@ -5512,6 +5639,7 @@ class AppState(
             passiveOrdinal = current.passivePosition?.ordinal,
             passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
             blockCount = current.manifest.blockCount,
+            passiveIsNewer = current.passiveSinceSelection,
         )
         if (candidate == null) {
             showBookmarkFeedback(current, bookmarkUnavailableMessage())
@@ -5644,7 +5772,6 @@ class AppState(
             ?: runCatching { repo.openReader(work.id)?.revisionId }.getOrNull()
             ?: findState.takeIf { it.workId == work.id }?.revisionId
             ?: 0L
-        if (findWork?.id != work.id || findState.revisionId != revisionId) findSearchFailed = false
         findWork = work
         findState = findStateFor(findState, work.id, revisionId)
         readerFrom = readerReturnRoute(tab, readerFrom)
@@ -5663,25 +5790,24 @@ class AppState(
 
     fun previousFindMatchIndex(): Int = findState.previousMatchIndex()
 
-    suspend fun searchInWork(query: String) {
+    suspend fun searchInWork(query: String, force: Boolean = false) {
         val work = findWork ?: return
         val liveRevision = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
             ?: findState.revisionId
         val current = findStateFor(findState, work.id, liveRevision).withQuery(query)
         if (current != findState) findState = current
-        if (current.searchedQuery == query) return
-        findSearchFailed = false
+        if (findSearchSkippable(current.searchedQuery, query, current.searchFailed, force)) return
         val result = if (query.isBlank()) {
             Result.success(emptyList())
         } else {
             runCatching { repo.searchLocal(work.id, query) }
         }
         val after = findState
-        if (findWork?.id != work.id || after.workId != work.id || after.revisionId != liveRevision) return
-        if (after.query != query) return
+        val currentLiveRevision = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
+            ?: after.revisionId
+        if (!findResultIsCurrent(work.id, liveRevision, query, findWork?.id, after, currentLiveRevision)) return
         if (result.isFailure) {
-            findSearchFailed = true
-            findState = after.withResults(query, emptyList())
+            findState = after.withSearchFailure(query)
             return
         }
         findState = after.withResults(query, result.getOrDefault(emptyList()))

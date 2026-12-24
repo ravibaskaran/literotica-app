@@ -85,9 +85,9 @@ class MemberCapabilityTest {
             MemberCapabilities.ACTIVITY_MY_COMMENTS,
         ).forEach { id ->
             val decision = capabilityFor(id)
-            assertEquals(CapabilityDelivery.Browser, decision.delivery)
-            assertEquals(BrowserDestination.Account, decision.browserDestination)
-            assertTrue(decision.enabled)
+            assertEquals(CapabilityDelivery.Unavailable, decision.delivery)
+            assertNull(decision.browserDestination)
+            assertFalse(decision.enabled)
             assertFalse(isNativeEnabled(decision))
             assertFalse(requiresNetwork(decision))
         }
@@ -103,9 +103,9 @@ class MemberCapabilityTest {
         assertFalse(requiresNetwork(latestWorks))
 
         val newsUpdates = capabilityFor(MemberCapabilities.AUTHORS_ACTIVITY_NEWS_UPDATES)
-        assertEquals(CapabilityDelivery.Browser, newsUpdates.delivery)
-        assertEquals(BrowserDestination.Account, newsUpdates.browserDestination)
-        assertTrue(newsUpdates.enabled)
+        assertEquals(CapabilityDelivery.Unavailable, newsUpdates.delivery)
+        assertNull(newsUpdates.browserDestination)
+        assertFalse(newsUpdates.enabled)
         assertFalse(isNativeEnabled(newsUpdates))
         assertFalse(requiresNetwork(newsUpdates))
     }
@@ -126,7 +126,7 @@ class MemberCapabilityTest {
 
         val readLater = capabilityFor(MemberCapabilities.READ_LATER)
         assertEquals(CapabilityDelivery.Native, readLater.delivery)
-        assertEquals(BrowserDestination.Account, readLater.browserDestination)
+        assertEquals(BrowserDestination.Lists, readLater.browserDestination)
         assertTrue(isNativeEnabled(readLater))
         assertTrue(requiresNetwork(readLater))
 
@@ -144,7 +144,7 @@ class MemberCapabilityTest {
 
         val edit = capabilityFor(MemberCapabilities.LIST_EDIT)
         assertEquals(CapabilityDelivery.Browser, edit.delivery)
-        assertEquals(BrowserDestination.Account, edit.browserDestination)
+        assertEquals(BrowserDestination.Lists, edit.browserDestination)
         assertFalse(isNativeEnabled(edit))
         assertFalse(requiresNetwork(edit))
     }
@@ -160,30 +160,39 @@ class MemberCapabilityTest {
 
         val followers = capabilityFor(MemberCapabilities.FOLLOWERS)
         assertEquals(CapabilityDelivery.ConditionalNative, followers.delivery)
-        assertEquals(BrowserDestination.Account, followers.browserDestination)
+        assertNull(followers.browserDestination)
         assertFalse(followers.enabled)
         assertFalse(isNativeEnabled(followers))
         assertFalse(requiresNetwork(followers))
     }
 
     @Test
-    fun creatorSettingsAndSupportRowsMapToVerifiedBrowserDestinations() {
+    fun creatorSettingsAndSupportRowsMapToVerifiedNamedBrowserDestinations() {
         val expected = mapOf(
             MemberCapabilities.WORKS_CREATOR to BrowserDestination.WorksPublished,
             MemberCapabilities.SERIES_MANAGE to BrowserDestination.SeriesManage,
             MemberCapabilities.PROFILE to BrowserDestination.Profile,
-            MemberCapabilities.OPTIONS to BrowserDestination.Account,
-            MemberCapabilities.NOTIFICATIONS to BrowserDestination.Account,
             MemberCapabilities.EDITORS_PROGRAM to BrowserDestination.EditorsProgram,
             MemberCapabilities.HELP to BrowserDestination.Faq,
             MemberCapabilities.FAQ to BrowserDestination.Faq,
-            MemberCapabilities.FEEDBACK to BrowserDestination.Account,
         )
         expected.forEach { (id, destination) ->
             val decision = capabilityFor(id)
             assertEquals(CapabilityDelivery.Browser, decision.delivery)
             assertEquals(destination, decision.browserDestination)
             assertTrue(decision.enabled)
+            assertFalse(isNativeEnabled(decision))
+            assertFalse(requiresNetwork(decision))
+        }
+        listOf(
+            MemberCapabilities.OPTIONS,
+            MemberCapabilities.NOTIFICATIONS,
+            MemberCapabilities.FEEDBACK,
+        ).forEach { id ->
+            val decision = capabilityFor(id)
+            assertEquals(CapabilityDelivery.Unavailable, decision.delivery)
+            assertNull(decision.browserDestination)
+            assertFalse(decision.enabled)
             assertFalse(isNativeEnabled(decision))
             assertFalse(requiresNetwork(decision))
         }
@@ -226,7 +235,12 @@ class MemberCapabilityTest {
                 assertFalse(decision.enabled)
                 assertFalse(isNativeEnabled(decision))
                 assertFalse(requiresNetwork(decision))
-                assertNotNull(decision.browserDestination)
+                if (id == MemberCapabilities.FOLLOWERS) {
+                    assertNull(decision.browserDestination)
+                } else {
+                    assertNotNull(decision.browserDestination)
+                    assertTrue(isApprovedBrowserDestination(decision.browserDestination!!.url))
+                }
             }
         }
     }
@@ -250,14 +264,14 @@ class MemberCapabilityTest {
     }
 
     @Test
-    fun unknownAndMissingCapabilitiesFallBackToControlPanelWithoutNetwork() {
+    fun unknownAndMissingCapabilitiesAreUnavailableHiddenWithoutNetwork() {
         listOf(null, "", "  ", "not_a_capability", "site_unknown").forEach { input ->
             val decision = capabilityFor(input)
             assertEquals("unknown", decision.capability)
-            assertEquals(CapabilityDelivery.Browser, decision.delivery)
-            assertEquals(BrowserDestination.Account, decision.browserDestination)
-            assertEquals(BrowserDestination.Account.action, decision.label)
-            assertTrue(decision.enabled)
+            assertEquals(CapabilityDelivery.Unavailable, decision.delivery)
+            assertNull(decision.browserDestination)
+            assertFalse(decision.label.contains("control panel", ignoreCase = true))
+            assertFalse(decision.enabled)
             assertFalse(isNativeEnabled(decision))
             assertFalse(requiresNetwork(decision))
             assertFalse(isNativeEnabled(input, completeEvidence))
@@ -270,8 +284,9 @@ class MemberCapabilityTest {
         val hostile = "https://evil.example/my/?token=eyJhbGciOi.secret#/activity/all"
         val decision = capabilityFor(hostile, completeEvidence)
         assertEquals("unknown", decision.capability)
-        assertEquals(CapabilityDelivery.Browser, decision.delivery)
-        assertEquals(BrowserDestination.Account, decision.browserDestination)
+        assertEquals(CapabilityDelivery.Unavailable, decision.delivery)
+        assertNull(decision.browserDestination)
+        assertFalse(decision.enabled)
         listOf(decision.capability, decision.label, decision.reason).forEach { text ->
             assertFalse(text.contains("evil", ignoreCase = true))
             assertFalse(text.contains("eyJ", ignoreCase = true))
@@ -288,11 +303,11 @@ class MemberCapabilityTest {
         assertFalse(decision.enabled)
         assertFalse(isNativeEnabled(decision))
         assertFalse(requiresNetwork(decision))
-        assertEquals(BrowserDestination.Account, decision.browserDestination)
+        assertNull(decision.browserDestination)
     }
 
     @Test
-    fun allBrowserRowsNeverEnableNativeAndHaveApprovedDestinations() {
+    fun allBrowserRowsNeverEnableNativeAndUseNamedApprovedDestinationsOnly() {
         expectedCapabilityIds
             .map { capabilityFor(it) }
             .filter { it.delivery == CapabilityDelivery.Browser }
@@ -302,7 +317,20 @@ class MemberCapabilityTest {
                 assertFalse(requiresNetwork(decision))
                 val destination = decision.browserDestination
                 assertNotNull(destination)
+                assertTrue(destination != BrowserDestination.Account)
                 assertTrue(isApprovedBrowserDestination(destination!!.url))
+            }
+    }
+
+    @Test
+    fun noCapabilityDecisionUsesTheGenericAccountRootDestination() {
+        expectedCapabilityIds
+            .map { capabilityFor(it, completeEvidence) }
+            .forEach { decision ->
+                assertTrue(
+                    "Unexpected generic account destination for ${decision.capability}",
+                    decision.browserDestination != BrowserDestination.Account,
+                )
             }
     }
 

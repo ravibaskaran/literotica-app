@@ -107,17 +107,32 @@ internal fun persistenceWarningForWrite(failed: Boolean): String? =
         null
     }
 
-internal fun memberRecoveryMessage(status: MemberSessionStatus): String? = when (status) {
+internal fun memberRecoveryMessage(
+    status: MemberSessionStatus,
+    sessionOnly: Boolean = false,
+): String? = when (status) {
     MemberSessionStatus.SignedOut -> null
-    MemberSessionStatus.Restoring -> "Checking your saved session on this device."
+    MemberSessionStatus.Restoring ->
+        if (sessionOnly) "Checking your session." else "Checking your saved session on this device."
     MemberSessionStatus.Verifying -> "Confirming your session with Literotica."
     MemberSessionStatus.Verified -> null
-    MemberSessionStatus.Unavailable -> "Couldn't reach Literotica to confirm your session. Your saved login is kept on this device; retry when connected."
+    MemberSessionStatus.Unavailable ->
+        if (sessionOnly) {
+            "Couldn't reach Literotica to confirm this session. Retry when connected."
+        } else {
+            "Couldn't reach Literotica to confirm your session. Your saved login is kept on this device; retry when connected."
+        }
     MemberSessionStatus.ChallengeRequired -> "Literotica needs a manual verification before member content can load."
     MemberSessionStatus.ExpiredOrRevoked -> "Your session has ended. Sign in again to view member content."
-    MemberSessionStatus.RateLimited -> "Literotica is rate limiting requests. Your saved login is kept; retry later."
+    MemberSessionStatus.RateLimited ->
+        if (sessionOnly) "Literotica is rate limiting requests. Retry later."
+        else "Literotica is rate limiting requests. Your saved login is kept; retry later."
     MemberSessionStatus.IdentityLocked ->
-        "This app cannot independently confirm your Literotica identity yet. Member Activity and website Lists stay locked. Public browsing and reading still work without signing in; use the website in your browser for account tools."
+        if (sessionOnly) {
+            "This app cannot confirm this sign-in right now. Sign in again later. Public browsing and reading still work without signing in."
+        } else {
+            "This app cannot independently confirm your Literotica identity yet. Member Activity and website Lists stay locked. Public browsing and reading still work without signing in; use the website in your browser for account tools."
+        }
 }
 
 internal fun memberStatusLabel(status: MemberSessionStatus): String = when (status) {

@@ -136,19 +136,26 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
         }
 
         if (state.hasSiteIdentity(work)) {
-            val openAccountInBrowser = {
-                browserNotice = if (openPinnedSiteBrowser(context, BrowserDestination.Account.url)) {
+            val openFavoritesInBrowser = {
+                browserNotice = if (openPinnedSiteBrowser(context, BrowserDestination.FavoriteStories.url)) {
                     null
                 } else {
                     "Could not open a browser for literotica.com."
                 }
             }
-            PublicRow("My Favorites", "Public · open on website", palette, openAccountInBrowser)
+            val openListsInBrowser = {
+                browserNotice = if (openPinnedSiteBrowser(context, BrowserDestination.Lists.url)) {
+                    null
+                } else {
+                    "Could not open a browser for literotica.com."
+                }
+            }
+            PublicRow("My Favorites", "Website page", palette, openFavoritesInBrowser)
             Hairline(palette)
-            PublicRow("Read Later or custom list", "Review list privacy on website", palette, openAccountInBrowser)
+            PublicRow("Read Later or custom list", "Website reading lists", palette, openListsInBrowser)
             Hairline(palette)
             Text(
-                "Opens your Literotica account in your default browser. LitApp never writes to site lists.",
+                "Opens the named page on literotica.com in your default browser. LitApp never writes to site lists.",
                 color = palette.mut,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp),

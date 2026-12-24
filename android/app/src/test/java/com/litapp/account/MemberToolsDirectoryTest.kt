@@ -25,13 +25,9 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun creatorToolsCoverPublishedDraftsPendingSentBackStatsAndSeries() {
+    fun creatorToolsCoverOnlyObservedPublishedAndSeriesRoutes() {
         val expected = mapOf(
             "works_published" to BrowserDestination.WorksPublished,
-            "works_drafts" to BrowserDestination.Account,
-            "works_pending" to BrowserDestination.Account,
-            "works_sent_back" to BrowserDestination.Account,
-            "works_stats" to BrowserDestination.Account,
             "series_manage" to BrowserDestination.SeriesManage,
         )
         val creator = groups.first { it.id == "creator" }
@@ -49,34 +45,35 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun creatorRowsNeverClaimNativeDraftOrStatsAccess() {
-        val drafts = row("works_drafts")
-        assertTrue(drafts.subtitle.contains("never opened or stored"))
-        assertEquals(BrowserDestination.Account, drafts.browserDestination)
-
-        val stats = row("works_stats")
-        assertTrue(stats.subtitle.contains("never downloaded automatically"))
-        assertEquals(BrowserDestination.Account, stats.browserDestination)
-
-        val published = row("works_published")
-        assertTrue(published.subtitle.contains("No native summary"))
-        assertTrue(published.subtitle.contains("authorized published data"))
-
-        listOf("works_drafts", "works_pending", "works_sent_back", "works_stats").forEach { id ->
-            assertEquals(BrowserDestination.Account, row(id).browserDestination)
+    fun hiddenCreatorSettingsSupportAndActivityRowsAreNotListed() {
+        val hiddenIds = setOf(
+            "works_drafts",
+            "works_pending",
+            "works_sent_back",
+            "works_stats",
+            "options",
+            "notifications",
+            "feedback",
+            "new_feedback",
+            "my_feedback",
+            "activity_works",
+            "activity_my_activity",
+            "activity_my_comments",
+            "authors_activity_news_updates",
+            "followers",
+        )
+        hiddenIds.forEach { id ->
+            assertTrue("Expected $id to be hidden", rows.none { it.id == id })
         }
+        assertTrue(row("works_published").subtitle.contains("No native summary"))
+        assertTrue(row("works_published").subtitle.contains("authorized published data"))
     }
 
     @Test
-    fun settingsSeparateProfileOptionsNotificationsAndLocalIndicators() {
+    fun settingsExposeOnlyObservedProfileRoute() {
         val settings = groups.first { it.id == "settings" }
-        assertEquals(setOf("profile", "options", "notifications"), settings.rows.map { it.id }.toSet())
+        assertEquals(setOf("profile"), settings.rows.map { it.id }.toSet())
         assertEquals(BrowserDestination.Profile, row("profile").browserDestination)
-        assertEquals(BrowserDestination.Account, row("options").browserDestination)
-        assertEquals(BrowserDestination.Account, row("notifications").browserDestination)
-        assertTrue(row("options").subtitle.contains("no direct route fragment"))
-        assertTrue(row("notifications").subtitle.contains("Local new indicators"))
-        assertTrue(row("notifications").subtitle.contains("do not change website settings"))
         assertTrue(row("profile").subtitle.contains("not copied into the app"))
         settings.rows.forEach { tool ->
             assertTrue(tool.requiresSiteSignIn)
@@ -85,40 +82,28 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun supportCoversEditorsHelpFaqAndFeedbackWithoutComposer() {
+    fun supportCoversNamedEditorsHelpFaqWithoutUnobservedFeedbackRows() {
         val expected = mapOf(
             "editors_program" to BrowserDestination.EditorsProgram,
             "help" to BrowserDestination.Faq,
             "faq" to BrowserDestination.Faq,
-            "feedback" to BrowserDestination.Account,
-            "new_feedback" to BrowserDestination.Account,
-            "my_feedback" to BrowserDestination.Account,
         )
         val support = groups.first { it.id == "support" }
         assertEquals(expected.keys, support.rows.map { it.id }.toSet())
         expected.forEach { (id, destination) ->
             assertEquals(destination, row(id).browserDestination)
             assertTrue(row(id).subtitle.contains("Opens website"))
-            assertTrue(row(id).subtitle.contains("pinned browser") || row(id).subtitle.contains("Control Panel root"))
+            assertTrue(row(id).subtitle.contains("pinned browser"))
         }
-        assertTrue(row("feedback").subtitle.contains("no composer is opened automatically"))
-        assertTrue(row("feedback").subtitle.contains("never inspected"))
-        assertTrue(row("new_feedback").subtitle.contains("never submitted"))
-        assertTrue(row("my_feedback").subtitle.contains("never inspected"))
         assertTrue(row("editors_program").subtitle.contains("pinned browser"))
     }
 
     @Test
-    fun activityHandoffCoversAllActivityAuthorsFollowingAndFollowers() {
+    fun activityHandoffCoversNamedAllActivityAuthorsLatestWorksAndFollowingOnly() {
         val expected = mapOf(
             "activity_all" to BrowserDestination.ActivityAll,
-            "activity_works" to BrowserDestination.Account,
-            "activity_my_activity" to BrowserDestination.Account,
-            "activity_my_comments" to BrowserDestination.Account,
             "authors_activity_latest_works" to BrowserDestination.AuthorsActivity,
-            "authors_activity_news_updates" to BrowserDestination.Account,
             "following" to BrowserDestination.Following,
-            "followers" to BrowserDestination.Account,
         )
         val activity = activityHandoffGroup()
         assertEquals("activity", activity.id)
@@ -141,12 +126,9 @@ class MemberToolsDirectoryTest {
     @Test
     fun activityLabelsExplainNativeSubsetAndWebsiteFirstFollowing() {
         assertTrue(row("activity_all").subtitle.contains("native subset"))
-        assertTrue(row("activity_all").subtitle.contains("Published Current/Archived"))
-        listOf("following", "followers").forEach { id ->
-            assertTrue(row(id).subtitle.contains("no follow or unfollow action"))
-        }
+        assertTrue(row("activity_all").subtitle.contains("Published Current/Archive"))
+        assertTrue(row("following").subtitle.contains("no follow or unfollow action"))
         assertTrue(row("authors_activity_latest_works").subtitle.contains("not enabled without verified scope"))
-        assertTrue(row("authors_activity_news_updates").subtitle.contains("unconfirmed"))
     }
 
     @Test
@@ -164,9 +146,10 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun allRowsUseApprovedEnumeratedDestinationsWithoutQueryOrCredentials() {
+    fun allRowsUseNamedApprovedEnumeratedDestinationsWithoutQueryOrCredentials() {
         rows.forEach { tool ->
             assertTrue(tool.browserDestination in BrowserDestination.entries)
+            assertTrue(tool.browserDestination != BrowserDestination.Account)
             assertTrue(isApprovedBrowserDestination(tool.browserDestination.url))
             val uri = java.net.URI(tool.browserDestination.url)
             assertEquals("https", uri.scheme)
@@ -186,6 +169,8 @@ class MemberToolsDirectoryTest {
             assertTrue(tool.title.isNotBlank())
             assertTrue(tool.subtitle.isNotBlank())
             assertTrue(tool.actionLabel.isNotBlank())
+            assertFalse(tool.actionLabel.contains("control panel", ignoreCase = true))
+            assertFalse(tool.subtitle.contains("control panel", ignoreCase = true))
         }
     }
 
@@ -194,7 +179,7 @@ class MemberToolsDirectoryTest {
         val ids = rows.map { it.id }
         assertEquals(ids.size, ids.distinct().size)
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.size >= 23)
+        assertTrue(ids.size >= 9)
     }
 
     @Test
@@ -218,7 +203,7 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun validatorRejectsBlankFieldsDuplicatesAndUnsafeText() {
+    fun validatorRejectsBlankFieldsDuplicatesUnsafeTextAndGenericAccountFallback() {
         val sample = groups.first().rows.first()
         assertTrue(validateMemberTools(emptyList()).isNotEmpty())
         assertTrue(validateMemberTools(listOf(MemberToolGroup(" ", " ", listOf(sample)))).isNotEmpty())
@@ -239,6 +224,17 @@ class MemberToolsDirectoryTest {
             MemberToolGroup("g", "Group", listOf(sample.copy(id = "other"))),
         )
         assertTrue(validateMemberTools(duplicateGroups).any { it.contains("duplicate group id") })
+        assertTrue(
+            validateMemberTools(
+                listOf(
+                    MemberToolGroup(
+                        "g",
+                        "Group",
+                        listOf(sample.copy(browserDestination = BrowserDestination.Account)),
+                    ),
+                ),
+            ).any { it.contains("generic account fallback") },
+        )
         listOf(
             sample.copy(subtitle = "Open {user} now"),
             sample.copy(subtitle = "Open https://evil.example/my/"),
@@ -253,9 +249,15 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun unknownRoutesFallBackToControlPanelRootViaResolver() {
-        listOf(null, "", "https://evil.example/my/", "https://www.literotica.com/my/?token=secret").forEach { url ->
-            assertEquals(BrowserDestination.Account, resolveBrowserDestination(url))
+    fun unknownRoutesAndGenericAccountRootDoNotResolveToAFallback() {
+        listOf(
+            null,
+            "",
+            "https://evil.example/my/",
+            "https://www.literotica.com/my/?token=secret",
+            BrowserDestination.Account.url,
+        ).forEach { url ->
+            assertNull(resolveBrowserDestination(url))
         }
         val unobservedRoutes = listOf(
             "https://www.literotica.com/my/#/works/stories/drafts",
@@ -269,26 +271,8 @@ class MemberToolsDirectoryTest {
             "https://www.literotica.com/my/#/feedback",
         )
         unobservedRoutes.forEach { url ->
-            assertEquals(BrowserDestination.Account, resolveBrowserDestination(url))
+            assertNull(resolveBrowserDestination(url))
             assertNull(browserDestinationFor(url))
-        }
-        listOf(
-            "works_drafts",
-            "works_pending",
-            "works_sent_back",
-            "works_stats",
-            "options",
-            "notifications",
-            "activity_works",
-            "activity_my_activity",
-            "activity_my_comments",
-            "authors_activity_news_updates",
-            "followers",
-            "feedback",
-            "new_feedback",
-            "my_feedback",
-        ).forEach { id ->
-            assertEquals(BrowserDestination.Account, row(id).browserDestination)
         }
     }
 }

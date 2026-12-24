@@ -1,6 +1,9 @@
 package com.litapp.account
 
+import com.litapp.core.DEFAULT_AUTH_ORIGIN
 import com.litapp.core.MemberSession
+import com.litapp.core.issueFreshProof
+import com.litapp.core.newFreshAuthAttemptToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -123,7 +126,7 @@ class NativeAuthPolicyTest {
     @Test
     fun persistenceRequiresCapabilityAndUserConsentSeparately() {
         val approved = IdentityContractAvailability.Approved("approved-ref")
-        val unavailable = memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED)
+        val unavailable = memberLoginGate(IdentityContractAvailability.Unavailable(), verifierInstalled = false)
         val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
         val persistent = memberLoginGate(approved, verifierInstalled = true, restartProofApproved = true)
 
@@ -246,6 +249,82 @@ class NativeAuthPolicyTest {
         )
         assertFalse(unconfirmed.promoted)
         assertEquals(CandidatePromotionDenial.IdentityNotConfirmed, unconfirmed.denial)
+    }
+
+    @Test
+    fun freshProofMustBindAttemptOriginGenerationCredentialAndSession() {
+        val attempt = newFreshAuthAttemptToken(1L, 7L, DEFAULT_AUTH_ORIGIN, "member", "pw")
+        val proof = attempt.issueFreshProof(valid, DEFAULT_AUTH_ORIGIN, "member", "pw")
+        assertEquals(
+            FreshProofValidation.Valid,
+            validateFreshIssuanceProof(proof, attempt, DEFAULT_AUTH_ORIGIN, 7L, 7L, valid),
+        )
+        assertEquals(
+            FreshProofValidation.Missing,
+            validateFreshIssuanceProof(null, attempt, DEFAULT_AUTH_ORIGIN, 7L, 7L, valid),
+        )
+        val otherAttempt = newFreshAuthAttemptToken(2L, 7L, DEFAULT_AUTH_ORIGIN, "member", "pw")
+        val otherProof = otherAttempt.issueFreshProof(valid, DEFAULT_AUTH_ORIGIN, "member", "pw")
+        assertEquals(
+            FreshProofValidation.WrongAttempt,
+            validateFreshIssuanceProof(otherProof, attempt, DEFAULT_AUTH_ORIGIN, 7L, 7L, valid),
+        )
+        assertEquals(
+            FreshProofValidation.WrongOrigin,
+            validateFreshIssuanceProof(proof, attempt, "https://www.literotica.com", 7L, 7L, valid),
+        )
+        assertEquals(
+            FreshProofValidation.WrongOrigin,
+            validateFreshIssuanceProof(
+                attempt.issueFreshProof(valid, "https://www.literotica.com", "member", "pw"),
+                attempt,
+                DEFAULT_AUTH_ORIGIN,
+                7L,
+                7L,
+                valid,
+            ),
+        )
+        assertEquals(
+            FreshProofValidation.WrongGeneration,
+            validateFreshIssuanceProof(proof, attempt, DEFAULT_AUTH_ORIGIN, 8L, 7L, valid),
+        )
+        assertEquals(
+            FreshProofValidation.StaleGeneration,
+            validateFreshIssuanceProof(proof, attempt, DEFAULT_AUTH_ORIGIN, 7L, 8L, valid),
+        )
+        assertEquals(
+            FreshProofValidation.CredentialMismatch,
+            validateFreshIssuanceProof(
+                attempt.issueFreshProof(valid, DEFAULT_AUTH_ORIGIN, "member", "other-pw"),
+                attempt,
+                DEFAULT_AUTH_ORIGIN,
+                7L,
+                7L,
+                valid,
+            ),
+        )
+        assertEquals(
+            FreshProofValidation.SessionMismatch,
+            validateFreshIssuanceProof(
+                proof,
+                attempt,
+                DEFAULT_AUTH_ORIGIN,
+                7L,
+                7L,
+                valid.copy(jwt = "other-jwt"),
+            ),
+        )
+        assertEquals(
+            FreshProofValidation.SessionMismatch,
+            validateFreshIssuanceProof(
+                proof,
+                attempt,
+                DEFAULT_AUTH_ORIGIN,
+                7L,
+                7L,
+                valid.copy(userId = 99L),
+            ),
+        )
     }
 
     @Test

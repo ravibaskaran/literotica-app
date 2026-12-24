@@ -31,6 +31,28 @@ internal class AuthAttemptCookieJar : CookieJar {
 
     @Synchronized
     fun isEmpty(): Boolean = store.isEmpty()
+
+    /** Seeds permitted in-memory Cloudflare clearance so the isolated jar sends it with login/check. */
+    @Synchronized
+    fun seedClearance(url: HttpUrl, cookies: Map<String, String>, nowMillis: Long = System.currentTimeMillis()) {
+        cookies.forEach { (name, value) ->
+            if (!isClearanceCookieName(name) || value.isBlank()) return@forEach
+            store.removeAll { it.name == name && it.domain == url.host }
+            store.add(
+                Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .hostOnlyDomain(url.host)
+                    .path("/")
+                    .expiresAt(nowMillis + CLEARANCE_SEED_TTL_MS)
+                    .build(),
+            )
+        }
+    }
+
+    private companion object {
+        const val CLEARANCE_SEED_TTL_MS = 60L * 60L * 1000L
+    }
 }
 
 /**

@@ -8,9 +8,33 @@ import org.junit.Test
 
 class MemberVerificationDecisionTest {
     private val approved = IdentityContractAvailability.Approved("approved-ref")
-    private val unavailable = memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED)
+    private val unavailable = memberLoginGate(IdentityContractAvailability.Unavailable(), verifierInstalled = false)
+    private val productionDefault = memberLoginGate(
+        identityContractAvailability(),
+        APPROVED_IDENTITY_VERIFIER_INSTALLED,
+        APPROVED_RESTART_PROOF_INSTALLED,
+    )
     private val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
     private val persistent = memberLoginGate(approved, verifierInstalled = true, restartProofApproved = true)
+
+    @Test
+    fun productionDefaultAllowsFreshAndRetryButKeepsColdRestoreFailClosed() {
+        assertEquals(NativeAuthMode.SessionOnly, productionDefault.mode)
+        assertTrue(memberVerificationCapability(MemberVerificationOrigin.FreshSignIn, productionDefault).canVerify)
+        assertTrue(memberVerificationCapability(MemberVerificationOrigin.ForegroundRetry, productionDefault).canVerify)
+        val cold = memberVerificationCapability(MemberVerificationOrigin.ColdRestore, productionDefault)
+        assertFalse(cold.canVerify)
+        val coldDecision = decideMemberVerification(
+            MemberVerificationOrigin.ColdRestore,
+            IdentityConfirmationOutcome.Confirmed(42L, "approved-ref"),
+            productionDefault,
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestartProofNotApproved),
+            coldDecision.outcome,
+        )
+        assertFalse(coldDecision.canExposePrivateContent)
+    }
 
     @Test
     fun originsDoNotShareOneTransportAssumption() {

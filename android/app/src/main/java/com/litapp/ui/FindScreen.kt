@@ -62,6 +62,10 @@ import kotlinx.coroutines.launch
 // shortcut: mirrors the 50-hit cap in Repo.searchLocal, raise both together if the core limit changes.
 private const val FIND_CAP = 50
 
+/** Failure copy is only valid for the unchanged query whose local search failed. */
+internal fun findFailureVisible(query: String, searchedQuery: String, searchFailed: Boolean): Boolean =
+    query.isNotBlank() && query == searchedQuery && searchFailed
+
 @Composable
 fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
@@ -171,13 +175,19 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
 
             searched != query -> Unit
 
-            state.findSearchFailed -> Text(
-                "Couldn't search this story. Try again when the stored copy is readable.",
-                color = palette.acc,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                modifier = Modifier.padding(top = 24.dp),
-            )
+            findFailureVisible(query, searched, state.findSearchFailed) -> Column(modifier = Modifier.padding(top = 24.dp)) {
+                Text(
+                    "Couldn't search this story. Try again when the stored copy is readable.",
+                    color = palette.acc,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                )
+                // Retries the unchanged query that failed; AppState allows this
+                // because a failed query is not a settled empty result.
+                TextButton(onClick = { scope.launch { state.searchInWork(query) } }) {
+                    Text("Retry", color = palette.act, fontSize = 15.sp)
+                }
+            }
 
             state.findHits.isEmpty() -> Text(
                 "No matches for \"$query\". Try a different word or a shorter phrase.",

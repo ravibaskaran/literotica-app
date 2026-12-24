@@ -33,7 +33,7 @@ internal data class MemberCapabilityDecision(
     val label: String,
     val reason: String,
     val enabled: Boolean,
-    /** Browser handoff for Browser delivery, or the labelled fallback when native is unavailable/off. */
+    /** Named browser handoff for an approved route; null when no action is shown. */
     val browserDestination: BrowserDestination? = null,
 )
 
@@ -91,39 +91,36 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
         browserDestination = BrowserDestination.ActivityAll,
     ),
     MemberCapabilities.ACTIVITY_WORKS to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "Works activity",
-        reason = "Website-only: Works Activity has no observed route fragment; use the verified Control Panel root " +
-            "(ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: Works Activity has no observed route or authorized scope, so no action is shown " +
+            "instead of a generic fallback (ACCOUNT-COVERAGE.md).",
     ),
     MemberCapabilities.ACTIVITY_MY_ACTIVITY to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "My activity",
-        reason = "Website-only: My Activity has no observed route fragment; use the verified Control Panel root " +
-            "(ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: My Activity has no observed route or authorized scope, so no action is shown " +
+            "instead of a generic fallback (ACCOUNT-COVERAGE.md).",
     ),
     MemberCapabilities.ACTIVITY_MY_COMMENTS to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "My comments",
-        reason = "Website-only: My Comments has no observed route fragment; use the verified Control Panel root " +
-            "(ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: My Comments has no observed route or authorized scope, so no action is shown " +
+            "instead of a generic fallback (ACCOUNT-COVERAGE.md).",
     ),
     MemberCapabilities.AUTHORS_ACTIVITY_LATEST_WORKS to CapabilityDefinition(
         delivery = CapabilityDelivery.ConditionalNative,
         label = "Authors latest works",
-        reason = "Browser unless verified followed-author scope, source, response meaning, account isolation and live " +
-            "evidence are all confirmed (ACCOUNT-COVERAGE.md; P6-05.2).",
+        reason = "Uses the observed Authors Activity latest works route in the browser; native followed-author reads " +
+            "require verified scope, source, response meaning, account isolation and live evidence " +
+            "(ACCOUNT-COVERAGE.md; P6-05.2).",
         browserDestination = BrowserDestination.AuthorsActivity,
     ),
     MemberCapabilities.AUTHORS_ACTIVITY_NEWS_UPDATES to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "Authors news updates",
-        reason = "Website-only: News Updates label was observed but content availability is unconfirmed and no " +
-            "authorized scope exists; use the verified Control Panel root (ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: News Updates label was observed but content availability is unconfirmed, no route was " +
+            "observed and no authorized scope exists, so no action is shown (ACCOUNT-COVERAGE.md).",
     ),
     MemberCapabilities.WEBSITE_LISTS to CapabilityDefinition(
         delivery = CapabilityDelivery.Native,
@@ -142,9 +139,9 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
     MemberCapabilities.READ_LATER to CapabilityDefinition(
         delivery = CapabilityDelivery.Native,
         label = "Read Later",
-        reason = "Read-only story collection via the existing lists endpoint; no separate route was observed, so the " +
-            "browser fallback is the verified Control Panel root (ACCOUNT-COVERAGE.md; P6-04.1).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Read-only story collection via the existing lists endpoint; the only named fallback is the observed " +
+            "Reading Lists route (ACCOUNT-COVERAGE.md; P6-04.1).",
+        browserDestination = BrowserDestination.Lists,
     ),
     MemberCapabilities.CUSTOM_STORY_LISTS to CapabilityDefinition(
         delivery = CapabilityDelivery.Native,
@@ -163,9 +160,9 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
     MemberCapabilities.LIST_EDIT to CapabilityDefinition(
         delivery = CapabilityDelivery.Browser,
         label = "Create or edit lists",
-        reason = "Website-only: list creation, privacy and membership changes have no observed route fragment; use " +
-            "the verified Control Panel root (ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Website-only: list creation, privacy and membership changes stay on the website through the " +
+            "observed Reading Lists route (ACCOUNT-COVERAGE.md).",
+        browserDestination = BrowserDestination.Lists,
     ),
     MemberCapabilities.FOLLOWING to CapabilityDefinition(
         delivery = CapabilityDelivery.ConditionalNative,
@@ -177,15 +174,15 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
     MemberCapabilities.FOLLOWERS to CapabilityDefinition(
         delivery = CapabilityDelivery.ConditionalNative,
         label = "Followers",
-        reason = "Browser-first: no separate Followers route was observed; use the verified Control Panel root until " +
-            "authorized read scope, route and responses are proven (ACCOUNT-COVERAGE.md; P6-05.4).",
-        browserDestination = BrowserDestination.Account,
+        reason = "No separate Followers route was observed, so no browser action is shown until authorized read " +
+            "scope, route and responses are proven (ACCOUNT-COVERAGE.md; P6-05.4).",
     ),
     MemberCapabilities.WORKS_CREATOR to CapabilityDefinition(
         delivery = CapabilityDelivery.Browser,
         label = "Creator works",
-        reason = "Website-only creator tools; only the Published route was observed, while drafts, pending, sent back " +
-            "and stats use the verified Control Panel root (ACCOUNT-COVERAGE.md; P6-07.1).",
+        reason = "Website-only creator tools; only the Published route was observed. Drafts, pending, sent back and " +
+            "stats have no observed route and are hidden rather than shown as a generic fallback " +
+            "(ACCOUNT-COVERAGE.md; P6-07.1).",
         browserDestination = BrowserDestination.WorksPublished,
     ),
     MemberCapabilities.SERIES_MANAGE to CapabilityDefinition(
@@ -202,18 +199,16 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
         browserDestination = BrowserDestination.Profile,
     ),
     MemberCapabilities.OPTIONS to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "Options",
-        reason = "Website-only options; no route fragment was observed, so use the verified Control Panel root " +
+        reason = "Unavailable: no Options route was observed, so no action is shown instead of a generic fallback " +
             "(ACCOUNT-COVERAGE.md; P6-07.2).",
-        browserDestination = BrowserDestination.Account,
     ),
     MemberCapabilities.NOTIFICATIONS to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "Notifications",
-        reason = "Website-only notification settings; local indicators do not change them and no route fragment was " +
-            "observed, so use the verified Control Panel root (ACCOUNT-COVERAGE.md; P6-07.2).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: local indicators never change notification settings and no route was observed, so no " +
+            "action is shown (ACCOUNT-COVERAGE.md; P6-07.2).",
     ),
     MemberCapabilities.EDITORS_PROGRAM to CapabilityDefinition(
         delivery = CapabilityDelivery.Browser,
@@ -224,7 +219,7 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
     MemberCapabilities.HELP to CapabilityDefinition(
         delivery = CapabilityDelivery.Browser,
         label = "Help",
-        reason = "Public verified FAQ link from the existing HelpDirectory; no control-panel fragment was observed " +
+        reason = "Public verified FAQ link from the existing HelpDirectory; no member account fragment was observed " +
             "(ACCOUNT-COVERAGE.md; HelpDirectory.kt).",
         browserDestination = BrowserDestination.Faq,
     ),
@@ -236,11 +231,10 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
         browserDestination = BrowserDestination.Faq,
     ),
     MemberCapabilities.FEEDBACK to CapabilityDefinition(
-        delivery = CapabilityDelivery.Browser,
+        delivery = CapabilityDelivery.Unavailable,
         label = "Feedback",
-        reason = "Website-only feedback destinations were observed in navigation only; no composer or message " +
-            "inspection and no observed route fragment, so use the verified Control Panel root (P6-07.3).",
-        browserDestination = BrowserDestination.Account,
+        reason = "Unavailable: feedback was observed in navigation only, with no composer, message inspection or " +
+            "observed route, so no action is shown (P6-07.3).",
     ),
     MemberCapabilities.STORY_READ_OPEN to CapabilityDefinition(
         delivery = CapabilityDelivery.Native,
@@ -268,7 +262,6 @@ private val CAPABILITY_DEFINITIONS: Map<String, CapabilityDefinition> = mapOf(
         label = "Native site writes",
         reason = "Unavailable natively: website edits, comments, ratings, following, feedback and list mutations stay " +
             "in the browser on pinned HTTPS destinations (AGENTS.md; ACCOUNT-COVERAGE.md).",
-        browserDestination = BrowserDestination.Account,
     ),
 )
 
@@ -308,12 +301,12 @@ internal fun capabilityFor(
 
 private fun unknownCapabilityDecision(): MemberCapabilityDecision = MemberCapabilityDecision(
     capability = "unknown",
-    delivery = CapabilityDelivery.Browser,
-    label = BrowserDestination.Account.action,
-    reason = "Unrecognized or missing capability; fall back to the labelled verified Control Panel root with no " +
-        "native request or endpoint guess (ACCOUNT-COVERAGE.md).",
-    enabled = true,
-    browserDestination = BrowserDestination.Account,
+    delivery = CapabilityDelivery.Unavailable,
+    label = "Unavailable",
+    reason = "Unrecognized or missing capability; no action is shown and no native request or endpoint guess is " +
+        "made (ACCOUNT-COVERAGE.md).",
+    enabled = false,
+    browserDestination = null,
 )
 
 internal fun isNativeEnabled(decision: MemberCapabilityDecision): Boolean =

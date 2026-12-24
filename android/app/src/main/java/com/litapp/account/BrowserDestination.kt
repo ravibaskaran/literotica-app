@@ -11,10 +11,11 @@ internal enum class BrowserDestination(
     val title: String,
     val action: String,
 ) {
+    // Kept only so legacy references still compile; never displayed as a fallback or tool.
     Account(
         "https://www.literotica.com/my/",
-        "Account",
-        "Open control panel in browser",
+        "Account page",
+        "Account page",
     ),
     ActivityAll(
         "https://www.literotica.com/my/#/activity/all",
@@ -103,6 +104,11 @@ internal fun browserDestinationFor(url: String?): BrowserDestination? {
     return BrowserDestination.entries.firstOrNull { it.url == url && isApprovedBrowserDestination(it.url) }
 }
 
-/** Unknown or missing destinations fall back to the verified Control Panel root. */
-internal fun resolveBrowserDestination(url: String?): BrowserDestination =
-    browserDestinationFor(url) ?: BrowserDestination.Account
+/**
+ * Returns the typed destination only for enumerated display routes. Unknown, missing
+ * and generic account-root URLs return null so no generic parent fallback is shown.
+ */
+internal fun resolveBrowserDestination(url: String?): BrowserDestination? {
+    val destination = browserDestinationFor(url) ?: return null
+    return destination.takeIf { it != BrowserDestination.Account }
+}

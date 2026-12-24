@@ -2,7 +2,9 @@ package com.litapp.core
 
 import com.litapp.data.SearchHit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderFindStateTest {
@@ -98,6 +100,97 @@ class ReaderFindStateTest {
             visited += state.selectedHit!!.ordinal
         }
         assertEquals(listOf(2L, 5L, 9L, 2L), visited)
+    }
+
+    @Test
+    fun failureIsDistinctFromAGenuineEmptyResult() {
+        val empty = findStateFor(null, "work:a", 7).withResults("zzz", emptyList())
+        assertEquals("zzz", empty.searchedQuery)
+        assertEquals(false, empty.searchFailed)
+        assertTrue(empty.hits.isEmpty())
+
+        val failed = findStateFor(null, "work:a", 7).withSearchFailure("zzz")
+        assertEquals("zzz", failed.searchedQuery)
+        assertEquals(true, failed.searchFailed)
+        assertTrue(failed.hits.isEmpty())
+    }
+
+    @Test
+    fun unchangedFailedQueryCanRetryButSettledEmptyResultDoesNot() {
+        val failed = findStateFor(null, "work:a", 7).withQuery("zzz").withSearchFailure("zzz")
+        assertFalse(findSearchSkippable(failed.searchedQuery, "zzz", failed.searchFailed))
+        assertFalse(findSearchSkippable(failed.searchedQuery, "zzz", failed.searchFailed, force = true))
+
+        val empty = findStateFor(null, "work:a", 7).withQuery("zzz").withResults("zzz", emptyList())
+        assertTrue(findSearchSkippable(empty.searchedQuery, "zzz", empty.searchFailed))
+        assertFalse(findSearchSkippable(empty.searchedQuery, "zzz", empty.searchFailed, force = true))
+        assertFalse(findSearchSkippable(empty.searchedQuery, "other", empty.searchFailed))
+    }
+
+    @Test
+    fun sameQueryRetryFailureKeepsMatchAndResultsThenSuccessPreservesSelection() {
+        val shown = findStateFor(null, "work:a", 7)
+            .withQuery("sea")
+            .withResults("sea", hits)
+            .select(1)
+            .saveListPosition(2, 18)
+
+        val failedOnce = shown.withSearchFailure("sea")
+        assertEquals(true, failedOnce.searchFailed)
+        assertEquals("sea", failedOnce.searchedQuery)
+        assertEquals(hits, failedOnce.hits)
+        assertEquals(1, failedOnce.selectedIndex)
+        assertEquals(2, failedOnce.listIndex)
+        assertEquals(18, failedOnce.listOffset)
+
+        // Same query retried and succeeded with identical results keeps the match.
+        val recovered = failedOnce.withResults("sea", hits)
+        assertEquals(false, recovered.searchFailed)
+        assertEquals(1, recovered.selectedIndex)
+        assertEquals(2, recovered.listIndex)
+        assertEquals(18, recovered.listOffset)
+        assertEquals(shown.copy(searchFailed = false), recovered)
+
+        // A failure for an edited query must not carry the old query's matches.
+        val different = shown.withQuery("seag").withSearchFailure("seag")
+        assertEquals(true, different.searchFailed)
+        assertEquals("seag", different.searchedQuery)
+        assertTrue(different.hits.isEmpty())
+        assertEquals(-1, different.selectedIndex)
+        assertEquals(0, different.listIndex)
+        assertEquals(0, different.listOffset)
+    }
+
+    @Test
+    fun staleSearchResultIsRejectedAfterWorkRevisionOrQueryChange() {
+        val state = findStateFor(null, "work:a", 7).withQuery("sea").withResults("sea", hits)
+
+        assertTrue(findResultIsCurrent("work:a", 7, "sea", "work:a", state, 7))
+        assertFalse(findResultIsCurrent("work:b", 7, "sea", "work:b", state, 7))
+        assertFalse(findResultIsCurrent("work:a", 8, "sea", "work:a", state, 8))
+        assertFalse(findResultIsCurrent("work:a", 7, "seag", "work:a", state, 7))
+        assertFalse(findResultIsCurrent("work:a", 7, "sea", null, state, 7))
+
+        val movedRevision = findStateFor(state, "work:a", 8)
+        assertFalse(findResultIsCurrent("work:a", 7, "sea", "work:a", movedRevision, 7))
+        assertFalse(findResultIsCurrent("work:a", 7, "sea", "work:a", state, 8))
+        assertEquals(false, movedRevision.searchFailed)
+        assertTrue(movedRevision.hits.isEmpty())
+    }
+
+    @Test
+    fun editingQueryClearsFailureSoNewQueryStartsClean() {
+        val failed = findStateFor(null, "work:a", 7)
+            .withQuery("zzz")
+            .withSearchFailure("zzz")
+
+        val edited = failed.withQuery("sea")
+        assertEquals(false, edited.searchFailed)
+        assertEquals("sea", edited.query)
+        assertEquals("zzz", edited.searchedQuery)
+
+        // Returning to the failed query before another search keeps its failure.
+        assertEquals(true, failed.withQuery("sea").withQuery("zzz").searchFailed)
     }
 
     @Test

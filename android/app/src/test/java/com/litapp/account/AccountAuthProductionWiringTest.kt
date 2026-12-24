@@ -1,7 +1,12 @@
 package com.litapp.account
 
-import com.litapp.core.LiveResult
+import com.litapp.core.DEFAULT_AUTH_ORIGIN
+import com.litapp.core.FreshAuthAttemptToken
+import com.litapp.core.FreshAuthTransportResult
+import com.litapp.core.FreshIssuanceProof
+import com.litapp.core.MemberReadAcceptance
 import com.litapp.core.MemberSession
+import com.litapp.core.issueFreshProof
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -17,37 +22,63 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * NA-05 production-boundary regression coverage. Exercises the real NativeAuthOrchestrator,
- * production gate, FailClosed verifier, MemberVaultOwner and the Account UI/state helpers
- * that AppState and LiveAccountScreen call. Offline, deterministic, synthetic data only.
+ * H-02 v2 production-boundary regression coverage. Exercises the real NativeAuthOrchestrator,
+ * production gate, fresh proof binding, member read acceptance, MemberVaultOwner and the
+ * Account UI/state helpers that AppState and LiveAccountScreen call. Offline, deterministic,
+ * synthetic data only.
  */
 class AccountAuthProductionWiringTest {
     private val now = 1_000L
     private val candidate = MemberSession("synthetic-jwt", 42L, "member", now + 600)
-    private val confirmed = IdentityConfirmationOutcome.Confirmed(42L, "approved-ref")
+    private val apiAuthOrigin = DEFAULT_AUTH_ORIGIN
+
+    private fun issued(
+        token: FreshAuthAttemptToken,
+        session: MemberSession = candidate,
+        username: String = "member",
+        password: String = "synthetic-password",
+    ): FreshAuthTransportResult = FreshAuthTransportResult.Issued(
+        session = session,
+        proof = token.issueFreshProof(session, DEFAULT_AUTH_ORIGIN, username, password),
+    )
 
     private class FakeTransport(
-        private val result: LiveResult<MemberSession>,
-        private val onLogin: () -> Unit = {},
+        private val fresh: (String, String, FreshAuthAttemptToken) -> FreshAuthTransportResult,
+        private val read: (String) -> MemberReadAcceptance = { MemberReadAcceptance.Accepted(0) },
+        private val onExchange: () -> Unit = {},
+        private val onRead: () -> Unit = {},
     ) : NativeAuthTransport {
-        var loginCalls = 0
-        override suspend fun login(username: String, password: String): LiveResult<MemberSession> {
-            loginCalls += 1
-            onLogin()
-            return result
+        var exchangeCalls = 0
+        var readCalls = 0
+        override suspend fun exchangeFresh(
+            username: String,
+            password: String,
+            generation: Long,
+            attempt: FreshAuthAttemptToken,
+        ): FreshAuthTransportResult {
+            exchangeCalls += 1
+            onExchange()
+            return fresh(username, password, attempt)
+        }
+
+        override suspend fun verifyMemberRead(jwt: String): MemberReadAcceptance {
+            readCalls += 1
+            onRead()
+            return read(jwt)
         }
     }
 
-    private class FakeVerifier(
-        private val outcome: IdentityConfirmationOutcome,
-        private val onVerify: () -> Unit = {},
-    ) : NativeIdentityVerifier {
-        var calls = 0
-        override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome {
-            calls += 1
-            onVerify()
-            return outcome
-        }
+    private fun assertVerified(
+        outcome: NativeAuthOutcome,
+        session: MemberSession,
+        persistence: NativeAuthPersistence,
+    ): FreshIssuanceProof {
+        assertTrue("Expected Verified but was $outcome", outcome is NativeAuthOutcome.Verified)
+        val verified = outcome as NativeAuthOutcome.Verified
+        assertEquals(session, verified.session)
+        assertEquals(persistence, verified.persistence)
+        assertNotNull(verified.proof)
+        return verified.proof
     }
 
     private class FakeVault : MemberVaultBackend {
@@ -129,16 +160,24 @@ class AccountAuthProductionWiringTest {
     }
 
     @Test
-    fun productionDefaultBlocksSignInBeforeVaultReadSaveOrPromoteAndKeepsGuestUsable() = runBlocking {
-        val transport = FakeTransport(LiveResult.Ok(candidate))
-        val verifier = FakeVerifier(confirmed)
+    fun productionDefaultGateAllowsFreshSignInInSessionOnlyAndNeverWritesVault() = runBlocking {
+        val transport = FakeTransport(
+            fresh = { username, password, token -> issued(token, username = username, password = password) },
+            read = { MemberReadAcceptance.Accepted(0) },
+        )
         val vault = FakeVault()
         val gate = productionGate()
+        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
+        assertTrue(gate.canShowCredentialForm)
+        assertTrue(gate.canCallLoginNetwork)
+        assertFalse(gate.canSaveToken)
+        assertFalse(gate.canRestoreToVerified)
+        assertFalse(gate.persistenceOptInRequired)
         val orchestrator = NativeAuthOrchestrator(
             transport = transport,
-            verifier = verifier,
             vaultOwner = MemberVaultOwner(vault),
             gate = { gate },
+            expectedAuthOrigin = apiAuthOrigin,
             nowEpochSeconds = { now },
         )
         var promoted = false
@@ -152,19 +191,16 @@ class AccountAuthProductionWiringTest {
             true
         }
 
-        assertTrue(outcome is NativeAuthOutcome.Blocked)
-        assertEquals(NativeAuthMode.Unavailable, gate.mode)
-        assertFalse(gate.canShowCredentialForm)
-        assertFalse(gate.canCallLoginNetwork)
-        assertEquals(0, transport.loginCalls)
-        assertEquals(0, verifier.calls)
-        assertFalse(promoted)
+        assertVerified(outcome, candidate, NativeAuthPersistence.NotPersisted)
+        assertTrue(promoted)
+        assertEquals(1, transport.exchangeCalls)
+        assertEquals(1, transport.readCalls)
         assertEquals(0, vault.readCalls.get())
         assertEquals(0, vault.saveCalls.get())
         assertEquals(0, vault.clearCalls.get())
 
         assertEquals(
-            AccountScreenSurface.GuestNoCredential,
+            AccountScreenSurface.SignInForm,
             accountScreenSurface(
                 hasSession = false,
                 status = MemberSessionStatus.SignedOut,
@@ -186,17 +222,21 @@ class AccountAuthProductionWiringTest {
             ),
         )
         assertEquals(
-            ChallengeCompletionAction.None,
+            ChallengeCompletionAction.ReturnToCredentialEntry,
             challengeCompletionAction(canShowCredentialForm = gate.canShowCredentialForm, hasSession = false),
         )
     }
 
     @Test
-    fun productionFailClosedVerifierCannotConfirmEvenWhenAnApprovedGateIsInjected() = runBlocking {
+    fun arbitraryTokenAndWrongProofCannotPromoteEvenWhenAnApprovedGateIsInjected() = runBlocking {
         val vault = FakeVault()
+        val wrongCredential = FakeTransport(
+            fresh = { username, _, token ->
+                issued(token, username = username, password = "different-password")
+            },
+        )
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = FailClosedNativeIdentityVerifier,
+            transport = wrongCredential,
             vaultOwner = MemberVaultOwner(vault),
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
@@ -212,35 +252,58 @@ class AccountAuthProductionWiringTest {
             true
         }
 
-        assertTrue(outcome is NativeAuthOutcome.Unconfirmed)
-        val decision = (outcome as NativeAuthOutcome.Unconfirmed).decision
-        assertEquals(
-            IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
-            decision.outcome,
-        )
-        assertFalse(decision.canExposePrivateContent)
-        assertTrue(decision.preservesGuestAccess)
+        assertTrue(outcome is NativeAuthOutcome.Failure)
         assertFalse(promoted)
+        assertEquals(0, wrongCredential.readCalls)
         assertEquals(0, vault.readCalls.get())
         assertEquals(0, vault.saveCalls.get())
         assertEquals(0, vault.clearCalls.get())
+
+        val otherAttempt = FakeTransport(
+            fresh = { _, _, _ ->
+                val otherToken = com.litapp.core.newFreshAuthAttemptToken(
+                    99L,
+                    5L,
+                    DEFAULT_AUTH_ORIGIN,
+                    "member",
+                    "synthetic-password",
+                )
+                issued(otherToken)
+            },
+        )
+        val staleOutcome = NativeAuthOrchestrator(
+            transport = otherAttempt,
+            vaultOwner = MemberVaultOwner(vault),
+            gate = approved(NativeAuthMode.Persistent),
+            nowEpochSeconds = { now },
+        ).attemptSignIn(
+            "member",
+            "synthetic-password",
+            5L,
+            isCurrent = { true },
+        ) { _, _ ->
+            promoted = true
+            true
+        }
+        assertEquals(NativeAuthOutcome.Stale, staleOutcome)
+        assertFalse(promoted)
+        assertEquals(0, vault.saveCalls.get())
     }
 
     @Test
     fun transportFailuresAndExceptionsNeverVerifyPromoteOrSave() = runBlocking {
         val failures = listOf(
-            LiveResult.Unauthorized("synthetic denied"),
-            LiveResult.Offline("synthetic offline"),
-            LiveResult.RateLimited("synthetic limited"),
-            LiveResult.NotFound("synthetic missing"),
-            LiveResult.Unavailable("synthetic unavailable"),
+            FreshAuthTransportResult.Rejected("synthetic denied"),
+            FreshAuthTransportResult.Failure("synthetic failed"),
+            FreshAuthTransportResult.Offline("synthetic offline"),
+            FreshAuthTransportResult.RateLimited("synthetic limited"),
+            FreshAuthTransportResult.Unavailable("synthetic unavailable"),
         )
         failures.forEach { result ->
-            val verifier = FakeVerifier(confirmed)
+            val transport = FakeTransport(fresh = { _, _, _ -> result })
             val vault = FakeVault()
             val orchestrator = NativeAuthOrchestrator(
-                transport = FakeTransport(result),
-                verifier = verifier,
+                transport = transport,
                 vaultOwner = MemberVaultOwner(vault),
                 gate = approved(NativeAuthMode.Persistent),
                 nowEpochSeconds = { now },
@@ -256,7 +319,7 @@ class AccountAuthProductionWiringTest {
                 true
             }
             assertTrue("Expected Failure for $result", outcome is NativeAuthOutcome.Failure)
-            assertEquals(0, verifier.calls)
+            assertEquals(0, transport.readCalls)
             assertFalse(promoted)
             assertEquals(0, vault.readCalls.get())
             assertEquals(0, vault.saveCalls.get())
@@ -264,14 +327,19 @@ class AccountAuthProductionWiringTest {
         }
 
         val throwing = object : NativeAuthTransport {
-            override suspend fun login(username: String, password: String): LiveResult<MemberSession> =
-                throw IllegalStateException("synthetic transport failure")
+            override suspend fun exchangeFresh(
+                username: String,
+                password: String,
+                generation: Long,
+                attempt: FreshAuthAttemptToken,
+            ): FreshAuthTransportResult = throw IllegalStateException("synthetic transport failure")
+
+            override suspend fun verifyMemberRead(jwt: String): MemberReadAcceptance =
+                MemberReadAcceptance.Accepted(0)
         }
-        val verifier = FakeVerifier(confirmed)
         val vault = FakeVault()
         val orchestrator = NativeAuthOrchestrator(
             transport = throwing,
-            verifier = verifier,
             vaultOwner = MemberVaultOwner(vault),
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
@@ -287,24 +355,26 @@ class AccountAuthProductionWiringTest {
             true
         }
         assertTrue(outcome is NativeAuthOutcome.Failure)
-        assertEquals(0, verifier.calls)
         assertFalse(promoted)
         assertEquals(0, vault.saveCalls.get())
     }
 
     @Test
-    fun blankTokenAndInvalidSubjectAreRejectedBeforeVerifierOrVault() = runBlocking {
+    fun blankTokenAndInvalidSubjectAreRejectedBeforeMemberReadVaultOrPromote() = runBlocking {
         listOf(
             candidate.copy(jwt = ""),
             candidate.copy(jwt = "   "),
             candidate.copy(userId = 0L),
             candidate.copy(userId = -1L),
         ).forEach { bad ->
-            val verifier = FakeVerifier(confirmed)
+            val transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, bad, username = username, password = password)
+                },
+            )
             val vault = FakeVault()
             val orchestrator = NativeAuthOrchestrator(
-                transport = FakeTransport(LiveResult.Ok(bad)),
-                verifier = verifier,
+                transport = transport,
                 vaultOwner = MemberVaultOwner(vault),
                 gate = approved(NativeAuthMode.Persistent),
                 nowEpochSeconds = { now },
@@ -320,7 +390,7 @@ class AccountAuthProductionWiringTest {
                 true
             }
             assertTrue(outcome is NativeAuthOutcome.Failure)
-            assertEquals(0, verifier.calls)
+            assertEquals(0, transport.readCalls)
             assertFalse(promoted)
             assertEquals(0, vault.readCalls.get())
             assertEquals(0, vault.saveCalls.get())
@@ -336,8 +406,11 @@ class AccountAuthProductionWiringTest {
         }
         val owner = MemberVaultOwner(vault)
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = FakeVerifier(confirmed),
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, username = username, password = password)
+                },
+            ),
             vaultOwner = owner,
             gate = approved(NativeAuthMode.SessionOnly),
             nowEpochSeconds = { now },
@@ -353,7 +426,7 @@ class AccountAuthProductionWiringTest {
             true
         }
 
-        assertEquals(NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.NotPersisted), outcome)
+        assertVerified(outcome, candidate, NativeAuthPersistence.NotPersisted)
         assertTrue(promoted)
         assertTrue(owner.hasPendingClear())
         assertEquals(0, vault.readCalls.get())
@@ -372,8 +445,16 @@ class AccountAuthProductionWiringTest {
             }
         }
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)) { events += "login" },
-            verifier = FakeVerifier(confirmed) { events += "verify" },
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    events += "login"
+                    issued(token, username = username, password = password)
+                },
+                read = {
+                    events += "read"
+                    MemberReadAcceptance.Accepted(0)
+                },
+            ),
             vaultOwner = MemberVaultOwner(vault),
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
@@ -390,8 +471,8 @@ class AccountAuthProductionWiringTest {
             true
         }
 
-        assertEquals(NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.Saved(false)), outcome)
-        assertEquals(listOf("login", "verify", "promote", "save"), events)
+        assertVerified(outcome, candidate, NativeAuthPersistence.Saved(false))
+        assertEquals(listOf("login", "read", "promote", "save"), events)
         assertEquals(1, vault.saveCalls.get())
         assertEquals(candidate, vault.record)
     }
@@ -408,8 +489,11 @@ class AccountAuthProductionWiringTest {
             current.set(false)
         }
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = FakeVerifier(confirmed),
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, username = username, password = password)
+                },
+            ),
             vaultOwner = owner,
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
@@ -442,10 +526,13 @@ class AccountAuthProductionWiringTest {
     }
 
     @Test
-    fun persistentWithoutVaultOwnerStillPromotesInMemoryButReportsFailedPersistence() = runBlocking {
+    fun persistentWithoutVaultOwnerStillPromotesInMemoryButReportsFailedPersistence(): Unit = runBlocking {
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = FakeVerifier(confirmed),
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, username = username, password = password)
+                },
+            ),
             vaultOwner = null,
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
@@ -463,12 +550,10 @@ class AccountAuthProductionWiringTest {
         }
 
         assertTrue(promoted)
-        assertEquals(
-            NativeAuthOutcome.Verified(
-                candidate,
-                NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
-            ),
+        assertVerified(
             outcome,
+            candidate,
+            NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
         )
     }
 
@@ -708,16 +793,17 @@ class AccountAuthProductionWiringTest {
         val coordinator = MemberSessionCoordinator()
         val memory = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
         val generation = coordinator.beginSignIn()
-        val verifier = object : NativeIdentityVerifier {
-            override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome {
-                coordinator.resetLocal(MemberSessionStatus.SignedOut)
-                memory.onLogout()
-                return confirmed
-            }
-        }
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = verifier,
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, username = username, password = password)
+                },
+                read = {
+                    coordinator.resetLocal(MemberSessionStatus.SignedOut)
+                    memory.onLogout()
+                    MemberReadAcceptance.Accepted(0)
+                },
+            ),
             vaultOwner = null,
             gate = approved(NativeAuthMode.SessionOnly),
             nowEpochSeconds = { now },
@@ -750,23 +836,27 @@ class AccountAuthProductionWiringTest {
         val accountB = MemberSession("synthetic-jwt-b", 77L, "memberB", now + 900)
         val verifyEntered = CountDownLatch(1)
         val releaseVerify = CountDownLatch(1)
-        val verifier = object : NativeIdentityVerifier {
-            override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome {
-                if (candidate.userId == accountA.userId) {
+        val transport = object : NativeAuthTransport {
+            override suspend fun exchangeFresh(
+                username: String,
+                password: String,
+                generation: Long,
+                attempt: FreshAuthAttemptToken,
+            ): FreshAuthTransportResult {
+                val session = if (username == "memberA") accountA else accountB
+                return issued(attempt, session, username = username, password = password)
+            }
+
+            override suspend fun verifyMemberRead(jwt: String): MemberReadAcceptance {
+                if (jwt == accountA.jwt) {
                     verifyEntered.countDown()
                     releaseVerify.await()
-                    return IdentityConfirmationOutcome.Confirmed(accountA.userId, "approved-ref")
                 }
-                return IdentityConfirmationOutcome.Confirmed(candidate.userId, "approved-ref")
+                return MemberReadAcceptance.Accepted(0)
             }
-        }
-        val transport = object : NativeAuthTransport {
-            override suspend fun login(username: String, password: String): LiveResult<MemberSession> =
-                if (username == "memberA") LiveResult.Ok(accountA) else LiveResult.Ok(accountB)
         }
         val orchestrator = NativeAuthOrchestrator(
             transport = transport,
-            verifier = verifier,
             vaultOwner = null,
             gate = approved(NativeAuthMode.SessionOnly),
             nowEpochSeconds = { now },
@@ -805,8 +895,11 @@ class AccountAuthProductionWiringTest {
         val vault = FakeVault()
         val gate = approved(NativeAuthMode.Persistent)
         val orchestrator = NativeAuthOrchestrator(
-            transport = FakeTransport(LiveResult.Ok(candidate)),
-            verifier = FakeVerifier(confirmed),
+            transport = FakeTransport(
+                fresh = { username, password, token ->
+                    issued(token, username = username, password = password)
+                },
+            ),
             vaultOwner = MemberVaultOwner(vault),
             gate = gate,
             nowEpochSeconds = { now },
@@ -829,7 +922,7 @@ class AccountAuthProductionWiringTest {
             true
         }
 
-        assertEquals(NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut), outcome)
+        assertVerified(outcome, candidate, NativeAuthPersistence.OptedOut)
         assertTrue(promoted)
         assertEquals(0, vault.readCalls.get())
         assertEquals(0, vault.saveCalls.get())

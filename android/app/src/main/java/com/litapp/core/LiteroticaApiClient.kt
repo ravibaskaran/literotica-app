@@ -11,6 +11,7 @@ import com.litapp.account.memberSignInAllowed
 import com.litapp.data.SearchSort
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -135,7 +136,7 @@ class LiteroticaApiClient(
             cloudflareUserAgent = userAgent
         }
         cookies.forEach { (name, value) ->
-            if (name.isNotBlank() && value.isNotBlank()) {
+            if (isClearanceCookieName(name) && value.isNotBlank()) {
                 cloudflareCookies[name] = value
             }
         }
@@ -159,7 +160,9 @@ class LiteroticaApiClient(
         if (hasCfCookies) {
             val existing = original.header("Cookie").orEmpty()
             val merged = LinkedHashMap<String, String>()
-            cloudflareCookies.forEach { (k, v) -> merged[k] = v }
+            cloudflareCookies.forEach { (k, v) ->
+                if (isClearanceCookieName(k)) merged[k] = v
+            }
             if (existing.isNotBlank()) {
                 existing.split(';').forEach { part ->
                     val idx = part.indexOf('=')
@@ -196,6 +199,9 @@ class LiteroticaApiClient(
      */
     internal fun beginAuthAttempt(): AuthAttempt {
         val cookies = AuthAttemptCookieJar()
+        if (cloudflareCookies.isNotEmpty()) {
+            cookies.seedClearance(config.authBaseUrl, cloudflareCookies)
+        }
         val client = publicClient.newBuilder().cookieJar(cookies).build()
         return AuthAttempt(cookies, client)
     }
@@ -263,7 +269,7 @@ class LiteroticaApiClient(
                 val arr = json.optJSONArray("submissions") ?: JSONArray()
                 val items = (0 until arr.length()).mapNotNull { idx ->
                     arr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { it.type != "audio" }
+                }.filter { !it.type.equals("audio", ignoreCase = true) }
                 LiveResult.Ok(
                     LivePagedSubmissions(
                         items = items,
@@ -587,7 +593,7 @@ class LiteroticaApiClient(
                 val parsedItems = (0 until arr.length()).mapNotNull { idx ->
                     arr.optJSONObject(idx)?.let(LiveSubmission::from)
                 }
-                val items = parsedItems.filter { it.type != "audio" }
+                val items = parsedItems.filter { !it.type.equals("audio", ignoreCase = true) }
                 LiveResult.Ok(
                     LivePagedSubmissions(
                         items = items,
@@ -774,7 +780,7 @@ class LiteroticaApiClient(
                 val arr = JSONArray(res.value)
                 val list = (0 until arr.length()).mapNotNull { idx ->
                     arr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { it.type != "audio" && it.slug != cleanSlug }.distinctBy { it.slug }
+                }.filter { !it.type.equals("audio", ignoreCase = true) && it.slug != cleanSlug }.distinctBy { it.slug }
                 LiveResult.Ok(list)
             }.getOrElse { LiveResult.Unavailable("Could not read similar stories.") }
             is LiveResult.ChallengeRequired -> res
@@ -793,7 +799,7 @@ class LiteroticaApiClient(
                 val arr = JSONArray(res.value)
                 val list = (0 until arr.length()).mapNotNull { idx ->
                     arr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { it.type != "audio" }.distinctBy { it.slug }
+                }.filter { !it.type.equals("audio", ignoreCase = true) }.distinctBy { it.slug }
                 LiveResult.Ok(list)
             }.getOrElse { LiveResult.Unavailable("Could not read series works.") }
             is LiveResult.ChallengeRequired -> res
@@ -884,47 +890,158 @@ class LiteroticaApiClient(
         }
     }
 
-    fun login(username: String, password: String): LiveResult<MemberSession> {
+    internal fun authOrigin(): String = authOriginOf(config.authBaseUrl)
+
+    /**
+     * H-02 v2 fresh exchange. One isolated attempt performs login then check on the
+     * pinned auth origin with exact HTTP 200, strict response/cookie/token checks and
+     * clears the temporary cookie jar on every exit. The returned proof is bound to
+     * this attempt, origin, generation and credential/session.
+     */
+    internal fun exchangeFresh(
+        username: String,
+        password: String,
+        attemptToken: FreshAuthAttemptToken,
+    ): FreshAuthTransportResult {
         val contract = identityContractAvailability()
         if (!memberSignInAllowed(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED)) {
-            return LiveResult.Unavailable(
+            return FreshAuthTransportResult.Unavailable(
                 memberLoginGate(contract, verifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED).explanation,
             )
+        }
+        val loginName = username.trim()
+        if (!areLoginCredentialsWellFormed(loginName, password)) {
+            return FreshAuthTransportResult.Rejected("Enter your username and password.")
+        }
+        val origin = authOrigin()
+        if (attemptToken.expectedOrigin != origin) {
+            return FreshAuthTransportResult.Failure("Could not verify this sign-in. Try again.")
         }
         val attempt = beginAuthAttempt()
         return try {
             val loginUrl = "${config.authBaseUrl}login"
+            val loginHttpUrl = loginUrl.toHttpUrlOrNull()
+                ?: return FreshAuthTransportResult.Failure("Could not sign in. Try again.")
+            if (!isExactAuthEndpoint(loginHttpUrl, "login")) {
+                return FreshAuthTransportResult.Failure("Could not sign in. Try again.")
+            }
             val body = JSONObject()
-                .put("login", username.trim())
+                .put("login", loginName)
                 .put("password", password)
                 .toString()
                 .toRequestBody("application/json; charset=utf-8".toMediaType())
-            when (val loginRes = executePost(attempt.client, loginUrl, body)) {
-                is LiveResult.Ok -> Unit
-                is LiveResult.ChallengeRequired -> return loginRes
-                is LiveResult.Offline -> return loginRes
-                is LiveResult.Unauthorized -> return loginRes
-                is LiveResult.RateLimited -> return loginRes
-                is LiveResult.NotFound -> return LiveResult.Unauthorized("Invalid username or password.")
-                is LiveResult.Unavailable -> return loginRes
+            val loginRequest = Request.Builder().url(loginUrl).post(body)
+                .header("Accept", "application/json")
+                .build()
+            when (val loginRes = executeAuthRequest(attempt.client, loginRequest)) {
+                is LiveResult.Ok -> when (validateLoginResponseBody(loginRes.value)) {
+                    LoginBodyCheck.Accepted -> Unit
+                    LoginBodyCheck.ChallengePage -> return FreshAuthTransportResult.ChallengeRequired(
+                        verifyUrl = challengeTargetFor(loginHttpUrl),
+                        message = "Cloudflare verification required. Tap Verify in app to complete the security check, then retry.",
+                    )
+                    else -> return FreshAuthTransportResult.Failure("Could not sign in. Try again.")
+                }
+                is LiveResult.ChallengeRequired -> return FreshAuthTransportResult.ChallengeRequired(
+                    verifyUrl = loginRes.verifyUrl,
+                    message = loginRes.message,
+                )
+                is LiveResult.Offline -> return FreshAuthTransportResult.Offline(loginRes.message)
+                is LiveResult.Unauthorized -> return FreshAuthTransportResult.Rejected("Invalid username or password.")
+                is LiveResult.RateLimited -> return FreshAuthTransportResult.RateLimited(loginRes.message)
+                is LiveResult.NotFound -> return FreshAuthTransportResult.Rejected("Invalid username or password.")
+                is LiveResult.Unavailable -> return FreshAuthTransportResult.Unavailable(loginRes.message)
+            }
+            if (classifyAuthCookieContext(attempt.cookies.loadForRequest(config.authBaseUrl), config.authBaseUrl) !=
+                AuthCookieContext.SessionCookiePresent
+            ) {
+                return FreshAuthTransportResult.Failure("Could not establish a sign-in session. Try again.")
             }
             val nowEpochSeconds = System.currentTimeMillis() / 1000L
             val checkUrl = "${config.authBaseUrl}check?timestamp=$nowEpochSeconds"
-            val tokenRes = executeGet(attempt.client, checkUrl)
-            when (tokenRes) {
-                is LiveResult.Ok -> parseJwtSession(tokenRes.value.trim().trim('"'), nowEpochSeconds)
-                    ?.let { LiveResult.Ok(it) }
-                    ?: LiveResult.Unauthorized("Could not verify member token.")
-                is LiveResult.ChallengeRequired -> tokenRes
-                is LiveResult.Offline -> tokenRes
-                is LiveResult.Unauthorized -> tokenRes
-                is LiveResult.RateLimited -> tokenRes
-                is LiveResult.NotFound -> LiveResult.Unauthorized("Could not verify member token.")
-                is LiveResult.Unavailable -> tokenRes
+            val checkHttpUrl = checkUrl.toHttpUrlOrNull()
+                ?: return FreshAuthTransportResult.Failure("Could not verify member token.")
+            if (!isExactAuthEndpoint(checkHttpUrl, "check")) {
+                return FreshAuthTransportResult.Failure("Could not verify member token.")
             }
+            val checkRequest = Request.Builder().url(checkUrl).get()
+                .header("Accept", "application/json")
+                .build()
+            val tokenRes = executeAuthRequest(attempt.client, checkRequest)
+            val rawToken = when (tokenRes) {
+                is LiveResult.Ok -> tokenRes.value
+                is LiveResult.ChallengeRequired -> return FreshAuthTransportResult.ChallengeRequired(
+                    verifyUrl = tokenRes.verifyUrl,
+                    message = tokenRes.message,
+                )
+                is LiveResult.Offline -> return FreshAuthTransportResult.Offline(tokenRes.message)
+                is LiveResult.Unauthorized -> return FreshAuthTransportResult.Rejected("Could not verify member token.")
+                is LiveResult.RateLimited -> return FreshAuthTransportResult.RateLimited(tokenRes.message)
+                is LiveResult.NotFound -> return FreshAuthTransportResult.Rejected("Could not verify member token.")
+                is LiveResult.Unavailable -> return FreshAuthTransportResult.Unavailable(tokenRes.message)
+            }
+            val session = parseStrictJwtResponse(rawToken, nowEpochSeconds)
+                ?: return FreshAuthTransportResult.Rejected("Could not verify member token.")
+            if (classifyAuthCookieContext(attempt.cookies.loadForRequest(config.authBaseUrl), config.authBaseUrl) !=
+                AuthCookieContext.SessionCookiePresent
+            ) {
+                return FreshAuthTransportResult.Failure("Could not establish a sign-in session. Try again.")
+            }
+            val proof = attemptToken.issueFreshProof(session, origin, loginName, password)
+            FreshAuthTransportResult.Issued(session, proof)
         } finally {
             // Short-lived login cookies never outlive the attempt, including every exit path.
             attempt.close()
+        }
+    }
+
+    /**
+     * Session-dependent member read for H-02 v2 acceptance and held-session recheck.
+     * Uses only the existing Current published-story Activity endpoint with the raw JWT
+     * and no caller-selected user ID. A public 200 or local token decode cannot pass.
+     */
+    internal fun verifyMemberRead(jwt: String): MemberReadAcceptance {
+        val token = jwt.trim()
+        if (!isStrictJwtTokenFormat(token) ||
+            parseStrictJwtResponse(token, System.currentTimeMillis() / 1000L) == null
+        ) {
+            return MemberReadAcceptance.Rejected(MemberReadIssue.InvalidToken, "Sign in again.")
+        }
+        val params = JSONObject().put("chunked", 1).put("limit", 25).toString()
+        val url = "${config.apiV3BaseUrl}activity/wall?params=${encodeParam(params)}"
+        val httpUrl = url.toHttpUrlOrNull()
+            ?: return MemberReadAcceptance.Unavailable("Could not verify this session.")
+        if (!isExactMemberReadEndpoint(httpUrl)) {
+            return MemberReadAcceptance.Rejected(MemberReadIssue.UnexpectedShape, "Could not verify this session.")
+        }
+        val request = Request.Builder().url(url).get()
+            .header("Accept", "application/json")
+            .header("Authorization", token)
+            .build()
+        return when (val res = executeRequest(publicClient, request, requireExactOk = true)) {
+            is LiveResult.Ok -> when (val check = validateActivityWallBody(res.value)) {
+                is ActivityWallBodyResult.Valid -> MemberReadAcceptance.Accepted(check.dataCount)
+                is ActivityWallBodyResult.Rejected -> when (check.reason) {
+                    ActivityWallRejection.ChallengePage -> MemberReadAcceptance.Challenge(
+                        verifyUrl = challengeTargetFor(httpUrl),
+                        message = "Cloudflare verification required. Tap Verify in app to complete the security check, then retry.",
+                    )
+                    ActivityWallRejection.GuestFallback -> MemberReadAcceptance.Rejected(
+                        MemberReadIssue.GuestFallback,
+                        "Sign in required or session expired.",
+                    )
+                    else -> MemberReadAcceptance.Rejected(
+                        MemberReadIssue.UnexpectedShape,
+                        "Could not verify this session. Sign in again.",
+                    )
+                }
+            }
+            is LiveResult.ChallengeRequired -> MemberReadAcceptance.Challenge(res.verifyUrl, res.message)
+            is LiveResult.Offline -> MemberReadAcceptance.Offline(res.message)
+            is LiveResult.Unauthorized -> MemberReadAcceptance.Unauthorized(res.message)
+            is LiveResult.RateLimited -> MemberReadAcceptance.RateLimited(res.message)
+            is LiveResult.NotFound -> MemberReadAcceptance.Unavailable("Could not verify this session.")
+            is LiveResult.Unavailable -> MemberReadAcceptance.Unavailable(res.message)
         }
     }
 
@@ -960,34 +1077,39 @@ class LiteroticaApiClient(
         val path = if (archived) "activity/old/wall" else "activity/wall"
         val url = "${config.apiV3BaseUrl}$path?params=${encodeParam(params.toString())}"
         return when (val res = executeGet(publicClient, url, jwt)) {
-            is LiveResult.Ok -> runCatching {
-                val json = JSONObject(res.value)
-                val arr = json.optJSONArray("data") ?: JSONArray()
-                val rawIds = (0 until arr.length()).mapNotNull { idx ->
-                    arr.optJSONObject(idx)?.opt("id")?.toString()?.takeIf { it.isNotBlank() }
+            is LiveResult.Ok -> {
+                if (validateActivityWallBody(res.value) !is ActivityWallBodyResult.Valid) {
+                    return LiveResult.Unavailable("Could not read activity feed.")
                 }
-                val out = (0 until arr.length()).mapNotNull { idx ->
-                    val row = arr.optJSONObject(idx) ?: return@mapNotNull null
-                    if (row.optString("action") != "published-story") return@mapNotNull null
-                    val what = row.optJSONObject("what") ?: return@mapNotNull null
-                    val who = row.optJSONObject("who")
-                    val sub = LiveSubmission.from(what)
-                    if (sub.type == "audio") return@mapNotNull null
-                    LiveActivityRow(
-                        id = row.opt("id")?.toString() ?: sub.id.toString(),
-                        timestampSec = row.optLong("when", 0L),
-                        actorName = who?.optString("username").orEmpty().ifBlank { sub.authorName },
-                        submission = sub,
+                runCatching {
+                    val json = JSONObject(res.value)
+                    val arr = json.optJSONArray("data") ?: JSONArray()
+                    val rawIds = (0 until arr.length()).mapNotNull { idx ->
+                        arr.optJSONObject(idx)?.opt("id")?.toString()?.takeIf { it.isNotBlank() }
+                    }
+                    val out = (0 until arr.length()).mapNotNull { idx ->
+                        val row = arr.optJSONObject(idx) ?: return@mapNotNull null
+                        if (row.optString("action") != "published-story") return@mapNotNull null
+                        val what = row.optJSONObject("what") ?: return@mapNotNull null
+                        val who = row.optJSONObject("who")
+                        val sub = LiveSubmission.from(what)
+                        if (sub.type.equals("audio", ignoreCase = true)) return@mapNotNull null
+                        LiveActivityRow(
+                            id = row.opt("id")?.toString() ?: sub.id.toString(),
+                            timestampSec = row.optLong("when", 0L),
+                            actorName = who?.optString("username").orEmpty().ifBlank { sub.authorName },
+                            submission = sub,
+                        )
+                    }
+                    LiveResult.Ok(
+                        LiveActivityPage(
+                            rows = out,
+                            nextCursor = rawIds.lastOrNull(),
+                            rawCount = arr.length(),
+                        ),
                     )
-                }
-                LiveResult.Ok(
-                    LiveActivityPage(
-                        rows = out,
-                        nextCursor = rawIds.lastOrNull(),
-                        rawCount = arr.length(),
-                    ),
-                )
-            }.getOrElse { LiveResult.Unavailable("Could not read activity feed.") }
+                }.getOrElse { LiveResult.Unavailable("Could not read activity feed.") }
+            }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
             is LiveResult.Unauthorized -> res
@@ -1048,7 +1170,7 @@ class LiteroticaApiClient(
                 val dataArr = worksObj.optJSONArray("data") ?: JSONArray()
                 val items = (0 until dataArr.length()).mapNotNull { idx ->
                     dataArr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { it.type != "audio" }
+                }.filter { !it.type.equals("audio", ignoreCase = true) }
                 LiveResult.Ok(
                     LiveUserListContents(
                         list = LiveUserList(
@@ -1096,7 +1218,56 @@ class LiteroticaApiClient(
         return executeRequest(client, builder.build())
     }
 
-    private fun executeRequest(client: OkHttpClient, request: Request): LiveResult<String> {
+    private fun executeAuthRequest(client: OkHttpClient, request: Request): LiveResult<String> {
+        if (!request.url.isHttps || request.url.host != config.authBaseUrl.host) {
+            return LiveResult.Unavailable("Blocked unpinned origin.")
+        }
+        return executeRequest(
+            client = client,
+            request = request,
+            requireExactOk = true,
+            maxResponseBytes = MAX_AUTH_RESPONSE_BYTES,
+        )
+    }
+
+    private fun isExactAuthEndpoint(url: HttpUrl, endpoint: String): Boolean {
+        if (!url.isHttps || url.host != config.authBaseUrl.host) return false
+        val basePath = config.authBaseUrl.encodedPath.trimEnd('/')
+        val expectedPath = if (endpoint == "login") {
+            if (basePath.isEmpty()) "/login" else "$basePath/login"
+        } else {
+            if (basePath.isEmpty()) "/$endpoint" else "$basePath/$endpoint"
+        }
+        if (url.encodedPath != expectedPath) return false
+        return if (endpoint == "login") {
+            url.query == null
+        } else {
+            url.queryParameterNames == setOf("timestamp") &&
+                url.queryParameter("timestamp")?.toLongOrNull() != null
+        }
+    }
+
+    private fun isExactMemberReadEndpoint(url: HttpUrl): Boolean {
+        if (!url.isHttps || url.host != config.apiV3BaseUrl.host) return false
+        val basePath = config.apiV3BaseUrl.encodedPath.trimEnd('/')
+        val expectedPath = if (basePath.isEmpty()) "/activity/wall" else "$basePath/activity/wall"
+        return url.encodedPath == expectedPath &&
+            url.queryParameterNames == setOf("params")
+    }
+
+    private fun challengeTargetFor(url: HttpUrl): String =
+        if (url.host == config.authBaseUrl.host) {
+            "https://${config.authBaseUrl.host}/"
+        } else {
+            config.siteOrigin.toString()
+        }
+
+    private fun executeRequest(
+        client: OkHttpClient,
+        request: Request,
+        requireExactOk: Boolean = false,
+        maxResponseBytes: Int = MAX_RESPONSE_BYTES,
+    ): LiveResult<String> {
         if (!isPinnedOrigin(request.url)) {
             return LiveResult.Unavailable("Blocked unpinned origin.")
         }
@@ -1104,12 +1275,8 @@ class LiteroticaApiClient(
             client.newCall(request).execute().use { response ->
                 val code = response.code
                 val cfMitigated = response.header("Cf-Mitigated")?.trim().orEmpty()
-                val rawBody = readBoundedString(response.body)
-                val challengeTarget = if (request.url.host == config.authBaseUrl.host) {
-                    "https://${config.authBaseUrl.host}/"
-                } else {
-                    config.siteOrigin.toString()
-                }
+                val rawBody = readBoundedString(response.body, maxResponseBytes)
+                val challengeTarget = challengeTargetFor(request.url)
                 if (cfMitigated.equals("challenge", ignoreCase = true) ||
                     (code in listOf(403, 503) && looksLikeCloudflareChallenge(rawBody))
                 ) {
@@ -1118,16 +1285,17 @@ class LiteroticaApiClient(
                         message = "Cloudflare verification required. Tap Verify in app to complete the security check, then retry.",
                     )
                 }
-                when (code) {
-                    in 200..299 -> rawBody?.let { LiveResult.Ok(it) }
+                val success = code == 200 || (!requireExactOk && code in 200..299)
+                when {
+                    success -> rawBody?.let { LiveResult.Ok(it) }
                         ?: LiveResult.Unavailable("Response exceeded size limit.")
-                    401 -> LiveResult.Unauthorized("Sign in required or session expired.")
-                    403 -> LiveResult.ChallengeRequired(
+                    code == 401 -> LiveResult.Unauthorized("Sign in required or session expired.")
+                    code == 403 -> LiveResult.ChallengeRequired(
                         verifyUrl = challengeTarget,
                         message = "Access denied or Cloudflare verification required (HTTP 403).",
                     )
-                    404 -> LiveResult.NotFound("Requested story or item was not found.")
-                    429 -> LiveResult.RateLimited("Too many requests. Please wait a moment and retry.")
+                    code == 404 -> LiveResult.NotFound("Requested story or item was not found.")
+                    code == 429 -> LiveResult.RateLimited("Too many requests. Please wait a moment and retry.")
                     else -> LiveResult.Unavailable("Literotica returned HTTP $code.")
                 }
             }
@@ -1142,17 +1310,17 @@ class LiteroticaApiClient(
             url.host == config.authBaseUrl.host ||
             url.host == config.siteOrigin.host)
 
-    private fun readBoundedString(body: okhttp3.ResponseBody?): String? {
+    private fun readBoundedString(body: okhttp3.ResponseBody?, maxBytes: Int = MAX_RESPONSE_BYTES): String? {
         body ?: return ""
         val contentLength = body.contentLength()
-        if (contentLength > MAX_RESPONSE_BYTES) return null
+        if (contentLength > maxBytes) return null
         val stream = body.byteStream()
         val buf = ByteArray(8192)
         val out = ByteArrayOutputStream()
         while (true) {
-            val count = stream.read(buf, 0, minOf(buf.size, MAX_RESPONSE_BYTES - out.size() + 1))
+            val count = stream.read(buf, 0, minOf(buf.size, maxBytes - out.size() + 1))
             if (count == -1) break
-            if (out.size() + count > MAX_RESPONSE_BYTES) return null
+            if (out.size() + count > maxBytes) return null
             out.write(buf, 0, count)
         }
         return out.toString(Charsets.UTF_8.name())
@@ -1192,7 +1360,7 @@ class LiteroticaApiClient(
             val arr = json.optJSONArray("submissions") ?: JSONArray()
             val items = (0 until arr.length()).mapNotNull { idx ->
                 arr.optJSONObject(idx)?.let(LiveSubmission::from)
-            }.filter { it.type != "audio" }.distinctBy { it.workId }
+            }.filter { !it.type.equals("audio", ignoreCase = true) }.distinctBy { it.workId }
             return LivePagedSubmissions(
                 items = items,
                 page = page.coerceAtLeast(1),
@@ -1209,7 +1377,7 @@ class LiteroticaApiClient(
         ): LivePagedSubmissions {
             val total = totalCount.coerceAtLeast(0)
             val totalPages = computePagedTotalPages(total, pageSize)
-            val items = submissions.filter { it.type != "audio" }.distinctBy { it.workId }
+            val items = submissions.filter { !it.type.equals("audio", ignoreCase = true) }.distinctBy { it.workId }
             return LivePagedSubmissions(
                 items = items,
                 page = requestedPage.coerceIn(1, totalPages),
@@ -1277,14 +1445,22 @@ class LiteroticaApiClient(
         ): MemberSession? {
             val trimmed = jwt.trim()
             if (trimmed.isEmpty()) return null
+            if (!isStrictJwtTokenFormat(trimmed)) return null
             val parts = trimmed.split('.')
-            if (parts.size != 3 || parts.any { it.isEmpty() }) return null
+            val expectedParts = 3
+            if (parts.size != expectedParts) return null
             return runCatching {
                 val payloadBytes = Base64.getUrlDecoder().decode(parts[1])
                 val claims = JwtClaimParser.parseFlatObject(String(payloadBytes, Charsets.UTF_8))
                     ?: return null
                 val userId = numericClaim(claims["sub"]) ?: return null
                 if (userId <= 0L) return null
+                for (alias in listOf("userid", "user_id", "uid")) {
+                    if (claims.containsKey(alias)) {
+                        val aliasId = numericClaim(claims[alias]) ?: return null
+                        if (aliasId != userId) return null
+                    }
+                }
                 val exp = numericClaim(claims["exp"]) ?: return null
                 if (exp <= 0L || nowEpochSeconds >= exp) return null
                 val name = (claims["username"] as? String).orEmpty().trim().ifBlank {

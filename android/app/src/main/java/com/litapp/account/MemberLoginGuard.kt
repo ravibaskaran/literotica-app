@@ -23,11 +23,9 @@ data class MemberLoginPolicy(
     val canCallLoginNetwork: Boolean,
     val canSaveToken: Boolean,
     val canRestoreToVerified: Boolean,
-    val showBrowserControlPanel: Boolean,
     val showClearSavedLogin: Boolean,
     val headline: String,
     val explanation: String,
-    val browserButtonLabel: String,
     val mode: NativeAuthMode = NativeAuthMode.Unavailable,
     /** Capability says saving is possible; the user must still opt in explicitly before any write. */
     val persistenceOptInRequired: Boolean = false,
@@ -39,8 +37,8 @@ data class MemberLoginPolicy(
 
 private const val LOGIN_AVAILABLE_HEADLINE = "Native sign-in available"
 
-/** Single production switch: no approved verifier adapter is installed until A-03 enables it. */
-internal const val APPROVED_IDENTITY_VERIFIER_INSTALLED = false
+/** H-02 v2 fresh session exchange + session-dependent member read adapter is installed in production. */
+internal const val APPROVED_IDENTITY_VERIFIER_INSTALLED = true
 
 /** No approved password-free restart proof exists, so Persistent (A) stays off in production. */
 internal const val APPROVED_RESTART_PROOF_INSTALLED = false
@@ -50,10 +48,7 @@ internal fun memberLoginGate(
     verifierInstalled: Boolean = false,
     restartProofApproved: Boolean = false,
 ): MemberLoginPolicy {
-    val approved = contract != null &&
-        contract is IdentityContractAvailability.Approved &&
-        hasApprovedIndependentIdentityContract(contract)
-    val browserLabel = BrowserDestination.Account.action
+    val approved = hasApprovedFreshSessionContract(contract)
     val mode = when {
         !approved || !verifierInstalled -> NativeAuthMode.Unavailable
         restartProofApproved -> NativeAuthMode.Persistent
@@ -65,7 +60,6 @@ internal fun memberLoginGate(
             canCallLoginNetwork = true,
             canSaveToken = true,
             canRestoreToVerified = true,
-            showBrowserControlPanel = true,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
             explanation = "An approved identity verifier is installed and restart proof is approved, so native " +
@@ -73,7 +67,6 @@ internal fun memberLoginGate(
                 "your explicit opt-in. Without opt-in nothing is saved. " +
                 "Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member features. " +
                 "Restoring after restart still requires an approved identity recheck.",
-            browserButtonLabel = browserLabel,
             mode = NativeAuthMode.Persistent,
             persistenceOptInRequired = true,
             canRecheckHeldSession = true,
@@ -85,14 +78,13 @@ internal fun memberLoginGate(
             canCallLoginNetwork = true,
             canSaveToken = false,
             canRestoreToVerified = false,
-            showBrowserControlPanel = true,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
-            explanation = "An approved identity verifier is installed, so native sign-in is enabled in session-only " +
-                "mode. Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member " +
-                "features. No persistence: the login is not saved on this device, and cold restore stays disabled " +
-                "until a separate restart proof is approved.",
-            browserButtonLabel = browserLabel,
+            explanation = "A fresh native session exchange is available, so native sign-in is enabled in " +
+                "session-only mode. Identity is confirmed only by a current member Activity read after the " +
+                "isolated sign-in attempt; sign-in is not assumed to unlock member features. No persistence: " +
+                "the login is not saved on this device, and cold restore stays disabled until a separate " +
+                "restart proof is approved.",
             mode = NativeAuthMode.SessionOnly,
             canRecheckHeldSession = true,
         )
@@ -108,13 +100,11 @@ internal fun memberLoginGate(
         canCallLoginNetwork = false,
         canSaveToken = false,
         canRestoreToVerified = false,
-        showBrowserControlPanel = true,
         showClearSavedLogin = true,
         headline = memberStatusLabel(MemberSessionStatus.IdentityLocked),
         explanation = "$recovery $reason Native sign-in is disabled and no credentials are requested. " +
             "Website sign-in does not sign you in to this app. You can clear a previously saved login on this device; " +
             "local Library stays untouched.",
-        browserButtonLabel = browserLabel,
         mode = NativeAuthMode.Unavailable,
     )
 }

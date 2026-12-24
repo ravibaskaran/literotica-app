@@ -18,7 +18,7 @@ internal data class MemberToolGroup(
 
 /**
  * Pure member-tools directory. Every row is a labelled browser handoff to an enumerated
- * [BrowserDestination]; unobserved routes use the verified Control Panel root.
+ * named [BrowserDestination]. Unobserved routes are hidden; no generic account fallback is shown.
  */
 internal fun memberToolGroups(): List<MemberToolGroup> = listOf(
     creatorToolsGroup(),
@@ -34,26 +34,8 @@ internal fun activityHandoffGroup(): MemberToolGroup = MemberToolGroup(
         websiteTool(
             id = "activity_all",
             title = "All Activity",
-            subtitle = "Opens website All Activity. Published Current/Archived in the app is a native subset, not All Activity.",
+            subtitle = "Opens website All Activity. Published Current/Archive in the app is a native subset, not All Activity.",
             destination = BrowserDestination.ActivityAll,
-        ),
-        websiteTool(
-            id = "activity_works",
-            title = "Works Activity",
-            subtitle = "Opens website Works Activity via the Control Panel root; no direct route fragment was observed.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "activity_my_activity",
-            title = "My Activity",
-            subtitle = "Opens website My Activity via the Control Panel root; no direct route fragment was observed.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "activity_my_comments",
-            title = "My Comments",
-            subtitle = "Opens website My Comments via the Control Panel root; comments are not read in the app.",
-            destination = BrowserDestination.Account,
         ),
         websiteTool(
             id = "authors_activity_latest_works",
@@ -62,22 +44,10 @@ internal fun activityHandoffGroup(): MemberToolGroup = MemberToolGroup(
             destination = BrowserDestination.AuthorsActivity,
         ),
         websiteTool(
-            id = "authors_activity_news_updates",
-            title = "News Updates",
-            subtitle = "Opens website News Updates via the Control Panel root; content availability is unconfirmed.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
             id = "following",
             title = "Following",
             subtitle = "Opens website Following. Website-first; no follow or unfollow action is available in the app.",
             destination = BrowserDestination.Following,
-        ),
-        websiteTool(
-            id = "followers",
-            title = "Followers",
-            subtitle = "Opens website Followers via the Control Panel root. Website-first; no follow or unfollow action is available in the app.",
-            destination = BrowserDestination.Account,
         ),
     ),
 )
@@ -91,30 +61,6 @@ private fun creatorToolsGroup(): MemberToolGroup = MemberToolGroup(
             title = "Published",
             subtitle = "Opens website to view or manage published works. No native summary is shown without authorized published data.",
             destination = BrowserDestination.WorksPublished,
-        ),
-        websiteTool(
-            id = "works_drafts",
-            title = "Drafts",
-            subtitle = "Opens website for Drafts via the Control Panel root. Draft bodies are never opened or stored in the app.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "works_pending",
-            title = "Pending",
-            subtitle = "Opens website for Pending works via the Control Panel root.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "works_sent_back",
-            title = "Sent Back",
-            subtitle = "Opens website for Sent Back works via the Control Panel root.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "works_stats",
-            title = "Download Story Stats",
-            subtitle = "Opens website for story stats; stats are never downloaded automatically.",
-            destination = BrowserDestination.Account,
         ),
         websiteTool(
             id = "series_manage",
@@ -134,18 +80,6 @@ private fun settingsGroup(): MemberToolGroup = MemberToolGroup(
             title = "Profile",
             subtitle = "Opens website for My Profile. Profile fields are not copied into the app.",
             destination = BrowserDestination.Profile,
-        ),
-        websiteTool(
-            id = "options",
-            title = "Options",
-            subtitle = "Opens website for My Options via the Control Panel root; no direct route fragment was observed.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "notifications",
-            title = "Notifications",
-            subtitle = "Opens website for My Notifications. Local new indicators and device preferences do not change website settings.",
-            destination = BrowserDestination.Account,
         ),
     ),
 )
@@ -173,24 +107,6 @@ private fun supportGroup(): MemberToolGroup = MemberToolGroup(
             subtitle = "Opens website FAQ in the pinned browser; public page, no site sign-in required.",
             destination = BrowserDestination.Faq,
             requiresSiteSignIn = false,
-        ),
-        websiteTool(
-            id = "feedback",
-            title = "Feedback",
-            subtitle = "Opens website Feedback via the Control Panel root; no composer is opened automatically and messages are never inspected.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "new_feedback",
-            title = "New Feedback",
-            subtitle = "Opens website New Feedback via the Control Panel root; no composer is opened automatically and feedback is never submitted by the app.",
-            destination = BrowserDestination.Account,
-        ),
-        websiteTool(
-            id = "my_feedback",
-            title = "My Feedback",
-            subtitle = "Opens website My Feedback via the Control Panel root; feedback messages are never inspected.",
-            destination = BrowserDestination.Account,
         ),
     ),
 )
@@ -242,6 +158,9 @@ internal fun validateMemberTools(groups: List<MemberToolGroup>): List<String> {
             validateToolText(row.sourceLabel, "row $rowLabel sourceLabel", errors)
             if (row.actionLabel.isBlank()) errors += "row $rowLabel actionLabel must not be blank"
             validateToolText(row.actionLabel, "row $rowLabel actionLabel", errors)
+            if (row.browserDestination == BrowserDestination.Account) {
+                errors += "row $rowLabel must not use the generic account fallback destination"
+            }
             val url = row.browserDestination.url
             if (!isApprovedBrowserDestination(url)) {
                 errors += "row $rowLabel browser destination is not approved: $url"

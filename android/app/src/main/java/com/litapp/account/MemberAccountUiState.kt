@@ -37,7 +37,236 @@ internal fun accountScreenSurface(
 internal const val SIGN_IN_UNAVAILABLE_HEADLINE = "Sign-in isn't available in this version."
 
 internal fun guestNoCredentialBody(): String =
-    "Reading, search and your local Library still work. Open the website in your browser for account tools."
+    "Reading, search and your local Library still work without signing in."
+
+internal fun expiredSignedOutBody(canSignIn: Boolean): String =
+    if (canSignIn) {
+        "Your session has ended. Sign in again to view member content. Reading and your local Library still work."
+    } else {
+        "Your session has ended. Reading and your local Library still work."
+    }
+
+internal enum class MemberSignInFieldError { UsernameRequired, PasswordRequired }
+
+internal fun memberSignInValidation(username: String, password: String): MemberSignInFieldError? = when {
+    username.isBlank() -> MemberSignInFieldError.UsernameRequired
+    password.isBlank() -> MemberSignInFieldError.PasswordRequired
+    else -> null
+}
+
+internal fun memberSignInValidationMessage(error: MemberSignInFieldError): String = when (error) {
+    MemberSignInFieldError.UsernameRequired -> "Enter your Literotica username or email."
+    MemberSignInFieldError.PasswordRequired -> "Enter your password."
+}
+
+/** Remember is offered only in the opt-in Persistent mode; SessionOnly and Unavailable never show it. */
+internal fun shouldOfferRememberOption(mode: NativeAuthMode, persistenceOptInRequired: Boolean): Boolean =
+    mode == NativeAuthMode.Persistent && persistenceOptInRequired
+
+internal const val SIGNED_IN_STATUS_LABEL = "Signed in"
+
+internal fun signedInStatusLabel(): String = SIGNED_IN_STATUS_LABEL
+
+internal fun signedInSourceNote(mode: NativeAuthMode, savedForCurrentAccount: Boolean): String = when {
+    mode == NativeAuthMode.Persistent && savedForCurrentAccount ->
+        "Saved login on this device · Website sign-in stays separate."
+    mode == NativeAuthMode.Persistent ->
+        "Login not saved for this account on this device · Website sign-in stays separate."
+    else ->
+        "App session only · not saved on this device · Website sign-in stays separate."
+}
+
+internal fun signedInSignOutNote(): String =
+    "Signing out clears this app's session immediately and hides member data. Local Library, history and downloads " +
+        "stay on this device. Website sign-out is attempted separately and may not complete."
+
+internal enum class MemberAuthRecoveryKind {
+    None,
+    BadCredentials,
+    Offline,
+    Timeout,
+    ManualChallenge,
+    SectionDenied,
+    ExpiredSession,
+    RateLimited,
+    ServiceUnavailable,
+    VerificationUnconfirmed,
+}
+
+internal data class MemberAuthRecovery(
+    val kind: MemberAuthRecoveryKind,
+    val title: String,
+    val message: String,
+    val canRetry: Boolean,
+    val requiresReEntry: Boolean,
+    val isChallenge: Boolean,
+)
+
+/**
+ * Pure recovery copy classifier. Separates bad credentials, offline, timeout, manual
+ * challenge, section denial and expiry without echoing raw errors or secrets into actions.
+ */
+internal fun memberAuthRecovery(
+    authError: String?,
+    challengeUrl: String?,
+    sessionStatus: MemberSessionStatus,
+    hasSession: Boolean,
+    canShowCredentialForm: Boolean,
+): MemberAuthRecovery {
+    val error = authError?.trim().orEmpty()
+    val lower = error.lowercase()
+    val challenge = challengeUrl != null ||
+        sessionStatus == MemberSessionStatus.ChallengeRequired ||
+        lower.contains("cloudflare") ||
+        lower.contains("verification required")
+    if (challenge) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.ManualChallenge,
+            title = "Verification required",
+            message = error.ifBlank { "Literotica needs a manual verification before member content can load." },
+            canRetry = false,
+            requiresReEntry = !hasSession,
+            isChallenge = true,
+        )
+    }
+    val badCredentials = lower.contains("invalid username or password") ||
+        lower.contains("incorrect username or password") ||
+        lower.contains("bad credentials") ||
+        (!hasSession && sessionStatus == MemberSessionStatus.SignedOut &&
+            lower.contains("sign in required or session expired"))
+    if (badCredentials) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.BadCredentials,
+            title = "Sign-in failed",
+            message = "Invalid username or password. Re-enter your credentials to try again.",
+            canRetry = false,
+            requiresReEntry = true,
+            isChallenge = false,
+        )
+    }
+    if (lower.contains("access denied") || (lower.contains("denied") && lower.contains("section"))) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.SectionDenied,
+            title = "Access denied",
+            message = error.ifBlank {
+                "Access denied for this section. Private views stay locked. Sign in again to retry."
+            },
+            canRetry = false,
+            requiresReEntry = canShowCredentialForm,
+            isChallenge = false,
+        )
+    }
+    if (sessionStatus == MemberSessionStatus.ExpiredOrRevoked ||
+        lower.contains("session has ended") ||
+        lower.contains("session expired") ||
+        lower.contains("expired") ||
+        lower.contains("sign in required")
+    ) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.ExpiredSession,
+            title = "Session expired",
+            message = "Your session has ended. Sign in again to view member content.",
+            canRetry = false,
+            requiresReEntry = canShowCredentialForm,
+            isChallenge = false,
+        )
+    }
+    if (lower.contains("timed out") || lower.contains("timeout")) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.Timeout,
+            title = "Sign-in timed out",
+            message = "The request timed out. Check your connection and try again.",
+            canRetry = true,
+            requiresReEntry = !hasSession,
+            isChallenge = false,
+        )
+    }
+    if (lower.contains("could not reach") ||
+        lower.contains("offline") ||
+        lower.contains("check your connection") ||
+        lower.contains("connection unavailable") ||
+        lower.contains("no connection") ||
+        lower.contains("network")
+    ) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.Offline,
+            title = "Offline",
+            message = "Could not reach Literotica. Check your connection and try again.",
+            canRetry = true,
+            requiresReEntry = !hasSession,
+            isChallenge = false,
+        )
+    }
+    if (lower.contains("too many requests") || lower.contains("rate limit")) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.RateLimited,
+            title = "Too many requests",
+            message = "Literotica is rate limiting requests. Try again later.",
+            canRetry = true,
+            requiresReEntry = !hasSession,
+            isChallenge = false,
+        )
+    }
+    if (lower.contains("could not verify") || lower.contains("could not confirm")) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.VerificationUnconfirmed,
+            title = "Could not confirm session",
+            message = error.ifBlank { "Couldn't confirm your session. Private member content stays locked." },
+            canRetry = true,
+            requiresReEntry = !hasSession && canShowCredentialForm,
+            isChallenge = false,
+        )
+    }
+    if (error.isNotBlank() || sessionStatus == MemberSessionStatus.Unavailable) {
+        return MemberAuthRecovery(
+            kind = MemberAuthRecoveryKind.ServiceUnavailable,
+            title = if (hasSession) "Session unverified" else "Sign-in failed",
+            message = error.ifBlank {
+                "Couldn't confirm your session with Literotica. Private member content stays locked. Retry when connected."
+            },
+            canRetry = true,
+            requiresReEntry = !hasSession && canShowCredentialForm,
+            isChallenge = false,
+        )
+    }
+    return MemberAuthRecovery(
+        kind = MemberAuthRecoveryKind.None,
+        title = "",
+        message = "",
+        canRetry = false,
+        requiresReEntry = false,
+        isChallenge = false,
+    )
+}
+
+internal fun shouldOfferSessionRetry(
+    recovery: MemberAuthRecovery,
+    retryAction: AccountRetryAction,
+    hasSession: Boolean,
+): Boolean = hasSession &&
+    retryAction == AccountRetryAction.VerifySession &&
+    recovery.kind != MemberAuthRecoveryKind.ManualChallenge &&
+    recovery.kind != MemberAuthRecoveryKind.SectionDenied &&
+    recovery.kind != MemberAuthRecoveryKind.ExpiredSession
+
+internal fun shouldOfferReEntry(
+    recovery: MemberAuthRecovery,
+    hasSession: Boolean,
+    canShowCredentialForm: Boolean,
+): Boolean = hasSession &&
+    canShowCredentialForm &&
+    (recovery.kind == MemberAuthRecoveryKind.SectionDenied ||
+        recovery.kind == MemberAuthRecoveryKind.ExpiredSession)
+
+/** Only observed sort options per collection; do not infer identical options everywhere. */
+internal fun memberListAllowedSorts(kind: MemberCollectionKind): List<MemberListSort> = when (kind) {
+    MemberCollectionKind.FavoriteStories -> listOf(
+        MemberListSort.DateAdded,
+        MemberListSort.TitleAZ,
+        MemberListSort.DatePublished,
+    )
+    else -> listOf(MemberListSort.DateAdded)
+}
 
 internal fun lockedSavedLoginHeadline(presence: MemberCredentialPresence): String = when (presence) {
     MemberCredentialPresence.ReadFailed -> "Saved login couldn't be read"
@@ -194,10 +423,10 @@ internal fun collectionShortcutPresentation(
     val native = info?.supportedForNativeRead == true
     val subtitle = when {
         info != null -> info.explanation
-        listsFailed -> "Website lists couldn't load. Refresh or open the website."
+        listsFailed -> "Website lists couldn't load. Refresh the lists or open Reading Lists on the website."
         listsLoading -> "Loading website lists…"
-        !listsLoaded -> "Website lists aren't loaded yet. Open the website to view this collection."
-        else -> "$title was not returned by the app's website lists read. Opens the website instead."
+        !listsLoaded -> "Website lists aren't loaded yet. Reading Lists is available on the website."
+        else -> "$title was not returned by the app's website lists read. Refresh the lists or open Reading Lists on the website."
     }
     val source = when {
         native -> "Native read-only · website list"

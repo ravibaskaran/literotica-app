@@ -10,31 +10,33 @@ class MemberLoginGuardTest {
     private val unavailable = IdentityContractAvailability.Unavailable()
 
     @Test
-    fun productionDefaultsRemainUnavailable() {
-        assertFalse(APPROVED_IDENTITY_VERIFIER_INSTALLED)
+    fun productionDefaultsAreSessionOnlyForFreshSignIn() {
+        assertTrue(APPROVED_IDENTITY_VERIFIER_INSTALLED)
         assertFalse(APPROVED_RESTART_PROOF_INSTALLED)
-        assertTrue(identityContractAvailability() is IdentityContractAvailability.Unavailable)
+        val contract = identityContractAvailability()
+        assertTrue(contract is IdentityContractAvailability.Approved)
+        assertEquals(IdentityConfirmationMethod.FreshSessionMemberRead, contract.method)
         val gate = memberLoginGate(
-            identityContractAvailability(),
+            contract,
             APPROVED_IDENTITY_VERIFIER_INSTALLED,
             APPROVED_RESTART_PROOF_INSTALLED,
         )
-        assertEquals(NativeAuthMode.Unavailable, gate.mode)
-        assertFalse(gate.canShowCredentialForm)
-        assertFalse(gate.canCallLoginNetwork)
+        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
+        assertTrue(gate.canShowCredentialForm)
+        assertTrue(gate.canCallLoginNetwork)
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
         assertFalse(gate.persistenceOptInRequired)
-        assertFalse(
+        assertTrue(
             memberSignInAllowed(
-                identityContractAvailability(),
+                contract,
                 APPROVED_IDENTITY_VERIFIER_INSTALLED,
                 APPROVED_RESTART_PROOF_INSTALLED,
             ),
         )
         assertFalse(
             memberTokenSaveAllowed(
-                identityContractAvailability(),
+                contract,
                 APPROVED_IDENTITY_VERIFIER_INSTALLED,
                 APPROVED_RESTART_PROOF_INSTALLED,
             ),
@@ -118,9 +120,7 @@ class MemberLoginGuardTest {
     @Test
     fun unavailableGateShowsBrowserControlPanelAndClearSavedLogin() {
         val gate = memberLoginGate(unavailable)
-        assertTrue(gate.showBrowserControlPanel)
         assertTrue(gate.showClearSavedLogin)
-        assertEquals(BrowserDestination.Account.action, gate.browserButtonLabel)
     }
 
     @Test
@@ -140,8 +140,7 @@ class MemberLoginGuardTest {
             assertFalse(gate.canCallLoginNetwork)
             assertFalse(gate.canSaveToken)
             assertFalse(gate.canRestoreToVerified)
-            assertTrue(gate.showBrowserControlPanel)
-            assertTrue(gate.showClearSavedLogin)
+                assertTrue(gate.showClearSavedLogin)
         }
     }
 
@@ -186,7 +185,7 @@ class MemberLoginGuardTest {
         val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
         assertFalse(sessionOnly.canRestoreToVerified)
         assertEquals("Native sign-in available", sessionOnly.headline)
-        assertTrue(sessionOnly.explanation.contains("verifier result"))
+        assertTrue(sessionOnly.explanation.contains("member Activity read"))
         assertFalse(sessionOnly.headline == "Session confirmed")
     }
 }

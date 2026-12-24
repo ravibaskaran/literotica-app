@@ -489,4 +489,256 @@ class MemberAccountUiStateTest {
         assertTrue(missing.subtitle.contains("was not returned"))
         assertEquals("Website", missing.sourceLabel)
     }
+
+    @Test
+    fun guestAndExpiredCopyStayShortWithoutGenericControlPanelOrBrowserCta() {
+        val guest = guestNoCredentialBody()
+        assertTrue(guest.contains("Reading"))
+        assertTrue(guest.contains("local Library"))
+        listOf("browser", "website", "control panel", "contract", "verifier").forEach { word ->
+            assertFalse("Guest copy mentions $word", guest.contains(word, ignoreCase = true))
+        }
+
+        val expired = expiredSignedOutBody(canSignIn = true)
+        assertTrue(expired.contains("session has ended"))
+        assertTrue(expired.contains("Sign in again"))
+        assertTrue(expired.contains("local Library"))
+        listOf("browser", "website", "control panel").forEach { word ->
+            assertFalse("Expired copy mentions $word", expired.contains(word, ignoreCase = true))
+        }
+
+        val expiredUnavailable = expiredSignedOutBody(canSignIn = false)
+        assertTrue(expiredUnavailable.contains("session has ended"))
+        assertTrue(expiredUnavailable.contains("local Library"))
+        assertFalse(expiredUnavailable.contains("Sign in again"))
+        assertFalse(expiredUnavailable.contains("browser", ignoreCase = true))
+    }
+
+    @Test
+    fun signInValidationRequiresUsernameThenPasswordWithClearCopy() {
+        assertEquals(MemberSignInFieldError.UsernameRequired, memberSignInValidation("", "pw"))
+        assertEquals(MemberSignInFieldError.UsernameRequired, memberSignInValidation("   ", "pw"))
+        assertEquals(MemberSignInFieldError.PasswordRequired, memberSignInValidation("user", ""))
+        assertEquals(MemberSignInFieldError.PasswordRequired, memberSignInValidation("user", "   "))
+        assertNull(memberSignInValidation("user", "secret"))
+
+        assertEquals(
+            "Enter your Literotica username or email.",
+            memberSignInValidationMessage(MemberSignInFieldError.UsernameRequired),
+        )
+        assertEquals("Enter your password.", memberSignInValidationMessage(MemberSignInFieldError.PasswordRequired))
+        MemberSignInFieldError.entries.forEach { error ->
+            val message = memberSignInValidationMessage(error)
+            assertTrue(message.isNotBlank())
+            assertFalse(message.contains("control panel", ignoreCase = true))
+            assertFalse(message.contains("browser", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun rememberOptionIsOfferedOnlyForExplicitPersistentOptIn() {
+        assertFalse(shouldOfferRememberOption(NativeAuthMode.SessionOnly, persistenceOptInRequired = true))
+        assertFalse(shouldOfferRememberOption(NativeAuthMode.SessionOnly, persistenceOptInRequired = false))
+        assertFalse(shouldOfferRememberOption(NativeAuthMode.Unavailable, persistenceOptInRequired = true))
+        assertTrue(shouldOfferRememberOption(NativeAuthMode.Persistent, persistenceOptInRequired = true))
+        assertFalse(shouldOfferRememberOption(NativeAuthMode.Persistent, persistenceOptInRequired = false))
+    }
+
+    @Test
+    fun signedInStatusIsNeutralAndDistinguishesLocalFromWebsiteData() {
+        assertEquals("Signed in", signedInStatusLabel())
+        assertFalse(signedInStatusLabel().contains("as ", ignoreCase = true))
+
+        val sessionOnly = signedInSourceNote(NativeAuthMode.SessionOnly, savedForCurrentAccount = false)
+        assertTrue(sessionOnly.contains("App session only"))
+        assertTrue(sessionOnly.contains("not saved on this device"))
+        assertTrue(sessionOnly.contains("Website sign-in stays separate"))
+        assertFalse(sessionOnly.contains("Saved login on this device"))
+
+        val saved = signedInSourceNote(NativeAuthMode.Persistent, savedForCurrentAccount = true)
+        assertTrue(saved.contains("Saved login on this device"))
+        assertTrue(saved.contains("Website sign-in stays separate"))
+
+        val notSaved = signedInSourceNote(NativeAuthMode.Persistent, savedForCurrentAccount = false)
+        assertTrue(notSaved.contains("Login not saved for this account on this device"))
+        assertFalse(notSaved.contains("Saved login on this device"))
+
+        val signOutNote = signedInSignOutNote()
+        assertTrue(signOutNote.contains("immediately"))
+        assertTrue(signOutNote.contains("Local Library"))
+        assertTrue(signOutNote.contains("Website sign-out"))
+        assertTrue(signOutNote.contains("separately"))
+        assertTrue(signOutNote.contains("may not complete"))
+        assertFalse(signOutNote.contains("server"))
+    }
+
+    @Test
+    fun authRecoverySeparatesBadCredentialsOfflineTimeoutChallengeDenialAndExpiry() {
+        val bad = memberAuthRecovery(
+            authError = "Invalid username or password.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.SignedOut,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.BadCredentials, bad.kind)
+        assertEquals("Sign-in failed", bad.title)
+        assertFalse(bad.canRetry)
+        assertTrue(bad.requiresReEntry)
+        assertFalse(bad.isChallenge)
+        assertTrue(bad.message.contains("Re-enter"))
+
+        val rejectedFreshSignIn = memberAuthRecovery(
+            authError = "Sign in required or session expired.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.SignedOut,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.BadCredentials, rejectedFreshSignIn.kind)
+        assertTrue(rejectedFreshSignIn.requiresReEntry)
+
+        val offline = memberAuthRecovery(
+            authError = "Could not reach Literotica. Check your connection and retry.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.Unavailable,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.Offline, offline.kind)
+        assertEquals("Offline", offline.title)
+        assertTrue(offline.canRetry)
+
+        val timeout = memberAuthRecovery(
+            authError = "The request timed out.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.Unavailable,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.Timeout, timeout.kind)
+        assertEquals("Sign-in timed out", timeout.title)
+        assertTrue(timeout.canRetry)
+        assertTrue(timeout.requiresReEntry)
+
+        val challenge = memberAuthRecovery(
+            authError = "Cloudflare verification required.",
+            challengeUrl = "https://www.literotica.com/",
+            sessionStatus = MemberSessionStatus.SignedOut,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.ManualChallenge, challenge.kind)
+        assertEquals("Verification required", challenge.title)
+        assertTrue(challenge.isChallenge)
+        assertFalse(challenge.canRetry)
+        assertTrue(challenge.requiresReEntry)
+
+        val denial = memberAuthRecovery(
+            authError = "Access denied for this section. Private views stay locked; sign in again to retry.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.Unavailable,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.SectionDenied, denial.kind)
+        assertEquals("Access denied", denial.title)
+        assertFalse(denial.canRetry)
+        assertTrue(denial.requiresReEntry)
+
+        val expired = memberAuthRecovery(
+            authError = null,
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.ExpiredOrRevoked,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.ExpiredSession, expired.kind)
+        assertEquals("Session expired", expired.title)
+        assertFalse(expired.canRetry)
+        assertTrue(expired.requiresReEntry)
+
+        val rateLimited = memberAuthRecovery(
+            authError = "Too many requests. Please wait a moment and retry.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.RateLimited,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.RateLimited, rateLimited.kind)
+        assertTrue(rateLimited.canRetry)
+
+        val none = memberAuthRecovery(
+            authError = null,
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.SignedOut,
+            hasSession = false,
+            canShowCredentialForm = true,
+        )
+        assertEquals(MemberAuthRecoveryKind.None, none.kind)
+        assertTrue(none.title.isBlank())
+        assertTrue(none.message.isBlank())
+        assertFalse(none.isChallenge)
+    }
+
+    @Test
+    fun recoveryOffersSessionRetryOrExplicitReEntryWithoutLoops() {
+        val offline = memberAuthRecovery(
+            authError = "Could not reach Literotica. Check your connection and retry.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.Unavailable,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        val denial = memberAuthRecovery(
+            authError = "Access denied for this section.",
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.Unavailable,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        val expired = memberAuthRecovery(
+            authError = null,
+            challengeUrl = null,
+            sessionStatus = MemberSessionStatus.ExpiredOrRevoked,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+        val challenge = memberAuthRecovery(
+            authError = "Cloudflare verification required.",
+            challengeUrl = "https://www.literotica.com/",
+            sessionStatus = MemberSessionStatus.ChallengeRequired,
+            hasSession = true,
+            canShowCredentialForm = true,
+        )
+
+        assertTrue(shouldOfferSessionRetry(offline, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(offline, AccountRetryAction.None, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(offline, AccountRetryAction.VerifySession, hasSession = false))
+        assertFalse(shouldOfferSessionRetry(challenge, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(denial, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(expired, AccountRetryAction.VerifySession, hasSession = true))
+
+        assertTrue(shouldOfferReEntry(denial, hasSession = true, canShowCredentialForm = true))
+        assertTrue(shouldOfferReEntry(expired, hasSession = true, canShowCredentialForm = true))
+        assertFalse(shouldOfferReEntry(denial, hasSession = true, canShowCredentialForm = false))
+        assertFalse(shouldOfferReEntry(denial, hasSession = false, canShowCredentialForm = true))
+        assertFalse(shouldOfferReEntry(offline, hasSession = true, canShowCredentialForm = true))
+    }
+
+    @Test
+    fun collectionSortsStayLimitedToObservedOptions() {
+        assertEquals(
+            listOf(MemberListSort.DateAdded, MemberListSort.TitleAZ, MemberListSort.DatePublished),
+            memberListAllowedSorts(MemberCollectionKind.FavoriteStories),
+        )
+        listOf(
+            MemberCollectionKind.ReadLater,
+            MemberCollectionKind.CustomStoryList,
+            MemberCollectionKind.UnsupportedMedia,
+            MemberCollectionKind.Unknown,
+        ).forEach { kind ->
+            assertEquals(listOf(MemberListSort.DateAdded), memberListAllowedSorts(kind))
+        }
+    }
 }

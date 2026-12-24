@@ -46,7 +46,7 @@ class MemberCollectionsTest {
         assertEquals(MemberCollectionKind.ReadLater, info.kind)
         assertEquals(ListPrivacy.Private, info.privacy)
         assertTrue(info.supportedForNativeRead)
-        assertEquals(BrowserDestination.Account, info.browserFallback)
+        assertEquals(BrowserDestination.Lists, info.browserFallback)
         assertEquals("Read Later", info.displayLabel)
         assertTrue(info.explanation.contains("Read Later"))
         assertTrue(info.explanation.contains("private"))
@@ -164,7 +164,7 @@ class MemberCollectionsTest {
         )
         assertEquals(MemberCollectionKind.Unknown, blankUrl.kind)
         assertFalse(blankUrl.supportedForNativeRead)
-        assertEquals(BrowserDestination.Account, blankUrl.browserFallback)
+        assertEquals(BrowserDestination.Lists, blankUrl.browserFallback)
         assertEquals("Unrecognized list", blankUrl.displayLabel)
 
         val whitespaceUrl = classifyMemberList(
@@ -176,7 +176,7 @@ class MemberCollectionsTest {
         )
         assertEquals(MemberCollectionKind.Unknown, whitespaceUrl.kind)
         assertEquals(ListPrivacy.Unknown, whitespaceUrl.privacy)
-        assertEquals(BrowserDestination.Account, whitespaceUrl.browserFallback)
+        assertEquals(BrowserDestination.Lists, whitespaceUrl.browserFallback)
     }
 
     @Test

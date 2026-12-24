@@ -1,5 +1,7 @@
 package com.litapp.account
 
+import com.litapp.core.MemberReadAcceptance
+import com.litapp.core.MemberReadIssue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,12 +11,13 @@ import org.junit.Test
 
 class MemberIdentityPolicyTest {
     @Test
-    fun identityContractAvailabilityIsUnavailableAndLoginResponseCannotConfirm() {
+    fun productionFreshSessionContractIsApprovedWithoutIndependentViewerAndLoginResponseCannotConfirm() {
         val availability = identityContractAvailability()
-        assertTrue(availability is IdentityContractAvailability.Unavailable)
-        assertEquals(IdentityConfirmationMethod.None, availability.method)
+        assertTrue(availability is IdentityContractAvailability.Approved)
+        assertEquals(IdentityConfirmationMethod.FreshSessionMemberRead, availability.method)
         assertFalse(hasApprovedIndependentIdentityContract())
         assertFalse(hasApprovedIndependentIdentityContract(availability))
+        assertTrue(hasApprovedFreshSessionContract(availability))
 
         val nonApproved = listOf(
             IdentityContractAvailability.Unavailable(IdentityConfirmationMethod.LoginResponseOnly),
@@ -24,12 +27,59 @@ class MemberIdentityPolicyTest {
         )
         nonApproved.forEach { contract ->
             assertFalse(hasApprovedIndependentIdentityContract(contract))
+            assertFalse(hasApprovedFreshSessionContract(contract))
             assertEquals(
                 IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
                 evaluateReturnedIdentity(42L, 42L, contract),
             )
         }
         assertTrue(hasApprovedIndependentIdentityContract(IdentityContractAvailability.Approved("approved-ref")))
+    }
+
+    @Test
+    fun memberReadAcceptanceConfirmsOnlyAcceptedSessionReadAndDistinguishesFailures() {
+        assertEquals(
+            IdentityConfirmationOutcome.Confirmed(42L, H02_V2_FRESH_SESSION_CONTRACT_REFERENCE),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Accepted(0), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.Confirmed(42L, H02_V2_FRESH_SESSION_CONTRACT_REFERENCE),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Accepted(3), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.InvalidExpectedAccount),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Accepted(0), 0L),
+        )
+        listOf(
+            MemberReadIssue.GuestFallback,
+            MemberReadIssue.UnexpectedShape,
+            MemberReadIssue.InvalidToken,
+        ).forEach { issue ->
+            assertEquals(
+                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.MalformedReturnedIdentity),
+                classifyMemberReadAcceptance(MemberReadAcceptance.Rejected(issue, "rejected"), 42L),
+            )
+        }
+        assertEquals(
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ChallengeRequired),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Challenge("https://literotica.com/", "verify"), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Unauthorized("denied"), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.Offline),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Offline("offline"), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.RateLimited),
+            classifyMemberReadAcceptance(MemberReadAcceptance.RateLimited("limited"), 42L),
+        )
+        assertEquals(
+            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ServiceUnavailable),
+            classifyMemberReadAcceptance(MemberReadAcceptance.Unavailable("unavailable"), 42L),
+        )
     }
 
     @Test

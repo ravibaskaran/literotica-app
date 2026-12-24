@@ -18,10 +18,17 @@ internal const val BOOKMARK_DUPLICATE_TAP_WINDOW_MS = 1_500L
 
 /**
  * Picks the bookmark anchor:
- * - an intentional explicit selection always wins;
- * - without one, the current valid passive reading position wins over a stale
+ * - a passive reading position recorded after a deliberate selection wins, so
+ *   tapping A, scrolling to B and bookmarking reopens at B while the reader's
+ *   selection marker stays untouched;
+ * - otherwise an intentional explicit selection wins over an older passive
+ *   sample;
+ * - without a selection, the valid passive reading position wins over a stale
  *   auto-resume `selectedOrdinal`;
  * - the selected/focus position is only the fallback when no passive sample exists.
+ *
+ * [passiveIsNewer] must be true only when a passive viewport sample committed
+ * after the current explicit selection.
  */
 internal fun bookmarkAnchor(
     explicitSelection: Boolean,
@@ -30,6 +37,7 @@ internal fun bookmarkAnchor(
     passiveOrdinal: Long?,
     passiveOffset: Long,
     blockCount: Long,
+    passiveIsNewer: Boolean = false,
 ): BookmarkAnchorCandidate? {
     fun valid(ordinal: Long?, offset: Long): BookmarkAnchorCandidate? =
         if (ordinal != null && blockCount > 0L && ordinal in 0 until blockCount && offset >= 0L) {
@@ -40,7 +48,11 @@ internal fun bookmarkAnchor(
 
     val selected = valid(selectedOrdinal, selectedOffset)
     val passive = valid(passiveOrdinal, passiveOffset)
-    return if (explicitSelection) selected ?: passive else passive ?: selected
+    return when {
+        !explicitSelection -> passive ?: selected
+        passiveIsNewer -> passive ?: selected
+        else -> selected ?: passive
+    }
 }
 
 internal fun isAccidentalDuplicateBookmark(

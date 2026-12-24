@@ -136,8 +136,11 @@ internal fun classifyMemberList(
     val supported = kind in NATIVE_READABLE_COLLECTION_KINDS && normalizedUrl.isNotEmpty()
     val fallback = when (kind) {
         MemberCollectionKind.FavoriteStories -> BrowserDestination.FavoriteStories
-        MemberCollectionKind.CustomStoryList, MemberCollectionKind.UnsupportedMedia -> BrowserDestination.Lists
-        MemberCollectionKind.ReadLater, MemberCollectionKind.Unknown -> BrowserDestination.Account
+        MemberCollectionKind.CustomStoryList,
+        MemberCollectionKind.UnsupportedMedia,
+        MemberCollectionKind.ReadLater,
+        MemberCollectionKind.Unknown,
+        -> BrowserDestination.Lists
     }
     return MemberCollectionInfo(
         kind = kind,

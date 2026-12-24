@@ -22,9 +22,10 @@ class BrowserDestinationTest {
     )
 
     @Test
-    fun controlPanelRootStaysExact() {
+    fun accountRootUrlStaysExactWithoutGenericControlPanelActionLabel() {
         assertEquals("https://www.literotica.com/my/", BrowserDestination.Account.url)
-        assertEquals("Open control panel in browser", BrowserDestination.Account.action)
+        assertTrue(BrowserDestination.Account.action.isNotBlank())
+        assertFalse(BrowserDestination.Account.action.contains("control panel", ignoreCase = true))
     }
 
     @Test
@@ -148,21 +149,23 @@ class BrowserDestinationTest {
     }
 
     @Test
-    fun resolverReturnsOnlyTypedDestinationsAndFallsBackToControlPanelRoot() {
+    fun resolverReturnsOnlyNamedDisplayDestinationsAndNeverGenericAccountRoot() {
         BrowserDestination.entries.forEach { destination ->
             assertEquals(destination, browserDestinationFor(destination.url))
-            assertEquals(destination, resolveBrowserDestination(destination.url))
             assertNotNull(browserDestinationFor(destination.url))
+            if (destination == BrowserDestination.Account) {
+                assertNull(resolveBrowserDestination(destination.url))
+            } else {
+                assertEquals(destination, resolveBrowserDestination(destination.url))
+            }
         }
         assertNull(browserDestinationFor(null))
         assertNull(browserDestinationFor("https://evil.example/my/"))
         assertNull(browserDestinationFor("https://www.literotica.com/my/?token=secret"))
-        assertEquals(BrowserDestination.Account, resolveBrowserDestination(null))
-        assertEquals(BrowserDestination.Account, resolveBrowserDestination(""))
-        assertEquals(
-            BrowserDestination.Account,
-            resolveBrowserDestination("https://www.literotica.com/my/#/activity/unknown"),
-        )
-        assertEquals(BrowserDestination.Account, resolveBrowserDestination("https://user:pass@www.literotica.com/my/"))
+        assertNull(resolveBrowserDestination(null))
+        assertNull(resolveBrowserDestination(""))
+        assertNull(resolveBrowserDestination(BrowserDestination.Account.url))
+        assertNull(resolveBrowserDestination("https://www.literotica.com/my/#/activity/unknown"))
+        assertNull(resolveBrowserDestination("https://user:pass@www.literotica.com/my/"))
     }
 }

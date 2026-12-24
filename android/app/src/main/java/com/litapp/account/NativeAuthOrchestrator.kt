@@ -1,25 +1,26 @@
 package com.litapp.account
 
-import com.litapp.core.LiveResult
+import com.litapp.core.DEFAULT_AUTH_ORIGIN
+import com.litapp.core.FreshAuthAttemptToken
+import com.litapp.core.FreshAuthTransportResult
+import com.litapp.core.FreshIssuanceProof
+import com.litapp.core.MemberReadAcceptance
 import com.litapp.core.MemberSession
+import com.litapp.core.newFreshAuthAttemptToken
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** Production seam around the pinned auth transport; tests inject a fake without network. */
 internal interface NativeAuthTransport {
-    suspend fun login(username: String, password: String): LiveResult<MemberSession>
-}
+    suspend fun exchangeFresh(
+        username: String,
+        password: String,
+        generation: Long,
+        attempt: FreshAuthAttemptToken,
+    ): FreshAuthTransportResult
 
-/**
- * Independent identity verifier seam. Production has no approved verifier and must stay
- * fail-closed; tests may inject a verifier only for the approved-contract code path.
- */
-internal interface NativeIdentityVerifier {
-    suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome
-}
-
-internal object FailClosedNativeIdentityVerifier : NativeIdentityVerifier {
-    override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome =
-        IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract)
+    suspend fun verifyMemberRead(jwt: String): MemberReadAcceptance
 }
 
 internal sealed interface NativeAuthPersistence {
@@ -44,22 +45,44 @@ internal sealed interface NativeAuthOutcome {
     data class Verified(
         val session: MemberSession,
         val persistence: NativeAuthPersistence,
+        val proof: FreshIssuanceProof,
     ) : NativeAuthOutcome
     data object Stale : NativeAuthOutcome
 }
 
+/** Held-session recheck via member read only; never starts fresh login or replays a password. */
+internal sealed interface NativeMemberRecheckOutcome {
+    data class Verified(val session: MemberSession) : NativeMemberRecheckOutcome
+    data class Unconfirmed(val decision: IdentityDecision) : NativeMemberRecheckOutcome
+    data class Rejected(val decision: IdentityDecision) : NativeMemberRecheckOutcome
+    data class Challenge(val verifyUrl: String, val message: String) : NativeMemberRecheckOutcome
+    data class Failure(val message: String) : NativeMemberRecheckOutcome
+    data class Blocked(val message: String) : NativeMemberRecheckOutcome
+    data object Stale : NativeMemberRecheckOutcome
+}
+
 /**
- * Actual sign-in orchestration used by AppState: gate -> transport -> activation candidate
- * checks -> independent verification -> current-generation promotion -> optional persistence.
- * No candidate is promoted or saved before verification, and SessionOnly never touches the vault.
+ * Actual sign-in orchestration used by AppState: gate -> fresh login adapter(generation) ->
+ * activation candidate checks -> proof binding validation -> member read acceptance ->
+ * current-generation promotion -> optional persistence. Fresh issuance can only promote
+ * with the attempt-bound proof and an accepted session-dependent member read; SessionOnly
+ * never touches the vault.
  */
 internal class NativeAuthOrchestrator(
     private val transport: NativeAuthTransport?,
-    private val verifier: NativeIdentityVerifier = FailClosedNativeIdentityVerifier,
     private val vaultOwner: MemberVaultOwner? = null,
     private val gate: () -> MemberLoginPolicy,
+    private val expectedAuthOrigin: String = DEFAULT_AUTH_ORIGIN,
     private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
+    private val attemptCounter = AtomicLong(0L)
+    private val pendingAttempt = AtomicReference<FreshAuthAttemptToken?>(null)
+
+    /** Explicit user cancel/logout invalidates any in-flight fresh attempt. */
+    fun cancelPendingAttempt() {
+        pendingAttempt.set(null)
+    }
+
     suspend fun attemptSignIn(
         username: String,
         password: String,
@@ -79,32 +102,40 @@ internal class NativeAuthOrchestrator(
         val client = transport ?: return NativeAuthOutcome.Failure("Sign in is unavailable right now.")
 
         val persistentCapable = loginPolicy.mode == NativeAuthMode.Persistent && loginPolicy.canSaveToken
-        val persistenceAllowed = memberPersistenceAllowed(loginPolicy, persistOptIn)
-        // Every attempt advances the vault ordering generation, even without opt-in, so an
-        // older in-flight save cannot commit after a newer account switch.
-        val vaultToken = vaultOwner?.beginAttempt()
-
+        // SessionOnly (B) never touches the vault owner. Persistent attempts still advance the
+        // ordering generation even without opt-in so an older in-flight save cannot commit later.
+        val vaultToken = if (persistentCapable) vaultOwner?.beginAttempt() else null
+        val normalizedUsername = username.trim()
+        val attemptToken = newFreshAuthAttemptToken(
+            attemptId = attemptCounter.incrementAndGet(),
+            generation = generation,
+            expectedOrigin = expectedAuthOrigin,
+            username = normalizedUsername,
+            password = password,
+        )
+        pendingAttempt.set(attemptToken)
+        try {
         val loginResult = try {
-            client.login(username, password)
+            client.exchangeFresh(normalizedUsername, password, generation, attemptToken)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return NativeAuthOutcome.Failure("Could not sign in. Try again.")
         }
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
-        val candidate = when (loginResult) {
-            is LiveResult.Ok -> loginResult.value
-            is LiveResult.ChallengeRequired -> return NativeAuthOutcome.Challenge(
+        val issued = when (loginResult) {
+            is FreshAuthTransportResult.Issued -> loginResult
+            is FreshAuthTransportResult.ChallengeRequired -> return NativeAuthOutcome.Challenge(
                 verifyUrl = loginResult.verifyUrl,
                 message = loginResult.message,
             )
-            is LiveResult.Unauthorized -> return NativeAuthOutcome.Failure(loginResult.message)
-            is LiveResult.Offline -> return NativeAuthOutcome.Failure(loginResult.message)
-            is LiveResult.RateLimited -> return NativeAuthOutcome.Failure(loginResult.message)
-            is LiveResult.NotFound -> return NativeAuthOutcome.Failure(loginResult.message)
-            is LiveResult.Unavailable -> return NativeAuthOutcome.Failure(loginResult.message)
+            is FreshAuthTransportResult.Rejected -> return NativeAuthOutcome.Failure(loginResult.message)
+            is FreshAuthTransportResult.Failure -> return NativeAuthOutcome.Failure(loginResult.message)
+            is FreshAuthTransportResult.Offline -> return NativeAuthOutcome.Failure(loginResult.message)
+            is FreshAuthTransportResult.RateLimited -> return NativeAuthOutcome.Failure(loginResult.message)
+            is FreshAuthTransportResult.Unavailable -> return NativeAuthOutcome.Failure(loginResult.message)
         }
-
+        val candidate = issued.session
         when (checkActivationCandidate(candidate, nowEpochSeconds())) {
             ActivationCandidateCheck.Eligible -> Unit
             ActivationCandidateCheck.MissingExpiry,
@@ -115,15 +146,42 @@ internal class NativeAuthOrchestrator(
             ActivationCandidateCheck.InvalidSubject,
             -> return NativeAuthOutcome.Failure("Could not verify this sign-in. Try again.")
         }
+        when (validateFreshIssuanceProof(
+            proof = issued.proof,
+            attempt = attemptToken,
+            expectedOrigin = expectedAuthOrigin,
+            expectedGeneration = generation,
+            currentGeneration = generation,
+            candidate = candidate,
+        )) {
+            FreshProofValidation.Valid -> Unit
+            FreshProofValidation.WrongAttempt,
+            FreshProofValidation.WrongGeneration,
+            FreshProofValidation.StaleGeneration,
+            -> return NativeAuthOutcome.Stale
+            FreshProofValidation.Missing,
+            FreshProofValidation.WrongOrigin,
+            FreshProofValidation.CredentialMismatch,
+            FreshProofValidation.SessionMismatch,
+            -> return NativeAuthOutcome.Failure("Could not verify this sign-in. Try again.")
+        }
+        if (!isCurrent(generation)) return NativeAuthOutcome.Stale
 
-        val verificationOutcome = try {
-            verifier.verify(candidate, generation)
+        val memberRead = try {
+            client.verifyMemberRead(candidate.jwt)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ServiceUnavailable)
+            MemberReadAcceptance.Unavailable("Could not verify this session.")
         }
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        val verificationOutcome = when (memberRead) {
+            is MemberReadAcceptance.Challenge -> return NativeAuthOutcome.Challenge(
+                verifyUrl = memberRead.verifyUrl,
+                message = memberRead.message,
+            )
+            else -> classifyMemberReadAcceptance(memberRead, candidate.userId)
+        }
         val promotion = decideCandidatePromotion(
             candidate = candidate,
             nowEpochSeconds = nowEpochSeconds(),
@@ -165,14 +223,16 @@ internal class NativeAuthOrchestrator(
             }
         }
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
+        if (pendingAttempt.get() !== attemptToken) return NativeAuthOutcome.Stale
         if (!promote(candidate, generation)) return NativeAuthOutcome.Stale
+        pendingAttempt.compareAndSet(attemptToken, null)
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
 
         if (!persistentCapable) {
-            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.NotPersisted)
+            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.NotPersisted, issued.proof)
         }
         if (!persistOptIn) {
-            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut)
+            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut, issued.proof)
         }
         val owner = vaultOwner
         val token = vaultToken
@@ -180,6 +240,7 @@ internal class NativeAuthOrchestrator(
             return NativeAuthOutcome.Verified(
                 candidate,
                 NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
+                issued.proof,
             )
         }
         val saveResult = try {
@@ -190,6 +251,7 @@ internal class NativeAuthOrchestrator(
             return NativeAuthOutcome.Verified(
                 candidate,
                 NativeAuthPersistence.Failed(VaultFailureReason.Unknown, pendingClearResolved = false),
+                issued.proof,
             )
         }
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
@@ -204,6 +266,85 @@ internal class NativeAuthOrchestrator(
                 pendingClearResolved = false,
             )
         }
-        return NativeAuthOutcome.Verified(candidate, persistence)
+        return NativeAuthOutcome.Verified(candidate, persistence, issued.proof)
+        } finally {
+            pendingAttempt.compareAndSet(attemptToken, null)
+        }
+    }
+
+    /**
+     * Foreground retry rechecks a held session through the session-dependent member read.
+     * It never performs fresh login or replays a password. Cold restore remains fail-closed
+     * because no approved restart proof exists, and FreshSignIn must use [attemptSignIn].
+     */
+    suspend fun recheckHeldSession(
+        session: MemberSession,
+        generation: Long,
+        origin: MemberVerificationOrigin,
+        isCurrent: (Long) -> Boolean,
+    ): NativeMemberRecheckOutcome {
+        val loginPolicy = gate()
+        if (!isCurrent(generation)) return NativeMemberRecheckOutcome.Stale
+        if (origin == MemberVerificationOrigin.ColdRestore) {
+            val decision = decideMemberVerification(
+                origin,
+                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestartProofNotApproved),
+                loginPolicy,
+                retryBound = 0,
+            )
+            return NativeMemberRecheckOutcome.Unconfirmed(decision)
+        }
+        if (origin != MemberVerificationOrigin.ForegroundRetry) {
+            val decision = decideMemberVerification(
+                origin,
+                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
+                loginPolicy,
+                retryBound = 0,
+            )
+            return NativeMemberRecheckOutcome.Unconfirmed(decision)
+        }
+        if (!memberVerificationCapability(origin, loginPolicy).canVerify) {
+            val decision = decideMemberVerification(
+                origin,
+                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
+                loginPolicy,
+                retryBound = 0,
+            )
+            return NativeMemberRecheckOutcome.Unconfirmed(decision)
+        }
+        if (checkActivationCandidate(session, nowEpochSeconds()) != ActivationCandidateCheck.Eligible) {
+            val decision = decideMemberVerification(
+                origin,
+                IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials),
+                loginPolicy,
+                retryBound = 0,
+            )
+            return NativeMemberRecheckOutcome.Rejected(decision)
+        }
+        val client = transport ?: return NativeMemberRecheckOutcome.Failure("Session check is unavailable right now.")
+        val memberRead = try {
+            client.verifyMemberRead(session.jwt)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return NativeMemberRecheckOutcome.Failure("Could not verify this session. Try again.")
+        }
+        if (!isCurrent(generation)) return NativeMemberRecheckOutcome.Stale
+        return when (memberRead) {
+            is MemberReadAcceptance.Accepted -> NativeMemberRecheckOutcome.Verified(session)
+            is MemberReadAcceptance.Challenge -> NativeMemberRecheckOutcome.Challenge(
+                verifyUrl = memberRead.verifyUrl,
+                message = memberRead.message,
+            )
+            else -> {
+                val outcome = classifyMemberReadAcceptance(memberRead, session.userId)
+                val decision = decideMemberVerification(origin, outcome, loginPolicy)
+                if (outcome is IdentityConfirmationOutcome.Rejected) {
+                    NativeMemberRecheckOutcome.Rejected(decision)
+                } else {
+                    NativeMemberRecheckOutcome.Unconfirmed(decision)
+                }
+            }
+        }
     }
 }

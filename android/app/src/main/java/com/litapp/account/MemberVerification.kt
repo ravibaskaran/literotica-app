@@ -64,9 +64,10 @@ internal fun decideMemberVerification(
         return decideIdentity(
             IdentityConfirmationOutcome.Unconfirmed(reason),
             retryBound = 0,
+            sessionOnly = policy.mode == NativeAuthMode.SessionOnly,
         )
     }
-    return decideIdentity(outcome, retryBound)
+    return decideIdentity(outcome, retryBound, sessionOnly = policy.mode == NativeAuthMode.SessionOnly)
 }
 
 /** Shared fail-closed decision when no approved verifier result is available for this origin. */

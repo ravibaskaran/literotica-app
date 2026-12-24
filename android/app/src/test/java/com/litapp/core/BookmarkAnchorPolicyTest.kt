@@ -47,6 +47,42 @@ class BookmarkAnchorPolicyTest {
     }
 
     @Test
+    fun tapAScrollToBThenBookmarkUsesNewerPassiveWithoutClearingSelection() {
+        val candidate = bookmarkAnchor(
+            explicitSelection = true,
+            selectedOrdinal = 3,
+            selectedOffset = 7,
+            passiveOrdinal = 18,
+            passiveOffset = 42,
+            blockCount = 50,
+            passiveIsNewer = true,
+        )
+        assertEquals(BookmarkAnchorCandidate(18, 42), candidate)
+    }
+
+    @Test
+    fun deliberateSelectionWithoutNewerScrollStillWins() {
+        val candidate = bookmarkAnchor(
+            explicitSelection = true,
+            selectedOrdinal = 3,
+            selectedOffset = 7,
+            passiveOrdinal = 18,
+            passiveOffset = 42,
+            blockCount = 50,
+            passiveIsNewer = false,
+        )
+        assertEquals(BookmarkAnchorCandidate(3, 7), candidate)
+    }
+
+    @Test
+    fun reopenAtBThenBookmarkingAgainMatchesTheSamePosition() {
+        val saved = BookmarkTap("work:a", 7, 18, 42)
+        val reopened = BookmarkTap("work:a", 7, 18, 42)
+        assertTrue(isSameBookmarkPosition(saved, reopened))
+        assertTrue(isAccidentalDuplicateBookmark(saved, 1_000, reopened, 1_400))
+    }
+
+    @Test
     fun invalidPassiveFallsBackToSelectedAndInvalidAllReturnsNull() {
         assertEquals(
             BookmarkAnchorCandidate(2, 5),

@@ -64,6 +64,27 @@ class JwtSessionParseTest {
         assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":0,"exp":2000}"""), 1000L))
         assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":-3,"exp":2000}"""), 1000L))
         assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":1.5,"exp":2000}"""), 1000L))
+        // A typed or decoded username is display-only and never becomes identity.
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"username":"reader","exp":2000}"""), 1000L))
+    }
+
+    @Test
+    fun rejectsContradictorySubjectAliases() {
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"userid":99,"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"user_id":99,"exp":2000}"""), 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"uid":"other","exp":2000}"""), 1000L))
+        assertEquals(42L, LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"userid":42,"exp":2000}"""), 1000L)?.userId)
+    }
+
+    @Test
+    fun strictResponseRequiresRawJwtStringWithoutHtmlOrTrailingGarbage() {
+        val token = jwt("""{"sub":42,"exp":2000}""")
+        assertEquals(42L, parseStrictJwtResponse(token, 1000L)?.userId)
+        assertEquals(42L, parseStrictJwtResponse("\"$token\"", 1000L)?.userId)
+        assertNull(parseStrictJwtResponse("$token trailing", 1000L))
+        assertNull(parseStrictJwtResponse("<html>$token</html>", 1000L))
+        assertNull(parseStrictJwtResponse("Just a moment $token", 1000L))
+        assertNull(parseStrictJwtResponse("", 1000L))
     }
 
     @Test

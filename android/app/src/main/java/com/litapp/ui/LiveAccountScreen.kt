@@ -74,6 +74,9 @@ import com.litapp.account.AccountScreenSurface
 import com.litapp.account.AccountSection
 import com.litapp.account.BrowserDestination
 import com.litapp.account.ChallengeCompletionAction
+import com.litapp.account.MemberAuthRecovery
+import com.litapp.account.MemberAuthRecoveryKind
+import com.litapp.account.MemberSignInFieldError
 import com.litapp.account.SIGN_IN_UNAVAILABLE_HEADLINE
 import com.litapp.account.SeriesUpdateLink
 import com.litapp.account.accountRetryAction
@@ -83,19 +86,29 @@ import com.litapp.account.activitySeriesLink
 import com.litapp.account.challengeCompletionAction
 import com.litapp.account.collectionShortcutPresentation
 import com.litapp.account.credentialPresenceLabel
+import com.litapp.account.expiredSignedOutBody
 import com.litapp.account.guestNoCredentialBody
 import com.litapp.account.isMemberListDetail
 import com.litapp.account.lockedSavedLoginBody
 import com.litapp.account.lockedSavedLoginHeadline
+import com.litapp.account.memberAuthRecovery
+import com.litapp.account.memberListAllowedSorts
+import com.litapp.account.memberSignInValidation
+import com.litapp.account.memberSignInValidationMessage
 import com.litapp.account.normalizeAccountSection
 import com.litapp.account.resolveResumedListId
 import com.litapp.account.savedLoginRemovalConfirmation
 import com.litapp.account.resumedRouteListId
+import com.litapp.account.shouldOfferReEntry
+import com.litapp.account.shouldOfferRememberOption
 import com.litapp.account.shouldOfferSavedLoginRemoval
+import com.litapp.account.shouldOfferSessionRetry
+import com.litapp.account.signedInSignOutNote
+import com.litapp.account.signedInSourceNote
+import com.litapp.account.signedInStatusLabel
 import com.litapp.core.seriesWorkId
 import com.litapp.account.ListPrivacy
 import com.litapp.account.MemberCollectionInfo
-import com.litapp.account.MemberCollectionKind
 import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
@@ -123,12 +136,13 @@ import com.litapp.core.LiveSubmission
 import com.litapp.core.LiveUserList
 import com.litapp.data.readingStatusLabel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * Account destination (`NATIVE-GUEST` / `BROWSER-ENTRY`; existing app Account UI).
  * Native authorized reads: published-story activity (Current/Archive subset) and
- * read-only website lists. Everything else is a labelled pinned-browser handoff.
+ * read-only website lists. Only named approved website routes are offered as handoffs.
  */
 @Composable
 internal fun LiveAccountScreen(state: AppState, palette: Palette) {
@@ -138,14 +152,40 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var browserError by remember { mutableStateOf<String?>(null) }
+    var signingOut by remember { mutableStateOf(false) }
+    val signOut: () -> Unit = {
+        if (!signingOut && !state.memberSignOutBusy && !state.memberRemovalBusy) {
+            signingOut = true
+            scope.launch {
+                try {
+                    state.signOutActiveMember()
+                } finally {
+                    signingOut = false
+                }
+            }
+        }
+    }
+    val reEnterSignIn: () -> Unit = {
+        if (!signingOut && !state.memberSignOutBusy && !state.memberRemovalBusy) {
+            signingOut = true
+            scope.launch {
+                try {
+                    state.signOutActiveMember()
+                    state.clearMemberAccountNotice()
+                } finally {
+                    signingOut = false
+                }
+            }
+        }
+    }
     val openBrowser: (BrowserDestination) -> Unit = { destination ->
         val resolved = resolveBrowserDestination(destination.url)
-        browserError = if (isApprovedBrowserDestination(resolved.url) &&
+        browserError = if (resolved != null && isApprovedBrowserDestination(resolved.url) &&
             openPinnedSiteBrowser(context, resolved.url)
         ) {
             null
         } else {
-            "No browser could open Literotica. Check your default browser and retry."
+            "That website destination isn't available, or no browser could open Literotica."
         }
     }
     val surface = accountScreenSurface(
@@ -155,6 +195,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         canShowCredentialForm = loginPolicy.canShowCredentialForm,
     )
     LaunchedEffect(surface) { browserError = null }
+    if (signingOut) {
+        SigningOutSurface(palette)
+        return
+    }
     val challengeOnVerify: (String) -> Unit = { url ->
         val generationAtLaunch = state.memberSessionGeneration
         when (challengeCompletionAction(loginPolicy.canShowCredentialForm, session != null)) {
@@ -202,6 +246,44 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         var password by remember { mutableStateOf("") }
         var obscure by rememberSaveable { mutableStateOf(true) }
         var persistOptIn by remember { mutableStateOf(false) }
+        var validationError by remember { mutableStateOf<MemberSignInFieldError?>(null) }
+        var attemptIssued by remember { mutableStateOf(false) }
+        var activeAttemptId by remember { mutableStateOf(0) }
+        var signInJob by remember { mutableStateOf<Job?>(null) }
+        val rememberAllowed = shouldOfferRememberOption(loginPolicy.mode, loginPolicy.persistenceOptInRequired)
+        val recovery = memberAuthRecovery(
+            authError = state.memberAuthError,
+            challengeUrl = state.memberChallengeUrl,
+            sessionStatus = state.memberSessionStatus,
+            hasSession = false,
+            canShowCredentialForm = loginPolicy.canShowCredentialForm,
+        )
+        val submitSignIn: () -> Unit = {
+            if (!state.memberAuthBusy && !attemptIssued) {
+                val error = memberSignInValidation(username, password)
+                if (error != null) {
+                    validationError = error
+                } else {
+                    validationError = null
+                    attemptIssued = true
+                    val attemptId = activeAttemptId + 1
+                    activeAttemptId = attemptId
+                    val pw = password
+                    password = ""
+                    val remember = rememberAllowed && persistOptIn
+                    signInJob = scope.launch {
+                        try {
+                            state.signInMember(username, pw, persistOptIn = remember)
+                        } finally {
+                            if (activeAttemptId == attemptId) {
+                                attemptIssued = false
+                                signInJob = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -223,10 +305,21 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             memberAccountFeedback(state, palette, scope)
             item {
+                TextButton(
+                    onClick = { state.requestMemberRoute(AccountSection.Collections) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Open website Lists after sign-in", color = palette.act, fontSize = 14.sp)
+                }
+            }
+            item {
                 SectionKicker("Username or email", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
                     value = username,
-                    onValueChange = { username = it },
+                    onValueChange = {
+                        username = it
+                        if (validationError == MemberSignInFieldError.UsernameRequired) validationError = null
+                    },
                     placeholder = "Literotica username",
                     palette = palette,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -238,7 +331,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 SectionKicker("Password", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
                     value = password,
-                    onValueChange = { password = it },
+                    onValueChange = {
+                        password = it
+                        if (validationError == MemberSignInFieldError.PasswordRequired) validationError = null
+                    },
                     placeholder = "Password",
                     palette = palette,
                     visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
@@ -246,14 +342,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         keyboardType = if (obscure) KeyboardType.Password else KeyboardType.Text,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = {
-                        if (!state.memberAuthBusy && username.isNotBlank() && password.isNotBlank()) {
-                            val pw = password
-                            password = ""
-                            val remember = persistOptIn && loginPolicy.mode == NativeAuthMode.Persistent
-                            scope.launch { state.signInMember(username, pw, persistOptIn = remember) }
-                        }
-                    }),
+                    keyboardActions = KeyboardActions(onDone = { submitSignIn() }),
                     trailing = {
                         IconButton(onClick = { obscure = !obscure }, modifier = Modifier.size(48.dp)) {
                             Icon(
@@ -268,16 +357,32 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     minHeight = 48.dp,
                 )
             }
-            item {
-                LiveStatusBanner(
-                    error = state.memberAuthError,
-                    challengeUrl = state.memberChallengeUrl,
-                    palette = palette,
-                    onRetry = null,
-                    onVerifyInApp = challengeOnVerify,
-                )
+            validationError?.let { error ->
+                item {
+                    Text(
+                        memberSignInValidationMessage(error),
+                        color = palette.acc,
+                        fontSize = 13.sp,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
-            if (loginPolicy.mode == NativeAuthMode.Persistent && loginPolicy.persistenceOptInRequired) {
+            if (recovery.kind != MemberAuthRecoveryKind.None) {
+                item {
+                    if (recovery.isChallenge && state.memberChallengeUrl != null) {
+                        LiveStatusBanner(
+                            error = recovery.message.takeIf { it.isNotBlank() },
+                            challengeUrl = state.memberChallengeUrl,
+                            palette = palette,
+                            onRetry = null,
+                            onVerifyInApp = challengeOnVerify,
+                        )
+                    } else {
+                        MemberRecoveryBanner(recovery, palette)
+                    }
+                }
+            }
+            if (rememberAllowed) {
                 item {
                     Row(
                         modifier = Modifier
@@ -310,13 +415,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             item {
                 Button(
-                    onClick = {
-                        val pw = password
-                        password = ""
-                        val remember = persistOptIn && loginPolicy.mode == NativeAuthMode.Persistent
-                        scope.launch { state.signInMember(username, pw, persistOptIn = remember) }
-                    },
-                    enabled = !state.memberAuthBusy && username.isNotBlank() && password.isNotBlank(),
+                    onClick = { submitSignIn() },
+                    enabled = !state.memberAuthBusy && !attemptIssued,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
@@ -324,29 +424,28 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     Text(if (state.memberAuthBusy) "Signing in." else "Sign in", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            item {
-                OutlinedButton(
-                    onClick = { openBrowser(BrowserDestination.Account) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(BrowserDestination.Account.action, color = palette.act, fontSize = 15.sp)
+            if (state.memberAuthBusy || attemptIssued) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            activeAttemptId += 1
+                            signInJob?.cancel()
+                            signInJob = null
+                            attemptIssued = false
+                            validationError = null
+                            password = ""
+                            persistOptIn = false
+                            state.cancelMemberSignIn()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Cancel sign-in", color = palette.act, fontSize = 14.sp)
+                    }
                 }
-                Text(
-                    "Opens the website in your browser. Signing in on the website does not sign in this app.",
-                    color = palette.mut,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
-            item {
-                TextButton(
-                    onClick = { state.requestMemberRoute(AccountSection.Collections) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Open website Lists after sign-in", color = palette.act, fontSize = 14.sp)
-                }
-                state.memberPendingRoute?.takeIf { accountSectionForRoute(it) == AccountSection.Collections }?.let {
+            state.memberPendingRoute?.takeIf { accountSectionForRoute(it) == AccountSection.Collections }?.let {
+                item {
                     Text(
                         "Lists will open once this account is confirmed.",
                         color = palette.mut,
@@ -360,7 +459,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
             }
-            browserError?.let { message -> item { BrowserErrorText(message, palette) } }
         }
         return
     }
@@ -382,9 +480,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 )
                 Text(
                     if (expired) {
-                        "Your session has ended. Sign in again to view member content. " +
-                            "Sign-in isn't available in this version, so use the website for account tools. " +
-                            "Reading and your local Library still work."
+                        expiredSignedOutBody(loginPolicy.canShowCredentialForm)
                     } else {
                         guestNoCredentialBody()
                     },
@@ -394,24 +490,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 )
             }
             memberAccountFeedback(state, palette, scope)
-            item {
-                OutlinedButton(
-                    onClick = { openBrowser(BrowserDestination.Account) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(BrowserDestination.Account.action, color = palette.act, fontSize = 15.sp)
-                }
-                Text(
-                    "Opens the website in your browser. Signing in on the website does not sign in this app.",
-                    color = palette.mut,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                browserError?.let { message ->
-                    BrowserErrorText(message, palette, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
         }
         return
     }
@@ -487,22 +565,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             if (shouldOfferSavedLoginRemoval(presence, state.memberVaultClearPending)) {
                 item { RemoveSavedLoginButton(state, palette, scope) }
             }
-            item {
-                OutlinedButton(
-                    onClick = { openBrowser(BrowserDestination.Account) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(BrowserDestination.Account.action, color = palette.act, fontSize = 14.sp)
-                }
-                Text(
-                    "Opens the website in your browser. Website sign-in does not sign in this app.",
-                    color = palette.mut,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                browserError?.let { message ->
-                    BrowserErrorText(message, palette, modifier = Modifier.padding(top = 4.dp))
+            if (loginPolicy.canShowCredentialForm &&
+                (presence == MemberCredentialPresence.Present || presence == MemberCredentialPresence.ReadFailed)
+            ) {
+                item {
+                    Text(
+                        "Remove the saved login from this device, then sign in again to continue.",
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
+                    )
                 }
             }
         }
@@ -519,11 +590,26 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             canVerifySession = verifierAvailable,
             failureReason = state.memberCredentialFailureReason,
         )
-        val recoveryMessage = if (retry == AccountRetryAction.None && status == MemberSessionStatus.Unavailable) {
-            "Couldn't confirm your session. Private member content stays locked. Use the website for account tools; reading and your local Library still work."
+        val recovery = memberAuthRecovery(
+            authError = state.memberAuthError,
+            challengeUrl = state.memberChallengeUrl,
+            sessionStatus = status,
+            hasSession = session != null,
+            canShowCredentialForm = loginPolicy.canShowCredentialForm,
+        )
+        val headerMessage = if (recovery.isChallenge) {
+            ""
         } else {
-            memberRecoveryMessage(status)
+            recovery.message.ifBlank {
+                memberRecoveryMessage(status, sessionOnly = loginPolicy.mode == NativeAuthMode.SessionOnly).orEmpty()
+            }
         }
+        val offerRetry = shouldOfferSessionRetry(recovery, retry, hasSession = session != null)
+        val offerReEntry = shouldOfferReEntry(
+            recovery = recovery,
+            hasSession = session != null,
+            canShowCredentialForm = loginPolicy.canShowCredentialForm,
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -531,29 +617,33 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             item {
                 Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
                 Text(
-                    memberStatusLabel(status),
+                    recovery.title.ifBlank { memberStatusLabel(status) },
                     color = palette.act,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                recoveryMessage?.let { message ->
-                    Text(message, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                if (headerMessage.isNotBlank()) {
+                    Text(headerMessage, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             memberAccountFeedback(state, palette, scope)
-            item {
-                LiveStatusBanner(
-                    error = state.memberAuthError,
-                    challengeUrl = state.memberChallengeUrl,
-                    palette = palette,
-                    onRetry = if (retry == AccountRetryAction.VerifySession) {
-                        { scope.launch { state.retryMemberSession() } }
-                    } else null,
-                    onVerifyInApp = challengeOnVerify,
-                )
+            if (recovery.kind != MemberAuthRecoveryKind.None) {
+                item {
+                    if (recovery.isChallenge && state.memberChallengeUrl != null) {
+                        LiveStatusBanner(
+                            error = recovery.message.takeIf { it.isNotBlank() },
+                            challengeUrl = state.memberChallengeUrl,
+                            palette = palette,
+                            onRetry = null,
+                            onVerifyInApp = challengeOnVerify,
+                        )
+                    } else {
+                        MemberRecoveryBanner(recovery, palette)
+                    }
+                }
             }
-            if (retry != AccountRetryAction.None) {
+            if (offerRetry) {
                 item {
                     OutlinedButton(
                         onClick = { scope.launch { state.retryMemberSession() } },
@@ -562,15 +652,40 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Text(
-                            when (retry) {
-                                AccountRetryAction.ReadSavedLogin ->
-                                    if (state.memberAuthBusy) "Checking…" else "Try reading saved login again"
-                                AccountRetryAction.VerifySession ->
-                                    if (state.memberAuthBusy) "Confirming…" else "Confirm session"
-                                AccountRetryAction.None -> ""
-                            },
+                            if (state.memberAuthBusy) "Confirming…" else "Retry",
                             color = palette.act,
                             fontSize = 15.sp,
+                        )
+                    }
+                }
+            }
+            if (offerReEntry) {
+                item {
+                    OutlinedButton(
+                        onClick = reEnterSignIn,
+                        enabled = !state.memberSignOutBusy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            if (state.memberSignOutBusy) "Signing out…" else "Sign in again",
+                            color = palette.act,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
+            }
+            if (session != null && !offerReEntry) {
+                item {
+                    TextButton(
+                        onClick = signOut,
+                        enabled = !state.memberSignOutBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            if (state.memberSignOutBusy) "Signing out…" else "Sign out",
+                            color = if (state.memberSignOutBusy) palette.mut else palette.acc,
+                            fontSize = 14.sp,
                         )
                     }
                 }
@@ -592,24 +707,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             if (shouldOfferSavedLoginRemoval(presence, state.memberVaultClearPending)) {
                 item { RemoveSavedLoginButton(state, palette, scope) }
-            }
-            item {
-                OutlinedButton(
-                    onClick = { openBrowser(BrowserDestination.Account) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(BrowserDestination.Account.action, color = palette.act, fontSize = 14.sp)
-                }
-                Text(
-                    "Opens the website in your browser. Website sign-in does not sign in this app.",
-                    color = palette.mut,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                browserError?.let { message ->
-                    BrowserErrorText(message, palette, modifier = Modifier.padding(top = 4.dp))
-                }
             }
         }
         return
@@ -689,7 +786,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         }
     }
     if (selectedList != null && isMemberListDetail(section, hasSelectedList = true)) {
-        MemberListContentsView(state, selectedList, palette, openBrowser, browserError)
+        MemberListContentsView(state, selectedList, palette, openBrowser, browserError, signOut)
         return
     }
 
@@ -738,20 +835,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             Spacer(Modifier.height(8.dp))
             Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
             Text(
-                "Signed in as ${verifiedSession.username.ifBlank { "Member #${verifiedSession.userId}" }}",
+                signedInStatusLabel(),
                 color = palette.act,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                when {
-                    loginPolicy.mode == NativeAuthMode.Persistent &&
-                        state.memberSessionSavedForCurrentAccount ->
-                        "Saved login on this device · Website sign-in stays separate."
-                    loginPolicy.mode == NativeAuthMode.Persistent ->
-                        "Login not saved for this account on this device · Website sign-in stays separate."
-                    else -> "App session only · Website sign-in stays separate."
-                },
+                signedInSourceNote(loginPolicy.mode, state.memberSessionSavedForCurrentAccount),
                 color = palette.mut,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -762,15 +852,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OutlinedButton(
-                    onClick = { openBrowser(BrowserDestination.Account) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text("Control panel", color = palette.act, fontSize = 14.sp)
-                }
-                OutlinedButton(
-                    onClick = { scope.launch { state.signOutActiveMember() } },
-                    enabled = !state.memberSignOutBusy,
+                    onClick = signOut,
+                    enabled = !state.memberSignOutBusy && !state.memberRemovalBusy,
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp),
                 ) {
@@ -781,6 +864,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     )
                 }
             }
+            Text(
+                signedInSignOutNote(),
+                color = palette.mut,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
         memberAccountFeedback(state, palette, scope)
         item {
@@ -790,7 +879,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AccountTabChip("Home", section == AccountSection.Home, palette) { selectSection(AccountSection.Home) }
-                AccountTabChip("Published", section == AccountSection.Activity, palette) { selectSection(AccountSection.Activity) }
+                AccountTabChip("Activity", section == AccountSection.Activity, palette) { selectSection(AccountSection.Activity) }
                 AccountTabChip("Lists", section == AccountSection.Collections, palette) { selectSection(AccountSection.Collections) }
                 AccountTabChip("Following", section == AccountSection.Following, palette) { selectSection(AccountSection.Following) }
                 AccountTabChip("Tools", section == AccountSection.Tools, palette) { selectSection(AccountSection.Tools) }
@@ -842,7 +931,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 }
                             }
                         },
-                        onOpenBrowser = { openBrowser(BrowserDestination.Account) },
+                        onOpenBrowser = { openBrowser(BrowserDestination.Lists) },
                     )
                 }
                 item {
@@ -860,6 +949,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         "Shows published-story events (Current/Archive) only, not the website's All Activity.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
+                    )
+                    WebsiteRow(
+                        title = "Published stories",
+                        subtitle = "Current and Archive publication events from your website account, read-only.",
+                        sourceLabel = "Native · published-story subset",
+                        palette = palette,
+                        onClick = { selectSection(AccountSection.Activity) },
                     )
                 }
                 if (state.memberActivityError != null || state.memberActivityChallengeUrl != null) {
@@ -904,7 +1000,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     SectionKicker("Website tools", palette, modifier = Modifier.padding(top = 6.dp))
                     WebsiteRow(
                         title = "Creator, settings and support",
-                        subtitle = "Published works, series management, profile, options, notifications, Editors Program, Help and feedback open on the website.",
+                        subtitle = "Published works, series management, profile, Editors Program, Help and FAQ open on the website.",
                         sourceLabel = "Website",
                         palette = palette,
                         onClick = { selectSection(AccountSection.Tools) },
@@ -922,7 +1018,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 item {
                     SectionKicker("Published stories · Native", palette)
                     Text(
-                        "Current and Archived publication events only. This is not the website's All Activity.",
+                        "Current and Archive publication events only. This is not the website's All Activity.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
@@ -935,11 +1031,14 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             AccountTabChip("Current", !state.memberActivityArchived, palette) {
                                 scope.launch { state.loadMemberActivity(archived = false, loadMore = false) }
                             }
-                            AccountTabChip("Archived", state.memberActivityArchived, palette) {
+                            AccountTabChip("Archive", state.memberActivityArchived, palette) {
                                 scope.launch { state.loadMemberActivity(archived = true, loadMore = false) }
                             }
                         }
-                        TextButton(onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } }) {
+                        TextButton(
+                            onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
+                            enabled = !state.memberActivityLoading,
+                        ) {
                             Text("Refresh", color = palette.act)
                         }
                     }
@@ -998,12 +1097,17 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 item {
                     SectionKicker("More activity on the website", palette, modifier = Modifier.padding(top = 10.dp))
                     Text(
-                        "All Activity, Works Activity, My Activity, My Comments, Authors Activity and News Updates open on the website in your browser.",
+                        "All Activity and Authors Activity latest works open on the website in your browser. Works Activity, My Activity, My Comments and News Updates have no confirmed route and are hidden.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
                 }
-                items(activityHandoffGroup().rows, key = { "activity-tool:${it.id}" }) { row ->
+                items(
+                    activityHandoffGroup().rows.filter { row ->
+                        row.id in setOf("activity_all", "authors_activity_latest_works")
+                    },
+                    key = { "activity-tool:${it.id}" },
+                ) { row ->
                     MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
                 }
             }
@@ -1022,7 +1126,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Read-only view. Edit lists in the browser.", color = palette.mut, fontSize = 12.5.sp)
-                        TextButton(onClick = { scope.launch { state.loadMemberLists(force = true) } }) {
+                        TextButton(
+                            onClick = { scope.launch { state.loadMemberLists(force = true) } },
+                            enabled = !state.memberListsLoading,
+                        ) {
                             Text("Refresh", color = palette.act)
                         }
                     }
@@ -1078,7 +1185,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 }
                             }
                         },
-                        onOpenBrowser = { openBrowser(BrowserDestination.Account) },
+                        onOpenBrowser = { openBrowser(BrowserDestination.Lists) },
                     )
                 }
                 if (state.memberListsLoading && state.memberLists.isEmpty()) {
@@ -1099,18 +1206,20 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             scope.launch { state.openMemberList(list) }
                         }
                     } else {
+                        val fallback = info.browserFallback.takeIf { it != BrowserDestination.Account }
+                            ?: BrowserDestination.Lists
                         MemberToolRowItem(
                             row = MemberToolRow(
                                 id = "collection-${list.id}",
                                 title = list.title.ifBlank { info.displayLabel },
                                 subtitle = info.explanation,
                                 sourceLabel = "Website · read-only handoff",
-                                browserDestination = info.browserFallback,
+                                browserDestination = fallback,
                                 requiresSiteSignIn = true,
-                                actionLabel = info.browserFallback.action,
+                                actionLabel = fallback.action,
                             ),
                             palette = palette,
-                            onClick = { openBrowser(info.browserFallback) },
+                            onClick = { openBrowser(fallback) },
                         )
                     }
                 }
@@ -1118,38 +1227,26 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     SectionKicker("Manage collections on the website", palette, modifier = Modifier.padding(top = 8.dp))
                     WebsiteRow(
                         title = "Reading Lists",
-                        subtitle = "Open Reading Lists on the website.",
+                        subtitle = "Create, edit, privacy and membership changes stay on the website. Read-only in the app.",
                         sourceLabel = "Website",
                         palette = palette,
                         onClick = { openBrowser(BrowserDestination.Lists) },
-                    )
-                    WebsiteRow(
-                        title = "Create or edit lists",
-                        subtitle = "List creation, privacy and membership changes stay on the website.",
-                        sourceLabel = "Website",
-                        palette = palette,
-                        onClick = { openBrowser(BrowserDestination.Account) },
                     )
                 }
             }
 
             AccountSection.Following -> {
                 item {
-                    SectionKicker("Following & Followers", palette)
+                    SectionKicker("Following & authors", palette)
                     Text(
-                        "Website-first: Following and Followers open on the website. Follow and unfollow stay on the website, and a native followed-author feed is not enabled without verified scope and responses.",
+                        "Following and Authors Activity latest works open on the website. Follow and unfollow stay on the website, and a native followed-author feed is not enabled without verified scope and responses. Followers and News Updates are hidden until a route is confirmed.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
                 }
                 items(
                     activityHandoffGroup().rows.filter { row ->
-                        row.id in setOf(
-                            "following",
-                            "followers",
-                            "authors_activity_latest_works",
-                            "authors_activity_news_updates",
-                        )
+                        row.id in setOf("following", "authors_activity_latest_works")
                     },
                     key = { "following-tool:${it.id}" },
                 ) { row ->
@@ -1161,7 +1258,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 item {
                     SectionKicker("Website tools", palette)
                     Text(
-                        "Creator, settings and support destinations open the website in your pinned browser. The app never opens or stores drafts, downloads stats automatically, changes credentials or inspects feedback.",
+                        "Only named website routes confirmed in the account coverage are listed. The app never opens or stores drafts, downloads stats automatically, changes credentials or inspects feedback.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
@@ -1396,9 +1493,15 @@ private fun MemberListContentsView(
     palette: Palette,
     openBrowser: (BrowserDestination) -> Unit,
     browserError: String?,
+    signOut: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
+    val allowedSorts = remember(info.kind) { memberListAllowedSorts(info.kind) }
+    val effectiveSort = state.memberListSort.takeIf { it in allowedSorts } ?: MemberListSort.DateAdded
+    LaunchedEffect(list.id, info.kind) {
+        if (state.memberListSort !in allowedSorts) state.selectMemberListSort(MemberListSort.DateAdded)
+    }
     var queryDraft by remember(list.id) { mutableStateOf(state.memberListQuery) }
     val contextKey = Triple(list.id, state.memberListQuery, state.memberListPage)
     val listState = remember(contextKey) {
@@ -1427,12 +1530,12 @@ private fun MemberListContentsView(
     val sortable = remember(state.memberListItems) {
         state.memberListItems.map { SortableMemberItem(workId = it.workId, title = it.title) }
     }
-    val sortedItems = remember(state.memberListItems, state.memberListSort) {
-        when (state.memberListSort) {
+    val sortedItems = remember(state.memberListItems, effectiveSort) {
+        when (effectiveSort) {
             MemberListSort.DateAdded -> state.memberListItems
             else -> {
                 val byId = state.memberListItems.associateBy { it.workId }
-                sortMemberListPage(sortable, state.memberListSort).mapNotNull { byId[it.workId] }
+                sortMemberListPage(sortable, effectiveSort).mapNotNull { byId[it.workId] }
             }
         }
     }
@@ -1489,6 +1592,7 @@ private fun MemberListContentsView(
                         val targetPage = resetPageOnQueryChange(state.memberListQuery, queryDraft, state.memberListPage)
                         scope.launch { state.openMemberList(list, queryDraft, targetPage) }
                     },
+                    enabled = !state.memberListItemsLoading,
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
                     shape = RoundedCornerShape(10.dp),
@@ -1499,28 +1603,18 @@ private fun MemberListContentsView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                AccountTabChip(
-                    memberListSortLabel(MemberListSort.DateAdded),
-                    state.memberListSort == MemberListSort.DateAdded,
-                    palette,
-                ) { state.selectMemberListSort(MemberListSort.DateAdded) }
-                if (memberListSortAvailable(sortable, MemberListSort.TitleAZ)) {
-                    AccountTabChip(
-                        memberListSortLabel(MemberListSort.TitleAZ),
-                        state.memberListSort == MemberListSort.TitleAZ,
-                        palette,
-                    ) { state.selectMemberListSort(MemberListSort.TitleAZ) }
-                }
-                if (memberListSortAvailable(sortable, MemberListSort.DatePublished)) {
-                    AccountTabChip(
-                        memberListSortLabel(MemberListSort.DatePublished),
-                        state.memberListSort == MemberListSort.DatePublished,
-                        palette,
-                    ) { state.selectMemberListSort(MemberListSort.DatePublished) }
+                allowedSorts.forEach { sort ->
+                    if (sort == MemberListSort.DateAdded || memberListSortAvailable(sortable, sort)) {
+                        AccountTabChip(
+                            memberListSortLabel(sort),
+                            effectiveSort == sort,
+                            palette,
+                        ) { state.selectMemberListSort(sort) }
+                    }
                 }
             }
             Text(
-                "Sorting is page-local: ${memberListSortLabel(state.memberListSort)}. Search and paging use the website server order.",
+                "Sorting is page-local: ${memberListSortLabel(effectiveSort)}. Search and paging use the website server order.",
                 color = palette.mut,
                 fontSize = 11.5.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -1610,6 +1704,7 @@ private fun MemberListContentsView(
             ) {
                 TextButton(
                     onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
+                    enabled = !state.memberListItemsLoading,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Refresh list", color = palette.act) }
                 TextButton(
@@ -1617,8 +1712,8 @@ private fun MemberListContentsView(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Edit lists on website", color = palette.act) }
                 TextButton(
-                    onClick = { scope.launch { state.signOutActiveMember() } },
-                    enabled = !state.memberSignOutBusy,
+                    onClick = signOut,
+                    enabled = !state.memberSignOutBusy && !state.memberRemovalBusy,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
@@ -1944,6 +2039,43 @@ internal fun LiveSubmissionRow(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+    }
+}
+
+@Composable
+private fun MemberRecoveryBanner(recovery: MemberAuthRecovery, palette: Palette) {
+    if (recovery.kind == MemberAuthRecoveryKind.None) return
+    AccentStatusBanner(
+        isChallenge = recovery.isChallenge,
+        title = recovery.title.ifBlank { "Account notice" },
+        body = recovery.message,
+        palette = palette,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun SigningOutSurface(palette: Palette) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
+            Text(
+                "Signing out",
+                color = palette.act,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Text(
+                "Hiding member data now. Local Library, history and downloads stay on this device.",
+                color = palette.mut,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

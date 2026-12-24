@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.litapp.core.isClearanceCookieName
 
 /**
  * Interactive, user-owned Cloudflare verification WebView restricted strictly to
@@ -90,7 +91,7 @@ internal fun CloudflareVerifyScreen(
                 if (idx > 0) {
                     val key = part.substring(0, idx).trim()
                     val value = part.substring(idx + 1).trim()
-                    if (key.isNotEmpty() && value.isNotEmpty()) {
+                    if (key.isNotEmpty() && value.isNotEmpty() && isClearanceCookieName(key)) {
                         parsed[key] = value
                     }
                 }
