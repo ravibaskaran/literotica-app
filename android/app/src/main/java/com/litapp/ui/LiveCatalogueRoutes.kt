@@ -185,13 +185,11 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            SectionKicker("Series", palette, modifier = Modifier.padding(top = 4.dp))
+            FieldLabel("Series", palette, modifier = Modifier.padding(top = 4.dp))
             Text(
                 state.liveSeriesTitle.ifBlank { state.liveSeriesMeta?.title.orEmpty() }.ifBlank { "Series" },
                 color = palette.ink,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
             )
             LiveStoryLoadingNotice(
@@ -247,12 +245,14 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                         Text(
                             "${progress.partsCompleted} of ${progress.partsTotal} parts completed",
                             color = palette.ink,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            style = AppType.control.copy(fontFeatureSettings = TABULAR_NUMS),
                         )
                         progress.missingPartNumber?.let { missing ->
-                            Text("Part $missing missing", color = palette.acc, fontSize = 12.5.sp)
+                            Text(
+                                "Part $missing missing",
+                                color = palette.acc,
+                                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                            )
                         }
                         val next = progress.nextUnread
                         when {
@@ -273,23 +273,41 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                                 Text(
                                     "Next: ${next.title} · ${if (saved) "Saved offline" else "Not saved offline"}",
                                     color = palette.mut,
-                                    fontSize = 12.5.sp,
+                                    style = AppType.supporting,
                                 )
                             }
-                            progress.complete -> Text("Series complete", color = palette.mut, fontSize = 13.sp)
+                            progress.complete -> Text("Series complete", color = palette.mut, style = AppType.supporting)
                             progress.missingPartNumber != null -> Unit
-                            else -> Text("No unread parts in this series", color = palette.mut, fontSize = 13.sp)
+                            else -> Text("No unread parts in this series", color = palette.mut, style = AppType.supporting)
                         }
                     } else {
-                        Text("Series order unavailable", color = palette.mut, fontSize = 13.sp)
+                        Text("Series order unavailable", color = palette.mut, style = AppType.supporting)
                     }
                 }
             }
         }
         if (state.liveSeriesLoading) {
-            item { Text("Loading series works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+            item {
+                Text(
+                    "Loading series works…",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         } else if (state.liveSeriesWorks.isEmpty() && state.liveSeriesError == null && state.liveSeriesChallengeUrl == null) {
-            item { Text("No works returned in this series.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+            item {
+                Text(
+                    "No works returned in this series.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         }
         itemsIndexed(state.liveSeriesWorks, key = { _, sub -> sub.workId }) { idx, sub ->
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -319,13 +337,12 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                             Text(
                                 readingStatusLabel(status),
                                 color = palette.act,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = AppType.supporting.copy(fontWeight = FontWeight.SemiBold),
                             )
                             Text(
                                 if (saved) "Saved offline" else "Not saved offline",
                                 color = palette.mut,
-                                fontSize = 11.5.sp,
+                                style = AppType.supporting,
                             )
                         }
                     }
@@ -385,16 +402,14 @@ private fun SeriesMetadataBlock(
                     Text(
                         "Started $started",
                         color = palette.mut,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     )
                 }
                 if (updated.isNotEmpty()) {
                     Text(
                         "Updated $updated",
                         color = palette.mut,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     )
                 }
             }
@@ -430,12 +445,11 @@ private fun SeriesMetadataBlock(
         }
         if (meta.description.isNotBlank()) {
             Column(modifier = Modifier.padding(top = 2.dp)) {
-                SectionKicker("About this series", palette)
+                SectionHeading("About this series", palette)
                 Text(
                     meta.description,
                     color = palette.ink,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
+                    style = AppType.body,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -476,20 +490,17 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             ) {
                 MonogramAvatar(name = profile.username, size = 54.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    SectionKicker("Author", palette)
+                    FieldLabel("Author", palette)
                     Text(
                         profile.username,
                         color = palette.ink,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.sectionTitle,
                     )
                     if (profile.userTitle.isNotBlank()) {
                         Text(
                             profile.userTitle,
                             color = palette.act,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = AppType.supporting.copy(fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.padding(top = 1.dp),
                         )
                     }
@@ -500,14 +511,13 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             if (profile.location.isNotBlank()) {
-                                Text(profile.location, color = palette.mut, fontSize = 12.sp)
+                                Text(profile.location, color = palette.mut, style = AppType.supporting)
                             }
                             if (profile.joinDate.isNotBlank()) {
                                 Text(
                                     "Joined ${profile.joinDate}",
                                     color = palette.mut,
-                                    fontSize = 12.sp,
-                                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                                 )
                             }
                         }
@@ -575,28 +585,26 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             }
             if (profile.bio.isNotBlank()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    SectionKicker("About", palette)
+                    SectionHeading("About", palette)
                     Text(
                         profile.bio,
                         color = palette.ink,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
+                        style = AppType.body,
                         maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { result -> if (!bioExpanded) bioHasOverflow = result.hasVisualOverflow },
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     if (bioExpanded || bioHasOverflow) {
-                        TextButton(
+                        AppButton(
+                            label = if (bioExpanded) "Show less" else "Read more",
                             onClick = { bioExpanded = !bioExpanded },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics {
-                                    contentDescription = if (bioExpanded) "Show less biography" else "Read more biography"
-                                },
-                        ) {
-                            Text(if (bioExpanded) "Show less" else "Read more", color = palette.act)
-                        }
+                            palette = palette,
+                            style = AppButtonStyle.Text,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (bioExpanded) "Show less biography" else "Read more biography"
+                            },
+                        )
                     }
                 }
             }
@@ -646,7 +654,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                     Text(
                         browserMessage.orEmpty(),
                         color = palette.acc,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp)
@@ -655,12 +663,30 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            SectionKicker("Works", palette, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+            SectionHeading("Works", palette, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
         }
         if (state.liveAuthorLoading && state.liveAuthorWorks.isEmpty()) {
-            item { Text("Loading author works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+            item {
+                Text(
+                    "Loading author works…",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         } else if (state.liveAuthorWorks.isEmpty() && state.liveAuthorError == null && state.liveAuthorChallengeUrl == null) {
-            item { Text("No stories found for this author.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
+            item {
+                Text(
+                    "No stories found for this author.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->
             LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
@@ -669,14 +695,14 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
         }
         if (state.liveAuthorPage < state.liveAuthorTotalPages) {
             item {
-                OutlinedButton(
+                AppButton(
+                    label = if (state.liveAuthorLoading) "Loading…" else "More works",
                     onClick = { scope.launch { state.loadMoreLiveAuthorWorks() } },
+                    palette = palette,
                     enabled = !state.liveAuthorLoading,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 10.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(if (state.liveAuthorLoading) "Loading…" else "More works", color = palette.act)
-                }
+                    style = AppButtonStyle.Secondary,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                )
             }
         }
         item { Spacer(Modifier.height(16.dp)) }

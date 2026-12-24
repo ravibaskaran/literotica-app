@@ -4,9 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,12 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,13 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.litapp.data.BackupExportResult
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
@@ -53,14 +43,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val BACKUP_METADATA_ONLY_COPY =
+    "Backups made by this build contain library and reading metadata only: downloaded story text and story prose are excluded. " +
+        "This build has no approved independent export-permission mechanism, so download eligibility alone never grants export permission."
+
 internal const val BACKUP_EXPORT_POLICY_NOTE =
     "Export or restore reading history, positions, bookmarks, notes, saved items, and local lists. " +
-        "This build has no approved independent export-permission mechanism, so downloaded story text is excluded from backups; " +
-        "download eligibility alone never grants export permission. Missing or denied permission, the " +
-        "$MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit exclude story text " +
-        "while keeping reading metadata. Restoring replaces reading metadata and adds downloaded stories from the file, while " +
-        "downloaded stories already on this device that are not in the file stay on this device. Account passwords, tokens, " +
-        "private feeds, and anchor excerpts are never exported."
+        BACKUP_METADATA_ONLY_COPY + " " +
+        "The $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit also bound the file " +
+        "while keeping reading metadata. Restoring replaces reading metadata and adds downloaded stories that a file may contain, while " +
+        "downloaded stories already on this device that are not in the file stay on this device. Version 1 and version 2 backup files " +
+        "are accepted. Account passwords, tokens, private feeds, and anchor excerpts are never exported."
 
 /**
  * Route 28, Privacy and storage. Reports what this device keeps and how much
@@ -147,20 +140,24 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         Text(
             "Changing a local preference never edits your site profile. Backup files stay where you save them.",
             color = palette.mut,
-            fontSize = 14.sp,
+            style = AppType.body,
         )
 
-        SectionTitle("Appearance", palette)
+        SectionHeading("Appearance", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         InfoRow("App theme", themeName(state.themeMode), palette)
         Hairline(palette)
         InfoRow("Reader preferences", "Typeface, spacing and margins", palette)
 
-        SectionTitle("On this device", palette)
+        SectionHeading("On this device", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         InfoRow("Reading history", "Clear from the History screen", palette)
         Hairline(palette)
         InfoRow("Storage", "Usage on this device", palette)
         when {
-            failed -> Note("The storage figures could not be read.", palette)
+            failed -> Note(
+                "The storage figures could not be read.",
+                palette,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             stats == null -> Note(
                 "Reading storage figures…",
                 palette,
@@ -171,20 +168,22 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         Hairline(palette)
         InfoRow("Clear history", "Review before removing history, on the History screen", palette)
         Note(
-            "Backup includes history, reading positions, bookmarks, notes, saved items and local lists. " +
-                "The reading queue, saved-search presets and exclusions, derived suggestions, cache and app preferences are not included.",
+            "Backups contain library and reading metadata only: history, reading positions, bookmarks, notes, saved items " +
+                "and local lists. Story text, the reading queue, saved-search presets and exclusions, derived suggestions, " +
+                "cache and app preferences are not included.",
             palette,
         )
 
-        SectionTitle("Backup & restore", palette)
+        SectionHeading("Backup & restore", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note(
             BACKUP_EXPORT_POLICY_NOTE,
             palette,
         )
         Spacer(Modifier.height(10.dp))
-        Button(
+        AppButton(
+            label = if (busy) "Working…" else "Export backup",
             onClick = {
-                if (busy) return@Button
+                if (busy) return@AppButton
                 busy = true
                 errorMessage = null
                 statusMessage = null
@@ -200,32 +199,29 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     }
                 }
             },
+            palette = palette,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-        ) {
-            Text(if (busy) "Working…" else "Export backup", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        }
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(
+        AppButton(
+            label = "Restore from file",
             onClick = {
-                if (busy) return@OutlinedButton
+                if (busy) return@AppButton
                 errorMessage = null
                 statusMessage = null
                 openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             },
+            palette = palette,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Text("Restore from file", color = palette.act, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        }
+            style = AppButtonStyle.Secondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
         statusMessage?.let { msg ->
             Text(
                 msg,
                 color = palette.act,
-                fontSize = 14.sp,
+                style = AppType.supporting,
                 modifier = Modifier
                     .padding(top = 10.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
@@ -235,14 +231,14 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             Text(
                 msg,
                 color = palette.acc,
-                fontSize = 14.sp,
+                style = AppType.supporting,
                 modifier = Modifier
                     .padding(top = 10.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
-        SectionTitle("Privacy", palette)
+        SectionHeading("Privacy", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note("Works, reading positions, bookmarks, saved works and history stay in this app's own database on this device.", palette)
         Note("Passwords are never written to disk. Session tokens use OS-encrypted storage when signed in.", palette)
         Note("Signing out never erases your local Library, history, bookmarks, or backups.", palette)
@@ -252,7 +248,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         val preview = export.preview
         AlertDialog(
             onDismissRequest = { pendingExport = null },
-            title = { Text("Export backup preview", color = palette.ink) },
+            title = { Text("Export backup preview", color = palette.ink, style = AppType.storyTitle) },
             text = {
                 Column(
                     modifier = Modifier
@@ -261,24 +257,24 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        "Included: ${preview.historyCount} history, ${preview.positionCount} positions, ${preview.bookmarkCount} bookmarks, ${preview.savedCount} saved, ${preview.listCount} lists (${preview.listItemCount} items). Downloaded story text: " +
-                            if (preview.storyTextIncluded) {
-                                "${preview.downloadedWorkCount} downloaded stories included."
-                            } else {
-                                "excluded in this build."
-                            },
+                        "Included: ${preview.historyCount} history, ${preview.positionCount} positions, ${preview.bookmarkCount} bookmarks, ${preview.savedCount} saved, ${preview.listCount} lists (${preview.listItemCount} items).",
                         color = palette.ink,
-                        fontSize = 14.sp,
+                        style = AppType.body,
                     )
                     Text(
-                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts. Download text is included only with explicit export permission for that saved copy; download eligibility alone, missing or denied permission, failed validation, the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, or the 16 MiB size limit exclude story text. Reading metadata stays included, and downloaded stories already on this device that are not in this file stay on the device after restore.",
+                        BACKUP_METADATA_ONLY_COPY,
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        style = AppType.supporting,
+                    )
+                    Text(
+                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts.",
+                        color = palette.mut,
+                        style = AppType.supporting,
                     )
                     Text(
                         backupExportExclusionDetail(export),
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        style = AppType.supporting,
                     )
                 }
             },
@@ -305,7 +301,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 pendingRestorePreview = null
                 pendingRestoreJson = null
             },
-            title = { Text("Confirm restore", color = palette.ink) },
+            title = { Text("Confirm restore", color = palette.ink, style = AppType.storyTitle) },
             text = {
                 Column(
                     modifier = Modifier
@@ -316,39 +312,33 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     Text(
                         restoreScopeCopy(),
                         color = palette.ink,
-                        fontSize = 14.sp,
+                        style = AppType.body,
                     )
                     Text(
                         "Backup contains: ${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.savedCount} saved, ${p.listCount} lists. Downloaded story text: " +
-                            if (p.storyTextIncluded) "${p.downloadedWorkCount} downloaded stories included." else "not included (metadata only).",
+                            if (p.storyTextIncluded) "${p.downloadedWorkCount} downloaded stories included from this file." else "none.",
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        style = AppType.supporting,
                     )
                     if (restorePreview.unavailableWorks > 0) {
                         Text(
                             "${restorePreview.unavailableWorks} referenced stories are not stored locally and their metadata entries will be skipped.",
                             color = palette.acc,
-                            fontSize = 13.sp,
+                            style = AppType.supporting,
                         )
                     }
                     restoreSkippedDetail(restorePreview)?.let { skippedDetail ->
                         Text(
                             skippedDetail,
                             color = palette.acc,
-                            fontSize = 13.sp,
+                            style = AppType.supporting,
                         )
                     }
-                    if (!p.storyTextIncluded) {
+                    if (p.storyTextIncluded) {
                         Text(
-                            "This backup contains metadata only (no downloaded story text).",
+                            "Downloaded story text from this file is restored for reading on this device. Imported text never grants export permission, so backups from this device stay metadata only.",
                             color = palette.mut,
-                            fontSize = 13.sp,
-                        )
-                    } else {
-                        Text(
-                            "Restored downloaded stories stay readable on this device, but their text is not exported again until this device records its own explicit export permission.",
-                            color = palette.mut,
-                            fontSize = 13.sp,
+                            style = AppType.supporting,
                         )
                     }
                 }
@@ -425,24 +415,34 @@ internal fun backupExportExclusionDetail(export: BackupExportResult): String {
     val breakdown = export.excludedByPermission + export.excludedByCount +
         export.excludedByValidation + export.excludedBySize
     val excluded = maxOf(export.excludedDownloadedWorks, breakdown)
-    if (excluded == 0) {
-        return "Downloaded stories: ${p.downloadedWorkCount} included, 0 excluded."
-    }
-    return "Downloaded stories: ${p.downloadedWorkCount} included, $excluded excluded " +
-        "(permission unknown or denied: ${export.excludedByPermission}, " +
+    val details = "(permission unknown or denied: ${export.excludedByPermission}, " +
         "count limit: ${export.excludedByCount}, " +
         "validation: ${export.excludedByValidation}, " +
         "size limit: ${export.excludedBySize})."
+    if (!p.storyTextIncluded) {
+        return if (excluded == 0) {
+            "Downloaded story text: none included."
+        } else {
+            "Downloaded story text: none included; $excluded downloaded stories excluded $details"
+        }
+    }
+    if (excluded == 0) {
+        return "Downloaded stories: ${p.downloadedWorkCount} included, 0 excluded."
+    }
+    return "Downloaded stories: ${p.downloadedWorkCount} included, $excluded excluded $details"
 }
 
 private fun buildExportDoneMessage(export: BackupExportResult): String {
     val p = export.preview
-    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists, ${p.downloadedWorkCount} downloaded stories)."
+    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists). Metadata only; downloaded story text is excluded."
     return "$base ${backupExportExclusionDetail(export)}"
 }
 
 internal fun restoreScopeCopy(): String =
-    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. Downloaded story text is not included in this build; downloaded stories already on this device stay on this device. If restore fails, existing data stays intact."
+    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. " +
+        BACKUP_METADATA_ONLY_COPY + " " +
+        "Downloaded stories already on this device stay on this device, and they stay readable after restore. " +
+        "Version 1 and version 2 backup files are accepted. If restore fails, existing data stays intact."
 
 internal fun restoreSkippedDetail(preview: RestorePreview): String? {
     val parts = buildList {
@@ -498,8 +498,8 @@ private fun InfoRow(title: String, detail: String, palette: Palette) {
             .padding(vertical = 12.dp)
             .semantics(mergeDescendants = true) {},
     ) {
-        Text(title, color = palette.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text(detail, color = palette.mut, fontSize = 15.sp)
+        Text(title, color = palette.ink, style = AppType.control)
+        Text(detail, color = palette.mut, style = AppType.supporting)
     }
 }
 
@@ -513,25 +513,16 @@ private fun StatRow(label: String, value: String, palette: Palette) {
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, color = palette.mut, fontSize = 15.sp)
-        Text(value, color = palette.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = palette.mut, style = AppType.supporting)
+        Text(
+            value,
+            color = palette.ink,
+            style = AppType.control.copy(fontFeatureSettings = TABULAR_NUMS),
+        )
     }
 }
 
 @Composable
 private fun Note(text: String, palette: Palette, modifier: Modifier = Modifier) {
-    Text(text, color = palette.mut, fontSize = 14.sp, modifier = modifier.padding(vertical = 4.dp))
-}
-
-@Composable
-private fun SectionTitle(text: String, palette: Palette) {
-    Text(
-        text,
-        color = palette.ink,
-        fontSize = 26.sp,
-        fontFamily = FontFamily.Serif,
-        modifier = Modifier
-            .padding(top = 24.dp, bottom = 2.dp)
-            .semantics { heading() },
-    )
+    Text(text, color = palette.mut, style = AppType.body, modifier = modifier.padding(vertical = 4.dp))
 }

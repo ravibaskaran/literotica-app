@@ -21,10 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.litapp.core.helpDirectory
 
 private fun helpLinkIcon(title: String): ImageVector = when (title) {
@@ -50,19 +47,23 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
     ) {
         item {
             Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                SectionKicker("Help & archives", palette)
+                FieldLabel("Help & archives", palette)
                 Text(
                     "Help & Archives",
                     color = palette.ink,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.screenTitle,
                     modifier = Modifier.padding(top = 4.dp),
+                )
+                SourceBadge(
+                    text = "Literotica website",
+                    kind = SourceKind.Website,
+                    palette = palette,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
                 Text(
                     "Reference pages that live on Literotica. Each opens in your browser; LitApp does not scrape these pages.",
                     color = palette.mut,
-                    fontSize = 13.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 if (browserError) {
@@ -80,7 +81,7 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
         }
         directory.forEach { group ->
             item {
-                SectionKicker(
+                SectionHeading(
                     group.title,
                     palette,
                     modifier = Modifier.padding(top = density.sectionGap, bottom = 8.dp),
@@ -105,7 +106,7 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
             Text(
                 "These sections are browser-only because Literotica does not expose public JSON for them. LitApp never scrapes HTML.",
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
                 modifier = Modifier.padding(top = density.sectionGap, bottom = 24.dp),
             )
         }

@@ -71,6 +71,38 @@ class PrivacyBackupCopyTest {
     }
 
     @Test
+    fun metadataOnlyExportNeverClaimsDownloadedTextIsIncluded() {
+        val metadataOnly = BackupExportResult(
+            backupJson = "{}",
+            preview = BackupPreview(
+                version = 2,
+                historyCount = 1,
+                positionCount = 1,
+                bookmarkCount = 2,
+                savedCount = 1,
+                listCount = 1,
+                listItemCount = 1,
+                downloadedWorkCount = 2,
+                storyTextIncluded = false,
+                accountDataIncluded = false,
+                anchorExcerptIncluded = false,
+            ),
+            excludedDownloadedWorks = 2,
+            excludedByPermission = 2,
+            excludedByCount = 0,
+            excludedByValidation = 0,
+            excludedBySize = 0,
+        )
+        assertEquals(
+            "Downloaded story text: none included.",
+            backupExportExclusionDetail(metadataOnly.copy(excludedDownloadedWorks = 0, excludedByPermission = 0)),
+        )
+        val detail = backupExportExclusionDetail(metadataOnly)
+        assertFalse(detail.contains("included,"))
+        assertTrue(detail.contains("Downloaded story text: none included; 2 downloaded stories excluded"))
+    }
+
+    @Test
     fun legacyTotalWithoutBreakdownStillShowsExcluded() {
         val detail = backupExportExclusionDetail(
             export(included = 1, excluded = 2),
@@ -82,8 +114,19 @@ class PrivacyBackupCopyTest {
     @Test
     fun exportPolicyStatesTextIsExcludedWithoutApprovedIndependentPermission() {
         assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("no approved independent export-permission mechanism"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("story text is excluded"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("downloaded story text and story prose are excluded"))
         assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("download eligibility alone never grants export permission"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("512-story count limit"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("16 MiB size limit"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("Version 1 and version 2 backup files are accepted"))
+    }
+
+    @Test
+    fun metadataOnlyScopeIsSharedByPolicyNoteAndRestoreCopy() {
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("library and reading metadata only"))
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("downloaded story text and story prose are excluded"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains(BACKUP_METADATA_ONLY_COPY))
+        assertTrue(restoreScopeCopy().contains(BACKUP_METADATA_ONLY_COPY))
     }
 
     @Test
@@ -128,6 +171,7 @@ class PrivacyBackupCopyTest {
         val copy = restoreScopeCopy()
         assertTrue(copy.contains("replaces current local history"))
         assertTrue(copy.contains("stay on this device"))
+        assertTrue(copy.contains("Version 1 and version 2 backup files are accepted"))
     }
 
     @Test

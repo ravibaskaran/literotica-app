@@ -41,9 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -134,14 +134,13 @@ internal fun ReaderQuickSheet(
             Text(
                 displayTitle,
                 color = palette.ink,
-                fontSize = 22.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
+                style = AppType.sectionTitle,
+                modifier = Modifier.semantics { heading() },
             )
             Text(
                 displayAuthor,
                 color = palette.mut,
-                fontSize = 13.sp,
+                style = AppType.supporting,
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (badges.isNotEmpty()) {
@@ -278,15 +277,15 @@ private fun QuickInfoTab(
                 stats.forEach { (label, value) -> QuickStatPanel(label, value, palette) }
             }
         } else {
-            Text("No story stats available for this work.", color = palette.mut, fontSize = 13.sp)
+            Text("No story stats available for this work.", color = palette.mut, style = AppType.supporting)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SectionKicker("Synopsis", palette)
+            FieldLabel("Synopsis", palette)
             Text(
                 synopsis.ifBlank { "No synopsis provided." },
                 color = if (synopsis.isBlank()) palette.mut else palette.ink,
-                fontSize = 14.sp,
+                style = AppType.body,
             )
         }
 
@@ -314,15 +313,13 @@ private fun QuickInfoTab(
                 Text(
                     authorName,
                     color = palette.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AppType.control,
                 )
                 if (authorStats.isNotEmpty()) {
                     Text(
                         authorStats.joinToString(" · "),
                         color = palette.mut,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     )
                 }
             }
@@ -353,16 +350,14 @@ private fun QuickInfoTab(
                     partial = partial,
                 ),
                 color = palette.ink,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                style = AppType.control.copy(fontFeatureSettings = TABULAR_NUMS),
             )
             if (maxPage > 1) {
                 if (partial) {
                     Text(
                         "Pages load as you reach them.",
                         color = palette.mut,
-                        fontSize = 12.sp,
+                        style = AppType.supporting,
                     )
                 }
                 val parsed = LiteroticaApiClient.validatePageJump(pageInput, maxPage)
@@ -404,7 +399,7 @@ private fun QuickInfoTab(
                     Text(
                         "Enter a page from 1 to $maxPage.",
                         color = palette.acc,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
                     )
                 }
             }
@@ -414,7 +409,7 @@ private fun QuickInfoTab(
             Text(
                 "Story details are limited offline.",
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
             )
         }
     }
@@ -426,17 +421,18 @@ private fun QuickTagsTab(
     palette: Palette,
     onOpenTag: (String) -> Unit,
 ) {
-    val dark = LocalIsDarkTheme.current
     val tags = submission?.tags.orEmpty().filter { it.isNotBlank() }
     if (tags.isEmpty()) {
-        Text("No tags listed for this story.", color = palette.mut, fontSize = 13.5.sp)
+        Text("No tags listed for this story.", color = palette.mut, style = AppType.supporting)
     } else {
         QuickSheetFlowRow {
             tags.forEach { tag ->
-                TagChicklet(
+                TagChip(
                     label = tag,
-                    tone = ChickletPalettes.normalTag(dark),
+                    variant = TagChipVariant.Navigation,
+                    palette = palette,
                     leadingHash = true,
+                    role = Role.Button,
                     a11yLabel = "Search stories tagged $tag",
                     onClick = { onOpenTag(tag) },
                 )
@@ -467,7 +463,7 @@ private fun QuickSeriesTab(
     val sub = submission
     val series = sub?.series
     if (sub == null || series == null) {
-        Text("This story isn't part of a series.", color = palette.mut, fontSize = 13.5.sp)
+        Text("This story isn't part of a series.", color = palette.mut, style = AppType.supporting)
         return
     }
     val seriesLoaded = seriesInfo != null
@@ -497,27 +493,24 @@ private fun QuickSeriesTab(
         Text(
             info.title.ifBlank { "Series" },
             color = palette.ink,
-            fontSize = 19.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
+            style = AppType.storyTitle,
+            modifier = Modifier.semantics { heading() },
         )
         if (partLine.isNotBlank()) {
             Text(
                 partLine,
                 color = palette.acc,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                style = AppType.control.copy(fontFeatureSettings = TABULAR_NUMS),
             )
         }
         if (seriesLoading && seriesInfo == null) {
-            Text("Loading series details…", color = palette.mut, fontSize = 12.5.sp)
+            Text("Loading series details…", color = palette.mut, style = AppType.supporting)
         }
         if (seriesOffline && seriesInfo == null && seriesError.isNullOrBlank()) {
-            Text("Series details unavailable offline.", color = palette.mut, fontSize = 12.5.sp)
+            Text("Series details unavailable offline.", color = palette.mut, style = AppType.supporting)
         }
         if (!seriesError.isNullOrBlank()) {
-            Text(seriesError, color = palette.acc, fontSize = 12.5.sp)
+            Text(seriesError, color = palette.acc, style = AppType.supporting)
         }
         if (!seriesError.isNullOrBlank() || !seriesChallengeUrl.isNullOrBlank()) {
             FlowRow(
@@ -541,56 +534,61 @@ private fun QuickSeriesTab(
             }
         }
         if (!confirmed || progress.unknown) {
-            Text("Series order unavailable", color = palette.mut, fontSize = 13.sp)
+            Text("Series order unavailable", color = palette.mut, style = AppType.supporting)
         } else {
             Text(
                 "${progress.partsCompleted} of ${progress.partsTotal} parts completed",
                 color = palette.ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                style = AppType.supporting.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = TABULAR_NUMS,
+                ),
             )
             progress.missingPartNumber?.let { missing ->
-                Text("Part $missing missing", color = palette.acc, fontSize = 12.5.sp)
+                Text("Part $missing missing", color = palette.acc, style = AppType.supporting)
             }
             progress.parts.firstOrNull { it.item.id == sub.id }?.let { part ->
                 Text(
                     "This part: ${readingStatusLabel(part.status)}",
                     color = palette.mut,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                 )
             }
             when {
-                next != null -> Text("Next: ${next.title}", color = palette.ink, fontSize = 13.5.sp)
+                next != null -> Text(
+                    "Next: ${next.title}",
+                    color = palette.ink,
+                    style = AppType.control,
+                )
                 progress.missingPartNumber != null -> Text(
                     "Part ${progress.missingPartNumber} missing",
                     color = palette.acc,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                 )
-                else -> Text("Last part", color = palette.mut, fontSize = 13.sp)
+                else -> Text("Last part", color = palette.mut, style = AppType.supporting)
             }
         }
         Text(
             if (currentSaved) "This part is saved offline." else "This part is not saved offline.",
             color = palette.mut,
-            fontSize = 12.5.sp,
+            style = AppType.supporting,
         )
         if (nextUnread != null && nextUnreadNumber != null) {
             val saved = seriesWorkId(nextUnread) in savedOfflineIds
             Text(
                 if (saved) "Next unread is saved offline." else "Next unread is not saved offline.",
                 color = palette.mut,
-                fontSize = 12.5.sp,
+                style = AppType.supporting,
             )
         } else if (confirmed && !unreadProgress.unknown) {
             when {
                 unreadProgress.missingPartNumber != null -> Text(
                     "Part ${unreadProgress.missingPartNumber} missing",
                     color = palette.acc,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                 )
-                unreadProgress.complete -> Text("Series complete", color = palette.mut, fontSize = 12.5.sp)
-                else -> Text("No unread parts after this one", color = palette.mut, fontSize = 12.5.sp)
+                unreadProgress.complete -> Text("Series complete", color = palette.mut, style = AppType.supporting)
+                else -> Text("No unread parts after this one", color = palette.mut, style = AppType.supporting)
             }
         }
         FlowRow(
@@ -636,7 +634,7 @@ private fun QuickShareTab(
     val url = if (cleanSlug.isNotBlank()) canonicalStoryUrl(cleanSlug) else null
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (url == null) {
-            Text("Sharing isn't available for this work.", color = palette.mut, fontSize = 13.5.sp)
+            Text("Sharing isn't available for this work.", color = palette.mut, style = AppType.supporting)
         } else {
             Box(
                 modifier = Modifier
@@ -644,7 +642,7 @@ private fun QuickShareTab(
                     .background(palette.panel, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                Text(url, color = palette.ink, fontSize = 13.sp)
+                Text(url, color = palette.ink, style = AppType.supporting)
             }
         }
         FlowRow(
@@ -689,10 +687,10 @@ private fun QuickShareTab(
             )
         }
         if (copied) {
-            Text("Link copied", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Link copied", color = palette.act, style = AppType.supporting.copy(fontWeight = FontWeight.SemiBold))
         }
         if (shareFailed) {
-            Text("No app available to share this link.", color = palette.acc, fontSize = 13.sp)
+            Text("No app available to share this link.", color = palette.acc, style = AppType.supporting)
         }
     }
 }
@@ -703,15 +701,17 @@ private fun QuickStatPanel(label: String, value: String, palette: Palette) {
         modifier = Modifier
             .widthIn(min = 108.dp)
             .background(palette.panel, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) {},
     ) {
-        Text(label, color = palette.mut, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = palette.mut, style = AppType.supporting)
         Text(
             value,
             color = palette.ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+            style = AppType.control.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = TABULAR_NUMS,
+            ),
         )
     }
 }

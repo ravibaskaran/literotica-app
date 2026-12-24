@@ -31,11 +31,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,8 +54,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,25 +82,32 @@ internal fun HubChickletCard(
     modifier: Modifier = Modifier,
     iconTint: Color = tone.ink,
     compact: Boolean = false,
+    count: Int? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val shiftPx = with(LocalDensity.current) { 2.dp.toPx() }
+    val pressMillis = rememberMotionDuration(90)
     val pressOffset by animateFloatAsState(
         targetValue = if (pressed) shiftPx else 0f,
-        animationSpec = tween(durationMillis = 80),
+        animationSpec = tween(durationMillis = pressMillis),
         label = "chickletPress",
     )
     val shape = RoundedCornerShape(12.dp)
     val lipHeight = 3.dp
+    val a11ySubtitle = subtitle.trim().trimEnd('.')
+    val a11y = buildString {
+        append(title)
+        if (count != null && count > 0 && !a11ySubtitle.contains(count.toString())) append(", $count")
+        if (a11ySubtitle.isNotBlank()) append(". $a11ySubtitle")
+        append(". Opens.")
+    }
 
     Box(
         modifier = modifier
-            .heightIn(min = if (compact) 60.dp else 82.dp)
+            .heightIn(min = if (compact) 68.dp else 86.dp)
             .padding(bottom = lipHeight)
-            .semantics(mergeDescendants = true) {
-                contentDescription = if (subtitle.isNotBlank()) "$title. $subtitle" else title
-            },
+            .semantics(mergeDescendants = true) { contentDescription = a11y },
     ) {
         // Tactile bottom lip
         Box(
@@ -105,7 +119,7 @@ internal fun HubChickletCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (compact) 60.dp else 82.dp)
+                .heightIn(min = if (compact) 68.dp else 86.dp)
                 .graphicsLayer { translationY = pressOffset }
                 .clip(shape)
                 .background(tone.fill, shape)
@@ -144,24 +158,42 @@ internal fun HubChickletCard(
                 )
             }
             Column(modifier = Modifier.padding(top = 6.dp)) {
-                Text(
-                    title,
-                    color = tone.ink,
-                    fontSize = 16.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        color = tone.ink,
+                        fontSize = 17.sp,
+                        lineHeight = 21.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (count != null && count > 0) {
+                        Text(
+                            count.toString(),
+                            color = tone.ink,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .background(Color(0x2EFFF9E8), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 if (subtitle.isNotBlank()) {
                     Text(
                         subtitle,
                         color = tone.ink.copy(alpha = 0.86f),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -186,9 +218,10 @@ internal fun TagChicklet(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val shiftPx = with(LocalDensity.current) { 1.5.dp.toPx() }
+    val pressMillis = rememberMotionDuration(70)
     val pressOffset by animateFloatAsState(
         targetValue = if (pressed) shiftPx else 0f,
-        animationSpec = tween(durationMillis = 70),
+        animationSpec = tween(durationMillis = pressMillis),
         label = "tagChickletPress",
     )
     val shape = RoundedCornerShape(9.dp)
@@ -246,8 +279,9 @@ internal fun TagChicklet(
                         label,
                         color = tone.ink,
                         fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -280,6 +314,237 @@ internal fun TagChicklet(
     }
 }
 
+/** Semantic tag variants shared by discovery, filters, details and the Reader info sheet. */
+enum class TagChipVariant { Navigation, Selectable, Removable, Static }
+
+enum class SourceKind { Website, Local }
+
+@Composable
+internal fun TagChip(
+    label: String,
+    variant: TagChipVariant,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    leadingHash: Boolean = false,
+    count: Int? = null,
+    role: Role = Role.Checkbox,
+    a11yLabel: String? = null,
+    fillWidth: Boolean = false,
+    emphasize: Boolean = false,
+) {
+    val dark = LocalIsDarkTheme.current
+    val interactive = variant != TagChipVariant.Static
+    val shape = RoundedCornerShape(9.dp)
+    val selectedFill = selected || (emphasize && variant == TagChipVariant.Selectable)
+    val fill = when (variant) {
+        TagChipVariant.Selectable -> if (selectedFill) palette.act else ChickletPalettes.cardSurface(dark)
+        TagChipVariant.Removable -> palette.soft
+        TagChipVariant.Navigation -> ChickletPalettes.cardSurface(dark)
+        TagChipVariant.Static -> palette.panel
+    }
+    val border = when (variant) {
+        TagChipVariant.Selectable -> if (selectedFill) palette.act else palette.rule
+        TagChipVariant.Removable -> palette.act
+        TagChipVariant.Navigation -> palette.rule
+        TagChipVariant.Static -> palette.rule
+    }
+    val fg = when (variant) {
+        TagChipVariant.Selectable -> if (selectedFill) palette.on else palette.ink
+        TagChipVariant.Removable -> palette.act
+        TagChipVariant.Navigation -> palette.ink
+        TagChipVariant.Static -> palette.mut
+    }
+    val description = a11yLabel ?: buildString {
+        append(label)
+        if (count != null && count > 0) append(", $count")
+        if (variant == TagChipVariant.Navigation) append(", opens story search")
+        if (variant == TagChipVariant.Removable) append(", remove filter")
+    }
+    val outer = modifier
+        .heightIn(min = if (interactive) 48.dp else 34.dp)
+        .then(
+            when {
+                variant == TagChipVariant.Static -> Modifier
+                variant == TagChipVariant.Selectable && onClick != null && (role == Role.Checkbox || role == Role.RadioButton) ->
+                    Modifier.selectable(selected = selected, role = role, onClick = onClick)
+                variant == TagChipVariant.Selectable && onClick != null ->
+                    Modifier.clickable(role = role, onClick = onClick)
+                interactive && (onRemove ?: onClick) != null ->
+                    Modifier.clickable(role = Role.Button) { (onRemove ?: onClick)?.invoke() }
+                else -> Modifier
+            },
+        )
+        .then(
+            if (variant == TagChipVariant.Static) {
+                Modifier
+            } else {
+                Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = description
+                }
+            },
+        )
+    Box(modifier = outer, contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .clip(shape)
+                .background(fill, shape)
+                .border(1.dp, border, shape)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (fillWidth && count != null) Arrangement.SpaceBetween else Arrangement.Start,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
+                if (variant == TagChipVariant.Selectable && selected) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(14.dp).padding(end = 2.dp),
+                    )
+                } else if (leadingHash) {
+                    Text(
+                        "#",
+                        color = fg.copy(alpha = 0.66f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                }
+                Text(
+                    label,
+                    color = fg,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = if (variant == TagChipVariant.Static) FontWeight.Medium else FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (count != null && count > 0) {
+                    Text(
+                        count.toString(),
+                        color = fg.copy(alpha = 0.78f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(start = 5.dp),
+                    )
+                }
+            }
+            if (variant == TagChipVariant.Removable) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = fg.copy(alpha = 0.85f),
+                    modifier = Modifier.size(14.dp).padding(start = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SourceBadge(
+    text: String,
+    kind: SourceKind,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalIsDarkTheme.current
+    val fill = if (kind == SourceKind.Website) ChickletPalettes.alertWarmSurface(dark) else palette.soft
+    val fg = if (kind == SourceKind.Website) palette.acc else palette.act
+    Row(
+        modifier = modifier
+            .background(fill, RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            if (kind == SourceKind.Website) LitIcons.Globe else LitIcons.BookOpen,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun SectionHeading(text: String, palette: Palette, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = palette.ink,
+        style = AppType.sectionTitle,
+        modifier = modifier.semantics { heading() },
+    )
+}
+
+@Composable
+internal fun FieldLabel(text: String, palette: Palette, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = palette.ink,
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier,
+    )
+}
+
+enum class AppButtonStyle { Primary, Secondary, Text, Destructive }
+
+@Composable
+internal fun AppButton(
+    label: String,
+    onClick: () -> Unit,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: AppButtonStyle = AppButtonStyle.Primary,
+    icon: ImageVector? = null,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    val content: @Composable () -> Unit = {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+    when (style) {
+        AppButtonStyle.Primary -> Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.heightIn(min = 48.dp),
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
+        ) { content() }
+        AppButtonStyle.Secondary -> OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.heightIn(min = 48.dp),
+            shape = shape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.act),
+        ) { content() }
+        AppButtonStyle.Destructive -> OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.heightIn(min = 48.dp),
+            shape = shape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.acc),
+        ) { content() }
+        AppButtonStyle.Text -> TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.heightIn(min = 48.dp),
+        ) { content() }
+    }
+}
+
 @Composable
 internal fun EditorialTabRow(
     labels: List<String>,
@@ -300,8 +565,7 @@ internal fun EditorialTabRow(
                 Column(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
-                        .semantics { contentDescription = label },
+                        .selectable(selected = selected, role = Role.Tab) { onSelect(idx) },
                     verticalArrangement = Arrangement.Bottom,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -357,7 +621,6 @@ internal fun SegmentedPeriodBar(
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (selected) activeBg else Color.Transparent, RoundedCornerShape(7.dp))
                     .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
-                    .semantics { contentDescription = label }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -388,7 +651,7 @@ internal fun TonalField(
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
         androidx.compose.ui.text.input.VisualTransformation.None,
     a11yLabel: String = placeholder,
-    minHeight: Dp = 44.dp,
+    minHeight: Dp = 48.dp,
 ) {
     Row(
         modifier = modifier
@@ -443,53 +706,20 @@ internal fun FlowChip(
     accent: Boolean = false,
     removable: Boolean = false,
     a11yLabel: String = label,
+    role: Role = Role.Checkbox,
 ) {
-    val dark = LocalIsDarkTheme.current
-    val bg = when {
-        selected -> palette.act
-        accent -> if (dark) Color(0x28F0A382) else Color(0x1C97452E)
-        else -> palette.panel
-    }
-    val fg = when {
-        selected -> palette.on
-        accent -> palette.acc
-        else -> palette.ink
-    }
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = a11yLabel
-                if (selected) this.selected = true
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .background(bg, RoundedCornerShape(10.dp))
-                .padding(horizontal = 11.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                label,
-                color = fg,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (removable) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = null,
-                    tint = fg.copy(alpha = 0.8f),
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-        }
-    }
+    TagChip(
+        label = label,
+        variant = if (removable) TagChipVariant.Removable else TagChipVariant.Selectable,
+        palette = palette,
+        modifier = modifier,
+        selected = selected,
+        onClick = onClick,
+        onRemove = if (removable) onClick else null,
+        role = role,
+        a11yLabel = a11yLabel,
+        emphasize = accent && !removable,
+    )
 }
 
 @Composable
@@ -738,11 +968,11 @@ internal fun EmptyStateIllustration(
         Text(title, color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
         Text(body, color = palette.mut, fontSize = 13.5.sp)
         if (ctaLabel != null && onCta != null) {
-            TagChicklet(
+            AppButton(
                 label = ctaLabel,
-                tone = ChickletPalettes.hotPrimary(LocalIsDarkTheme.current),
-                bordered = false,
                 onClick = onCta,
+                palette = palette,
+                style = AppButtonStyle.Primary,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -751,12 +981,13 @@ internal fun EmptyStateIllustration(
 
 @Composable
 internal fun SectionKicker(text: String, palette: Palette, modifier: Modifier = Modifier) {
+    // Clean label role; decorative uppercase kickers were retired in the 0.4.1 design pass.
     Text(
-        text.uppercase(),
-        color = palette.acc,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.1.sp,
+        text,
+        color = palette.act,
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
         modifier = modifier,
     )
 }

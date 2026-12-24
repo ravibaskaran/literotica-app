@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +34,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +61,6 @@ internal fun CloudflareVerifyScreen(
     var currentUserAgent by remember(initialUrl) {
         mutableStateOf(runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(""))
     }
-    var browserFailed by remember(initialUrl) { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     DisposableEffect(Unit) {
@@ -123,10 +119,9 @@ internal fun CloudflareVerifyScreen(
                 Text(
                     "Security check",
                     color = palette.ink,
-                    fontSize = 24.sp,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.sectionTitle,
                 )
-                TextButton(onClick = onCancel) {
+                TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Cancel", color = palette.mut)
                 }
             }
@@ -137,8 +132,9 @@ internal fun CloudflareVerifyScreen(
                     "Complete the security check below if prompted, then tap Done & retry."
                 },
                 color = if (clearanceReady) palette.act else palette.mut,
-                fontSize = 13.sp,
+                style = AppType.supporting,
                 fontWeight = if (clearanceReady) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -155,21 +151,6 @@ internal fun CloudflareVerifyScreen(
                 ) {
                     Text("Done & retry", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(
-                    onClick = { browserFailed = !openPinnedSiteBrowser(context, initialUrl) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text("Browser", color = palette.act, fontSize = 14.sp)
-                }
-            }
-            if (browserFailed) {
-                Text(
-                    "No browser could open Literotica. Use the verification page above and tap Done & retry.",
-                    color = palette.acc,
-                    fontSize = 12.sp,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
             }
         }
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))

@@ -10,8 +10,11 @@ import com.litapp.account.LatestOperation
 import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
 import com.litapp.account.MemberCredentialPresence
+import com.litapp.account.MemberCollectionLoadState
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
+import com.litapp.account.memberCollectionLoadState
+import com.litapp.account.nextMemberListQueryDraft
 import com.litapp.account.MemberSignOutKind
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
@@ -412,6 +415,7 @@ class AppState(
     var searchHasSubmitted by mutableStateOf(false)
         private set
     private var searchOrigin by mutableStateOf<Route?>(null)
+    private var searchDetailsReturn by mutableStateOf<Pair<Work, Route>?>(null)
     val searchFromBrowse: Boolean get() = searchOrigin != null
     var searchEntryFocusRequested by mutableStateOf(false)
         private set
@@ -1440,6 +1444,9 @@ class AppState(
         private set
     var memberListQuery by mutableStateOf("")
         private set
+    /** In-memory draft for recreation within the active session; cleared on logout or close. */
+    var memberListQueryDraft by mutableStateOf("")
+        private set
     var memberListPage by mutableStateOf(1)
         private set
     var memberListLastPage by mutableStateOf(1)
@@ -1448,6 +1455,27 @@ class AppState(
         private set
     var memberListItemsError by mutableStateOf<String?>(null)
         private set
+    var memberListItemsLoaded by mutableStateOf(false)
+        private set
+    var memberListItemsInterrupted by mutableStateOf(false)
+        private set
+    var memberListItemsRestricted by mutableStateOf(false)
+        private set
+    val memberListItemsState: MemberCollectionLoadState
+        get() = memberCollectionLoadState(
+            hasSelectedList = memberSelectedList != null,
+            loading = memberListItemsLoading,
+            loaded = memberListItemsLoaded,
+            itemCount = memberListItems.size,
+            error = memberListItemsError,
+            challengeUrl = memberListItemsChallengeUrl,
+            interrupted = memberListItemsInterrupted,
+            restricted = memberListItemsRestricted,
+        )
+
+    fun editMemberListQueryDraft(query: String) {
+        memberListQueryDraft = query
+    }
     var memberSection by mutableStateOf(AccountSection.Home)
         private set
     var memberListSort by mutableStateOf(MemberListSort.DateAdded)
@@ -2675,6 +2703,7 @@ class AppState(
     fun openSearchFromTags(tags: Set<String>, origin: Route) {
         val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         if (clean.isEmpty()) return
+        searchDetailsReturn = if (origin == Route.Details && selected != null) selected!! to detailsFrom else null
         searchOrigin = origin
         searchEntryFocusRequested = false
         searchAutoPresetPending = false
@@ -3109,11 +3138,15 @@ class AppState(
         memberSelectedList = null
         memberListItems = emptyList()
         memberListQuery = ""
+        memberListQueryDraft = ""
         memberListPage = 1
         memberListLastPage = 1
         memberListRequestedPage = 1
         memberListItemsLoading = false
         memberListItemsError = null
+        memberListItemsLoaded = false
+        memberListItemsInterrupted = false
+        memberListItemsRestricted = false
         memberListItemsChallengeUrl = null
         memberListItemsOps.cancel()
         memberListRequestContext = null
@@ -4168,12 +4201,24 @@ class AppState(
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
-        val session = freshMemberSessionForRequest() ?: return
-        val client = apiClient ?: return
+        val session = freshMemberSessionForRequest()
+        val client = apiClient
+        if (session == null || client == null) {
+            memberSelectedList = list
+            memberListItemsLoading = false
+            memberListItemsLoaded = false
+            memberListItemsInterrupted = false
+            memberListItemsRestricted = true
+            memberListItemsError = null
+            memberListItemsChallengeUrl = null
+            return
+        }
         val generation = memberCoordinator.generation
         val safePage = page.coerceAtLeast(1)
         val requestContext = MemberListRequestContext(list.id, query, safePage)
-        val changedContext = requestContext.changedFrom(memberListRequestContext)
+        val previousContext = memberListRequestContext
+        val changedContext = requestContext.changedFrom(previousContext)
+        val queryChanged = changedContext && (previousContext == null || previousContext.listId != list.id || previousContext.query != query)
         memberListRequestContext = requestContext
         val op = memberListItemsOps.begin()
         if (changedContext) {
@@ -4185,8 +4230,12 @@ class AppState(
         }
         memberSelectedList = list
         memberListQuery = query
+        memberListQueryDraft = nextMemberListQueryDraft(memberListQueryDraft, query, queryChanged)
         memberListRequestedPage = safePage
         memberListItemsLoading = true
+        memberListItemsLoaded = false
+        memberListItemsInterrupted = false
+        memberListItemsRestricted = false
         memberListItemsError = null
         memberListItemsChallengeUrl = null
         memberListItemsRequestCount += 1
@@ -4197,13 +4246,20 @@ class AppState(
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) return
             when (res) {
                 is LiveResult.Ok -> {
-                    if (memberQuarantined) return
+                    if (memberQuarantined) {
+                        memberListItemsRestricted = true
+                        memberListItemsError = null
+                        memberListItemsChallengeUrl = null
+                        return
+                    }
                     cacheLiveSubmissions(res.value.items)
                     memberListItems = res.value.items
                     memberListPage = res.value.currentPage
                     memberListLastPage = res.value.lastPage
+                    memberListItemsLoaded = true
                 }
                 is LiveResult.Unauthorized -> {
+                    memberListItemsRestricted = true
                     handleMemberUnauthorized(generation, session)
                     return
                 }
@@ -4222,6 +4278,11 @@ class AppState(
                 is LiveResult.Unavailable -> memberListItemsError = res.message
             }
         } catch (cancelled: CancellationException) {
+            if (memberListItemsOps.isCurrent(op) && memberCoordinator.isCurrent(generation)) {
+                memberListItemsLoading = false
+                memberListItemsLoaded = false
+                memberListItemsInterrupted = true
+            }
             throw cancelled
         } catch (_: Exception) {
             if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) {
@@ -4246,8 +4307,12 @@ class AppState(
         memberSelectedList = null
         memberListItems = emptyList()
         memberListQuery = ""
+        memberListQueryDraft = ""
         memberListRequestedPage = 1
         memberListItemsError = null
+        memberListItemsLoaded = false
+        memberListItemsInterrupted = false
+        memberListItemsRestricted = false
         memberListItemsChallengeUrl = null
         memberListItemsLoading = false
         memberListSort = MemberListSort.DateAdded
@@ -4268,6 +4333,7 @@ class AppState(
 
     fun openSearch(fromBrowse: Boolean, explicitQuery: Boolean = false) {
         searchOrigin = if (fromBrowse) tab else null
+        searchDetailsReturn = null
         searchEntryFocusRequested = fromBrowse
         searchExplicitIncomingQuery = explicitQuery
         searchAutoPresetPending = true
@@ -4989,7 +5055,26 @@ class AppState(
                     detailsFrom.takeIf { it != Route.Details } ?: Route.Browse
                 }
             }
-            Route.Search -> searchOrigin?.also { searchOrigin = null } ?: Route.Search
+            Route.Search -> {
+                val origin = searchOrigin
+                searchOrigin = null
+                val returnToDetails = searchDetailsReturn
+                searchDetailsReturn = null
+                if (origin == Route.Details && returnToDetails != null) {
+                    val (work, from) = returnToDetails
+                    selected = work
+                    detailsFrom = from
+                    detailsStack.clear()
+                    similarStories = emptyList()
+                    similarError = null
+                    detailsDownloadMessage = null
+                    detailsDownloadError = null
+                    detailsDownloadChallengeUrl = null
+                    detailsDownloadBusy = false
+                    selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
+                }
+                origin ?: Route.Search
+            }
             Route.AdvancedFilters -> Route.Search
             Route.Reader -> readerFrom
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline -> Route.Library

@@ -30,11 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,22 +73,21 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            SectionKicker("Comments", palette, modifier = Modifier.padding(top = 4.dp))
+            FieldLabel("Comments", palette, modifier = Modifier.padding(top = 4.dp))
             Text(
                 state.commentsStoryTitle.ifBlank { "Story comments" },
                 color = palette.ink,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (metaLine.isNotBlank()) {
                 Text(
                     metaLine,
                     color = palette.act,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    style = AppType.supporting.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = TABULAR_NUMS,
+                    ),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -101,7 +101,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
             Text(
                 "Sort applies to comments loaded here. The server ignores sort order, so Show more pages arrive unsorted.",
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
                 modifier = Modifier.padding(top = 6.dp, bottom = density.sectionGap),
             )
             LiveStatusBanner(
@@ -120,8 +120,10 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                 Text(
                     "Loading comments…",
                     color = palette.mut,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         } else if (
@@ -135,6 +137,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                     title = "No comments yet",
                     body = "Be the first to comment on Literotica in the browser.",
                     palette = palette,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -177,10 +180,11 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                 modifier = Modifier.fillMaxWidth().padding(top = density.sectionGap, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                SourceBadge("Opens website", SourceKind.Website, palette)
                 Text(
                     "LitApp is read-only. Post or report comments on Literotica in the browser.",
                     color = palette.mut,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                 )
                 OutlinedButton(
                     onClick = { browserFailed = !openPinnedSiteBrowser(context, commentsUrl) },
@@ -199,7 +203,8 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                     Text(
                         "No browser could open Literotica.",
                         color = palette.acc,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -264,15 +269,14 @@ private fun CommentRow(
             Text(
                 comment.title,
                 color = palette.ink,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
+                style = AppType.control.copy(fontWeight = FontWeight.Bold),
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
         Text(
             comment.text.ifBlank { "(No text)" },
             color = if (comment.text.isBlank()) palette.mut else palette.ink,
-            fontSize = 14.sp,
+            style = AppType.body,
             modifier = Modifier.padding(top = 4.dp),
         )
     }

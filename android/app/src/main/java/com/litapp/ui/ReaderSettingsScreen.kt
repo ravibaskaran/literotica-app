@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -23,9 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,9 +68,7 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
         Text(
             "Reading appearance",
             color = palette.ink,
-            fontSize = 36.sp,
-            lineHeight = 42.sp,
-            fontFamily = FontFamily.Serif,
+            style = AppType.screenTitle,
         )
 
         Preview(settings = settings, reader = reader, palette = palette)
@@ -82,10 +76,10 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
         Text(
             "Applies to every paragraph. Your stored position is restored after the text reflows.",
             color = palette.mut,
-            fontSize = 13.sp,
+            style = AppType.supporting,
         )
 
-        SectionTitle("Reader palette", palette)
+        SectionHeading("Reader palette", palette)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -100,9 +94,9 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             }
         }
 
-        SectionTitle("Typography", palette)
+        SectionHeading("Typography", palette)
         TypefaceRow(palette)
-        Divider(palette)
+        Hairline(palette)
         StepperRow(
             label = "Text size",
             value = "${(ReaderSettings.BASE_TEXT_SP * settings.fontScale).roundToInt()} sp",
@@ -120,7 +114,7 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             },
             palette = palette,
         )
-        Divider(palette)
+        Hairline(palette)
         StepperRow(
             label = "Line spacing",
             value = spacingText(settings.lineSpacing),
@@ -138,7 +132,7 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             },
             palette = palette,
         )
-        Divider(palette)
+        Hairline(palette)
         StepperRow(
             label = "Side margins",
             value = marginWord(settings.margin),
@@ -156,27 +150,16 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             },
             palette = palette,
         )
-        Divider(palette)
+        Hairline(palette)
 
-        Button(
+        AppButton(
+            label = "Done",
             onClick = { state.backToTab() },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = null,
-                tint = palette.on,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                "Done",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
+            palette = palette,
+            modifier = Modifier.fillMaxWidth(),
+            style = AppButtonStyle.Primary,
+            icon = Icons.Filled.Check,
+        )
     }
 }
 
@@ -211,11 +194,6 @@ private fun Preview(settings: ReaderSettings, reader: ReaderPalette, palette: Pa
     }
 }
 
-@Composable
-private fun SectionTitle(text: String, palette: Palette) {
-    Text(text, color = palette.ink, fontSize = 26.sp, lineHeight = 32.sp, fontFamily = FontFamily.Serif)
-}
-
 /**
  * The baseline shows a Typeface row with a fixed value and no picker, so this
  * echoes it as text; there is no font family control anywhere in the baseline.
@@ -223,8 +201,8 @@ private fun SectionTitle(text: String, palette: Palette) {
 @Composable
 private fun TypefaceRow(palette: Palette) {
     Column(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text("Typeface", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        Text("Book serif", color = palette.mut, fontSize = 14.sp)
+        Text("Typeface", color = palette.ink, style = AppType.control)
+        Text("Book serif", color = palette.mut, style = AppType.supporting)
     }
 }
 
@@ -248,8 +226,12 @@ private fun StepperRow(
                 .weight(1f)
                 .clearAndSetSemantics { contentDescription = "$label, $value" },
         ) {
-            Text(label, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(value, color = palette.mut, fontSize = 14.sp)
+            Text(label, color = palette.ink, style = AppType.control)
+            Text(
+                value,
+                color = palette.mut,
+                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+            )
         }
         StepButton("Decrease $label", "-", canDecrease, onDecrease, palette)
         StepButton("Increase $label", "+", canIncrease, onIncrease, palette)
@@ -301,11 +283,6 @@ private fun PaletteChip(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
-}
-
-@Composable
-private fun Divider(palette: Palette) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
 }
 
 private fun chipLabel(name: ReaderPaletteName): String = when (name) {

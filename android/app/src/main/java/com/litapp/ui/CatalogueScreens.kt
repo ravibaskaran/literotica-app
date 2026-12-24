@@ -1,7 +1,6 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -38,9 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -232,12 +231,12 @@ fun CategoriesScreen(
                     horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    TagChicklet(
+                    TagChip(
                         label = "New Stories",
-                        tone = ChickletPalettes.normalTag(dark),
-                        bordered = true,
-                        a11yLabel = "Open New Stories",
+                        variant = TagChipVariant.Navigation,
+                        palette = palette,
                         onClick = onOpenNewStories,
+                        a11yLabel = "Open New Stories",
                     )
                 }
             }
@@ -260,13 +259,7 @@ fun CategoriesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        "Popular tags",
-                        color = palette.ink,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
-                    )
+                    SectionHeading("Popular tags", palette)
                     if (onOpenTagsHub != null) {
                         Text(
                             "See all ›",
@@ -309,14 +302,13 @@ fun CategoriesScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                SectionHeading("Categories", palette)
                 Text(
-                    "Categories",
-                    color = palette.ink,
-                    fontSize = 18.sp,
+                    "A–Z",
+                    color = palette.mut,
+                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
                 )
-                Text("A–Z", color = palette.mut, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -325,8 +317,10 @@ fun CategoriesScreen(
                 Text(
                     "Loading categories…",
                     color = palette.mut,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         } else if (categories.isEmpty() && browseError == null && browseChallengeUrl == null) {
@@ -336,6 +330,7 @@ fun CategoriesScreen(
                     title = "No categories loaded",
                     body = "Connect and retry, or open Library for offline downloads.",
                     palette = palette,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     ctaLabel = onRetryBrowse?.let { "Retry" },
                     onCta = onRetryBrowse,
                 )
@@ -344,7 +339,7 @@ fun CategoriesScreen(
 
         grouped.forEach { group ->
             item(key = "alpha-${group.label}") {
-                SectionKicker(
+                FieldLabel(
                     text = group.label,
                     palette = palette,
                     modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
@@ -398,21 +393,19 @@ internal fun LiveCategoryFeedScreen(
     ) {
         item {
             if (category.id > 0) {
-                SectionKicker("Category ${category.id}", palette, modifier = Modifier.padding(top = 4.dp))
+                FieldLabel("Category ${category.id}", palette, modifier = Modifier.padding(top = 4.dp))
             }
             Text(
                 category.name,
                 color = palette.ink,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
             )
             if (category.id == 0 && mixedLanguageCaveat) {
                 Text(
                     "Site-wide rankings may include stories in other languages.",
                     color = palette.mut,
-                    fontSize = 11.5.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
@@ -436,7 +429,7 @@ internal fun LiveCategoryFeedScreen(
                 Text(
                     "Sorted by ${order.sortCaption()} within loaded ${period.label.lowercase()} results.",
                     color = palette.mut,
-                    fontSize = 11.5.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
@@ -478,10 +471,24 @@ internal fun LiveCategoryFeedScreen(
             )
         }
         if (loading && items.isEmpty()) {
-            item { Text("Loading stories…", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+            item {
+                Text(
+                    "Loading stories…",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 20.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         } else if (items.isEmpty() && error == null && challengeUrl == null) {
             item {
-                Column(modifier = Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .padding(vertical = 20.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         if (order.isRanked && period == LivePeriod.Today) {
                             "No stories ranked yet for Today."
@@ -489,7 +496,7 @@ internal fun LiveCategoryFeedScreen(
                             "No stories found in this feed."
                         },
                         color = palette.mut,
-                        fontSize = 14.sp,
+                        style = AppType.supporting,
                     )
                     if (order.isRanked && period == LivePeriod.Today) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -625,8 +632,7 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
                 Text(
                     category.name,
                     color = palette.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AppType.storyTitle.copy(fontSize = 16.sp, lineHeight = 21.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 10.dp),
@@ -651,25 +657,7 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
 
 @Composable
 internal fun SelectableChip(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .border(1.dp, if (selected) palette.act else palette.rule, RoundedCornerShape(10.dp))
-            .background(if (selected) palette.soft else Color.Transparent, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
-            .semantics { contentDescription = "$label${if (selected) ", selected" else ""}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = palette.act, modifier = Modifier.size(15.dp))
-        Text(
-            label,
-            color = if (selected) palette.act else palette.ink,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            modifier = Modifier.padding(start = if (selected) 3.dp else 0.dp),
-        )
-    }
+    FlowChip(label = label, selected = selected, palette = palette, onClick = onClick)
 }
 
 @Composable
