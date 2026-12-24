@@ -12,9 +12,9 @@ Use [Backlog](BACKLOG.md) for acceptance, [evidence](NATIVE-INTEGRATION-EVIDENCE
 
 **Stop at wave 2 with current evidence.** Do not collect credentials or turn on a login flag. Missing restart evidence alone should not block verified session-only sign-in. A blocked identity contract is not permission to replace the product with browser login.
 
-## 0.3.0 candidate status
+## 0.3.1 candidate status
 
-Host hardening is complete for NA-02 through NA-05 plus backup export eligibility and download fail-closed consistency, and the 0.3.0 / versionCode 7 testing candidate is built from the recorded source commit. NA-06 and NA-07 remain blocked on the provider facts in [Native evidence](NATIVE-INTEGRATION-EVIDENCE.md). DL-01 remains blocked on authoritative returned page positions. Device/live QA-01, QA-02, QA-03 and distribution REL-01 remain open. See [Progress](PROGRESS.md) for current host results and artifact identity.
+Host hardening is complete for NA-02 through NA-05 plus the 0.3.1 search, Find/bookmark, backup export/restore and download fixes, and the 0.3.1 / versionCode 8 testing candidate is built from the recorded source commit. NA-06 and NA-07 remain blocked on the provider facts in [Native evidence](NATIVE-INTEGRATION-EVIDENCE.md). DL-01 remains blocked on authoritative returned page positions. Device/live QA-01, QA-02, QA-03 and distribution REL-01 remain open. See [Progress](PROGRESS.md) for current host results and artifact identity.
 
 ## Release sequence
 

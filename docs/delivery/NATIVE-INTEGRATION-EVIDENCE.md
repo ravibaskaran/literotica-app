@@ -40,6 +40,10 @@ Flutter authenticates via `https://auth.literotica.com/` and calls `https://lite
    - Index: `GET https://literotica.com/api/3/users/<userid>/lists` with `Authorization: <jwt>`, excluding `submission_type` in `['poem', 'audio', 'illustra', 'sg']`.
    - Entries (paged & searchable): `GET https://literotica.com/api/3/users/<userid>/lists/<listUrl>?params={"s":"<searchTerm>","page":"<page>","sort":"dateadd"}` with `Authorization: <jwt>`, returning `{ list: Lists, works: { data: Submission[], links, meta } }`.
 
+## 0.3.1 independent coverage note
+
+0.3.1 keeps production fail-closed (`Unavailable`, neither A nor B). It adds production-boundary tests for explicit Persistent opt-out staying process-memory only across rotation with zero vault writes, failed local removal retaining honest presence and retrying without remote logout, expired quarantined sessions being dropped, removal confirmation copy/scope, and production defaults keeping both verifier and restart-proof gates false. No credentials, tokens, cookies, claims, endpoints or flags were added or activated; NA-06 and NA-07 remain blocked.
+
 ## Baseline gaps found at e41fbd9 (host hardening implemented in 0.2.4 and 0.3.0; activation still blocked)
 
 Paths below were relative to android/app/src/main/java/com/litapp at e41fbd9. The fail-closed guards, per-attempt transport isolation, strict JWT candidate parsing, verified-before-save orchestration, session-only memory path and durable/pending vault cleanup are implemented and host tested. 0.3.0 adds a process-scoped `MemberSessionStateController` so a section-401 quarantine survives Activity recreation without promoting Verified or permitting private reads, unified verification decisions for fresh sign-in/foreground retry/cold restore with distinct transport capabilities, explicit opt-in before any Persistent save with opt-out/SessionOnly performing no vault write, and failed-save warning/presence persistence across rotation. The missing provider evidence below still blocks activation; fresh identity proof and read scope (NA-06) and password-free restart revalidation (NA-07) remain absent.

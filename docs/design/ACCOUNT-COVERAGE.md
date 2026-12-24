@@ -1,6 +1,6 @@
 # Account scope and states
 
-**0.3.0:** Native login is disabled in production and stays fail-closed. Host-tested hardening now covers section-401 quarantine across Activity recreation, unified verification decisions for fresh sign-in/foreground retry/cold restore, explicit opt-in before any Persistent save, and failed-save warnings without claiming a saved login. Authentication remains reachable as neither A nor B because independent identity proof and restart proof are blocked. A saved login is not proof of an active session. App and browser sessions are separate. [Authentication evidence](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) defines what can unlock these states.
+**0.3.1:** Native login is disabled in production and stays fail-closed. Host-tested hardening covers section-401 quarantine across Activity recreation, unified verification decisions for fresh sign-in/foreground retry/cold restore, explicit opt-in before any Persistent save, failed-save warnings without claiming a saved login, and expanded account lifecycle tests for guest, removal/failure, rotation, expiry, account switch and logout during verification. Authentication remains reachable as neither A nor B because independent identity proof and restart proof are blocked. A saved login is not proof of an active session. App and browser sessions are separate. [Authentication evidence](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) defines what can unlock these states.
 
 | State | Action |
 |---|---|

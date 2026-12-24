@@ -1,12 +1,14 @@
 # Release checks
 
-**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.0 / versionCode 7 (`.cache/release/litapp-0.3.0-arm64-v8a-signed.apk`); native authentication remains unreachable (neither A nor B) and no device/live pass is recorded. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
+**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.1 / versionCode 8 (`.cache/release/litapp-0.3.1-arm64-v8a-signed.apk`); native authentication remains unreachable (neither A nor B) and no 0.3.1 device/live pass is recorded. The handset disconnected from ADB before installation, so the 0.3.1 device matrix is OPEN; 0.3.0 device observations are context only. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
 
 ## Host and packaging
 
 Run [Toolchain](TOOLCHAIN.md). Review production callers and negative tests, database migration/rollback, lint warnings, dependencies and licenses. Check clean build, application ID, version, signer match, ABI, native library digest, alignment and release shrinking. Preserve existing APKs and keys. Signing, installation and distribution require separate approvals.
 
 ## Device and live matrix
+
+**0.3.1 handset gate:** install `.cache/release/litapp-0.3.1-arm64-v8a-signed.apk` in place over 0.3.0 with the same signer, verify the installed SHA-256, then rerun the affected Search (author-only/audio-filtered), Find/Bookmark, backup preview/restore and download checks plus the full matrix. The phone was disconnected during this run; no 0.3.1 device result may be inferred from host tests or the earlier 0.3.0 run.
 
 Use an approved handset and eligible real content. Stop on denial, rate limiting or challenge. Only the owner may complete manual verification. Do not induce challenges or modify the website. Mark unavailable cases open.
 
@@ -28,7 +30,7 @@ Host: exercise production orchestration and UI boundaries, including denied, off
 
 ### Backup and signed upgrade
 
-Use an approved test state and the Android file picker. Test metadata-only and eligible-copy exports. Verify included and excluded counts, cancellation, malformed input, confirmed replacement and offline reopen. Compare positions, bookmarks, notes, list memberships and exclusions. Use a verified export before changing channels. No clearing storage or uninstall without explicit permission.
+Use an approved test state and the Android file picker. In 0.3.1 no approved independent export-permission mechanism exists, so story text must be excluded and exports metadata-only; verify that copy, exclusion counts, cancellation, malformed input, confirmed replacement, kept local downloads and offline reopen. Compare positions, bookmarks, notes, list memberships and exclusions. Use a verified export before changing channels. No clearing storage or uninstall without explicit permission.
 
 1. Verify package, channel and signer; capture only nonprivate metadata. Check Library, progress, notes, lists and preferences before installation.
 2. Upgrade in place without clearing data. Verify stored stories, reopen offline and test pending transfer recovery where applicable. Verify export/import on the intended signed build before a signing-channel switch.
