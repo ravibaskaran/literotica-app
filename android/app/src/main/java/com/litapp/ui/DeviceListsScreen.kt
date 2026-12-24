@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,18 +104,11 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     ) {
         item(key = "head") {
             Column(modifier = Modifier.padding(top = 8.dp)) {
-                Text(
-                    "ON THIS DEVICE",
-                    color = palette.acc,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                )
+                SourceBadge("On this device", SourceKind.Local, palette)
                 Text(
                     "Reading lists",
                     color = palette.ink,
-                    fontSize = 36.sp,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.screenTitle,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -142,14 +134,16 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             }
         }
 
-        item(key = "lists-heading") { SectionHeading("Your lists", palette) }
+        item(key = "lists-heading") {
+            SectionHeading("Your lists", palette, Modifier.padding(top = 8.dp))
+        }
 
         if (state.lists.isEmpty()) {
             item(key = "no-lists") {
                 Text(
                     "No lists on this device yet. Create one to group works for your own reading. Local lists never change your account.",
                     color = palette.mut,
-                    fontSize = 15.sp,
+                    style = AppType.body,
                 )
             }
         }
@@ -183,7 +177,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
 
         if (selected != null) {
             item(key = "selected-heading") {
-                SectionHeading(selected.name, palette, top = 12)
+                SectionHeading(selected.name, palette, Modifier.padding(top = 12.dp))
             }
 
             if (visibleListItems.isEmpty()) {
@@ -195,7 +189,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                             "This list has no story entries in this release view. Its other saved works remain on this device."
                         },
                         color = palette.mut,
-                        fontSize = 15.sp,
+                        style = AppType.body,
                     )
                 }
             }
@@ -310,43 +304,15 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
 }
 
 @Composable
-private fun SectionHeading(text: String, palette: Palette, top: Int = 8) {
-    Text(
-        text,
-        color = palette.ink,
-        fontSize = 26.sp,
-        fontFamily = FontFamily.Serif,
-        modifier = Modifier.padding(top = top.dp),
-    )
-}
-
-@Composable
 private fun CreateListButton(palette: Palette, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .background(palette.act, RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "Create local list" }
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            Icons.Filled.Add,
-            contentDescription = null,
-            tint = palette.on,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            "Create local list",
-            color = palette.on,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 10.dp),
-        )
-    }
+    AppButton(
+        label = "Create local list",
+        onClick = onClick,
+        palette = palette,
+        modifier = Modifier.fillMaxWidth(),
+        style = AppButtonStyle.Primary,
+        icon = Icons.Filled.Add,
+    )
 }
 
 @Composable
@@ -391,13 +357,12 @@ private fun ListRow(
                         ),
                 )
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(list.name, color = palette.ink, style = AppType.control)
                     Text(
-                        list.name,
-                        color = palette.ink,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
+                        count,
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     )
-                    Text(count, color = palette.mut, fontSize = 13.5.sp)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
             }
@@ -482,13 +447,8 @@ private fun ListWorkRow(
                     modifier = Modifier.width(44.dp).height(56.dp),
                 )
                 Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text(
-                        work.title,
-                        color = palette.ink,
-                        fontSize = 21.sp,
-                        fontFamily = FontFamily.Serif,
-                    )
-                    Text(work.author, color = palette.mut, fontSize = 15.sp)
+                    Text(work.title, color = palette.ink, style = AppType.storyTitle)
+                    Text(work.author, color = palette.mut, style = AppType.supporting)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
             }
@@ -552,11 +512,11 @@ private fun NameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(title, color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif)
+            Text(title, color = palette.ink, style = AppType.storyTitle)
         },
         text = {
             Column {
-                Text(body, color = palette.mut, fontSize = 14.sp)
+                Text(body, color = palette.mut, style = AppType.body)
                 OutlinedTextField(
                     value = draft,
                     onValueChange = {
@@ -580,7 +540,7 @@ private fun NameDialog(
                     Text(
                         it,
                         color = palette.acc,
-                        fontSize = 13.sp,
+                        style = AppType.supporting,
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -589,21 +549,24 @@ private fun NameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val name = draft.trim()
-                if (name.isEmpty()) {
-                    error = refuse
-                } else {
-                    scope.launch {
-                        if (onSubmit(name)) onDismiss() else error = refuse
+            TextButton(
+                onClick = {
+                    val name = draft.trim()
+                    if (name.isEmpty()) {
+                        error = refuse
+                    } else {
+                        scope.launch {
+                            if (onSubmit(name)) onDismiss() else error = refuse
+                        }
                     }
-                }
-            }) {
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(confirmLabel, color = palette.act, fontSize = 15.sp)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Cancel", color = palette.mut, fontSize = 15.sp)
             }
         },
@@ -621,22 +584,22 @@ private fun DeleteListDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Delete ${list.name}?", color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif)
+            Text("Delete ${list.name}?", color = palette.ink, style = AppType.storyTitle)
         },
         text = {
             Text(
                 "Removes the list and its membership from this device. The works themselves stay in your library, and nothing on the website changes.",
                 color = palette.mut,
-                fontSize = 14.sp,
+                style = AppType.body,
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Delete", color = palette.acc, fontSize = 15.sp)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Cancel", color = palette.mut, fontSize = 15.sp)
             }
         },
@@ -659,20 +622,20 @@ private fun AddWorkDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Add a work", color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif)
+            Text("Add a work", color = palette.ink, style = AppType.storyTitle)
         },
         text = {
             Column {
                 Text(
                     "Choose a work for this list. The work itself is unchanged.",
                     color = palette.mut,
-                    fontSize = 14.sp,
+                    style = AppType.body,
                 )
                 message?.let {
                     Text(
                         it,
                         color = palette.acc,
-                        fontSize = 14.sp,
+                        style = AppType.body,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .padding(top = 8.dp)
@@ -683,7 +646,7 @@ private fun AddWorkDialog(
                     Text(
                         "No works are stored on this device.",
                         color = palette.mut,
-                        fontSize = 14.sp,
+                        style = AppType.body,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -716,13 +679,8 @@ private fun AddWorkDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    work.title,
-                                    color = palette.ink,
-                                    fontSize = 16.sp,
-                                    fontFamily = FontFamily.Serif,
-                                )
-                                Text(work.author, color = palette.mut, fontSize = 13.sp)
+                                Text(work.title, color = palette.ink, style = AppType.storyTitle)
+                                Text(work.author, color = palette.mut, style = AppType.supporting)
                             }
                             if (added) {
                                 Icon(
@@ -738,7 +696,7 @@ private fun AddWorkDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Done", color = palette.act, fontSize = 15.sp)
             }
         },

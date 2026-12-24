@@ -23,11 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.litapp.core.LivePeriod
 import com.litapp.core.TagSort
 import com.litapp.core.filterAndSortTags
@@ -60,16 +63,15 @@ internal fun TagsHubScreen(
         ) {
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         "Top Tags",
                         color = palette.ink,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.screenTitle,
+                        modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     if (filtered.isNotEmpty()) {
                         SectionKicker("${filtered.size} tags", palette)
@@ -78,7 +80,7 @@ internal fun TagsHubScreen(
                 Text(
                     "Tap a tag to search, or turn on Multi-select to combine.",
                     color = palette.mut,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                 )
                 TonalField(
@@ -107,22 +109,31 @@ internal fun TagsHubScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    FlowChip(
+                    TagChip(
                         label = "Most used",
-                        selected = state.tagsHubSort == TagSort.MostUsed,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        selected = state.tagsHubSort == TagSort.MostUsed,
+                        role = Role.RadioButton,
+                        a11yLabel = "Sort by most used",
                         onClick = { state.chooseTagsHubSort(TagSort.MostUsed) },
                     )
-                    FlowChip(
+                    TagChip(
                         label = "A-Z",
-                        selected = state.tagsHubSort == TagSort.Alphabetical,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        selected = state.tagsHubSort == TagSort.Alphabetical,
+                        role = Role.RadioButton,
+                        a11yLabel = "Sort alphabetically",
                         onClick = { state.chooseTagsHubSort(TagSort.Alphabetical) },
                     )
-                    FlowChip(
+                    TagChip(
                         label = "Multi-select",
-                        selected = state.tagsHubMultiSelect,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        selected = state.tagsHubMultiSelect,
+                        role = Role.Checkbox,
+                        a11yLabel = "Multi-select tags",
                         onClick = { state.toggleTagsHubMultiSelect() },
                     )
                 }
@@ -140,8 +151,10 @@ internal fun TagsHubScreen(
                     Text(
                         "Loading top tags…",
                         color = palette.mut,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = 18.dp),
+                        style = AppType.supporting,
+                        modifier = Modifier
+                            .padding(vertical = 18.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             } else if (filtered.isEmpty() && state.tagsHubError == null && state.tagsHubChallengeUrl == null) {
@@ -155,6 +168,7 @@ internal fun TagsHubScreen(
                             "No tags available for this period."
                         },
                         palette = palette,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -171,11 +185,11 @@ internal fun TagsHubScreen(
                         } else {
                             ChickletPalettes.normalTag(dark)
                         }
-                        val a11y = if (state.tagsHubMultiSelect) {
-                            "${tag.tag}${if (tag.count > 0) ", ${tag.count} stories" else ""}, ${if (selected) "selected" else "not selected"}"
-                        } else {
-                            "Search stories tagged ${tag.tag}"
-                        }
+                        val a11y = tagsHubTagA11yLabel(
+                            tag = tag.tag,
+                            count = tag.count,
+                            multiSelect = state.tagsHubMultiSelect,
+                        )
                         TagChicklet(
                             label = tag.tag,
                             tone = tone,
@@ -183,6 +197,7 @@ internal fun TagsHubScreen(
                             countHot = !selected && state.tagsHubSort == TagSort.MostUsed && flatIdx < 2,
                             bordered = !selected,
                             fillWidth = true,
+                            leadingHash = true,
                             a11yLabel = a11y,
                             onClick = {
                                 if (state.tagsHubMultiSelect) {
@@ -191,7 +206,13 @@ internal fun TagsHubScreen(
                                     state.openSearchFromTags(setOf(tag.tag), Route.TagsHub)
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).then(
+                                if (state.tagsHubMultiSelect) {
+                                    Modifier.semantics { this.selected = selected }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         )
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -211,3 +232,14 @@ internal fun TagsHubScreen(
         }
     }
 }
+
+/**
+ * TalkBack copy for a tag tile: multi-select tiles report the label and count
+ * (selection comes from semantics), single-tap tiles report the navigation action.
+ */
+internal fun tagsHubTagA11yLabel(tag: String, count: Int, multiSelect: Boolean): String =
+    if (multiSelect) {
+        "$tag${if (count > 0) ", $count stories" else ""}"
+    } else {
+        "Search stories tagged $tag"
+    }

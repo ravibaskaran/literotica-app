@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,6 +68,7 @@ private const val FIND_CAP = 50
 internal fun findFailureVisible(query: String, searchedQuery: String, searchFailed: Boolean): Boolean =
     query.isNotBlank() && query == searchedQuery && searchFailed
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
@@ -141,9 +144,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
         Text(
             "Find in story",
             color = palette.ink,
-            fontSize = 36.sp,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Medium,
+            style = AppType.screenTitle,
             modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
         )
 
@@ -168,8 +169,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                 "Search a downloaded revision without network access. " +
                     "Return restores the original anchor.",
                 color = palette.mut,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
+                style = AppType.body,
                 modifier = Modifier.padding(top = 24.dp),
             )
 
@@ -179,12 +179,14 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                 Text(
                     "Couldn't search this story. Try again when the stored copy is readable.",
                     color = palette.acc,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    style = AppType.body,
                 )
                 // Retries the unchanged query that failed; AppState allows this
                 // because a failed query is not a settled empty result.
-                TextButton(onClick = { scope.launch { state.searchInWork(query) } }) {
+                TextButton(
+                    onClick = { scope.launch { state.searchInWork(query) } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Retry", color = palette.act, fontSize = 15.sp)
                 }
             }
@@ -192,24 +194,20 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
             state.findHits.isEmpty() -> Text(
                 "No matches for \"$query\". Try a different word or a shorter phrase.",
                 color = palette.mut,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
+                style = AppType.body,
                 modifier = Modifier.padding(top = 24.dp),
             )
 
             else -> {
                 val hits = state.findHits
                 Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
-                    Text(
+                    SectionHeading(
                         if (hits.size == 1) "1 match" else "${hits.size} matches",
-                        color = palette.ink,
-                        fontSize = 26.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Medium,
+                        palette,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         TextButton(
                             onClick = { openRelative(previous = true) },
@@ -229,7 +227,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                     Text(
                         "Showing the first $FIND_CAP matches. There may be more.",
                         color = palette.mut,
-                        fontSize = 13.sp,
+                        style = AppType.supporting,
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
@@ -334,13 +332,12 @@ private fun HitItem(
                 Text(
                     chapter ?: "Paragraph ${hit.ordinal + 1}",
                     color = palette.ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AppType.control,
                 )
                 Text(
                     hit.snippet,
                     color = palette.mut,
-                    fontSize = 15.sp,
+                    style = AppType.supporting,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
@@ -378,32 +375,14 @@ private fun HitItem(
 
 @Composable
 private fun NextMatchButton(palette: Palette, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 24.dp)
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.act)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = palette.on,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            "Next match",
-            color = palette.on,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 6.dp),
-        )
-    }
+    AppButton(
+        label = "Next match",
+        onClick = onClick,
+        palette = palette,
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp),
+        style = AppButtonStyle.Primary,
+        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    )
 }
 
 /** Marks every case-insensitive occurrence of the query with weight and the soft role. */

@@ -41,4 +41,22 @@ class ThemeTest {
             assertEquals(palette.acc, scheme.error)
         }
     }
+
+    @Test
+    fun accountDestinationTonesPassContrastInBothThemes() {
+        for (dark in listOf(false, true)) {
+            val tones = listOf(
+                ChickletPalettes.favorites(dark),
+                ChickletPalettes.readLater(dark),
+                ChickletPalettes.activity(dark),
+                ChickletPalettes.lists(dark),
+            )
+            for (tone in tones) {
+                assertTrue(
+                    "Expected WCAG AA for dark=$dark fill=${tone.fill} ink=${tone.ink}",
+                    contrast(tone.ink, tone.fill) >= 4.5,
+                )
+            }
+        }
+    }
 }

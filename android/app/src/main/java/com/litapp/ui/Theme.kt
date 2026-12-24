@@ -1,12 +1,19 @@
 package com.litapp.ui
 
+import android.provider.Settings
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -111,6 +118,17 @@ object ChickletPalettes {
         ChickletTone(Color(0xFFF0A382), Color(0xFFB3694C), Color(0xFF2D160F))
     } else {
         ChickletTone(Color(0xFF97452E), Color(0xFF662A19), Color(0xFFFFF9E8))
+    }
+
+    /** Account destination tones from the approved "Tactile shelf, quiet page" direction. */
+    fun favorites(dark: Boolean): ChickletTone = contests(dark)
+    fun readLater(dark: Boolean): ChickletTone = topStories(dark)
+    fun activity(dark: Boolean): ChickletTone = topTags(dark)
+
+    fun lists(dark: Boolean): ChickletTone = if (dark) {
+        ChickletTone(Color(0xFF6A4F75), Color(0xFF3C2B44), Color(0xFFFFF9E8))
+    } else {
+        ChickletTone(Color(0xFF4B3A56), Color(0xFF2D2035), Color(0xFFFFF9E8))
     }
 
     fun selectedTag(dark: Boolean): ChickletTone = if (dark) {
@@ -257,6 +275,60 @@ fun materialColorScheme(palette: Palette, dark: Boolean): ColorScheme {
         scrim = Color.Black,
     )
 }
+
+/** Shared editorial type roles (starting values from the approved 0.4.1 direction). */
+object AppType {
+    val screenTitle = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+    )
+    val sectionTitle = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+    )
+    val storyTitle = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+    )
+    val body = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    )
+    val supporting = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+    )
+    val control = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+    )
+}
+
+/** Respects the system animator duration scale (including 0 = remove animations). */
+@Composable
+fun rememberMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    val scale = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }.getOrDefault(1f)
+    return scale > 0f
+}
+
+/** Duration helper: zero means instant cut when the system removes animations. */
+@Composable
+fun rememberMotionDuration(millis: Int): Int = if (rememberMotionEnabled()) millis else 0
 
 /** A cover palette: paper, title ink and motif ink, in the handoff's order. */
 data class CoverPalette(val paper: Color, val titleInk: Color, val motifInk: Color)

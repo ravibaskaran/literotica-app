@@ -61,6 +61,13 @@ internal data class MemberActivityRequestContext(
         previous == null || archived != previous.archived
 }
 
+/** Keep the in-session collection draft unless a new list or applied query replaces it. */
+internal fun nextMemberListQueryDraft(
+    currentDraft: String,
+    requestedQuery: String,
+    queryChanged: Boolean,
+): String = if (queryChanged) requestedQuery else currentDraft
+
 internal fun shouldPublishSectionResult(
     resultGeneration: Long,
     currentGeneration: Long,

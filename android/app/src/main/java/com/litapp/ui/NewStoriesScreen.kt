@@ -28,11 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,19 +57,17 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            SectionKicker("Latest", palette, modifier = Modifier.padding(top = 4.dp))
+            FieldLabel("Latest", palette, modifier = Modifier.padding(top = 4.dp))
             Text(
                 "New Stories",
                 color = palette.ink,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 2.dp),
             )
             Text(
                 "Latest site-wide submissions",
                 color = palette.mut,
-                fontSize = 13.sp,
+                style = AppType.supporting,
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (state.newStoriesTotal > 0) {
@@ -108,8 +107,10 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                 Text(
                     "Loading new stories…",
                     color = palette.mut,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         } else if (
@@ -127,6 +128,7 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                         "Nothing was returned for this page. Try again."
                     },
                     palette = palette,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     ctaLabel = if (state.newStoriesPage > 1) "Go to page 1" else "Retry",
                     onCta = {
                         scope.launch {
@@ -253,8 +255,8 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                         Text(
                             "Enter a page from 1 to $totalPages.",
                             color = palette.acc,
-                            fontSize = 12.5.sp,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                 }

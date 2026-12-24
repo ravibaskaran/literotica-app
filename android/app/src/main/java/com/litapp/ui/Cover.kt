@@ -30,16 +30,22 @@ import org.json.JSONObject
 /** Aspect ratio shared by rendered story jackets. */
 internal const val JACKET_ASPECT = 0.69f
 
-/** Cover parameters from the core, cached because the hash never changes. */
-private val coverCache = HashMap<String, Triple<Int, Int, Int>>()
+/** Cover parameters are deterministic; keep a bounded LRU so long sessions stay bounded. */
+private const val COVER_CACHE_MAX = 256
+private val coverCache = object : LinkedHashMap<String, Triple<Int, Int, Int>>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Triple<Int, Int, Int>>?): Boolean =
+        size > COVER_CACHE_MAX
+}
 
 fun coverParams(coverKey: String): Triple<Int, Int, Int> {
-    coverCache[coverKey]?.let { return it }
+    synchronized(coverCache) {
+        coverCache[coverKey]?.let { return it }
+    }
     val reply = JSONObject(Native.call(JSONObject().put("method", "cover_params").put("coverKey", coverKey).toString()))
     val error = reply.optString("error", "")
     if (error.isNotEmpty()) error("core error in cover_params: $error")
     val params = Triple(reply.getInt("palette"), reply.getInt("motif"), reply.getInt("phase"))
-    coverCache[coverKey] = params
+    synchronized(coverCache) { coverCache[coverKey] = params }
     return params
 }
 

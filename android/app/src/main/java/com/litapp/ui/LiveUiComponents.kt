@@ -128,8 +128,10 @@ internal fun LiveStoryLoadingNotice(
         Text(
             "Opening story…",
             color = palette.mut,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(vertical = 8.dp),
+            style = AppType.supporting,
+            modifier = Modifier
+                .padding(vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
     if (error != null || challengeUrl != null) {

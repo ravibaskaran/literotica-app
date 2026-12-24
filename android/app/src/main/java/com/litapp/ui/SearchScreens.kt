@@ -54,11 +54,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -145,20 +146,18 @@ fun SearchScreen(state: AppState, palette: Palette) {
         state = listState,
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Text(
                     "Story Search",
                     color = palette.ink,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
-                    modifier = Modifier.weight(1f),
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     TextButton(
                         onClick = {
                             state.clearSearchPresetMessage()
@@ -230,25 +229,21 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 ) {
                     if (activeQuery.isNotBlank()) {
-                        FlowChip(
+                        TagChip(
                             label = "Query: $activeQuery",
-                            selected = true,
-                            removable = true,
+                            variant = TagChipVariant.Removable,
                             palette = palette,
+                            onRemove = state::clearSearchQuery,
                             a11yLabel = "Remove search term $activeQuery",
-                            onClick = state::clearSearchQuery,
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                     filterChips.forEach { (label, removeAction) ->
-                        FlowChip(
+                        TagChip(
                             label = label,
-                            selected = true,
-                            removable = true,
+                            variant = TagChipVariant.Removable,
                             palette = palette,
+                            onRemove = { state.removeSearchFilterChip(removeAction(active)) },
                             a11yLabel = "Remove filter $label",
-                            onClick = { state.removeSearchFilterChip(removeAction(active)) },
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -257,7 +252,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 Text(
                     "Excluded tags/categories and Hide read apply to loaded results only.",
                     color = palette.mut,
-                    fontSize = 11.5.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
@@ -271,7 +266,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         Text(
                             "Removed ${removed.label}.",
                             color = palette.mut,
-                            fontSize = 12.5.sp,
+                            style = AppType.supporting,
                             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         TextButton(
@@ -289,13 +284,12 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Results", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
+                    SectionHeading("Results", palette)
                     if (resultCounts.serverTotal > 0) {
                         Text(
                             searchResultRangeText(state.searchPage.offset, resultCounts),
                             color = palette.mut,
-                            fontSize = 12.sp,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                         )
                     }
                 }
@@ -304,7 +298,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         Text(
                             note,
                             color = palette.mut,
-                            fontSize = 11.5.sp,
+                            style = AppType.supporting,
                             modifier = Modifier.padding(bottom = 4.dp),
                         )
                     }
@@ -314,14 +308,14 @@ fun SearchScreen(state: AppState, palette: Palette) {
         if (state.searchPending) {
             item {
                 Column(modifier = Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Searching…", color = palette.mut, fontSize = 14.sp)
+                    Text("Searching…", color = palette.mut, style = AppType.supporting)
                     TextButton(onClick = state::cancelSearch) { Text("Cancel search", color = palette.act) }
                 }
             }
         } else if (state.searchCancelled) {
             item {
                 Column(modifier = Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Search cancelled. Your previous results are unchanged.", color = palette.mut, fontSize = 14.sp)
+                    Text("Search cancelled. Your previous results are unchanged.", color = palette.mut, style = AppType.supporting)
                     TextButton(onClick = state::searchAgain) { Text("Search again", color = palette.act) }
                 }
             }
@@ -402,13 +396,12 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     Text(
                         emptyMessage.title,
                         color = palette.ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AppType.sectionTitle,
                     )
                     Text(
                         emptyMessage.body,
                         color = palette.mut,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     if (resultsState == SearchResultsState.AllLocalHidden) {
@@ -468,8 +461,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     Text(
                         searchResultRangeText(state.searchPage.offset, resultCounts),
                         color = palette.mut,
-                        fontSize = 12.5.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     )
                     if (state.searchPage.next != null) {
                         OutlinedButton(onClick = { state.searchPage(state.searchPage.next!!) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
@@ -549,9 +541,7 @@ private fun SearchResultRow(
                 Text(
                     work.title,
                     color = palette.ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle,
                 )
                 Text(
                     buildList {
@@ -565,8 +555,7 @@ private fun SearchResultRow(
                         if (saved) add("Saved")
                     }.joinToString(" · "),
                     color = palette.mut,
-                    fontSize = 12.5.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -624,9 +613,8 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     Text(
                         "Advanced Search",
                         color = palette.ink,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.screenTitle,
+                        modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     if (activeCount > 0) {
                         Text(
@@ -641,7 +629,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                 Text(
                     "Drafts apply when you tap Search.",
                     color = palette.mut,
-                    fontSize = 12.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -656,7 +644,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     }
                 }
 
-                SectionKicker("Keywords", palette, modifier = Modifier.padding(bottom = 5.dp))
+                FieldLabel("Keywords", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
                     value = state.searchAdvancedQuery,
                     onValueChange = state::editSearchAdvancedQuery,
@@ -675,7 +663,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column {
-                            SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            FieldLabel("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
                             TonalField(
                                 value = state.searchAdvancedTagsText,
                                 onValueChange = state::editSearchTags,
@@ -686,7 +674,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             )
                         }
                         Column {
-                            SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            FieldLabel("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
                             TonalField(
                                 value = draft.author.orEmpty(),
                                 onValueChange = { input ->
@@ -705,7 +693,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            FieldLabel("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
                             TonalField(
                                 value = state.searchAdvancedTagsText,
                                 onValueChange = state::editSearchTags,
@@ -716,7 +704,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            FieldLabel("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
                             TonalField(
                                 value = draft.author.orEmpty(),
                                 onValueChange = { input ->
@@ -731,7 +719,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     }
                 }
 
-                SectionKicker("Excluded tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                FieldLabel("Excluded tags", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
                     value = state.searchAdvancedExcludedTagsText,
                     onValueChange = state::editSearchExcludedTags,
@@ -742,77 +730,79 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
 
-                SectionKicker("Sort by", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FieldLabel("Sort by", palette, modifier = Modifier.padding(bottom = 4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 ) {
                     sortChoices.forEach { (value, label) ->
-                        FlowChip(
+                        TagChip(
                             label = label,
-                            selected = draft.liveSort == value,
+                            variant = TagChipVariant.Selectable,
                             palette = palette,
+                            selected = draft.liveSort == value,
+                            role = Role.RadioButton,
+                            a11yLabel = "Sort by $label",
                             onClick = { state.editSearchFilters(draft.copy(liveSort = value)) },
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
 
-                SectionKicker("Highlights", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FieldLabel("Highlights", palette, modifier = Modifier.padding(bottom = 4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 ) {
-                    FlowChip("Popular", draft.popular, palette, onClick = {
+                    TagChip("Popular", TagChipVariant.Selectable, palette, selected = draft.popular, onClick = {
                         state.editSearchFilters(draft.copy(popular = !draft.popular))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
-                    FlowChip("Contest winners", draft.winner, palette, onClick = {
+                    })
+                    TagChip("Contest winners", TagChipVariant.Selectable, palette, selected = draft.winner, onClick = {
                         state.editSearchFilters(draft.copy(winner = !draft.winner))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
-                    FlowChip("Editor's choice", draft.editorsChoice, palette, onClick = {
+                    })
+                    TagChip("Editor's choice", TagChipVariant.Selectable, palette, selected = draft.editorsChoice, onClick = {
                         state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
-                    FlowChip("Exact phrase", draft.exactPhrase, palette, onClick = {
+                    })
+                    TagChip("Exact phrase", TagChipVariant.Selectable, palette, selected = draft.exactPhrase, onClick = {
                         state.editSearchFilters(draft.copy(exactPhrase = !draft.exactPhrase))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
-                    FlowChip("Hide read", draft.hideRead, palette, onClick = {
+                    })
+                    TagChip("Hide read", TagChipVariant.Selectable, palette, selected = draft.hideRead, onClick = {
                         state.editSearchFilters(draft.copy(hideRead = !draft.hideRead))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
+                    })
                 }
 
                 if (categories.isNotEmpty()) {
-                    SectionKicker("Categories (any match)", palette, modifier = Modifier.padding(bottom = 4.dp))
+                    FieldLabel("Categories (any match)", palette, modifier = Modifier.padding(bottom = 4.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     ) {
                         inlineCategories.forEach { category ->
-                            FlowChip(
+                            TagChip(
                                 label = category,
-                                selected = category in draft.categories,
+                                variant = TagChipVariant.Selectable,
                                 palette = palette,
+                                selected = category in draft.categories,
+                                role = Role.Checkbox,
+                                a11yLabel = "Category $category",
                                 onClick = {
                                     val selected = if (category in draft.categories) draft.categories - category else draft.categories + category
                                     state.editSearchFilters(draft.copy(categories = selected))
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                         if (extraCount > 0) {
-                            FlowChip(
+                            TagChip(
                                 label = "+ $extraCount more",
-                                selected = false,
-                                accent = true,
+                                variant = TagChipVariant.Navigation,
                                 palette = palette,
                                 a11yLabel = "Show $extraCount more categories",
                                 onClick = {
                                     excludeCategoryMode = false
                                     showAllCategoriesSheet = true
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
                             )
                         }
                     }
@@ -843,7 +833,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                         Text(
                             "Excluded: ${draft.excludedCategories.sorted().joinToString(", ")}",
                             color = palette.mut,
-                            fontSize = 12.sp,
+                            style = AppType.supporting,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
@@ -886,9 +876,8 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     Text(
                         if (excludeCategoryMode) "Exclude categories" else "All categories",
                         color = palette.ink,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.sectionTitle,
+                        modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     TextButton(onClick = { showAllCategoriesSheet = false }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
@@ -899,49 +888,61 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
-                    FlowChip(
+                    TagChip(
                         label = "Include",
+                        variant = TagChipVariant.Selectable,
+                        palette = palette,
                         selected = !excludeCategoryMode,
-                        palette = palette,
+                        role = Role.RadioButton,
+                        a11yLabel = "Include categories",
                         onClick = { excludeCategoryMode = false },
-                        modifier = Modifier.heightIn(min = 48.dp),
                     )
-                    FlowChip(
+                    TagChip(
                         label = "Exclude",
-                        selected = excludeCategoryMode,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        selected = excludeCategoryMode,
+                        role = Role.RadioButton,
+                        a11yLabel = "Exclude categories",
                         onClick = { excludeCategoryMode = true },
-                        modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
+                val categoryColumns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    item {
-                        FlowRow(
+                    items(categories.chunked(categoryColumns), key = { row -> row.joinToString("|") }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            categories.forEach { category ->
+                            row.forEach { category ->
                                 val selectedSet = if (excludeCategoryMode) draft.excludedCategories else draft.categories
-                                FlowChip(
-                                    label = category,
-                                    selected = category in selectedSet,
-                                    palette = palette,
-                                    onClick = {
-                                        val updated = if (category in selectedSet) selectedSet - category else selectedSet + category
-                                        state.editSearchFilters(
-                                            if (excludeCategoryMode) {
-                                                draft.copy(excludedCategories = updated)
-                                            } else {
-                                                draft.copy(categories = updated)
-                                            },
-                                        )
-                                    },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    TagChip(
+                                        label = category,
+                                        variant = TagChipVariant.Selectable,
+                                        palette = palette,
+                                        selected = category in selectedSet,
+                                        role = Role.Checkbox,
+                                        a11yLabel = "Category $category",
+                                        fillWidth = true,
+                                        onClick = {
+                                            val updated = if (category in selectedSet) selectedSet - category else selectedSet + category
+                                            state.editSearchFilters(
+                                                if (excludeCategoryMode) {
+                                                    draft.copy(excludedCategories = updated)
+                                                } else {
+                                                    draft.copy(categories = updated)
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
                             }
+                            if (categoryColumns > 1 && row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
+                    item { Spacer(Modifier.height(12.dp)) }
                 }
             }
         }
@@ -986,14 +987,12 @@ private fun SearchRecoveryBlock(
         Text(
             "No stories matched",
             color = palette.ink,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Serif,
+            style = AppType.sectionTitle,
         )
         Text(
             "We searched: ${restrictions.joinToString(" · ")}",
             color = palette.mut,
-            fontSize = 12.5.sp,
+            style = AppType.supporting,
         )
         if (query.isNotBlank()) {
             Text(
@@ -1003,7 +1002,7 @@ private fun SearchRecoveryBlock(
                     "Try the exact phrase, or search the term as an author name."
                 },
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1011,54 +1010,46 @@ private fun SearchRecoveryBlock(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (draft.filters.exactPhrase) {
-                    FlowChip(
+                    TagChip(
                         label = "Search broader",
-                        selected = false,
-                        accent = true,
+                        variant = TagChipVariant.Navigation,
                         palette = palette,
-                        onClick = { state.applySearchRecoveryDraft(broadenSearch(draft)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Search broader without exact phrase",
+                        onClick = { state.applySearchRecoveryDraft(broadenSearch(draft)) },
                     )
                 } else {
-                    FlowChip(
+                    TagChip(
                         label = "Search exact phrase",
-                        selected = false,
-                        accent = true,
+                        variant = TagChipVariant.Navigation,
                         palette = palette,
-                        onClick = { state.applySearchRecoveryDraft(exactPhraseDraft(draft)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Search exact phrase in title and text",
+                        onClick = { state.applySearchRecoveryDraft(exactPhraseDraft(draft)) },
                     )
                 }
                 if (draft.filters.author.isNullOrBlank()) {
-                    FlowChip(
+                    TagChip(
                         label = "Search as author",
-                        selected = false,
-                        accent = true,
+                        variant = TagChipVariant.Navigation,
                         palette = palette,
-                        onClick = { state.applySearchRecoveryDraft(swapQueryToAuthor(draft)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Search the term as an author name",
+                        onClick = { state.applySearchRecoveryDraft(swapQueryToAuthor(draft)) },
                     )
                 }
             }
         }
         if (constraints.isNotEmpty()) {
-            Text("Remove one constraint", color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            FieldLabel("Remove one constraint", palette)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 constraints.forEach { (kind, label) ->
-                    FlowChip(
+                    TagChip(
                         label = "Remove $label",
-                        selected = false,
-                        removable = true,
+                        variant = TagChipVariant.Removable,
                         palette = palette,
-                        onClick = { scope.launch { state.removeSearchConstraint(kind) } },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        onRemove = { scope.launch { state.removeSearchConstraint(kind) } },
                         a11yLabel = "Remove $label constraint",
                     )
                 }

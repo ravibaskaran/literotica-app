@@ -36,8 +36,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,13 +76,19 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
 
     val density = LocalDensityTokens.current
     Column(modifier = modifier.fillMaxSize().padding(horizontal = density.gutter)) {
-        Text(
-            "Reading history",
-            color = palette.ink,
-            fontSize = 36.sp,
-            fontFamily = FontFamily.Serif,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Reading history",
+                color = palette.ink,
+                style = AppType.screenTitle,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            SourceBadge("On this device", SourceKind.Local, palette)
+        }
 
         SearchField(
             query = query,
@@ -102,14 +106,20 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         Text(
                             "No works match your search.",
                             color = palette.mut,
-                            fontSize = 14.sp,
+                            style = AppType.body,
                             modifier = Modifier.padding(vertical = 16.dp),
                         )
                     }
                 }
                 sections.forEach { (label, works) ->
                     if (works.isNotEmpty()) {
-                        item(key = "heading-$label") { SectionHeading(label, palette) }
+                        item(key = "heading-$label") {
+                            SectionHeading(
+                                label,
+                                palette,
+                                Modifier.padding(top = 20.dp, bottom = 6.dp),
+                            )
+                        }
                         items(works, key = { it.id }) { work ->
                             Column {
                                 val status = state.readingStatusFor(work.id)
@@ -143,29 +153,31 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 Text(
                     "Clear reading history?",
                     color = palette.ink,
-                    fontSize = 20.sp,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle,
                 )
             },
             text = {
                 Text(
                     "This removes your reading history only. Saved works, bookmarks and reading positions stay on this device.",
                     color = palette.mut,
-                    fontSize = 14.sp,
+                    style = AppType.body,
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        state.clearHistory()
-                        confirming = false
-                    }
-                }) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            state.clearHistory()
+                            confirming = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Clear history", color = palette.acc, fontSize = 14.sp)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) {
+                TextButton(onClick = { confirming = false }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Cancel", color = palette.act, fontSize = 14.sp)
                 }
             },
@@ -216,17 +228,6 @@ private fun SearchField(
 }
 
 @Composable
-private fun SectionHeading(label: String, palette: Palette) {
-    Text(
-        label,
-        color = palette.ink,
-        fontSize = 26.sp,
-        fontFamily = FontFamily.Serif,
-        modifier = Modifier.padding(top = 20.dp, bottom = 6.dp),
-    )
-}
-
-@Composable
 private fun HistoryRow(work: Work, detail: String, palette: Palette, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
@@ -247,13 +248,12 @@ private fun HistoryRow(work: Work, detail: String, palette: Palette, onOpen: () 
             modifier = Modifier.width(48.dp).height(64.dp),
         )
         Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(work.title, color = palette.ink, style = AppType.storyTitle)
             Text(
-                work.title,
-                color = palette.ink,
-                fontSize = 19.sp,
-                fontFamily = FontFamily.Serif,
+                detail,
+                color = palette.mut,
+                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
             )
-            Text(detail, color = palette.mut, fontSize = 13.sp)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
@@ -273,8 +273,8 @@ private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Clear reading history", color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Remove local history only", color = palette.mut, fontSize = 13.sp)
+            Text("Clear reading history", color = palette.ink, style = AppType.control)
+            Text("Remove local history only", color = palette.mut, style = AppType.supporting)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
@@ -290,14 +290,13 @@ private fun EmptyHistory(palette: Palette, modifier: Modifier = Modifier) {
         Text(
             "Your story reading history is empty.",
             color = palette.ink,
-            fontSize = 18.sp,
-            fontFamily = FontFamily.Serif,
+            style = AppType.sectionTitle,
             textAlign = TextAlign.Center,
         )
         Text(
             "Stories you open appear here, newest first.",
             color = palette.mut,
-            fontSize = 14.sp,
+            style = AppType.body,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )

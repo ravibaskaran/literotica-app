@@ -80,6 +80,14 @@ class MemberOperationPolicyTest {
     }
 
     @Test
+    fun collectionDraftKeepsUnsubmittedTextUntilContextChangesOrQueryApplies() {
+        assertEquals("draft", nextMemberListQueryDraft("draft", "draft", queryChanged = false))
+        assertEquals("typed", nextMemberListQueryDraft("typed", "old", queryChanged = false))
+        assertEquals("server", nextMemberListQueryDraft("typed", "server", queryChanged = true))
+        assertEquals("", nextMemberListQueryDraft("typed", "", queryChanged = true))
+    }
+
+    @Test
     fun cancellationInvalidatesOperationAndDoesNotReuseToken() {
         val operation = LatestOperation()
         val cancelled = operation.begin()

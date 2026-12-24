@@ -375,13 +375,12 @@ private fun BottomBar(current: Route, palette: Palette, onSelect: (Route) -> Uni
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 56.dp)
                     .selectable(
                         selected = selected,
                         role = Role.Tab,
                         onClick = { onSelect(route) },
                     )
-                    .semantics(mergeDescendants = true) { contentDescription = label }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -539,7 +538,7 @@ private fun DetailsScreen(
         verticalArrangement = Arrangement.spacedBy(density.sectionGap),
     ) {
         item {
-            SectionKicker("Details", palette, modifier = Modifier.padding(top = 4.dp))
+            FieldLabel("Story details", palette, modifier = Modifier.padding(top = 4.dp))
         }
 
         item {
@@ -558,20 +557,21 @@ private fun DetailsScreen(
                     modifier = Modifier.width(74.dp).height(74.dp / JACKET_ASPECT),
                 )
                 Column(modifier = Modifier.padding(start = 14.dp)) {
-                    Kicker(work.category, palette.acc)
+                    Text(
+                        work.category,
+                        color = palette.acc,
+                        style = AppType.control,
+                    )
                     Text(
                         work.title,
                         color = palette.ink,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.screenTitle.copy(fontSize = 26.sp, lineHeight = 31.sp),
                         modifier = Modifier.padding(top = 3.dp),
                     )
                     Text(
                         work.author,
                         color = palette.act,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = AppType.control,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -579,9 +579,10 @@ private fun DetailsScreen(
         }
 
         item {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 if (wordCount > 0) MetadataChicklet(wordCountLabel(formatWords(wordCount), partialIncomplete), palette)
                 if (minutes > 0) MetadataChicklet("$minutes min", palette)
@@ -590,24 +591,40 @@ private fun DetailsScreen(
                     MetadataChicklet(String.format(java.util.Locale.US, "%.1f ★", liveSub.rateAll), palette)
                 }
                 if (liveSub?.contestWinner == true) {
-                    Text(
-                        "Contest winner",
-                        color = ChickletPalettes.goldText(dark),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(ChickletPalettes.goldSoft(dark), RoundedCornerShape(8.dp))
-                            .border(1.dp, ChickletPalettes.accentBarGold(dark).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                    )
+                    TagChip("Contest winner", TagChipVariant.Static, palette)
                 }
             }
             if (liveSub != null && liveSub.description.isNotBlank()) {
                 Text(
                     liveSub.description,
                     color = palette.mut,
-                    fontSize = 13.sp,
+                    style = AppType.body,
                     modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            val storyTags = liveSub?.tags.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (storyTags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    storyTags.forEach { tag ->
+                        TagChip(
+                            label = tag,
+                            variant = TagChipVariant.Navigation,
+                            palette = palette,
+                            leadingHash = true,
+                            a11yLabel = "$tag, opens story search",
+                            onClick = { state.openSearchFromTags(setOf(tag), Route.Details) },
+                        )
+                    }
+                }
+                Text(
+                    "Tags open story search.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
@@ -743,7 +760,7 @@ private fun DetailsScreen(
                     Text(
                         readReason,
                         color = palette.mut,
-                        fontSize = 12.sp,
+                        style = AppType.supporting,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -781,9 +798,9 @@ private fun DetailsScreen(
                     }
                     if (state.selectedIsDownloaded) {
                         Text(
-                            "Offline copy saved. Tap Saved to remove while keeping progress, history, bookmarks, and lists.",
+                            "Offline copy saved. Tap Saved to remove while keeping progress, history, bookmarks and lists.",
                             color = palette.mut,
-                            fontSize = 11.5.sp,
+                            style = AppType.supporting,
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     } else if (!downloadAllowed) {
@@ -987,35 +1004,19 @@ private fun DetailsScreen(
 
 @Composable
 private fun MetadataChicklet(text: String, palette: Palette) {
-    val dark = LocalIsDarkTheme.current
-    Box(
-        modifier = Modifier
-            .background(ChickletPalettes.cardSurface(dark), RoundedCornerShape(8.dp))
-            .border(1.dp, ChickletPalettes.cardBorder(dark), RoundedCornerShape(8.dp))
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text,
-            color = palette.ink,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-        )
-    }
+    TagChip(text, TagChipVariant.Static, palette)
 }
 
 @Composable
 private fun PrimaryButton(label: String, palette: Palette, onClick: () -> Unit, enabled: Boolean = true) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .background(if (enabled) palette.act else palette.rule, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (enabled) palette.on else palette.mut, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-    }
+    AppButton(
+        label = label,
+        onClick = onClick,
+        palette = palette,
+        enabled = enabled,
+        style = AppButtonStyle.Primary,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -1070,14 +1071,14 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            Text(
-                "Library",
-                color = palette.ink,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Library", color = palette.ink, style = AppType.screenTitle)
+                SourceBadge("On this device", SourceKind.Local, palette)
+            }
         }
         item {
             Column(modifier = Modifier.padding(bottom = 10.dp)) {
@@ -1103,7 +1104,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
         if (state.activeDownloadJobs.isNotEmpty()) {
             item {
-                SectionKicker("Download jobs", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FieldLabel("Download jobs", palette, modifier = Modifier.padding(bottom = 4.dp))
             }
             items(state.activeDownloadJobs, key = { "job:${it.workId}" }) { job ->
                 DownloadJobRowCard(job, palette, state, scope)
@@ -1111,7 +1112,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
         item {
             Column {
-                SectionKicker("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FieldLabel("Downloaded offline", palette, modifier = Modifier.padding(bottom = 4.dp))
                 state.downloadStorage?.takeIf { it.savedBytes > 0 || it.cacheBytes > 0 }?.let { usage ->
                     Text(
                         "Saved offline: ${formatByteSize(usage.savedBytes)} · Temporary cache: ${formatByteSize(usage.cacheBytes)}",
@@ -1190,17 +1191,30 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         val completedCount = hubCounts.completed
         val savedOfflineCount = state.offline.count { !it.isDeferredMedia() }
         item(key = "reading-hub-header") {
-            SectionKicker("Reading hub", palette, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+            Column(modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)) {
+                SectionKicker("Reading hub", palette)
+                if (state.showReadingHubCounts) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TagChip("In progress $inProgressCount", TagChipVariant.Static, palette)
+                        TagChip("Completed $completedCount", TagChipVariant.Static, palette)
+                        TagChip("Saved offline $savedOfflineCount", TagChipVariant.Static, palette)
+                    }
+                }
+            }
         }
         item(key = "continue-reading-header") {
             Column {
-                SectionKicker("Continue reading", palette)
+                SectionHeading("Continue reading", palette)
                 if (continueEntries.isEmpty()) {
                     Text(
                         "No stories in progress.",
                         color = palette.mut,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                     )
                 }
             }
@@ -1212,12 +1226,18 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
         item(key = "reading-queue-header") {
             Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                SectionKicker("Reading queue", palette)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SectionHeading("Reading queue", palette)
+                    SourceBadge("On this device", SourceKind.Local, palette)
+                }
                 if (queue.isNotEmpty()) {
                     Text(
                         "${queue.size} queued · $queueUnread unread · $queueOffline offline",
                         color = palette.mut,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                         modifier = Modifier.padding(top = 4.dp),
                     )
@@ -1279,11 +1299,9 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 }
                 if (state.showReadingHubCounts) {
                     Text(
-                        "In progress: $inProgressCount · Completed: $completedCount · " +
-                            "Queued: ${queue.size} · Saved offline: $savedOfflineCount",
+                        "Local counts are computed on this device only.",
                         color = palette.mut,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -1292,7 +1310,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         if (state.showReadingHubSuggestions) {
             val suggestions = state.readingHubSuggestions
             item(key = "reading-suggestions-header") {
-                SectionKicker("Suggested next", palette, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                SectionHeading("Suggested next", palette, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             }
             if (suggestions.isEmpty()) {
                 item(key = "reading-suggestions-empty") {
@@ -1310,7 +1328,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
         }
         item {
-            SectionKicker("Local tools", palette, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            SectionHeading("Local tools", palette, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             GroupedCard(palette = palette) {
                 GroupedRow(
                     title = "Reading lists",
@@ -1379,15 +1397,12 @@ private fun ContinueReadingRow(
                 Text(
                     entry.title,
                     color = palette.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
                 )
                 Text(
                     "${entry.author} · $detail",
                     color = palette.mut,
-                    fontSize = 12.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -1454,21 +1469,18 @@ private fun ReadingSuggestionRow(
                 Text(
                     suggestion.title,
                     color = palette.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
                 )
                 Text(
                     suggestion.author,
                     color = palette.mut,
-                    fontSize = 12.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 Text(
                     suggestion.reason,
                     color = palette.acc,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -1513,16 +1525,13 @@ private fun ReadingQueueRow(
                 Text(
                     item.title,
                     color = palette.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
                 )
                 Text(
                     "${item.author} · ${readingStatusLabel(status)}" +
-                        if (offline) " · Saved offline" else "",
+                        if (offline) " · On this device" else "",
                     color = palette.mut,
-                    fontSize = 12.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -1538,13 +1547,12 @@ private fun ReadingQueueRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            FlowChip(
+            AppButton(
                 label = "Resume",
-                selected = false,
-                palette = palette,
                 onClick = { scope.launch { state.openReadingQueueItem(item) } },
-                modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Resume ${item.title}",
+                palette = palette,
+                style = AppButtonStyle.Text,
+                modifier = Modifier.semantics { contentDescription = "Resume ${item.title}" },
             )
             TextButton(
                 onClick = { scope.launch { state.moveReadingQueueItem(item.workId, -1) } },
@@ -2612,19 +2620,17 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
             Text(
                 "Appearance",
                 color = palette.ink,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 4.dp),
             )
             Text(
                 "Theme and spacing apply across Browse, Search, Lists, and Library.",
                 color = palette.mut,
-                fontSize = 13.sp,
+                style = AppType.supporting,
                 modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
             )
 
-            SectionKicker("Color theme", palette, modifier = Modifier.padding(bottom = 8.dp))
+            FieldLabel("Color theme", palette, modifier = Modifier.padding(bottom = 8.dp))
             SegmentedPeriodBar(
                 labels = themeLabels,
                 selectedIndex = themeModes.indexOf(state.themeMode).coerceAtLeast(0),
@@ -2633,7 +2639,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
                 modifier = Modifier.padding(bottom = 16.dp),
             )
 
-            SectionKicker("Layout density", palette, modifier = Modifier.padding(bottom = 8.dp))
+            FieldLabel("Layout density", palette, modifier = Modifier.padding(bottom = 8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2664,9 +2670,9 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
 
             Spacer(Modifier.height(14.dp))
             Text(
-                "Reader typography (font size, line spacing, and page margin) stays independent inside Reader → Aa.",
+                "Reader typography (font size, line spacing and margins) stays independent inside Reader → Aa.",
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -2693,9 +2699,9 @@ private fun DensityWireframeCard(
             .clip(shape)
             .background(bg, shape)
             .border(1.5.dp, border, shape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$title density${if (selected) ", selected" else ""}. $description"
+                contentDescription = "$title density. $description"
             }
             .padding(12.dp),
     ) {

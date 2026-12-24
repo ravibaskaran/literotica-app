@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,14 +60,12 @@ internal fun LanguageSheet(
                     Text(
                         "Catalogue language",
                         color = palette.ink,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.sectionTitle,
                     )
                     Text(
                         "Applies to categories, tags, search, and feeds.",
                         color = palette.mut,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -126,14 +123,13 @@ private fun LanguageRow(
             Text(
                 lang.nativeName,
                 color = palette.ink,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = AppType.control,
                 maxLines = 1,
             )
             Text(
                 lang.englishName,
                 color = palette.mut,
-                fontSize = 12.sp,
+                style = AppType.supporting,
                 maxLines = 1,
             )
         }

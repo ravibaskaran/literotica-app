@@ -45,7 +45,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -93,18 +92,24 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = LocalDensityTokens.current.gutter)) {
-        Text(
-            "Offline library",
-            color = palette.ink,
-            fontSize = 36.sp,
-            fontFamily = FontFamily.Serif,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Offline library",
+                color = palette.ink,
+                style = AppType.screenTitle,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            SourceBadge("On this device", SourceKind.Local, palette)
+        }
 
         Text(
             "Works downloaded to this device are stored offline and ready to read.",
             color = palette.act,
-            fontSize = 15.sp,
+            style = AppType.body,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,7 +129,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         Text(
             "Search covers text stored on this device only.",
             color = palette.mut,
-            fontSize = 13.sp,
+            style = AppType.supporting,
             modifier = Modifier.padding(top = 8.dp),
         )
 
@@ -145,7 +150,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             state.offlineSearchLoading || searched != query -> Text(
                 "Searching stored text…",
                 color = palette.mut,
-                fontSize = 14.sp,
+                style = AppType.body,
                 modifier = Modifier
                     .padding(top = 24.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
@@ -155,10 +160,13 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 Text(
                     state.offlineSearchError ?: "",
                     color = palette.acc,
-                    fontSize = 14.sp,
+                    style = AppType.body,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                TextButton(onClick = { scope.launch { state.searchEverywhere(query) } }) {
+                TextButton(
+                    onClick = { scope.launch { state.searchEverywhere(query) } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Retry", color = palette.act, fontWeight = FontWeight.Bold)
                 }
             }
@@ -166,7 +174,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             visibleHits.isEmpty() -> Text(
                 "No matches for \"$query\" in stored text.",
                 color = palette.mut,
-                fontSize = 15.sp,
+                style = AppType.body,
                 modifier = Modifier.padding(top = 24.dp),
             )
 
@@ -241,7 +249,7 @@ private fun OfflineWorks(
     modifier: Modifier = Modifier,
 ) {
     if (works.isEmpty()) {
-        Text(empty, color = palette.mut, fontSize = 15.sp, modifier = Modifier.padding(top = 24.dp))
+        Text(empty, color = palette.mut, style = AppType.body, modifier = Modifier.padding(top = 24.dp))
         return
     }
     LazyColumn(modifier = modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -279,13 +287,8 @@ private fun OfflineRow(work: Work, palette: Palette, onOpen: () -> Unit) {
             modifier = Modifier.width(48.dp).height(64.dp),
         )
         Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-            Text(
-                work.title,
-                color = palette.ink,
-                fontSize = 22.sp,
-                fontFamily = FontFamily.Serif,
-            )
-            Text(work.author, color = palette.mut, fontSize = 15.sp)
+            Text(work.title, color = palette.ink, style = AppType.storyTitle)
+            Text(work.author, color = palette.mut, style = AppType.supporting)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
@@ -305,7 +308,7 @@ private fun OfflineHits(
                 Text(
                     "Showing the first $OFFLINE_CAP matches. There may be more.",
                     color = palette.mut,
-                    fontSize = 13.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
@@ -338,16 +341,11 @@ private fun OfflineHitRow(hit: GlobalHit, query: String, palette: Palette, onOpe
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                hit.workTitle,
-                color = palette.ink,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Text(hit.workTitle, color = palette.ink, style = AppType.storyTitle)
             Text(
                 text = marked(hit.snippet, query, palette),
                 color = palette.mut,
-                fontSize = 15.sp,
+                style = AppType.supporting,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),

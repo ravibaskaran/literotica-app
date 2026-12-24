@@ -24,10 +24,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,9 +60,8 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 Text(
                     "Saved searches",
                     color = palette.ink,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.sectionTitle,
+                    modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
@@ -81,7 +80,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 Text(
                     message,
                     color = palette.mut,
-                    fontSize = 12.5.sp,
+                    style = AppType.supporting,
                     modifier = Modifier
                         .padding(bottom = 6.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
@@ -91,7 +90,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 Text(
                     "No saved searches yet. Save the current keywords, categories, tags and filters to reuse them later.",
                     color = palette.mut,
-                    fontSize = 13.sp,
+                    style = AppType.supporting,
                     modifier = Modifier.padding(vertical = 10.dp),
                 )
             } else {
@@ -108,15 +107,14 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                 Text(
                                     saved.name,
                                     color = palette.ink,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Serif,
+                                    style = AppType.control,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 if (pinned) {
                                     Text(
                                         "Default preset",
                                         color = palette.acc,
-                                        fontSize = 11.5.sp,
+                                        style = AppType.supporting,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
@@ -125,13 +123,13 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                 payload?.let { describeSearchSummary(it.spec, it.languageId) }
                                     ?: "Saved search data could not be read.",
                                 color = palette.mut,
-                                fontSize = 12.sp,
+                                style = AppType.supporting,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                             Text(
                                 payload?.let { LitLanguage.fromId(it.languageId).englishName } ?: "Unknown language",
                                 color = palette.mut,
-                                fontSize = 11.5.sp,
+                                style = AppType.supporting,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                             FlowRow(
@@ -143,6 +141,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                     label = "Apply",
                                     selected = false,
                                     accent = true,
+                                    role = Role.Button,
                                     palette = palette,
                                     onClick = {
                                         scope.launch {
@@ -167,6 +166,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                 FlowChip(
                                     label = "Rename",
                                     selected = false,
+                                    role = Role.Button,
                                     palette = palette,
                                     onClick = {
                                         state.clearSearchPresetMessage()
@@ -178,6 +178,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                 FlowChip(
                                     label = "Delete",
                                     selected = false,
+                                    role = Role.Button,
                                     palette = palette,
                                     onClick = { deleteTarget = saved },
                                     modifier = Modifier.heightIn(min = 48.dp),
@@ -228,15 +229,14 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 Text(
                     "Delete saved search?",
                     color = palette.ink,
-                    fontSize = 20.sp,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.storyTitle,
                 )
             },
             text = {
                 Text(
                     "\"${target.name}\" will be removed from this device.",
                     color = palette.mut,
-                    fontSize = 14.sp,
+                    style = AppType.body,
                 )
             },
             confirmButton = {
@@ -281,7 +281,7 @@ private fun SavedSearchNameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(title, color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif)
+            Text(title, color = palette.ink, style = AppType.storyTitle)
         },
         text = {
             Column {
@@ -297,7 +297,7 @@ private fun SavedSearchNameDialog(
                     Text(
                         error,
                         color = palette.acc,
-                        fontSize = 12.5.sp,
+                        style = AppType.supporting,
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
