@@ -1,6 +1,6 @@
 # Candidate evidence
 
-**0.4.2 / versionCode 12, com.litapp, arm64-v8a, source commit `56d7f2daf4e3eca7d9338a8d8cb3423d5760feae`. Signed testing candidate built and verified on the host; not installed or exercised on the Poco because `KRTCNJXCR4JZ55OV` was not connected during this pass. The 0.3.2 SessionOnly live acceptance remains the latest device evidence. Full READINESS matrix and REL-01 remain open; not distribution-ready.**
+**0.4.2 / versionCode 12, com.litapp, arm64-v8a, source commit `56d7f2daf4e3eca7d9338a8d8cb3423d5760feae` (local docs commit `3e28d57ece283a5371ea8712dcf612156ec1dedd`, synced through the GitHub Git Data API as `afd3645026b919c7cdd0565f1f3f5e4bbba3f855`, tree-identical to local docs commit; pre-sync branch `backup/pre-sync-0.4.2-3e28d57`). Signed testing candidate built and verified on the host; not installed or exercised on the Poco because `KRTCNJXCR4JZ55OV` was not connected during this pass. The 0.3.2 SessionOnly live acceptance remains the latest device evidence. Full READINESS matrix and REL-01 remain open; not distribution-ready.**
 
 ## Host
 
