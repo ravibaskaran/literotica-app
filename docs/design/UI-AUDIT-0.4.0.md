@@ -46,18 +46,19 @@ An independent read-only QA pass on the 0.4.0 tree returned **PASS WITH FIXES**.
 
 ## Open findings and owner decisions
 
-### Design sign-off required (not implemented as a redesign)
+### 0.4.1 implementation status (2026-12-24)
 
-The proposal in [UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) (rendered draft sheets under `.cache/0.4.0-run/design/proposal-{light,dark}.png`, ignored project-local evidence) covers: "Tactile shelf, quiet page"; coloured Account destination chicklets (Favorites terracotta, Read Later pine, Activity slate, Lists plum); one unified `TagChip` system (navigation, selectable, removable, static); removal of decorative `SectionKicker` eyebrows; expanded-width navigation rail; and component consolidation. **Not implemented, not binding, and UI-BASELINE.md remains unchanged** until owner approval.
+The owner's 0.4.1 assignment directed implementation of the [UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) direction. **Implemented in 0.4.1 (source and host tests):**
 
-### Source findings not changed in this pass
+- `AppType` editorial roles in `Theme.kt`; `SectionHeading`, `FieldLabel`, `AppButton`, `SourceBadge` and unified `TagChip` (Navigation / Selectable / Removable / Static) in `DesignPrimitives.kt`; decorative uppercase `SectionKicker` eyebrows replaced across screens.
+- Signed-in Account dashboard: compact 2x2 colourful `HubChickletCard` destinations (Favorites terracotta, Read Later pine, Activity slate, My Lists plum), Continue reading, Latest activity preview, grouped Website tools, session-only badge; guest form rebuilt with `CredentialFormState` masking/clearing policy.
+- AUTH-01A password visibility masked after submit/cancel/failure and not rememberSaved; AUTH-01B `MemberCollectionLoadState` (NotRequested/Loading/Loaded/Empty/Interrupted/Failed/Restricted/ChallengeRequired) with interrupted-load handling; AUTH-01C `state.memberSection` authoritative; AUTH-01D `memberListQueryDraft` in-memory; AUTH-01E independent Activity/Lists loaders; AUTH-01F draft and load flags cleared on logout/account clear.
+- `Cover.kt` bounded LRU parameter cache; reduced motion via `rememberMotionEnabled()` (system animator scale); `CloudflareVerifyScreen` external Browser CTA removed (in-app Verify in app + Done & retry only); Advanced Search category sheet virtualized as chunked lazy rows; `MemberHubModel`/`MemberCapability` reviewed and retained as pure tested policy models with no production caller yet.
+- Bottom navigation selected semantics, 56dp min height, `sp`-scaling labels; detail tags navigate to search; offline/backup metadata-only copy reconciled; `AppState` retained across configuration changes via `onRetainCustomNonConfigurationInstance` (process death still resets to guest).
 
-- `SectionKicker` eyebrow usage (~44 places) remains for the same visual sign-off reason.
-- `Cover.kt` Jacket still performs the first cover-vector lookup in composition and re-measures text on draw; caching is a follow-up for the performance pass.
-- Advanced Search category picker still renders all categories inside one lazy item; virtualization is a follow-up.
-- `CloudflareVerifyScreen` still offers an external "Browser" button; it cannot return clearance to LitApp and should be reconsidered with the verification UX sign-off.
-- `MemberHubModel` / `MemberCapability` remain pure tested models without a production UI caller; either wire one canonical model or remove them in cleanup.
-- Reduced-motion is not yet explicitly gated in the press-depression primitives (system animator scale behavior is device-verification work).
+**0.4.1 independent QA:** first read-only review returned PASS WITH FIXES (no Blocker/P0 or Major/P1); accepted P2 findings were fixed (tag-search Back restoration, signed-in sign-out note, Home list failure copy and zero counts, duplicate inline retry, restricted-state flags, dead code, TagsHub selection semantics, FlowChip accent/actions, single-column category sheet at large font, metadata-only backup copy/detail, password redaction) and a targeted re-check returned PASS WITH FIXES with no remaining P0/P1. Residual minor notes (deeper Details stack history after tag-search return, restore copy nuance, restricted-list transient copy) are recorded in [Progress](../delivery/PROGRESS.md). The review was static source only; it did not run Gradle, Cargo or device checks.
+
+**Still open:** explicit owner sign-off for promoting the new design to `docs/design/UI-BASELINE.md` (baseline references unchanged); expanded-width navigation rail at >=600dp (not implemented in 0.4.1); rendered light/dark 392 x 816 dp visual comparison, TalkBack order/roles/announcements, 200% font, landscape/rotation, reduced animation, backup/restore file picker, single-page offline save/reopen/search/removal, RD-01/RD-02 handset reproductions and Account negative paths remain **device/live OPEN**. Multi-page offline download (DL-01) remains Blocked on authoritative returned-page-position evidence and was not weakened.
 
 ### Device and live checks OPEN
 
