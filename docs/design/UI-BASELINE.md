@@ -39,7 +39,7 @@ For inspection at other sizes, use the [native guest source](mockups/native-gues
 
 ## 0.4.0 draft proposal (not binding, pending owner sign-off)
 
-[UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) records a "Tactile shelf, quiet page" proposal with draft 392 x 816 dp light/dark sheets (ignored project-local evidence under `.cache/0.4.0-run/design/`). It is a draft only: it does **not** replace or promote any reference on this page, and no visually different design is implemented against it until the owner signs off. Source-only audit findings and the technical fixes that did not change the visual direction are recorded in [UI-AUDIT-0.4.0.md](UI-AUDIT-0.4.0.md).
+[UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) records a "Tactile shelf, quiet page" proposal with draft 392 x 816 dp light/dark sheets (ignored project-local evidence under `.cache/0.4.0-run/design/`). It is a draft only: it does **not** replace or promote any reference on this page. The 0.4.1-0.4.2 native implementation (including the `>=600dp` navigation rail) remains a candidate pending explicit owner sign-off, and rendered/device visual checks stay OPEN. Source-only audit findings and the technical fixes that did not change the visual direction are recorded in [UI-AUDIT-0.4.0.md](UI-AUDIT-0.4.0.md).
 
 ## Layout density contract (owner-approved, 2026-12-21)
 
