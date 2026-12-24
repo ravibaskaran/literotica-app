@@ -116,6 +116,36 @@ internal fun shouldOfferSavedLoginRemoval(
 
 internal fun shouldOfferVaultClearRetry(vaultClearPending: Boolean): Boolean = vaultClearPending
 
+/**
+ * Confirmation wording for local-only saved-login removal. Null when there is no
+ * saved or unreadable record, so the confirmation never appears without a credential.
+ */
+internal data class SavedLoginRemovalConfirmation(
+    val buttonLabel: String,
+    val helperText: String,
+    val dialogTitle: String,
+    val dialogMessage: String,
+    val confirmLabel: String,
+    val dismissLabel: String,
+)
+
+internal fun savedLoginRemovalConfirmation(
+    presence: MemberCredentialPresence,
+): SavedLoginRemovalConfirmation? = if (!canOfferRemoveSavedLogin(presence)) {
+    null
+} else {
+    SavedLoginRemovalConfirmation(
+        buttonLabel = "Remove saved login from this device",
+        helperText = "Removes only the saved login from this device. Local Library, history, bookmarks, " +
+            "lists and downloads stay untouched. It does not sign out the website.",
+        dialogTitle = "Remove saved login?",
+        dialogMessage = "Removes the saved login from this device only. It does not sign you out on the " +
+            "website. Local Library, history, bookmarks, lists and downloads stay untouched.",
+        confirmLabel = "Remove",
+        dismissLabel = "Cancel",
+    )
+}
+
 /** Lists and Collections are the same website-lists index; normalise so tabs and detail agree. */
 internal fun normalizeAccountSection(section: AccountSection): AccountSection =
     if (section == AccountSection.Lists) AccountSection.Collections else section

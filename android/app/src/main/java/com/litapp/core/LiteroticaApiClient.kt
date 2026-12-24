@@ -584,10 +584,20 @@ class LiteroticaApiClient(
                 val total = meta?.optInt("total", 0) ?: 0
                 val totalPages = ((total + pageSize - 1) / pageSize).coerceAtLeast(1)
                 val arr = json.optJSONArray("data") ?: JSONArray()
-                val items = (0 until arr.length()).mapNotNull { idx ->
+                val parsedItems = (0 until arr.length()).mapNotNull { idx ->
                     arr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { it.type != "audio" }
-                LiveResult.Ok(LivePagedSubmissions(items, page.coerceAtLeast(1), totalPages, total))
+                }
+                val items = parsedItems.filter { it.type != "audio" }
+                LiveResult.Ok(
+                    LivePagedSubmissions(
+                        items = items,
+                        page = page.coerceAtLeast(1),
+                        totalPages = totalPages,
+                        total = total,
+                        unsupportedMediaCount = parsedItems.size - items.size,
+                        pageSize = pageSize,
+                    ),
+                )
             }.getOrElse { LiveResult.Unavailable("Could not read search results.") }
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res

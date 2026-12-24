@@ -128,11 +128,24 @@ internal fun classifyDownloadFailure(input: DownloadFailureInput): DownloadFailu
         preserveLastGoodCopy = true,
         shouldAutoRetry = autoRetry,
         actionHint = ui.actionHint,
-        challengeUrl = input.challengeUrl?.trim()?.takeIf { it.isNotEmpty() },
+        challengeUrl = if (category == DownloadFailureCategory.Challenge) {
+            input.challengeUrl?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        },
     )
 }
 
 private fun classifyCategory(input: DownloadFailureInput, message: String): DownloadFailureCategory {
+    if (input.allowDownload == false ||
+        message.containsAny(
+            "author disabled offline download",
+            "disabled offline download",
+            "author has disabled offline downloads",
+        )
+    ) {
+        return DownloadFailureCategory.AuthorDenied
+    }
     val challengeUrl = input.challengeUrl?.trim().orEmpty()
     if (challengeUrl.isNotEmpty() ||
         message.containsAny(
@@ -145,15 +158,6 @@ private fun classifyCategory(input: DownloadFailureInput, message: String): Down
         )
     ) {
         return DownloadFailureCategory.Challenge
-    }
-    if (input.allowDownload == false ||
-        message.containsAny(
-            "author disabled offline download",
-            "disabled offline download",
-            "author has disabled offline downloads",
-        )
-    ) {
-        return DownloadFailureCategory.AuthorDenied
     }
     if (message.containsAny(
             "story page position",

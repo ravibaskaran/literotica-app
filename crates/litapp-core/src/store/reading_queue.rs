@@ -439,11 +439,11 @@ mod tests {
     }
 
     #[test]
-    fn pre_v8_data_survives_upgrade_to_migration_8() {
+    fn pre_v8_data_survives_upgrade_to_current_schema() {
         let path = temp_path("queue-upgrade");
         {
             let mut store = Store::open(&path).unwrap();
-            assert_eq!(crate::store::SCHEMA_VERSION, 8);
+            assert_eq!(crate::store::SCHEMA_VERSION, 9);
             store.save_search("Keep search", "{\"version\":1}").unwrap();
             store.set_search_pref("default_search_preset", "7").unwrap();
             store
@@ -456,12 +456,15 @@ mod tests {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
             "DROP TABLE reading_queue;
-             DELETE FROM schema_migrations WHERE version = 8;",
+             DELETE FROM schema_migrations WHERE version IN (8,9);",
         )
         .unwrap();
         drop(conn);
         let mut upgraded = Store::open(&path).unwrap();
-        assert_eq!(upgraded.schema_version().unwrap(), 8);
+        assert_eq!(
+            upgraded.schema_version().unwrap(),
+            crate::store::SCHEMA_VERSION
+        );
         assert_eq!(upgraded.list_saved_searches().unwrap().len(), 1);
         assert_eq!(
             upgraded.get_search_pref("default_search_preset").unwrap(),

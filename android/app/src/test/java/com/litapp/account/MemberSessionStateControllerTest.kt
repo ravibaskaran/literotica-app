@@ -170,6 +170,52 @@ class MemberSessionStateControllerTest {
     }
 
     @Test
+    fun optedOutPersistenceRestoresAcrossRotationAndClearResetsMetadata() {
+        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        controller.rememberVerified(session, persistence = MemberMemoryPersistence.OptedOut)
+        assertEquals(
+            MemberSessionRestore.Verified(
+                session,
+                persistence = MemberMemoryPersistence.OptedOut,
+                presence = MemberCredentialPresence.Absent,
+            ),
+            controller.restoreForRotation(),
+        )
+
+        controller.onAccountSwitch()
+        controller.rememberVerified(
+            session,
+            persistence = MemberMemoryPersistence.SaveFailed,
+            presence = MemberCredentialPresence.Present,
+        )
+        controller.onLogout()
+        controller.rememberVerified(session)
+        assertEquals(
+            MemberSessionRestore.Verified(
+                session,
+                persistence = MemberMemoryPersistence.SessionOnly,
+                presence = MemberCredentialPresence.Absent,
+            ),
+            controller.restoreForRotation(),
+        )
+    }
+
+    @Test
+    fun quarantinedSessionThatExpiresBeforeRotationIsDroppedInsteadOfRestored() {
+        var clock = now
+        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { clock })
+        val shortLived = MemberSession("jwt-short", 42L, "member", now + 10)
+        controller.rememberVerified(shortLived)
+        assertTrue(controller.onSectionRejected(shortLived))
+        assertTrue(controller.isQuarantined())
+
+        clock = now + 10
+        assertEquals(MemberSessionRestore.Absent, controller.restoreForRotation())
+        assertFalse(controller.isQuarantined())
+        assertEquals(MemberSessionRestore.Absent, controller.restoreForRotation())
+    }
+
+    @Test
     fun rememberVerifiedRejectsExpiredOrInvalidCandidateAndClearsHeldSession() {
         val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
         controller.rememberVerified(session)

@@ -12,14 +12,33 @@ class MemberLoginGuardTest {
     @Test
     fun productionDefaultsRemainUnavailable() {
         assertFalse(APPROVED_IDENTITY_VERIFIER_INSTALLED)
+        assertFalse(APPROVED_RESTART_PROOF_INSTALLED)
         assertTrue(identityContractAvailability() is IdentityContractAvailability.Unavailable)
-        val gate = memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED)
+        val gate = memberLoginGate(
+            identityContractAvailability(),
+            APPROVED_IDENTITY_VERIFIER_INSTALLED,
+            APPROVED_RESTART_PROOF_INSTALLED,
+        )
         assertEquals(NativeAuthMode.Unavailable, gate.mode)
         assertFalse(gate.canShowCredentialForm)
         assertFalse(gate.canCallLoginNetwork)
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
         assertFalse(gate.persistenceOptInRequired)
+        assertFalse(
+            memberSignInAllowed(
+                identityContractAvailability(),
+                APPROVED_IDENTITY_VERIFIER_INSTALLED,
+                APPROVED_RESTART_PROOF_INSTALLED,
+            ),
+        )
+        assertFalse(
+            memberTokenSaveAllowed(
+                identityContractAvailability(),
+                APPROVED_IDENTITY_VERIFIER_INSTALLED,
+                APPROVED_RESTART_PROOF_INSTALLED,
+            ),
+        )
     }
 
     @Test

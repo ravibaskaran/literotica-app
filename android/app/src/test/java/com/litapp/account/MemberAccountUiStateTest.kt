@@ -2,6 +2,7 @@ package com.litapp.account
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,6 +71,15 @@ class MemberAccountUiStateTest {
             accountScreenSurface(
                 hasSession = false,
                 status = MemberSessionStatus.IdentityLocked,
+                presence = MemberCredentialPresence.Absent,
+                canShowCredentialForm = false,
+            ),
+        )
+        assertEquals(
+            AccountScreenSurface.GuestNoCredential,
+            accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.Unavailable,
                 presence = MemberCredentialPresence.Absent,
                 canShowCredentialForm = false,
             ),
@@ -346,6 +356,30 @@ class MemberAccountUiStateTest {
         )
         assertTrue(shouldOfferVaultClearRetry(vaultClearPending = true))
         assertFalse(shouldOfferVaultClearRetry(vaultClearPending = false))
+    }
+
+    @Test
+    fun removalConfirmationAppearsOnlyForSavedCredentialAndClaimsDeviceOnlyScope() {
+        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Absent))
+        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Checking))
+
+        listOf(MemberCredentialPresence.Present, MemberCredentialPresence.ReadFailed).forEach { presence ->
+            val confirmation = savedLoginRemovalConfirmation(presence)
+            assertNotNull(confirmation)
+            confirmation!!
+            assertEquals("Remove saved login from this device", confirmation.buttonLabel)
+            assertEquals("Remove saved login?", confirmation.dialogTitle)
+            assertEquals("Remove", confirmation.confirmLabel)
+            assertEquals("Cancel", confirmation.dismissLabel)
+            listOf(confirmation.helperText, confirmation.dialogMessage).forEach { copy ->
+                assertTrue(copy.contains("this device"))
+                assertTrue(copy.contains("does not sign"))
+                assertTrue(copy.contains("Local Library"))
+                assertFalse(copy.contains("Signed out on the site"))
+                assertFalse(copy.contains("server"))
+                assertFalse(copy.contains("Literotica"))
+            }
+        }
     }
 
     @Test

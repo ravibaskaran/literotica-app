@@ -89,6 +89,7 @@ import com.litapp.account.lockedSavedLoginBody
 import com.litapp.account.lockedSavedLoginHeadline
 import com.litapp.account.normalizeAccountSection
 import com.litapp.account.resolveResumedListId
+import com.litapp.account.savedLoginRemovalConfirmation
 import com.litapp.account.resumedRouteListId
 import com.litapp.account.shouldOfferSavedLoginRemoval
 import com.litapp.core.seriesWorkId
@@ -1283,6 +1284,7 @@ private fun RemoveSavedLoginButton(
     palette: Palette,
     scope: CoroutineScope,
 ) {
+    val confirmation = savedLoginRemovalConfirmation(state.memberCredentialPresence) ?: return
     var confirming by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = { confirming = true },
@@ -1291,13 +1293,13 @@ private fun RemoveSavedLoginButton(
         shape = RoundedCornerShape(12.dp),
     ) {
         Text(
-            if (state.memberRemovalBusy) "Removing saved login…" else "Remove saved login from this device",
+            if (state.memberRemovalBusy) "Removing saved login." else confirmation.buttonLabel,
             color = if (state.memberRemovalBusy) palette.mut else palette.acc,
             fontSize = 14.sp,
         )
     }
     Text(
-        "Removes only the saved login from this device. Local Library, history, bookmarks, lists and downloads stay untouched. It does not sign out the website.",
+        confirmation.helperText,
         color = palette.mut,
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 6.dp),
@@ -1307,7 +1309,7 @@ private fun RemoveSavedLoginButton(
             onDismissRequest = { if (!state.memberRemovalBusy) confirming = false },
             title = {
                 Text(
-                    "Remove saved login?",
+                    confirmation.dialogTitle,
                     color = palette.ink,
                     fontSize = 20.sp,
                     fontFamily = FontFamily.Serif,
@@ -1315,7 +1317,7 @@ private fun RemoveSavedLoginButton(
             },
             text = {
                 Text(
-                    "Removes the saved login from this device only. It does not sign you out on the website. Local Library, history, bookmarks, lists and downloads stay untouched.",
+                    confirmation.dialogMessage,
                     color = palette.mut,
                     fontSize = 14.sp,
                 )
@@ -1329,7 +1331,7 @@ private fun RemoveSavedLoginButton(
                     enabled = !state.memberRemovalBusy,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Remove", color = palette.acc, fontSize = 14.sp)
+                    Text(confirmation.confirmLabel, color = palette.acc, fontSize = 14.sp)
                 }
             },
             dismissButton = {
@@ -1338,7 +1340,7 @@ private fun RemoveSavedLoginButton(
                     enabled = !state.memberRemovalBusy,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Cancel", color = palette.act, fontSize = 14.sp)
+                    Text(confirmation.dismissLabel, color = palette.act, fontSize = 14.sp)
                 }
             },
             containerColor = palette.panel,

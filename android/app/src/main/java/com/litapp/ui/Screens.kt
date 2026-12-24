@@ -2114,10 +2114,15 @@ private fun ReaderScreen(
                     )
                 }
                 IconButton(
-                    onClick = { scope.launch { state.bookmark("Reader bookmark") } },
+                    onClick = {
+                        latestCandidate?.let { candidate ->
+                            flushCandidate(reader.work.id, reader.manifest.revisionId, reader.epoch, candidate)
+                        }
+                        scope.launch { state.bookmark("Reader bookmark") }
+                    },
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(LitIcons.Bookmark, contentDescription = "Bookmark", tint = readerPalette.text, modifier = Modifier.size(21.dp))
+                    Icon(LitIcons.Bookmark, contentDescription = "Bookmark current position", tint = readerPalette.text, modifier = Modifier.size(21.dp))
                 }
                 Box {
                     IconButton(
@@ -2172,6 +2177,18 @@ private fun ReaderScreen(
                     }
                 }
             }
+        }
+
+        state.bookmarkFeedback?.takeIf { it.workId == reader.work.id }?.let { feedback ->
+            Text(
+                feedback.message,
+                color = readerPalette.text,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         if (state.liveReaderError != null || state.liveReaderChallengeUrl != null) {

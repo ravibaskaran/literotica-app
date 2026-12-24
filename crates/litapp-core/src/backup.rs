@@ -1,8 +1,8 @@
 //! Versioned local backup envelope.
 //!
-//! Version 1 carries metadata only; version 2 adds bounded eligible
-//! downloaded works (`downloadedWorks`) when permitted by retention/export
-//! policy. Account data and anchor excerpts are never representable.
+//! Version 1 carries metadata only; version 2 adds bounded downloaded works
+//! (`downloadedWorks`) when this device holds explicit export eligibility for
+//! the revision. Account data and anchor excerpts are never representable.
 
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -329,6 +329,8 @@ pub struct RestoreSummary {
     pub restored_list_item_count: usize,
     #[serde(rename = "restoredDownloadedWorkCount")]
     pub restored_downloaded_work_count: usize,
+    #[serde(rename = "keptLocalDownloadedWorkCount")]
+    pub kept_local_downloaded_work_count: usize,
     #[serde(rename = "unavailableWorks")]
     pub unavailable_works: usize,
     #[serde(rename = "skippedHistoryCount")]

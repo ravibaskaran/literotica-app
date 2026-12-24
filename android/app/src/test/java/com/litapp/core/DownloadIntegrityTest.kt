@@ -666,6 +666,26 @@ class DownloadIntegrityTest {
     }
 
     @Test
+    fun sequenceSeamRejectsShrinkingPageCountAndSinglePageWrongPosition() {
+        val shrinking = StoryDownloadSequence("story-slug")
+        assertNull(shrinking.accept(page(1, returnedPosition = 1, pagesCount = 3)))
+        assertEquals(
+            PageIntegrityProblem.PageCountMismatch,
+            shrinking.accept(page(2, returnedPosition = 2, pagesCount = 2)),
+        )
+        assertEquals(3, shrinking.totalPages)
+        assertEquals(listOf(1), shrinking.pages.map { it.requestedPage })
+
+        val singleWrong = StoryDownloadSequence("story-slug")
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            singleWrong.accept(page(1, returnedPosition = 2, pagesCount = 1)),
+        )
+        assertNull(singleWrong.totalPages)
+        assertTrue(singleWrong.pages.isEmpty())
+    }
+
+    @Test
     fun sequenceSeamRejectsWrongReturnedPosition() {
         val wrongRequested = StoryDownloadSequence("story-slug")
         assertEquals(

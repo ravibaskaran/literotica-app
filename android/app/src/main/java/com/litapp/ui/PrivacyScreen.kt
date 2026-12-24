@@ -53,6 +53,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val BACKUP_EXPORT_POLICY_NOTE =
+    "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and downloaded stories. " +
+        "This build has no approved independent export-permission mechanism, so downloaded story text is excluded from backups; " +
+        "download eligibility alone never grants export permission. Missing or denied permission, the " +
+        "$MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit exclude story text " +
+        "while keeping reading metadata. Restoring replaces reading metadata and adds downloaded stories from the file, while " +
+        "downloaded stories already on this device that are not in the file stay on this device. Account passwords, tokens, " +
+        "private feeds, and anchor excerpts are never exported."
+
 /**
  * Route 28, Privacy and storage. Reports what this device keeps and how much
  * space it uses, and provides explicit file-picker Backup & restore (RR-06).
@@ -160,7 +169,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
 
         SectionTitle("Backup & restore", palette)
         Note(
-            "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and downloaded stories. A downloaded story's text is exported only when this device has a verified export permission for that saved copy. Missing or unknown permission, the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit exclude story text while keeping reading metadata. Account passwords, tokens, private feeds, and anchor excerpts are never exported.",
+            BACKUP_EXPORT_POLICY_NOTE,
             palette,
         )
         Spacer(Modifier.height(10.dp))
@@ -243,7 +252,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         fontSize = 14.sp,
                     )
                     Text(
-                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts. Download text is excluded unless this device has verified permission for that saved copy, and when a copy fails validation, exceeds the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, or does not fit the 16 MiB size limit. Reading metadata stays included.",
+                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts. Download text is included only with explicit export permission for that saved copy; download eligibility alone, missing or denied permission, failed validation, the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, or the 16 MiB size limit exclude story text. Reading metadata stays included, and downloaded stories already on this device that are not in this file stay on the device after restore.",
                         color = palette.mut,
                         fontSize = 13.sp,
                     )
@@ -281,7 +290,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "Restoring replaces current local history, positions, bookmarks, saved flags, local lists, and any downloaded copies in the file. If restore fails, existing data stays intact.",
+                        restoreScopeCopy(),
                         color = palette.ink,
                         fontSize = 14.sp,
                     )
@@ -305,7 +314,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         )
                     } else {
                         Text(
-                            "Restored downloaded stories stay readable on this device, but their text is not exported again until this device records its own export permission.",
+                            "Restored downloaded stories stay readable on this device, but their text is not exported again until this device records its own explicit export permission.",
                             color = palette.mut,
                             fontSize = 13.sp,
                         )
@@ -333,7 +342,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         }
                     }
                 }) {
-                    Text("Replace & restore", color = palette.acc)
+                    Text("Replace metadata & restore", color = palette.acc)
                 }
             },
             dismissButton = {
@@ -400,11 +409,17 @@ private fun buildExportDoneMessage(export: BackupExportResult): String {
     return "$base ${backupExportExclusionDetail(export)}"
 }
 
-private fun buildRestoreDoneMessage(summary: RestoreSummary): String {
+internal fun restoreScopeCopy(): String =
+    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. Downloaded stories in the file are restored or replaced, while downloaded stories already on this device that are not in the file stay on this device. If restore fails, existing data stays intact."
+
+internal fun buildRestoreDoneMessage(summary: RestoreSummary): String {
     val base = "Restored ${summary.restoredHistoryCount} history, ${summary.restoredPositionCount} positions, ${summary.restoredBookmarkCount} bookmarks, ${summary.restoredListCount} lists, ${summary.restoredDownloadedWorkCount} downloaded stories."
-    return if (summary.unavailableWorks > 0) {
-        "$base Skipped entries for ${summary.unavailableWorks} unavailable stories."
+    val withKept = if (summary.keptLocalDownloadedWorkCount > 0) {
+        "$base Kept ${summary.keptLocalDownloadedWorkCount} existing downloaded stories on this device that were not in the backup."
     } else base
+    return if (summary.unavailableWorks > 0) {
+        "$withKept Skipped entries for ${summary.unavailableWorks} unavailable stories."
+    } else withKept
 }
 
 private fun themeName(mode: ThemeMode): String = when (mode) {

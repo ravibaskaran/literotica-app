@@ -59,7 +59,7 @@ fn saved_work(id: &str, text: &str, download_generation: Option<i64>) -> LiveWor
     }
 }
 
-fn publish_saved_work(store: &mut Store, id: &str, text: &str) {
+fn start_download_job_for(store: &mut Store, id: &str) -> i64 {
     let job = store
         .enqueue_download(&DownloadJobInput {
             work_id: id.into(),
@@ -74,8 +74,21 @@ fn publish_saved_work(store: &mut Store, id: &str, text: &str) {
     store
         .start_download_job(&job.work_id, job.generation)
         .unwrap();
+    job.generation
+}
+
+fn publish_saved_work(store: &mut Store, id: &str, text: &str) {
+    let generation = start_download_job_for(store, id);
     store
-        .upsert_live_work(&saved_work(id, text, Some(job.generation)))
+        .upsert_live_work(&saved_work(id, text, Some(generation)))
+        .unwrap();
+}
+
+fn publish_export_eligible_work(store: &mut Store, id: &str, text: &str) {
+    publish_saved_work(store, id, text);
+    let revision_id = store.open_reader(id).unwrap().unwrap().revision_id;
+    store
+        .record_explicit_export_permission(id, revision_id)
         .unwrap();
 }
 
@@ -118,7 +131,7 @@ fn backup_v2_round_trip_keeps_metadata_and_saved_work_but_excludes_partial_text(
 
     let saved_id = "lit:backup-saved";
     let saved_text = "The saved lighthouse stays offline.";
-    publish_saved_work(&mut source, saved_id, saved_text);
+    publish_export_eligible_work(&mut source, saved_id, saved_text);
     let saved_manifest = source.open_reader(saved_id).unwrap().unwrap();
     let saved_anchor = anchor_for(saved_manifest.revision_id, 0, saved_text, 4);
     source.save_position(saved_id, &saved_anchor).unwrap();
@@ -443,7 +456,7 @@ fn insert_raw_downloaded_work(
 }
 
 #[test]
-fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
+fn export_requires_explicit_permission_and_reimport_does_not_grant_it() {
     let folder = temp_folder("permission");
     let source_path = folder.join("source.db");
     let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
@@ -451,7 +464,7 @@ fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
 
     let allowed_id = "lit:allowed";
     let allowed_text = "ALLOWED-MARKER prose stays export eligible.";
-    publish_saved_work(&mut source, allowed_id, allowed_text);
+    publish_export_eligible_work(&mut source, allowed_id, allowed_text);
 
     let legacy_id = "lit:legacy-unknown";
     let legacy_text = "LEGACY-MARKER prose stays readable only.";
@@ -472,31 +485,35 @@ fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
     let denied_id = "lit:denied";
     let denied_text = "DENIED-MARKER prose stays readable only.";
     publish_saved_work(&mut source, denied_id, denied_text);
+    let inferred_id = "lit:inferred";
+    let inferred_text = "INFERRED-MARKER prose stays readable only.";
+    publish_saved_work(&mut source, inferred_id, inferred_text);
     {
         let conn = rusqlite::Connection::open(&source_path).unwrap();
-        let revision_id: i64 = conn
-            .query_row(
-                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
-                [denied_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let changed = conn
-            .execute(
-                "UPDATE meta SET value = ?2 WHERE key = ?1",
+        for (id, value_prefix) in [(denied_id, "denied"), (inferred_id, "allowed")] {
+            let revision_id: i64 = conn
+                .query_row(
+                    "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
                 rusqlite::params![
-                    format!("work_export_permission:{denied_id}"),
-                    format!("denied:{revision_id}")
+                    format!("work_export_permission:{id}"),
+                    format!("{value_prefix}:{revision_id}")
                 ],
             )
             .unwrap();
-        assert_eq!(changed, 1);
+        }
     }
 
     for (id, text) in [
         (allowed_id, allowed_text),
         (legacy_id, legacy_text),
         (denied_id, denied_text),
+        (inferred_id, inferred_text),
     ] {
         assert!(source.has_downloaded_copy(id).unwrap());
         let manifest = source.open_reader(id).unwrap().unwrap();
@@ -509,16 +526,24 @@ fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
         );
     }
 
+    assert!(source
+        .record_explicit_export_permission("lit:not-downloaded", 1)
+        .is_err());
+    assert!(source
+        .record_explicit_export_permission(allowed_id, 999_999)
+        .is_err());
+
     let export = source.export_local_metadata_backup().unwrap();
     assert_eq!(export.preview.downloaded_work_count, 1);
-    assert_eq!(export.excluded_downloaded_works, 2);
-    assert_eq!(export.excluded_downloaded_works_by_permission, 2);
+    assert_eq!(export.excluded_downloaded_works, 3);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 3);
     assert_eq!(export.excluded_downloaded_works_by_count, 0);
     assert_eq!(export.excluded_downloaded_works_by_validation, 0);
     assert_eq!(export.excluded_downloaded_works_by_size, 0);
     assert!(export.backup_json.contains(allowed_text));
     assert!(!export.backup_json.contains(legacy_text));
     assert!(!export.backup_json.contains(denied_text));
+    assert!(!export.backup_json.contains(inferred_text));
 
     let exported_value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
     let downloaded = exported_value["downloadedWorks"].as_array().unwrap();
@@ -574,6 +599,16 @@ fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
     assert_eq!(reexport.excluded_downloaded_works_by_permission, 1);
     assert!(!reexport.backup_json.contains(allowed_text));
 
+    // Restoring the same backup twice replaces the downloaded revision without
+    // duplicating the copy or granting export permission.
+    let duplicate = target
+        .restore_local_metadata_backup(export.backup_json.as_bytes())
+        .unwrap();
+    assert_eq!(duplicate.restored_downloaded_work_count, 1);
+    let reexport_after_duplicate = target.export_local_metadata_backup().unwrap();
+    assert_eq!(reexport_after_duplicate.preview.downloaded_work_count, 0);
+    assert!(!reexport_after_duplicate.backup_json.contains(allowed_text));
+
     let mut with_imported_flag: serde_json::Value =
         serde_json::from_str(&export.backup_json).unwrap();
     with_imported_flag["downloadedWorks"][0]["exportAllowed"] = serde_json::json!(true);
@@ -595,17 +630,20 @@ fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
 }
 
 #[test]
-fn upgrade_backfills_only_verified_permissions_and_keeps_legacy_data() {
+fn upgrade_clears_inferred_export_permissions_and_keeps_legacy_data() {
     let folder = temp_folder("upgrade-permission");
     let path = folder.join("library.db");
     let path_str = path.to_str().unwrap().to_string();
-    let allowed_id = "lit:upgrade-allowed";
-    let allowed_text = "UPGRADE-ALLOWED prose remains exportable.";
+    let inferred_id = "lit:upgrade-inferred";
+    let inferred_text = "UPGRADE-INFERRED prose stays readable only.";
+    let explicit_id = "lit:upgrade-explicit";
+    let explicit_text = "UPGRADE-EXPLICIT prose remains exportable.";
     let legacy_id = "lit:upgrade-legacy";
     let legacy_text = "UPGRADE-LEGACY prose remains readable.";
     {
         let mut store = Store::open(&path_str).unwrap();
-        publish_saved_work(&mut store, allowed_id, allowed_text);
+        publish_saved_work(&mut store, inferred_id, inferred_text);
+        publish_export_eligible_work(&mut store, explicit_id, explicit_text);
         store
             .upsert_live_work(&saved_work(legacy_id, legacy_text, None))
             .unwrap();
@@ -621,22 +659,45 @@ fn upgrade_backfills_only_verified_permissions_and_keeps_legacy_data() {
         store.add_to_list(list_id, legacy_id).unwrap();
     }
 
-    // Simulate a pre-feature database: no permission records or backfill marker.
+    // Simulate a 0.3.0 database: schema version 8, an inferred permission row
+    // from completed download eligibility, and the old backfill marker.
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "DELETE FROM meta
-             WHERE key = 'export_permission_backfill_v1'
-                OR key LIKE 'work_export_permission:%';",
+        let inferred_revision: i64 = conn
+            .query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                [inferred_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
+            rusqlite::params![
+                format!("work_export_permission:{inferred_id}"),
+                format!("allowed:{inferred_revision}")
+            ],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('export_permission_backfill_v1', 'done')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM schema_migrations WHERE version = 9", [])
+            .unwrap();
     }
 
     let mut upgraded = Store::open(&path_str).unwrap();
-    assert_eq!(upgraded.schema_version().unwrap(), 8);
-    assert!(upgraded.has_downloaded_copy(allowed_id).unwrap());
-    assert!(upgraded.has_downloaded_copy(legacy_id).unwrap());
-    for (id, text) in [(allowed_id, allowed_text), (legacy_id, legacy_text)] {
+    assert_eq!(upgraded.schema_version().unwrap(), 9);
+    for id in [inferred_id, explicit_id, legacy_id] {
+        assert!(upgraded.has_downloaded_copy(id).unwrap());
+    }
+    for (id, text) in [
+        (inferred_id, inferred_text),
+        (explicit_id, explicit_text),
+        (legacy_id, legacy_text),
+    ] {
         let manifest = upgraded.open_reader(id).unwrap().unwrap();
         assert_eq!(
             upgraded
@@ -654,15 +715,240 @@ fn upgrade_backfills_only_verified_permissions_and_keeps_legacy_data() {
         Some("Kept note")
     );
     assert_eq!(upgraded.list_lists().unwrap()[0].name, "Kept list");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let inferred_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM meta WHERE key = ?1",
+                [format!("work_export_permission:{inferred_id}")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(inferred_rows, 0);
+        let backfill_marker: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM meta WHERE key = 'export_permission_backfill_v1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(backfill_marker, 0);
+    }
 
     let export = upgraded.export_local_metadata_backup().unwrap();
     assert_eq!(export.preview.downloaded_work_count, 1);
-    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
-    assert!(export.backup_json.contains(allowed_text));
+    assert_eq!(export.excluded_downloaded_works_by_permission, 2);
+    assert!(export.backup_json.contains(explicit_text));
+    assert!(!export.backup_json.contains(inferred_text));
     assert!(!export.backup_json.contains(legacy_text));
     assert!(export.backup_json.contains(legacy_id));
 
     drop(upgraded);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn new_download_is_not_export_eligible_until_explicit_and_replacement_drops_it() {
+    let folder = temp_folder("new-download");
+    let path = folder.join("downloads.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+
+    let id = "lit:new-download";
+    let first_text = "FIRST-DOWNLOAD prose stays local.";
+    publish_saved_work(&mut store, id, first_text);
+    let first_revision = store.open_reader(id).unwrap().unwrap().revision_id;
+
+    assert!(store.has_downloaded_copy(id).unwrap());
+    assert!(store
+        .list_works("offline")
+        .unwrap()
+        .iter()
+        .any(|work| work.id == id));
+    let manifest = store.open_reader(id).unwrap().unwrap();
+    assert_eq!(
+        store
+            .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+            .unwrap()[0]
+            .text,
+        first_text
+    );
+
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 0);
+    assert!(!export.preview.story_text_included);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+    assert!(!export.backup_json.contains(first_text));
+
+    store
+        .record_explicit_export_permission(id, first_revision)
+        .unwrap();
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 0);
+    assert!(export.backup_json.contains(first_text));
+
+    // Replacing the saved revision must not inherit the old revision's
+    // explicit export permission.
+    let replacement_text = "REPLACEMENT-DOWNLOAD prose needs explicit permission.";
+    publish_saved_work(&mut store, id, replacement_text);
+    let replacement_revision = store.open_reader(id).unwrap().unwrap().revision_id;
+    assert_ne!(replacement_revision, first_revision);
+    let manifest = store.open_reader(id).unwrap().unwrap();
+    assert_eq!(
+        store
+            .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+            .unwrap()[0]
+            .text,
+        replacement_text
+    );
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 0);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+    assert!(!export.backup_json.contains(replacement_text));
+    assert!(!export.backup_json.contains(first_text));
+
+    store
+        .record_explicit_export_permission(id, replacement_revision)
+        .unwrap();
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 0);
+    assert!(export.backup_json.contains(replacement_text));
+
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn failed_refresh_keeps_last_complete_copy_readable() {
+    let folder = temp_folder("failed-refresh");
+    let path = folder.join("refresh.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+
+    let id = "lit:refresh";
+    let kept_text = "LAST-COMPLETE prose stays readable.";
+    publish_saved_work(&mut store, id, kept_text);
+    let kept_revision = store.open_reader(id).unwrap().unwrap().revision_id;
+    store
+        .record_explicit_export_permission(id, kept_revision)
+        .unwrap();
+    let generation = start_download_job_for(&mut store, id);
+    store
+        .fail_download_job(id, generation, "network interrupted")
+        .unwrap();
+    assert!(store
+        .upsert_live_work(&saved_work(id, "REJECTED-REFRESH prose.", Some(generation)))
+        .is_err());
+
+    let unpermitted_id = "lit:refresh-unpermitted";
+    let unpermitted_text = "UNPERMITTED-LAST-COMPLETE prose stays readable.";
+    publish_saved_work(&mut store, unpermitted_id, unpermitted_text);
+    let unpermitted_generation = start_download_job_for(&mut store, unpermitted_id);
+    store
+        .fail_download_job(
+            unpermitted_id,
+            unpermitted_generation,
+            "network interrupted",
+        )
+        .unwrap();
+    assert!(store
+        .upsert_live_work(&saved_work(
+            unpermitted_id,
+            "REJECTED-UNPERMITTED-REFRESH prose.",
+            Some(unpermitted_generation),
+        ))
+        .is_err());
+
+    for (work_id, text) in [(id, kept_text), (unpermitted_id, unpermitted_text)] {
+        assert!(store.has_downloaded_copy(work_id).unwrap());
+        let manifest = store.open_reader(work_id).unwrap().unwrap();
+        assert_eq!(
+            store
+                .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+                .unwrap()[0]
+                .text,
+            text
+        );
+    }
+    assert_eq!(store.search_all("COMPLETE", 10).unwrap().len(), 2);
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+    assert!(export.backup_json.contains(kept_text));
+    assert!(!export.backup_json.contains(unpermitted_text));
+    assert!(!export.backup_json.contains("REJECTED-REFRESH"));
+    assert!(!export.backup_json.contains("REJECTED-UNPERMITTED-REFRESH"));
+
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn restore_preserves_existing_download_not_in_backup() {
+    let folder = temp_folder("restore-keeps-local-download");
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+    let alpha = source.open_reader("work:alpha").unwrap().unwrap();
+    let alpha_text = source
+        .read_blocks(alpha.revision_id, 0, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let anchor = anchor_for(alpha.revision_id, 0, &alpha_text, 2);
+    source.save_position("work:alpha", &anchor).unwrap();
+    source
+        .add_bookmark("work:alpha", &anchor, Some("Backup note"))
+        .unwrap();
+    source.set_saved("work:alpha", true).unwrap();
+    source.touch_history("work:alpha").unwrap();
+    let backup = source.export_local_metadata_backup().unwrap().backup_json;
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    let extra_id = "lit:local-extra";
+    let extra_text = "LOCAL-ONLY prose stays on device.";
+    publish_saved_work(&mut target, extra_id, extra_text);
+    target.touch_history(extra_id).unwrap();
+
+    let summary = target
+        .restore_local_metadata_backup(backup.as_bytes())
+        .unwrap();
+    assert_eq!(summary.restored_downloaded_work_count, 0);
+    assert_eq!(summary.kept_local_downloaded_work_count, 1);
+    assert!(!summary.story_text_included);
+    assert!(target.has_downloaded_copy(extra_id).unwrap());
+    let manifest = target.open_reader(extra_id).unwrap().unwrap();
+    assert_eq!(
+        target
+            .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+            .unwrap()[0]
+            .text,
+        extra_text
+    );
+    assert!(target
+        .list_works("offline")
+        .unwrap()
+        .iter()
+        .any(|work| work.id == extra_id));
+    assert_eq!(target.search_all("LOCAL", 10).unwrap().len(), 1);
+    // Metadata came from the backup while the local copy stayed readable.
+    assert!(!target
+        .list_works("history")
+        .unwrap()
+        .iter()
+        .any(|work| work.id == extra_id));
+    assert!(target.is_saved("work:alpha").unwrap());
+    assert_eq!(
+        target.list_bookmarks("work:alpha").unwrap()[0]
+            .note
+            .as_deref(),
+        Some("Backup note")
+    );
+
+    drop(target);
+    drop(source);
     fs::remove_dir_all(folder).unwrap();
 }
 
@@ -682,7 +968,7 @@ fn export_excludes_downloaded_works_beyond_count_limit() {
                 &id,
                 &format!("Count {index}"),
                 &[(0, text)],
-                Some("allowed:{rev}"),
+                Some("explicit:{rev}"),
             );
         }
         tx.commit().unwrap();
@@ -718,7 +1004,7 @@ fn export_reports_validation_and_size_exclusions_without_prose() {
     let mut store = Store::open(path.to_str().unwrap()).unwrap();
     let valid_id = "lit:valid";
     let valid_text = "VALID-MARKER prose is exportable.";
-    publish_saved_work(&mut store, valid_id, valid_text);
+    publish_export_eligible_work(&mut store, valid_id, valid_text);
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         let tx = conn.transaction().unwrap();
@@ -727,7 +1013,7 @@ fn export_reports_validation_and_size_exclusions_without_prose() {
             "lit:invalid-empty",
             "Invalid Empty",
             &[],
-            Some("allowed:{rev}"),
+            Some("explicit:{rev}"),
         );
         let long_text = format!("OVERSIZE-VALIDATION-MARKER {}", "x".repeat(70_000));
         insert_raw_downloaded_work(
@@ -735,7 +1021,7 @@ fn export_reports_validation_and_size_exclusions_without_prose() {
             "lit:invalid-long",
             "Invalid Long",
             &[(0, long_text)],
-            Some("allowed:{rev}"),
+            Some("explicit:{rev}"),
         );
         let large_text = format!("SIZEB-{}", "b".repeat(60_000));
         let blocks: Vec<(i64, String)> = (0..145)
@@ -746,7 +1032,7 @@ fn export_reports_validation_and_size_exclusions_without_prose() {
             "lit:size-large",
             "Size Large",
             &blocks,
-            Some("allowed:{rev}"),
+            Some("explicit:{rev}"),
         );
         tx.commit().unwrap();
     }

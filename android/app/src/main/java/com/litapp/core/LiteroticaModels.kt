@@ -513,6 +513,9 @@ data class LivePagedSubmissions(
     val page: Int,
     val totalPages: Int,
     val total: Int,
+    /** Server items removed client-side because their media type is not shown in story results. */
+    val unsupportedMediaCount: Int = 0,
+    val pageSize: Int = 25,
 )
 
 data class LiveStoryPage(

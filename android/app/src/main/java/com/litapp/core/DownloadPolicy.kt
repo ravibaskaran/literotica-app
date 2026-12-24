@@ -49,7 +49,7 @@ internal fun downloadJobStatusText(job: DownloadJob): String = when (job.state) 
     }
     "queued" -> "Queued"
     "waiting" -> job.lastError?.takeIf { it.isNotBlank() } ?: "Waiting"
-    "paused" -> "Paused"
+    "paused" -> job.lastError?.takeIf { it.isNotBlank() } ?: "Paused"
     "failed" -> "Failed: ${job.lastError?.takeIf { it.isNotBlank() } ?: "Download failed"}"
     "completed" -> "Saved"
     "cancelled" -> "Cancelled"

@@ -42,8 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -106,11 +108,21 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             )
+            state.bookmarkFeedback?.takeIf { it.workId == contents.work.id }?.let { feedback ->
+                Text(
+                    feedback.message,
+                    color = palette.ink,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             BookmarkList(
                 modifier = Modifier.weight(1f),
                 contents = contents,
                 palette = palette,
-                canBookmark = state.reader?.selectedOrdinal != null,
+                canBookmark = state.canBookmarkCurrentPosition,
                 actionsFor = actionsFor,
                 onOpen = { bookmark -> scope.launch { state.openBookmark(bookmark) } },
                 onToggleActions = { bookmark ->

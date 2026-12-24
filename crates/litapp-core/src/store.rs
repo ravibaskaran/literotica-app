@@ -27,11 +27,10 @@ pub use download::{
 pub use reading_queue::{ReadingQueueInput, ReadingQueueRow};
 pub use search_prefs::{ReadingStateRow, SavedSearchRow};
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 const EXPORT_PERMISSION_PREFIX: &str = "work_export_permission:";
-const EXPORT_PERMISSION_ALLOWED: &str = "allowed:";
-const EXPORT_PERMISSION_BACKFILL_KEY: &str = "export_permission_backfill_v1";
+const EXPORT_PERMISSION_EXPLICIT: &str = "explicit:";
 
 type ExistingSeedWork = (i64, String, String, String, String, String, i64, i64);
 type BackupWorkRevisions = (HashMap<String, Option<i64>>, usize, usize);
@@ -42,9 +41,19 @@ fn export_permission_key(work_id: &str) -> String {
     format!("{EXPORT_PERMISSION_PREFIX}{work_id}")
 }
 
-fn export_permission_allowed(revision_id: i64) -> String {
-    format!("{EXPORT_PERMISSION_ALLOWED}{revision_id}")
+fn export_permission_explicit(revision_id: i64) -> String {
+    format!("{EXPORT_PERMISSION_EXPLICIT}{revision_id}")
 }
+
+/// Migration 9 removes export permissions inferred from download eligibility by
+/// 0.3.0. Download eligibility is not permission to export story text; only a
+/// later explicit eligibility record counts.
+const MIGRATION_9: &str = r#"
+DELETE FROM meta
+WHERE key GLOB 'work_export_permission:*'
+  AND value NOT GLOB 'explicit:*';
+DELETE FROM meta WHERE key = 'export_permission_backfill_v1';
+"#;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
@@ -601,48 +610,41 @@ impl Store {
             path: path.to_string(),
         };
         store.migrate()?;
-        store.ensure_export_permissions()?;
         Ok(store)
     }
 
-    /// Export permission is stored independently from retention in `meta`.
-    /// Backfill it once from existing completed download jobs without
-    /// regranting rights to later restored or imported copies.
-    fn ensure_export_permissions(&mut self) -> Result<(), String> {
-        if self.meta_get(EXPORT_PERMISSION_BACKFILL_KEY)?.is_some() {
-            return Ok(());
-        }
-        let tx = self
+    /// Records explicit, independent export eligibility for one downloaded
+    /// revision. Download eligibility and imported backups never call this.
+    pub fn record_explicit_export_permission(
+        &self,
+        work_id: &str,
+        revision_id: i64,
+    ) -> Result<(), String> {
+        let downloaded: bool = self
             .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|_| "could not record export permissions".to_string())?;
-        let recorded: Option<String> = tx
             .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![EXPORT_PERMISSION_BACKFILL_KEY],
+                "SELECT EXISTS(
+                   SELECT 1 FROM downloaded_revision
+                   WHERE work_id = ?1 AND revision_id = ?2
+                 )",
+                params![work_id, revision_id],
                 |row| row.get(0),
             )
-            .optional()
-            .map_err(|_| "could not record export permissions".to_string())?;
-        if recorded.is_none() {
-            tx.execute(
-                "INSERT OR IGNORE INTO meta(key, value)
-                 SELECT 'work_export_permission:' || d.work_id,
-                        'allowed:' || d.revision_id
-                 FROM downloaded_revision d
-                 JOIN download_job j ON j.work_id = d.work_id
-                 WHERE j.allow_download = 1 AND j.state = 'completed'",
-                [],
-            )
-            .map_err(|_| "could not record export permissions".to_string())?;
-            tx.execute(
-                "INSERT INTO meta(key, value) VALUES (?1, 'done')",
-                params![EXPORT_PERMISSION_BACKFILL_KEY],
-            )
-            .map_err(|_| "could not record export permissions".to_string())?;
+            .map_err(|_| "could not record export permission".to_string())?;
+        if !downloaded {
+            return Err("export permission requires a matching downloaded revision".into());
         }
-        tx.commit()
-            .map_err(|_| "could not record export permissions".to_string())
+        self.conn
+            .execute(
+                "INSERT INTO meta(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![
+                    export_permission_key(work_id),
+                    export_permission_explicit(revision_id)
+                ],
+            )
+            .map_err(|_| "could not record export permission".to_string())?;
+        Ok(())
     }
 
     /// Captures only bounded, device-local metadata from one SQLite read
@@ -841,10 +843,11 @@ impl Store {
     }
 
     /// Exports bounded local reading metadata plus downloaded works that this
-    /// device is independently permitted to export (`work_export_permission`
-    /// with a matching revision). Copies without a verified permission record
-    /// stay locally readable but their text is excluded. Works excluded by
-    /// permission, count limit, validation or size are counted separately.
+    /// device explicitly records as export eligible for the downloaded
+    /// revision. Download eligibility alone, missing or denied permission, and
+    /// imported copies leave text out. Copies stay locally readable. Works
+    /// excluded by permission, count limit, validation or size are counted
+    /// separately.
     pub fn export_local_metadata_backup(&mut self) -> Result<BackupExport, String> {
         let mut snapshot = self.local_metadata_snapshot()?;
         snapshot.version = BACKUP_VERSION;
@@ -861,7 +864,7 @@ impl Store {
                 "SELECT COUNT(*) FROM downloaded_revision d
                  JOIN revision r ON r.id = d.revision_id
                  LEFT JOIN meta m ON m.key = 'work_export_permission:' || d.work_id
-                 WHERE m.value IS NULL OR m.value != ('allowed:' || r.id)",
+                 WHERE m.value IS NULL OR m.value != ('explicit:' || r.id)",
                 [],
                 |row| row.get(0),
             )
@@ -878,7 +881,7 @@ impl Store {
                      JOIN work w ON w.id = d.work_id
                      JOIN revision r ON r.id = d.revision_id
                      JOIN meta m ON m.key = 'work_export_permission:' || d.work_id
-                      AND m.value = ('allowed:' || r.id)
+                      AND m.value = ('explicit:' || r.id)
                      ORDER BY w.id ASC",
                 )
                 .map_err(|_| "could not read local backup metadata".to_string())?;
@@ -1067,9 +1070,11 @@ impl Store {
     }
 
     /// Validates and atomically replaces local reading metadata (plus any
-    /// included downloaded works in v2 backups). Entries for works unavailable
-    /// locally and absent from the backup are skipped without dangling rows,
-    /// and any failure rolls back without altering current storage.
+    /// included downloaded works in v2 backups). Downloaded copies already on
+    /// this device that are not in the backup are preserved, never deleted.
+    /// Entries for works unavailable locally and absent from the backup are
+    /// skipped without dangling rows, and any failure rolls back without
+    /// altering current storage.
     pub fn restore_local_metadata_backup(
         &mut self,
         bytes: &[u8],
@@ -1080,6 +1085,11 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "could not restore local backup".to_string())?;
 
+        let backup_downloaded_ids: std::collections::HashSet<&str> = backup
+            .downloaded_works
+            .iter()
+            .map(|work| work.work_id.as_str())
+            .collect();
         let mut restored_downloaded_work_count = 0usize;
         for work in &backup.downloaded_works {
             // Imported text never grants export permission; only local evidence can.
@@ -1166,6 +1176,22 @@ impl Store {
             cleanup_inactive_work_bodies(&tx, &work.work_id)
                 .map_err(|_| "could not restore local backup".to_string())?;
             restored_downloaded_work_count += 1;
+        }
+
+        let mut kept_local_downloaded_work_count = 0usize;
+        {
+            let mut stmt = tx
+                .prepare("SELECT work_id FROM downloaded_revision")
+                .map_err(|_| "could not restore local backup".to_string())?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|_| "could not restore local backup".to_string())?;
+            for row in rows {
+                let work_id = row.map_err(|_| "could not restore local backup".to_string())?;
+                if !backup_downloaded_ids.contains(work_id.as_str()) {
+                    kept_local_downloaded_work_count += 1;
+                }
+            }
         }
 
         let (revisions, _, unavailable_works) = resolve_backup_work_revisions(&tx, &backup, false)
@@ -1344,6 +1370,7 @@ impl Store {
             restored_list_count,
             restored_list_item_count,
             restored_downloaded_work_count,
+            kept_local_downloaded_work_count,
             unavailable_works,
             skipped_history_count,
             skipped_position_count,
@@ -1386,6 +1413,7 @@ impl Store {
             (6, download::MIGRATION_6),
             (7, search_prefs::MIGRATION_7),
             (8, reading_queue::MIGRATION_8),
+            (9, MIGRATION_9),
         ] {
             if current < version {
                 tx.execute_batch(migration)
@@ -1754,6 +1782,12 @@ impl Store {
         }
 
         if payload.mark_downloaded {
+            // A replaced revision requires fresh explicit export permission.
+            tx.execute(
+                "DELETE FROM meta WHERE key = ?1",
+                params![export_permission_key(&payload.work_id)],
+            )
+            .map_err(|e| format!("clear old export permission: {e}"))?;
             tx.execute(
                 "INSERT INTO downloaded_revision(work_id, revision_id)
                  VALUES (?1, ?2)
@@ -1761,24 +1795,6 @@ impl Store {
                 params![payload.work_id, revision_id],
             )
             .map_err(|e| format!("mark live downloaded revision: {e}"))?;
-            if payload.download_generation.is_some() {
-                // The active job check above verified the author permission.
-                tx.execute(
-                    "INSERT INTO meta(key, value) VALUES (?1, ?2)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![
-                        export_permission_key(&payload.work_id),
-                        export_permission_allowed(revision_id)
-                    ],
-                )
-                .map_err(|e| format!("record export permission: {e}"))?;
-            } else {
-                tx.execute(
-                    "DELETE FROM meta WHERE key = ?1",
-                    params![export_permission_key(&payload.work_id)],
-                )
-                .map_err(|e| format!("clear unverified export permission: {e}"))?;
-            }
             if let Some(generation) = payload.download_generation {
                 let chapter_count = chapters.len() as i64;
                 let updated = tx

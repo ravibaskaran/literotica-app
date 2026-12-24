@@ -722,7 +722,7 @@ impl Store {
             .conn
             .execute(
                 "UPDATE download_job SET state='running', updated_at=?3
-                 WHERE work_id=?1 AND generation=?2 AND state='queued'",
+                 WHERE work_id=?1 AND generation=?2 AND state='queued' AND allow_download != 0",
                 params![work_id, generation, now_seconds()],
             )
             .map_err(|e| format!("start download job: {e}"))?;
@@ -766,7 +766,7 @@ impl Store {
         let changed = self
             .conn
             .execute(
-                "UPDATE download_job SET state='paused', updated_at=?3
+                "UPDATE download_job SET state='paused', last_error=NULL, updated_at=?3
                  WHERE work_id=?1 AND generation=?2 AND state IN ('running','queued','waiting')",
                 params![work_id, generation, now_seconds()],
             )
@@ -830,15 +830,19 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("begin resume download: {e}"))?;
-        let state: Option<String> = tx
+        let row: Option<(String, i64)> = tx
             .query_row(
-                "SELECT state FROM download_job WHERE work_id=?1",
+                "SELECT state, allow_download FROM download_job WHERE work_id=?1",
                 [work_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(|e| format!("read download job: {e}"))?;
-        let state = state.ok_or_else(|| "download job cannot be resumed".to_string())?;
+        let (state, allow_download) =
+            row.ok_or_else(|| "download job cannot be resumed".to_string())?;
+        if allow_download == 0 {
+            return Err("author disabled offline download for this story".to_string());
+        }
         if !matches!(state.as_str(), "paused" | "waiting" | "failed" | "queued") {
             return Err("download job cannot be resumed".to_string());
         }
@@ -859,8 +863,9 @@ impl Store {
     pub fn cancel_download_job(&mut self, work_id: &str) -> std::result::Result<(), String> {
         self.conn
             .execute(
-                "UPDATE download_job SET state='cancelled', pages_done=0, last_error=NULL,
-                    updated_at=?2 WHERE work_id=?1 AND state != 'completed'",
+                "UPDATE download_job SET state='cancelled', pages_done=0, pages_total=0,
+                    last_error=NULL, updated_at=?2
+                 WHERE work_id=?1 AND state NOT IN ('completed','removed')",
                 params![work_id, now_seconds()],
             )
             .map_err(|e| format!("cancel download job: {e}"))?;
@@ -1097,7 +1102,7 @@ mod tests {
              DROP TABLE reading_queue;
              ALTER TABLE revision DROP COLUMN partial;
              ALTER TABLE revision DROP COLUMN pages_total;
-             DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
+             DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8,9);",
             )
             .unwrap();
         drop(store);
@@ -1130,7 +1135,7 @@ mod tests {
                  DROP TABLE reading_queue;
                  ALTER TABLE revision DROP COLUMN partial;
                  ALTER TABLE revision DROP COLUMN pages_total;
-                 DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
+                 DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8,9);",
             )
             .unwrap();
         drop(completed);
@@ -2214,7 +2219,7 @@ mod tests {
         store.cancel_download_job("lit:job-one").unwrap();
         let cancelled = store.get_download_job("lit:job-one").unwrap().unwrap();
         assert_eq!(cancelled.state, "cancelled");
-        assert_eq!(cancelled.pages_done, 0);
+        assert_eq!((cancelled.pages_done, cancelled.pages_total), (0, 0));
         assert_eq!(cancelled.last_error, None);
         assert!(store.resume_download_job("lit:job-one").is_err());
         assert!(store.start_download_job("lit:job-one", 6).is_err());
@@ -2272,6 +2277,49 @@ mod tests {
             next.generation, 8,
             "removed rows are retained so generations stay monotonic"
         );
+    }
+
+    #[test]
+    fn eligibility_denied_job_cannot_start_or_resume_and_cancel_keeps_tombstones() {
+        let (db, mut store) = db();
+        let id = "lit:denied-job";
+        insert_job_row(&mut store, id, 9, "queued", 0);
+        assert!(store.start_download_job(id, 9).is_err());
+        assert_eq!(store.get_download_job(id).unwrap().unwrap().state, "queued");
+
+        insert_job_row(&mut store, id, 9, "failed", 0);
+        assert!(store.resume_download_job(id).is_err());
+        let row = store.get_download_job(id).unwrap().unwrap();
+        assert_eq!(row.generation, 9);
+        assert_eq!(row.state, "failed");
+
+        insert_job_row(&mut store, id, 10, "removed", 1);
+        store.cancel_download_job(id).unwrap();
+        assert_eq!(
+            store.get_download_job(id).unwrap().unwrap().state,
+            "removed"
+        );
+
+        insert_job_row(&mut store, id, 11, "waiting", 1);
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute(
+                "UPDATE download_job SET pages_done=2, pages_total=3, last_error='Waiting for Wi-Fi'
+                 WHERE work_id=?1",
+                [id],
+            )
+            .unwrap();
+        }
+        store.pause_download_job(id, 11).unwrap();
+        let paused = store.get_download_job(id).unwrap().unwrap();
+        assert_eq!(paused.state, "paused");
+        assert_eq!(paused.last_error, None);
+
+        insert_job_row(&mut store, id, 12, "running", 1);
+        store.cancel_download_job(id).unwrap();
+        let cancelled = store.get_download_job(id).unwrap().unwrap();
+        assert_eq!(cancelled.state, "cancelled");
+        assert_eq!((cancelled.pages_done, cancelled.pages_total), (0, 0));
     }
 
     #[test]

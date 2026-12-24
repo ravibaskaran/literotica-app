@@ -121,15 +121,27 @@ import com.litapp.core.resolveSuggestionFilters
 import com.litapp.core.RemovedSearchConstraint
 import com.litapp.core.SearchConstraintKind
 import com.litapp.core.SearchDraftState
+import com.litapp.core.SearchResultCounts
 import com.litapp.core.activeSearchConstraints
 import com.litapp.core.effectiveSearchQuery
 import com.litapp.core.isExcludedSubmission
 import com.litapp.core.normalizeRandomAuthors
 import com.litapp.core.normalizeSearchTerms
 import com.litapp.core.LiveStoryPage
+import com.litapp.core.BookmarkTap
 import com.litapp.core.ReaderFetchStatus
+import com.litapp.core.ReaderFindState
 import com.litapp.core.ReaderOpenMetrics
+import com.litapp.core.bookmarkAlreadySavedMessage
+import com.litapp.core.bookmarkAnchor
+import com.litapp.core.bookmarkSaveFailedMessage
+import com.litapp.core.bookmarkSavedMessage
+import com.litapp.core.bookmarkUnavailableMessage
 import com.litapp.core.canAppendStoryPage
+import com.litapp.core.findMatchOffset
+import com.litapp.core.findStateFor
+import com.litapp.core.isAccidentalDuplicateBookmark
+import com.litapp.core.isSameBookmarkPosition
 import com.litapp.core.cleanedQueryTerms
 import com.litapp.core.isPartialIncomplete
 import com.litapp.core.isPartialPageRevision
@@ -245,6 +257,14 @@ data class ReaderState(
     val window: ReaderWindowModel? = null,
     /** Latest passive progress, distinct from the explicit selected/bookmark marker. */
     val passivePosition: ReaderPositionTarget? = null,
+    /** True only after an intentional reader choice; restored focus is not a selection. */
+    val hasExplicitSelection: Boolean = false,
+)
+
+/** Immediate, work-scoped bookmark result for accessible announcements. */
+data class BookmarkFeedback(
+    val workId: String,
+    val message: String,
 )
 
 private data class PendingReaderOpen(
@@ -326,9 +346,32 @@ class AppState(
         private set
     var contentsTab by mutableStateOf(0)
     var findWork by mutableStateOf<Work?>(null)
-    var findQuery by mutableStateOf("")
-    var findHits by mutableStateOf<List<SearchHit>>(emptyList())
+    var findState by mutableStateOf(ReaderFindState())
         private set
+    var findSearchFailed by mutableStateOf(false)
+        private set
+    val findQuery: String get() = findState.query
+    val findHits: List<SearchHit> get() = findState.hits
+    val findSelectedIndex: Int get() = findState.selectedIndex
+    val findSearchedQuery: String get() = findState.searchedQuery
+    val findListIndex: Int get() = findState.listIndex
+    val findListOffset: Int get() = findState.listOffset
+    val findRevisionId: Long get() = findState.revisionId
+    var bookmarkFeedback by mutableStateOf<BookmarkFeedback?>(null)
+        private set
+    private var lastBookmarkTap: BookmarkTap? = null
+    private var lastBookmarkTapAtMs: Long = 0L
+    val canBookmarkCurrentPosition: Boolean
+        get() = reader?.let { current ->
+            bookmarkAnchor(
+                explicitSelection = current.hasExplicitSelection,
+                selectedOrdinal = current.selectedOrdinal,
+                selectedOffset = current.selectedOffset,
+                passiveOrdinal = current.passivePosition?.ordinal,
+                passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
+                blockCount = current.manifest.blockCount,
+            ) != null
+        } == true
     var saveSheetWork by mutableStateOf<Work?>(null)
     private var saveFrom = Route.Details
     private var readerFrom = Route.Browse
@@ -393,6 +436,8 @@ class AppState(
     var searchAdvancedExcludedTagsText by mutableStateOf("")
         private set
     var searchHiddenCount by mutableStateOf(0)
+        private set
+    var searchResultCounts by mutableStateOf(SearchResultCounts(serverTotal = 0, shownOnPage = 0))
         private set
     var readingStates by mutableStateOf<Map<String, ReadingStateRow>>(emptyMap())
         private set
@@ -1816,6 +1861,7 @@ class AppState(
         searchUnsupportedConstraint = null
         searchPage = SearchPage(searchSpec, emptyList(), 0, 0, null, null)
         searchHiddenCount = 0
+        searchResultCounts = SearchResultCounts(serverTotal = 0, shownOnPage = 0)
         searchDraftError = null
         searchHasSubmitted = false
         searchListPosition = SearchListPosition()
@@ -4381,7 +4427,9 @@ class AppState(
                 if (client == null) {
                     SearchOutcome.Results(SearchPage(spec, emptyList(), 0, 0, null, null))
                 } else {
-                    val pageNum = ((cursor?.offset ?: 0).coerceAtLeast(0) / 25) + 1
+                    val pageNum = cursor?.let {
+                        (it.offset.coerceAtLeast(0) / it.pageSize.coerceAtLeast(1)) + 1
+                    } ?: 1
                     val catIds = spec.filters.categories.mapNotNull { label ->
                         liveCats.firstOrNull { it.name.equals(label, ignoreCase = true) }?.id
                     }
@@ -4414,6 +4462,12 @@ class AppState(
                     when (result) {
                         is SearchOutcome.Results -> {
                             searchHiddenCount = 0
+                            searchResultCounts = SearchResultCounts(
+                                serverTotal = result.page.total,
+                                shownOnPage = result.page.works.size,
+                                hasPreviousPage = result.page.previous != null,
+                                hasNextPage = result.page.next != null,
+                            )
                             searchPage = result.page
                         }
                         is SearchOutcome.Unsupported -> searchUnsupportedConstraint = result.constraint
@@ -4424,20 +4478,36 @@ class AppState(
                         is LiveResult.Ok -> {
                             cacheLiveSubmissions(live.value.items)
                             val filters = spec.filters
+                            val excludedCount = live.value.items.count { isExcludedSubmission(it, filters) }
+                            val readHiddenCount = live.value.items.count { sub ->
+                                !isExcludedSubmission(sub, filters) &&
+                                    filters.hideRead &&
+                                    readingStatusFor(sub.workId) == ReadingStatus.Completed
+                            }
                             val filteredItems = live.value.items.filterNot { sub ->
                                 isExcludedSubmission(sub, filters) ||
                                     (filters.hideRead && readingStatusFor(sub.workId) == ReadingStatus.Completed)
                             }
                             searchHiddenCount = live.value.items.size - filteredItems.size
+                            searchResultCounts = SearchResultCounts(
+                                serverTotal = live.value.total,
+                                shownOnPage = filteredItems.size,
+                                unsupportedMediaOnPage = live.value.unsupportedMediaCount,
+                                excludedOnPage = excludedCount,
+                                readHiddenOnPage = readHiddenCount,
+                                hasPreviousPage = live.value.page > 1,
+                                hasNextPage = live.value.page < live.value.totalPages,
+                            )
                             val worksList = filteredItems.map { it.toWork() }
-                            val offset = (live.value.page - 1) * 25
+                            val pageSize = live.value.pageSize.coerceAtLeast(1)
+                            val offset = (live.value.page - 1) * pageSize
                             searchPage = com.litapp.data.SearchPage(
                                 spec = spec,
                                 works = worksList,
                                 offset = offset,
                                 total = live.value.total,
-                                previous = if (live.value.page > 1) SearchCursor(spec, ((live.value.page - 2) * 25).coerceAtLeast(0)) else null,
-                                next = if (live.value.page < live.value.totalPages) SearchCursor(spec, live.value.page * 25) else null,
+                                previous = if (live.value.page > 1) SearchCursor(spec, ((live.value.page - 2) * pageSize).coerceAtLeast(0), pageSize) else null,
+                                next = if (live.value.page < live.value.totalPages) SearchCursor(spec, live.value.page * pageSize, pageSize) else null,
                             )
                         }
                         is LiveResult.ChallengeRequired -> {
@@ -4967,6 +5037,9 @@ class AppState(
         val focus = start.ordinal ?: located?.ordinal
         if (tab != origin || readerEpoch != epoch) return
         readerFrom = readerReturnRoute(origin, readerFrom)
+        bookmarkFeedback = null
+        lastBookmarkTap = null
+        lastBookmarkTapAtMs = 0L
         reader = ReaderState(
             epoch = epoch,
             work = work,
@@ -4979,6 +5052,7 @@ class AppState(
             message = start.message,
             focusOrdinal = focus,
             window = window,
+            hasExplicitSelection = false,
         )
         readerFetchState = if (partialIncomplete) {
             ReaderFetchStatus(
@@ -5081,6 +5155,7 @@ class AppState(
                     restoredAnchor = null,
                     message = null,
                     passivePosition = null,
+                    hasExplicitSelection = false,
                 )
             } else {
                 openReader(work, loadedChapter.firstOrdinal, 0L)
@@ -5280,6 +5355,7 @@ class AppState(
                                 restoredAnchor = null,
                                 message = null,
                                 passivePosition = null,
+                                hasExplicitSelection = false,
                             )
                         } else {
                             updatedReader.copy(
@@ -5377,7 +5453,11 @@ class AppState(
 
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return
-        reader = current.copy(selectedOrdinal = ordinal, selectedOffset = offset)
+        reader = current.copy(
+            selectedOrdinal = ordinal,
+            selectedOffset = offset,
+            hasExplicitSelection = true,
+        )
     }
 
     /** Save a position inside a stanza without creating an additional bookmark. */
@@ -5425,15 +5505,61 @@ class AppState(
 
     suspend fun bookmark(note: String? = null) {
         val current = reader ?: return
-        val ordinal = current.selectedOrdinal ?: return
-        val anchor = repo.anchorForBlock(current.manifest.revisionId, ordinal, current.selectedOffset)
-            ?: return
-        repo.addBookmark(current.work.id, anchor, note)
-        reader = current.copy(
-            restored = repo.locate(current.work.id, anchor),
-            restoredAnchor = anchor,
-            message = "Saved paragraph ${ordinal + 1}, offset ${anchor.utf16Offset}.",
+        val candidate = bookmarkAnchor(
+            explicitSelection = current.hasExplicitSelection,
+            selectedOrdinal = current.selectedOrdinal,
+            selectedOffset = current.selectedOffset,
+            passiveOrdinal = current.passivePosition?.ordinal,
+            passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
+            blockCount = current.manifest.blockCount,
         )
+        if (candidate == null) {
+            showBookmarkFeedback(current, bookmarkUnavailableMessage())
+            return
+        }
+        val tap = BookmarkTap(
+            workId = current.work.id,
+            revisionId = current.manifest.revisionId,
+            ordinal = candidate.ordinal,
+            utf16Offset = candidate.utf16Offset,
+        )
+        val nowMs = System.currentTimeMillis()
+        if (isAccidentalDuplicateBookmark(lastBookmarkTap, lastBookmarkTapAtMs, tap, nowMs)) {
+            showBookmarkFeedback(current, bookmarkAlreadySavedMessage())
+            return
+        }
+        val anchor = runCatching {
+            repo.anchorForBlock(current.manifest.revisionId, candidate.ordinal, candidate.utf16Offset)
+        }.getOrNull()
+        if (anchor == null) {
+            showBookmarkFeedback(current, bookmarkUnavailableMessage())
+            return
+        }
+        val existing = runCatching { repo.listBookmarks(current.work.id) }.getOrNull().orEmpty()
+        if (existing.any { bookmark ->
+                isSameBookmarkPosition(
+                    tap,
+                    BookmarkTap(current.work.id, bookmark.anchor.revisionId, bookmark.anchor.ordinal, bookmark.anchor.utf16Offset),
+                )
+            }
+        ) {
+            showBookmarkFeedback(current, bookmarkAlreadySavedMessage())
+            return
+        }
+        val saved = runCatching { repo.addBookmark(current.work.id, anchor, note) }.isSuccess
+        if (!saved) {
+            showBookmarkFeedback(current, bookmarkSaveFailedMessage())
+            return
+        }
+        lastBookmarkTap = tap
+        lastBookmarkTapAtMs = nowMs
+        // Feedback only: never move restored/focus/passive state or it would
+        // look like an auto-resume jump.
+        showBookmarkFeedback(current, bookmarkSavedMessage(candidate.ordinal))
+    }
+
+    private fun showBookmarkFeedback(current: ReaderState, message: String) {
+        bookmarkFeedback = BookmarkFeedback(current.work.id, message)
     }
 
     fun closeReader() {
@@ -5445,6 +5571,7 @@ class AppState(
             }
         }
         reader = null
+        bookmarkFeedback = null
         tab = readerFrom
     }
     /** Loads chapters, progress and bookmarks for the Contents screen. */
@@ -5513,22 +5640,72 @@ class AppState(
     }
 
     fun openFind(work: Work) {
+        val revisionId = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
+            ?: runCatching { repo.openReader(work.id)?.revisionId }.getOrNull()
+            ?: findState.takeIf { it.workId == work.id }?.revisionId
+            ?: 0L
+        if (findWork?.id != work.id || findState.revisionId != revisionId) findSearchFailed = false
         findWork = work
-        findQuery = ""
-        findHits = emptyList()
+        findState = findStateFor(findState, work.id, revisionId)
         readerFrom = readerReturnRoute(tab, readerFrom)
         tab = Route.Find
     }
 
+    fun updateFindQuery(query: String) {
+        findState = findState.withQuery(query)
+    }
+
+    fun saveFindListPosition(index: Int, offset: Int) {
+        findState = findState.saveListPosition(index, offset)
+    }
+
+    fun nextFindMatchIndex(): Int = findState.nextMatchIndex()
+
+    fun previousFindMatchIndex(): Int = findState.previousMatchIndex()
+
     suspend fun searchInWork(query: String) {
         val work = findWork ?: return
-        findQuery = query
-        findHits = if (query.isBlank()) emptyList() else repo.searchLocal(work.id, query)
+        val liveRevision = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
+            ?: findState.revisionId
+        val current = findStateFor(findState, work.id, liveRevision).withQuery(query)
+        if (current != findState) findState = current
+        if (current.searchedQuery == query) return
+        findSearchFailed = false
+        val result = if (query.isBlank()) {
+            Result.success(emptyList())
+        } else {
+            runCatching { repo.searchLocal(work.id, query) }
+        }
+        val after = findState
+        if (findWork?.id != work.id || after.workId != work.id || after.revisionId != liveRevision) return
+        if (after.query != query) return
+        if (result.isFailure) {
+            findSearchFailed = true
+            findState = after.withResults(query, emptyList())
+            return
+        }
+        findState = after.withResults(query, result.getOrDefault(emptyList()))
     }
 
     suspend fun openSearchHit(hit: SearchHit) {
         val work = findWork ?: return
-        openReader(work, hit.ordinal, 0L)
+        val current = findState
+        val index = current.hits.indexOf(hit)
+        if (index >= 0) findState = current.select(index)
+        val readerState = reader?.takeIf {
+            it.work.id == work.id && it.manifest.revisionId == current.revisionId
+        }
+        val blockText = readerState?.let { r ->
+            r.blocks.firstOrNull { it.ordinal == hit.ordinal }?.text
+                ?: r.window?.let { window -> loadReaderBlock(window, hit.ordinal)?.text }
+                ?: withContext(Dispatchers.IO) {
+                    runCatching {
+                        repo.readBlocks(r.manifest.revisionId, hit.ordinal, 1, 64 * 1024L).firstOrNull()?.text
+                    }.getOrNull()
+                }
+        }
+        val offset = blockText?.let { findMatchOffset(it, current.searchedQuery) } ?: 0L
+        openReader(work, hit.ordinal, offset)
     }
 
     suspend fun toggleSaved(work: Work) {

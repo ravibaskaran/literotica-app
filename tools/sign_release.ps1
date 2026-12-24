@@ -12,6 +12,8 @@
        and certificate digest.
     4. Optionally writes gitignored android/keystore.properties so future Gradle
        `:app:assembleRelease` runs sign automatically.
+    5. Writes <versionName>-checksums.txt from the final signed APK (package,
+       version, ABI, actual packaged native library size and SHA-256, signer).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\sign_release.ps1
@@ -29,6 +31,7 @@ param(
     [int]$ValidityDays = 10000,
     [switch]$WriteProperties,
     [switch]$VerifyOnly,
+    [switch]$WriteChecksums,
     [switch]$Force
 )
 
@@ -85,8 +88,61 @@ function Verify-Apk([string]$path) {
     Write-Output "  SHA256: $hash"
 }
 
+function Write-ChecksumManifest([string]$path) {
+    # Always read identity, native library and signer from the final signed APK.
+    $aapt2 = Join-Path $buildTools "aapt2.exe"
+    if (-not (Test-Path -LiteralPath $aapt2)) { throw "Required tool not found: $aapt2" }
+    $badging = (& $aapt2 dump badging $path) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "aapt2 badging failed for $path" }
+    if ($badging -notmatch "package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'") {
+        throw "Could not read package metadata from $path"
+    }
+    $packageName = $Matches[1]
+    $versionCode = $Matches[2]
+    $versionName = $Matches[3]
+    if ($badging -notmatch "native-code: '([^']+)'") { throw "Could not read ABI from $path" }
+    $abi = $Matches[1]
+    $apkItem = Get-Item -LiteralPath $path
+    $apkHash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    $signerOutput = (& $apksigner verify --print-certs $path) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $signerOutput -notmatch 'certificate SHA-256 digest: ([0-9a-fA-F]+)') {
+        throw "Could not read signer certificate from $path"
+    }
+    $signer = $Matches[1].ToLowerInvariant()
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $libEntry = "lib/$abi/liblitapp_ffi.so"
+    $zip = [IO.Compression.ZipFile]::OpenRead($path)
+    try {
+        $entry = $zip.Entries | Where-Object { $_.FullName -eq $libEntry } | Select-Object -First 1
+        if ($null -eq $entry) { throw "Missing $libEntry in $path" }
+        $tmpDir = Join-Path $repoRoot ".cache\tmp"
+        New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+        $extracted = Join-Path $tmpDir ("checksum-liblitapp_ffi-" + [guid]::NewGuid().ToString("N") + ".so")
+        if (Test-Path -LiteralPath $extracted) { Remove-Item -LiteralPath $extracted -Force }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $extracted, $true)
+        $libItem = Get-Item -LiteralPath $extracted
+        $libHash = (Get-FileHash -LiteralPath $extracted -Algorithm SHA256).Hash
+        $libLength = $libItem.Length
+        Remove-Item -LiteralPath $extracted -Force
+    } finally {
+        $zip.Dispose()
+    }
+    $manifestPath = Join-Path $outDir ("litapp-" + $versionName + "-checksums.txt")
+    @(
+        "$($apkItem.Name)  $apkHash  $($apkItem.Length) bytes"
+        "liblitapp_ffi.so  $libHash  $libLength bytes"
+        "signer $signer"
+        "package $packageName"
+        "versionCode $versionCode"
+        "versionName $versionName"
+        "abi $abi"
+    ) | Set-Content -LiteralPath $manifestPath -Encoding ASCII
+    Write-Output "Checksums written from final APK: $manifestPath"
+}
+
 if ($VerifyOnly) {
     Verify-Apk $OutApk
+    if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
     exit 0
 }
 
@@ -96,6 +152,7 @@ if (-not $Force -and (Test-Path -LiteralPath $OutApk)) {
     & $apksigner verify $OutApk 2>$null
     if ($LASTEXITCODE -eq 0) {
         Verify-Apk $OutApk
+        if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
         exit 0
     }
     Write-Output "Existing output is unsigned or invalid; re-signing."
@@ -215,3 +272,4 @@ if ($WriteProperties) {
 }
 
 Verify-Apk $OutApk
+Write-ChecksumManifest $OutApk

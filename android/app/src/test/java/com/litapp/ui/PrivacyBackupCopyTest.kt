@@ -4,7 +4,9 @@ import com.litapp.data.BackupExportResult
 import com.litapp.data.BackupPreview
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
+import com.litapp.data.RestoreSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,6 +79,13 @@ class PrivacyBackupCopyTest {
     }
 
     @Test
+    fun exportPolicyStatesTextIsExcludedWithoutApprovedIndependentPermission() {
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("no approved independent export-permission mechanism"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("story text is excluded"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("download eligibility alone never grants export permission"))
+    }
+
+    @Test
     fun backupLimitConstantsRemainPinned() {
         assertEquals(16 * 1024 * 1024, MAX_LOCAL_BACKUP_BYTES)
         assertEquals(512, MAX_LOCAL_BACKUP_DOWNLOADED_WORKS)
@@ -86,5 +95,49 @@ class PrivacyBackupCopyTest {
     fun cancelledPickerReportsCancelledWithoutReplacingData() {
         assertEquals("Export cancelled.", backupCancelledMessage(isExport = true))
         assertEquals("Restore cancelled.", backupCancelledMessage(isExport = false))
+    }
+
+    private fun restoreSummary(
+        downloaded: Int = 0,
+        keptLocal: Int = 0,
+        unavailable: Int = 0,
+    ) = RestoreSummary(
+        version = 2,
+        restoredHistoryCount = 1,
+        restoredPositionCount = 1,
+        restoredBookmarkCount = 2,
+        restoredSavedCount = 1,
+        restoredListCount = 1,
+        restoredListItemCount = 1,
+        restoredDownloadedWorkCount = downloaded,
+        keptLocalDownloadedWorkCount = keptLocal,
+        unavailableWorks = unavailable,
+        skippedHistoryCount = 0,
+        skippedPositionCount = 0,
+        skippedBookmarkCount = 0,
+        skippedSavedCount = 0,
+        skippedListItemCount = 0,
+        storyTextIncluded = downloaded > 0,
+        accountDataIncluded = false,
+        anchorExcerptIncluded = false,
+    )
+
+    @Test
+    fun restoreScopeCopySaysMetadataIsReplacedAndLocalDownloadsStay() {
+        val copy = restoreScopeCopy()
+        assertTrue(copy.contains("replaces current local history"))
+        assertTrue(copy.contains("stay on this device"))
+    }
+
+    @Test
+    fun restoreDoneMessageReportsKeptLocalDownloads() {
+        val message = buildRestoreDoneMessage(restoreSummary(keptLocal = 2))
+        assertTrue(message.contains("Kept 2 existing downloaded stories"))
+    }
+
+    @Test
+    fun restoreDoneMessageOmitsKeptSentenceWhenNone() {
+        val message = buildRestoreDoneMessage(restoreSummary())
+        assertFalse(message.contains("Kept "))
     }
 }

@@ -73,6 +73,9 @@ class ProgressiveReadingTest {
                 7, 7, true, false, 2, 3, 2, 3, listOf("Text."),
                 responseReturnedPosition = 3,
             ),
+            canAppendStoryPage(0, 0, true, false, 2, 3, 2, 3, listOf("Text.")),
+            canAppendStoryPage(7, 7, true, false, 1, 0, 1, 0, listOf("Text.")),
+            canAppendStoryPage(7, 7, true, false, 1, 201, 1, 201, listOf("Text.")),
         )
         rejects.forEach { reason -> assertNotNull("expected a rejection", reason) }
     }

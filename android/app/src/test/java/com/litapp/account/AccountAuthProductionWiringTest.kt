@@ -799,4 +799,107 @@ class AccountAuthProductionWiringTest {
         assertFalse(memory.onSectionRejected(accountA))
         assertEquals(MemberSessionRestore.Verified(accountB), memory.restoreForRotation())
     }
+
+    @Test
+    fun persistentOptOutStaysProcessMemoryOnlyAcrossRotationAndNeverWritesVault() = runBlocking {
+        val vault = FakeVault()
+        val gate = approved(NativeAuthMode.Persistent)
+        val orchestrator = NativeAuthOrchestrator(
+            transport = FakeTransport(LiveResult.Ok(candidate)),
+            verifier = FakeVerifier(confirmed),
+            vaultOwner = MemberVaultOwner(vault),
+            gate = gate,
+            nowEpochSeconds = { now },
+        )
+        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        var promoted = false
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            1L,
+            persistOptIn = false,
+            isCurrent = { true },
+        ) { session, _ ->
+            promoted = true
+            controller.rememberVerified(
+                session,
+                persistence = MemberMemoryPersistence.OptedOut,
+                presence = MemberCredentialPresence.Absent,
+            )
+            true
+        }
+
+        assertEquals(NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut), outcome)
+        assertTrue(promoted)
+        assertEquals(0, vault.readCalls.get())
+        assertEquals(0, vault.saveCalls.get())
+        assertEquals(0, vault.clearCalls.get())
+
+        // Ordinary rotation restores the opted-out session from process memory only.
+        assertEquals(
+            MemberSessionRestore.Verified(
+                candidate,
+                persistence = MemberMemoryPersistence.OptedOut,
+                presence = MemberCredentialPresence.Absent,
+            ),
+            controller.restoreForRotation(),
+        )
+        // Process death drops the process-scoped memory because nothing was persisted.
+        val restarted = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        assertEquals(MemberSessionRestore.Absent, restarted.restoreForRotation())
+    }
+
+    @Test
+    fun failedLocalRemovalKeepsPresenceHonestHidesRemovalAndClearsOnRetryWithoutRemote() = runBlocking {
+        val vault = FakeVault()
+        vault.record = MemberSession("jwt-saved", 42L, "member", now + 900)
+        vault.clearPlan = VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        val owner = MemberVaultOwner(vault)
+        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        val held = vault.record!!
+        controller.rememberVerified(held)
+
+        val outcome = owner.invalidate()
+        assertTrue(outcome is VaultClearOutcome.Failed)
+        val pending = owner.hasPendingClear()
+        assertTrue(pending)
+
+        listOf(
+            MemberCredentialPresence.Present to MemberCredentialPresence.Present,
+            MemberCredentialPresence.ReadFailed to MemberCredentialPresence.ReadFailed,
+        ).forEach { (prior, expected) ->
+            val presence = credentialPresenceAfterClearAttempt(outcome, prior)
+            assertEquals(expected, presence)
+            assertTrue(shouldOfferVaultClearRetry(pending))
+            assertFalse(shouldOfferSavedLoginRemoval(presence, pending))
+        }
+        val failedMessage = localSignOutResultMessage(MemberSignOutKind.LocalRemoval, outcome)
+        assertTrue(failedMessage.contains("Couldn't remove the saved login from this device"))
+        assertFalse(failedMessage.contains("Saved login removed"))
+        assertFalse(failedMessage.contains("server"))
+        assertFalse(shouldCallRemoteLogout(MemberSignOutKind.LocalRemoval, hasSessionJwt = true))
+
+        // Local removal drops the in-memory session while pending cleanup still blocks restore.
+        controller.onLogout()
+        assertEquals(MemberSessionRestore.Absent, controller.restoreForRotation())
+        assertEquals(
+            VaultReadOutcome.Absent,
+            (owner.read(owner.beginAttempt()) as MemberVaultReadResult.Fresh).outcome,
+        )
+        assertEquals(0, vault.readCalls.get())
+
+        vault.clearPlan = VaultClearOutcome.Cleared
+        assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
+        assertFalse(owner.hasPendingClear())
+        assertEquals(
+            MemberCredentialPresence.Absent,
+            credentialPresenceAfterClearAttempt(VaultClearOutcome.Cleared, MemberCredentialPresence.ReadFailed),
+        )
+        assertEquals(
+            "Saved login removed from this device.",
+            localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Cleared),
+        )
+        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false))
+        assertEquals(0, vault.saveCalls.get())
+    }
 }

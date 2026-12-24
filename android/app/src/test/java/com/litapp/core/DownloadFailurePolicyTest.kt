@@ -1,5 +1,6 @@
 package com.litapp.core
 
+import com.litapp.data.DownloadJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,6 +52,51 @@ class DownloadFailurePolicyTest {
         assertFalse(result.retryable)
         assertFalse(result.shouldAutoRetry)
         assertNull(result.ui().actionLabel)
+    }
+
+    @Test
+    fun explicitDenialAndAuthorMessageWinOverChallengeSignals() {
+        val fromFlag = info(
+            error = "Verification is required before downloading (403).",
+            challengeUrl = "https://www.literotica.com",
+            allowDownload = false,
+            jobState = "failed",
+        )
+        assertEquals(DownloadFailureCategory.AuthorDenied, fromFlag.category)
+        assertFalse(fromFlag.retryable)
+        assertFalse(fromFlag.shouldAutoRetry)
+        assertNull(fromFlag.challengeUrl)
+        assertNull(fromFlag.ui().actionLabel)
+
+        val fromMessage = info(
+            error = "Author disabled offline download for this story.",
+            challengeUrl = "https://www.literotica.com",
+        )
+        assertEquals(DownloadFailureCategory.AuthorDenied, fromMessage.category)
+        assertFalse(fromMessage.retryable)
+        assertNull(fromMessage.challengeUrl)
+    }
+
+    @Test
+    fun pausedInterruptedJobSurfacesRecoveryReasonInsteadOfPlainPaused() {
+        val interrupted = DownloadJob(
+            workId = "lit:work",
+            slug = "work",
+            title = "Work",
+            author = "Author",
+            category = "STORY",
+            contentType = "story",
+            allowDownload = true,
+            state = "paused",
+            pagesDone = 0,
+            pagesTotal = 0,
+            lastError = "Interrupted. Resume to restart.",
+            generation = 1,
+            createdAt = 0,
+            updatedAt = 0,
+        )
+        assertEquals("Interrupted. Resume to restart.", downloadJobStatusText(interrupted))
+        assertEquals("Paused", downloadJobStatusText(interrupted.copy(lastError = null)))
     }
 
     @Test

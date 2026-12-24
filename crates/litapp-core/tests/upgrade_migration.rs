@@ -261,7 +261,7 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
          DROP TABLE reading_queue;
          ALTER TABLE revision DROP COLUMN partial;
          ALTER TABLE revision DROP COLUMN pages_total;
-         DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8);",
+         DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8,9);",
     )
     .expect("restore v3 schema shape");
     drop(conn);
@@ -396,7 +396,7 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
          DROP TABLE search_pref;
          DROP TABLE work_reading_status;
          DROP TABLE reading_queue;
-         DELETE FROM schema_migrations WHERE version IN (7,8);",
+         DELETE FROM schema_migrations WHERE version IN (7,8,9);",
     )
     .expect("restore v6 schema shape");
     drop(conn);
@@ -486,6 +486,124 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
         .unwrap();
     assert_eq!(appended.manifest.pages_done, 2);
     assert!(!appended.complete);
+    drop(upgraded);
+
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn v8_inferred_export_permission_is_cleared_while_explicit_permission_survives() {
+    use litapp_core::store::{DownloadJobInput, LiveWorkPayload, SeedChapter};
+
+    let folder = temp_folder("upgrade-v8-permission");
+    fs::create_dir_all(folder.join("staging")).expect("make staging directory");
+    let path = folder.join("library.db");
+    let db = path.to_str().unwrap().to_string();
+    let inferred_id = "lit:inferred-v8";
+    let inferred_text = "INFERRED-V8 prose stays readable only.";
+    let explicit_id = "lit:explicit-v8";
+    let explicit_text = "EXPLICIT-V8 prose remains exportable.";
+
+    {
+        let mut store = Store::open(&db).expect("create current store");
+        for (id, text, explicit) in [
+            (inferred_id, inferred_text, false),
+            (explicit_id, explicit_text, true),
+        ] {
+            let job = store
+                .enqueue_download(&DownloadJobInput {
+                    work_id: id.into(),
+                    slug: "offline-story".into(),
+                    title: "Offline Story".into(),
+                    author: "A. Reed".into(),
+                    category: "FICTION".into(),
+                    content_type: "story".into(),
+                    allow_download: true,
+                })
+                .unwrap();
+            store
+                .start_download_job(&job.work_id, job.generation)
+                .unwrap();
+            store
+                .upsert_live_work(&LiveWorkPayload {
+                    work_id: id.into(),
+                    cover_key: id.into(),
+                    title: "Offline Story".into(),
+                    author: "A. Reed".into(),
+                    category: "FICTION".into(),
+                    content_type: "story".into(),
+                    source_id: "offline-story".into(),
+                    chapters: vec![SeedChapter {
+                        title: "Part one".into(),
+                        paragraphs: vec![text.into()],
+                    }],
+                    mark_downloaded: true,
+                    download_generation: Some(job.generation),
+                })
+                .unwrap();
+            if explicit {
+                let revision_id = store.open_reader(id).unwrap().unwrap().revision_id;
+                store
+                    .record_explicit_export_permission(id, revision_id)
+                    .unwrap();
+            }
+        }
+    }
+
+    // Simulate a 0.3.0 (schema 8) database with an inferred permission row
+    // and the old backfill marker.
+    {
+        let conn = rusqlite::Connection::open(&path).expect("open v8 shape");
+        let revision_id: i64 = conn
+            .query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                [inferred_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
+            rusqlite::params![
+                format!("work_export_permission:{inferred_id}"),
+                format!("allowed:{revision_id}")
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('export_permission_backfill_v1', 'done')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM schema_migrations WHERE version = 9", [])
+            .unwrap();
+    }
+
+    let mut upgraded = Store::open(&db).expect("upgrade v8 permission data");
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
+    let export = upgraded.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+    assert!(!export.backup_json.contains(inferred_text));
+    assert!(export.backup_json.contains(explicit_text));
+    let conn = rusqlite::Connection::open(&path).expect("inspect cleaned meta");
+    let inferred_rows: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM meta WHERE key = ?1",
+            [format!("work_export_permission:{inferred_id}")],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(inferred_rows, 0);
+    let backfill_marker: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM meta WHERE key = 'export_permission_backfill_v1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(backfill_marker, 0);
+    drop(conn);
     drop(upgraded);
 
     fs::remove_dir_all(folder).unwrap();

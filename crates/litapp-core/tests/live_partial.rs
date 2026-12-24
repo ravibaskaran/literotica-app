@@ -656,6 +656,9 @@ fn failed_later_page_keeps_partial_resumable_and_removal_is_noop() {
     assert!(!store.has_downloaded_copy(work_id).unwrap());
     assert!(!store.remove_download(work_id).unwrap());
     assert_eq!(store.open_reader(work_id).unwrap().unwrap().pages_done, 3);
+    assert_eq!(store.open_reader(work_id).unwrap().unwrap().pages_total, 3);
+    assert!(store.open_work(work_id).unwrap().is_some());
+    assert_eq!(store.search_local(work_id, "gamma", 10).unwrap().len(), 1);
 }
 
 #[test]

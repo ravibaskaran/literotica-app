@@ -1,6 +1,7 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -28,17 +30,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.findCoverageLabel
+import com.litapp.core.findHighlightNeedle
 import com.litapp.data.SearchHit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,25 +68,30 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
     val query = state.findQuery
     // The query that has actually produced findHits, so a half-typed word never
     // flashes the no-results state during the debounce.
-    var searched by remember { mutableStateOf(state.findQuery) }
-    var lastOpened by remember { mutableStateOf(-1) }
-    val reader = state.reader?.takeIf { it.work.id == state.findWork?.id }
+    val searched = state.findSearchedQuery
+    val reader = state.reader?.takeIf {
+        it.work.id == state.findWork?.id && it.manifest.revisionId == state.findRevisionId
+    }
     val coverageLabel = reader?.manifest?.let {
         findCoverageLabel(it.partial, it.pagesDone, it.pagesTotal)
     }
-    val chapterTitles: Map<Long, String> = remember(reader?.manifest, reader?.blocks, state.findHits) {
+    val listState = key(state.findWork?.id, state.findRevisionId) {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = state.findListIndex,
+            initialFirstVisibleItemScrollOffset = state.findListOffset,
+        )
+    }
+    val chapterTitles: Map<Long, String> = remember(reader?.manifest, state.findHits) {
         val manifest = reader?.manifest
-        val blocks = reader?.blocks
-        if (manifest == null || blocks == null) {
+        if (manifest == null) {
             emptyMap()
         } else {
-            val titles = manifest.chapters.associate { it.index to it.title }
-            val wanted = state.findHits.map { it.ordinal }.toSet()
-            blocks.asSequence()
-                .filter { it.ordinal in wanted }
-                .associate {
-                    it.ordinal to (titles[it.chapterIndex] ?: "Chapter ${it.chapterIndex + 1}")
+            state.findHits.associate { hit ->
+                val chapter = manifest.chapters.firstOrNull { c ->
+                    hit.ordinal >= c.firstOrdinal && hit.ordinal < c.firstOrdinal + c.blockCount
                 }
+                hit.ordinal to (chapter?.title ?: "Paragraph ${hit.ordinal + 1}")
+            }
         }
     }
     val passages: Map<Long, String> = remember(reader?.blocks, state.findHits) {
@@ -98,18 +106,31 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
         }
     }
 
-    LaunchedEffect(query) {
-        lastOpened = -1
+    LaunchedEffect(query, state.findWork?.id, state.findRevisionId) {
+        // Reentry for the same work revision keeps its committed query, matches,
+        // selected match and list position instead of searching again.
+        if (state.findSearchedQuery == query) return@LaunchedEffect
         delay(250)
         state.searchInWork(query)
-        searched = state.findQuery
+    }
+
+    LaunchedEffect(listState, state.findWork?.id, state.findRevisionId) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> state.saveFindListPosition(index, offset) }
+    }
+
+    LaunchedEffect(listState, state.findSearchedQuery) {
+        if (state.findListIndex == 0 && state.findListOffset == 0) listState.scrollToItem(0)
     }
 
     fun openHit(index: Int) {
-        val hits = state.findHits
-        if (index !in hits.indices) return
-        lastOpened = index
-        scope.launch { state.openSearchHit(hits[index]) }
+        val hit = state.findHits.getOrNull(index) ?: return
+        scope.launch { state.openSearchHit(hit) }
+    }
+
+    fun openRelative(previous: Boolean) {
+        val index = if (previous) state.previousFindMatchIndex() else state.nextFindMatchIndex()
+        if (index >= 0) openHit(index)
     }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -124,7 +145,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
 
         StorySearchField(
             query = query,
-            onQueryChange = { state.findQuery = it },
+            onQueryChange = state::updateFindQuery,
             palette = palette,
         )
 
@@ -150,6 +171,14 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
 
             searched != query -> Unit
 
+            state.findSearchFailed -> Text(
+                "Couldn't search this story. Try again when the stored copy is readable.",
+                color = palette.acc,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+
             state.findHits.isEmpty() -> Text(
                 "No matches for \"$query\". Try a different word or a shorter phrase.",
                 color = palette.mut,
@@ -172,8 +201,13 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Medium,
                     )
-                    TextButton(onClick = { openHit((lastOpened + 1) % hits.size) }) {
-                        Text("Next match", color = palette.act, fontSize = 15.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { openRelative(previous = true) }) {
+                            Text("Previous", color = palette.act, fontSize = 15.sp)
+                        }
+                        TextButton(onClick = { openRelative(previous = false) }) {
+                            Text("Next match", color = palette.act, fontSize = 15.sp)
+                        }
                     }
                 }
                 if (hits.size >= FIND_CAP) {
@@ -184,13 +218,14 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
-                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
                     itemsIndexed(hits, key = { _, hit -> hit.ordinal }) { index, hit ->
                         HitItem(
                             hit = hit,
-                            query = query,
+                            query = searched,
                             chapter = chapterTitles[hit.ordinal],
                             passage = passages[hit.ordinal] ?: hit.snippet,
+                            isSelected = index == state.findSelectedIndex,
                             palette = palette,
                             onOpen = { openHit(index) },
                         )
@@ -199,7 +234,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                     item {
                         NextMatchButton(
                             palette = palette,
-                            onClick = { openHit((lastOpened + 1) % hits.size) },
+                            onClick = { openRelative(previous = false) },
                         )
                     }
                 }
@@ -257,6 +292,7 @@ private fun HitItem(
     query: String,
     chapter: String?,
     passage: String,
+    isSelected: Boolean,
     palette: Palette,
     onOpen: () -> Unit,
 ) {
@@ -264,8 +300,12 @@ private fun HitItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (isSelected) palette.panel else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = "Open match", onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = spoken },
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                selected = isSelected
+            },
     ) {
         Row(
             modifier = Modifier
@@ -353,7 +393,7 @@ private fun NextMatchButton(palette: Palette, onClick: () -> Unit) {
 
 /** Marks every case-insensitive occurrence of the query with weight and the soft role. */
 private fun emphasised(text: String, query: String, palette: Palette): AnnotatedString {
-    val needle = query.trim()
+    val needle = findHighlightNeedle(query)
     if (needle.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
         var start = 0

@@ -46,7 +46,7 @@ data class SearchSpec(
 }
 
 /** A continuation is valid only for the exact query, scope, sort, and filters that created it. */
-data class SearchCursor(val spec: SearchSpec, val offset: Int)
+data class SearchCursor(val spec: SearchSpec, val offset: Int, val pageSize: Int = 25)
 
 data class SearchPage(
     val spec: SearchSpec,

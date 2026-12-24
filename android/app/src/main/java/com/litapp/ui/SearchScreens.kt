@@ -64,14 +64,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.SearchDraftState
+import com.litapp.core.SearchResultsState
 import com.litapp.core.activeSearchConstraints
 import com.litapp.core.broadenSearch
+import com.litapp.core.classifySearchResults
 import com.litapp.core.clearedQueryTerms
 import com.litapp.core.describeSearchRestrictions
 import com.litapp.core.exactPhraseDraft
 import com.litapp.core.hasLocalResultFilters
 import com.litapp.core.searchDraftHasConstraints
-import com.litapp.core.shouldShowSearchRecovery
+import com.litapp.core.searchEmptyMessage
+import com.litapp.core.searchHiddenNote
+import com.litapp.core.searchResultRangeText
 import com.litapp.core.swapQueryToAuthor
 import com.litapp.data.ReadingEstimate
 import com.litapp.data.ReadingStatus
@@ -121,17 +125,18 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 if (state.searchGeneration == generation) state.saveSearchListPosition(index, offset)
             }
     }
-    val showRecovery = state.searchHasSubmitted &&
-        state.searchPage.works.isEmpty() &&
-        shouldShowSearchRecovery(
-            hasSubmitted = state.searchHasSubmitted,
-            loading = state.searchPending,
-            failure = state.searchFailure,
-            challengeUrl = state.searchChallengeUrl,
-            unsupported = state.searchUnsupportedConstraint != null,
-            total = state.searchPage.total,
-            hiddenCount = state.searchHiddenCount,
-        )
+    val resultCounts = state.searchResultCounts
+    val resultsState = classifySearchResults(
+        hasSubmitted = state.searchHasSubmitted,
+        loading = state.searchPending,
+        cancelled = state.searchCancelled,
+        failure = state.searchFailure,
+        challengeUrl = state.searchChallengeUrl,
+        unsupportedConstraint = state.searchUnsupportedConstraint != null,
+        counts = resultCounts,
+    )
+    val emptyMessage = searchEmptyMessage(resultsState, resultCounts)
+    val showRecovery = resultsState == SearchResultsState.EmptyServerResults
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -277,30 +282,31 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     }
                 }
             }
-            if (state.searchHasSubmitted && (state.searchPage.works.isNotEmpty() || state.searchHiddenCount > 0)) {
+            if (state.searchHasSubmitted && (state.searchPage.works.isNotEmpty() || resultCounts.hiddenOnPage > 0)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("Results", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
-                    if (state.searchPage.total > 0) {
-                        val serverPageSize = state.searchPage.works.size + state.searchHiddenCount
+                    if (resultCounts.serverTotal > 0) {
                         Text(
-                            "${state.searchPage.offset + 1}–${state.searchPage.offset + serverPageSize} of ${state.searchPage.total}",
+                            searchResultRangeText(state.searchPage.offset, resultCounts),
                             color = palette.mut,
                             fontSize = 12.sp,
                             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                         )
                     }
                 }
-                if (state.searchHiddenCount > 0) {
-                    Text(
-                        "${state.searchHiddenCount} hidden on this page",
-                        color = palette.mut,
-                        fontSize = 11.5.sp,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
+                if (resultCounts.hiddenOnPage > 0 && state.searchPage.works.isNotEmpty()) {
+                    searchHiddenNote(resultCounts)?.let { note ->
+                        Text(
+                            note,
+                            color = palette.mut,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -386,60 +392,38 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     onCta = state::openSearchFilters,
                 )
             }
-        } else if (state.searchPage.works.isEmpty() && state.searchHiddenCount > 0) {
+        } else if (emptyMessage != null) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "All results on this page were hidden by your local filters.",
+                        emptyMessage.title,
                         color = palette.ink,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "${state.searchHiddenCount} hidden on this page. Excluded tags/categories and Hide read apply to loaded results only.",
+                        emptyMessage.body,
                         color = palette.mut,
                         fontSize = 12.5.sp,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    OutlinedButton(
-                        onClick = state::openSearchFilters,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Edit filters", color = palette.act)
+                    if (resultsState == SearchResultsState.AllLocalHidden) {
+                        OutlinedButton(
+                            onClick = state::openSearchFilters,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Edit filters", color = palette.act)
+                        }
                     }
                 }
             }
         } else if (showRecovery) {
             item {
                 SearchRecoveryBlock(state, palette, scope)
-            }
-        } else if (state.searchPage.works.isEmpty() && state.searchPage.total > 0) {
-            item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "No results on this page",
-                        color = palette.ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        if (state.searchPage.previous != null) {
-                            "The server reported ${state.searchPage.total} results, but none are on this page. Use Previous to return to earlier results."
-                        } else {
-                            "The server reported ${state.searchPage.total} results, but none are on this page."
-                        },
-                        color = palette.mut,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
             }
         } else if (state.searchPage.works.isEmpty()) {
             item {
@@ -467,7 +451,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 }
             }
         }
-        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && (state.searchPage.works.isNotEmpty() || state.searchPage.total > 0 || state.searchHiddenCount > 0)) {
+        if (!state.searchPending && !state.searchCancelled && state.searchFailure == null && state.searchChallengeUrl == null && state.searchUnsupportedConstraint == null && (resultCounts.shownOnPage > 0 || resultCounts.serverTotal > 0 || resultCounts.hiddenOnPage > 0)) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -481,11 +465,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         }
                     } else Spacer(Modifier.width(1.dp))
                     Text(
-                        if (state.searchPage.total == 0) "${state.searchPage.works.size} results"
-                        else {
-                            val serverPageSize = state.searchPage.works.size + state.searchHiddenCount
-                            "${state.searchPage.offset + 1}–${state.searchPage.offset + serverPageSize} of ${state.searchPage.total}"
-                        },
+                        searchResultRangeText(state.searchPage.offset, resultCounts),
                         color = palette.mut,
                         fontSize = 12.5.sp,
                         style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
