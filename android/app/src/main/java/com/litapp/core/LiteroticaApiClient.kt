@@ -3,6 +3,9 @@ package com.litapp.core
 import android.util.Base64
 import android.util.Log
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
+import com.litapp.account.RemoteLogoutHttpOutcome
+import com.litapp.account.RemoteLogoutStatus
+import com.litapp.account.classifyRemoteLogoutStatus
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.memberLoginGate
 import com.litapp.account.memberSignInAllowed
@@ -929,19 +932,21 @@ class LiteroticaApiClient(
         }
     }
 
-    fun logout(jwt: String): LiveResult<Unit> {
+    fun logout(jwt: String): RemoteLogoutStatus {
         val url = "${config.authBaseUrl}session/logout"
         val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
         val res = executePost(publicClient, url, body, jwt)
         authCookies.clear()
-        return when (res) {
-            is LiveResult.Ok, is LiveResult.Unauthorized -> LiveResult.Ok(Unit)
-            is LiveResult.ChallengeRequired -> res
-            is LiveResult.Offline -> res
-            is LiveResult.RateLimited -> res
-            is LiveResult.NotFound -> LiveResult.Ok(Unit)
-            is LiveResult.Unavailable -> res
+        val outcome = when (res) {
+            is LiveResult.Ok -> RemoteLogoutHttpOutcome.Ok
+            is LiveResult.Unauthorized -> RemoteLogoutHttpOutcome.Unauthorized
+            is LiveResult.ChallengeRequired -> RemoteLogoutHttpOutcome.Challenge
+            is LiveResult.Offline -> RemoteLogoutHttpOutcome.Offline
+            is LiveResult.RateLimited -> RemoteLogoutHttpOutcome.RateLimited
+            is LiveResult.NotFound -> RemoteLogoutHttpOutcome.NotFound
+            is LiveResult.Unavailable -> RemoteLogoutHttpOutcome.Unavailable
         }
+        return classifyRemoteLogoutStatus(outcome)
     }
 
     fun fetchActivity(

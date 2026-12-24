@@ -1,6 +1,6 @@
 # Account coverage
 
-**Phase 6.2 correction:** 0.2.1 accepts credentials but always ends in IdentityLocked. The private surfaces described below are not accessible in that build. Until independent confirmation is implemented, A-02 must prevent credential collection and offer website access. Verify fresh login and cold restore separately per the [decision gates](../delivery/PHASE-6.2-CONTRACTS.md).
+**Account recovery:** In 0.2.3 the credential form is intentionally absent. The website walkthrough below is not app access. Use the [state matrix](../delivery/ACCOUNT-UX-AUDIT.md) and [identity decisions](../delivery/PHASE-6.2-CONTRACTS.md). Keep local removal, active app sign-out and website sessions distinct. Neither private reads nor persistent login are verified.
 
 ## Phase 6 authenticated walkthrough and delivery contract
 
