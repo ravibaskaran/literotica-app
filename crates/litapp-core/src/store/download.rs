@@ -567,6 +567,10 @@ impl Store {
             "UPDATE download_job SET state='removed', updated_at=?2 WHERE work_id=?1",
             params![id, now_seconds()],
         ))?;
+        storage(tx.execute(
+            "DELETE FROM meta WHERE key = 'work_export_permission:' || ?1",
+            [id],
+        ))?;
         if let Some(revision_id) = revision_id {
             storage(tx.execute("DELETE FROM block_fts WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM chapter WHERE revision_id=?1", [revision_id]))?;
@@ -2267,6 +2271,104 @@ mod tests {
         assert_eq!(
             next.generation, 8,
             "removed rows are retained so generations stay monotonic"
+        );
+    }
+
+    #[test]
+    fn permission_denied_and_invalid_refresh_keep_last_good_offline_copy() {
+        let (_db, mut store) = db();
+        let id = "lit:refresh-guard";
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Original offline passage."])],
+                true,
+                None,
+            ))
+            .unwrap();
+        let original_revision = store.current_revision(id).unwrap().unwrap();
+        insert_job_row(&mut store, id, 3, "completed", 1);
+
+        // Permission loss stops a new enqueue without touching the saved copy.
+        assert!(store
+            .enqueue_download(&job_input(id, "refresh-guard", false))
+            .is_err());
+        assert_eq!(
+            store.get_download_job(id).unwrap().unwrap().state,
+            "completed"
+        );
+        assert!(store.has_downloaded_copy(id).unwrap());
+        assert_eq!(store.search_all("Original offline", 10).unwrap().len(), 1);
+        assert!(store
+            .list_works("offline")
+            .unwrap()
+            .iter()
+            .any(|work| work.id == id));
+
+        // A replacement with an invalid page fails validation atomically.
+        insert_job_row(&mut store, id, 4, "running", 1);
+        assert!(store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![
+                    ("Page 1", vec!["Replacement passage."]),
+                    ("Page 2", vec!["   "]),
+                ],
+                true,
+                Some(4),
+            ))
+            .is_err());
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+        assert!(store.has_downloaded_copy(id).unwrap());
+        assert_eq!(store.search_all("Original offline", 10).unwrap().len(), 1);
+        assert!(store.search_all("Replacement", 10).unwrap().is_empty());
+        assert_eq!(
+            store.get_download_job(id).unwrap().unwrap().state,
+            "running"
+        );
+
+        // A stale generation cannot publish or replace the good copy.
+        insert_job_row(&mut store, id, 5, "running", 1);
+        assert_eq!(
+            store
+                .upsert_live_work(&live_payload(
+                    id,
+                    vec![("Page 1", vec!["Stale passage."])],
+                    true,
+                    Some(4),
+                ))
+                .unwrap_err(),
+            "download job is no longer active"
+        );
+        assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
+        assert_eq!(store.search_all("Original offline", 10).unwrap().len(), 1);
+
+        // A valid refresh replaces text and offline search exactly once.
+        store
+            .upsert_live_work(&live_payload(
+                id,
+                vec![("Page 1", vec!["Fresh offline passage."])],
+                true,
+                Some(5),
+            ))
+            .unwrap();
+        assert!(store.has_downloaded_copy(id).unwrap());
+        assert!(store.search_all("Original offline", 10).unwrap().is_empty());
+        assert_eq!(store.search_all("Fresh offline", 10).unwrap().len(), 1);
+
+        // Removal removes search and offline listing but keeps work metadata.
+        assert!(store.remove_download(id).unwrap());
+        assert!(!store.has_downloaded_copy(id).unwrap());
+        assert!(store.search_all("Fresh offline", 10).unwrap().is_empty());
+        assert!(store
+            .list_works("offline")
+            .unwrap()
+            .iter()
+            .all(|work| work.id != id));
+        assert!(store.open_work(id).unwrap().is_some());
+        assert_eq!(
+            store.get_download_job(id).unwrap().unwrap().state,
+            "removed"
         );
     }
 

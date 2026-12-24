@@ -19,6 +19,7 @@ class MemberLoginGuardTest {
         assertFalse(gate.canCallLoginNetwork)
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
+        assertFalse(gate.persistenceOptInRequired)
     }
 
     @Test
@@ -63,6 +64,7 @@ class MemberLoginGuardTest {
         assertTrue(gate.canCallLoginNetwork)
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
+        assertFalse(gate.persistenceOptInRequired)
         assertTrue(gate.preservesGuestAccess)
         assertTrue(gate.explanation.contains("session-only"))
         assertTrue(gate.explanation.contains("No persistence"))
@@ -87,8 +89,11 @@ class MemberLoginGuardTest {
         assertTrue(gate.canCallLoginNetwork)
         assertTrue(gate.canSaveToken)
         assertTrue(gate.canRestoreToVerified)
+        assertTrue(gate.persistenceOptInRequired)
         assertTrue(gate.preservesGuestAccess)
         assertTrue(gate.explanation.contains("restart proof"))
+        assertTrue(gate.explanation.contains("explicit opt-in"))
+        assertTrue(gate.explanation.contains("Without opt-in nothing is saved"))
     }
 
     @Test

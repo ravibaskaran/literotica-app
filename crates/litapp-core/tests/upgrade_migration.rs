@@ -456,8 +456,10 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
     assert!(storage.cache_bytes > 0);
 
     let backup = upgraded.export_local_metadata_backup().unwrap();
-    assert!(backup.backup_json.contains("lit:saved-copy"));
-    assert!(backup.backup_json.contains("Saved copy paragraph."));
+    // The pre-permission legacy row stays locally readable, but unknown export eligibility
+    // excludes its prose until a completed download job establishes permission.
+    assert!(!backup.backup_json.contains("Saved copy paragraph."));
+    assert_eq!(backup.excluded_downloaded_works_by_permission, 1);
     assert!(!backup.backup_json.contains("Partial first paragraph."));
     assert!(!backup.backup_json.contains("Cache first page."));
 

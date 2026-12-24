@@ -54,9 +54,9 @@ internal fun LiveStatusBanner(
     error: String?,
     challengeUrl: String?,
     palette: Palette,
+    modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
     onVerifyInApp: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     if (error == null && challengeUrl == null) return
     val context = LocalContext.current

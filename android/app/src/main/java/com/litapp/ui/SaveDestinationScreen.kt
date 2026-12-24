@@ -270,8 +270,3 @@ private fun PublicRow(title: String, detail: String, palette: Palette, onClick: 
         Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = palette.act)
     }
 }
-
-@Composable
-private fun Hairline(palette: Palette) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-}

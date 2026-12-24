@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.BackupExportResult
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
+import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
 import com.litapp.data.StorageStats
@@ -79,7 +80,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         val export = pendingExport
         pendingExport = null
         if (uri == null || export == null) {
-            statusMessage = "Export cancelled."
+            statusMessage = backupCancelledMessage(isExport = true)
             return@rememberLauncherForActivityResult
         }
         busy = true
@@ -103,7 +104,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) {
-            statusMessage = "Restore cancelled."
+            statusMessage = backupCancelledMessage(isExport = false)
             return@rememberLauncherForActivityResult
         }
         busy = true
@@ -159,7 +160,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
 
         SectionTitle("Backup & restore", palette)
         Note(
-            "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and eligible downloaded stories. Account passwords, tokens, and private feeds are never exported.",
+            "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and downloaded stories. A downloaded story's text is exported only when this device has a verified export permission for that saved copy. Missing or unknown permission, the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit exclude story text while keeping reading metadata. Account passwords, tokens, private feeds, and anchor excerpts are never exported.",
             palette,
         )
         Spacer(Modifier.height(10.dp))
@@ -242,7 +243,12 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         fontSize = 14.sp,
                     )
                     Text(
-                        "Excluded: account credentials, tokens, private member feeds, anchor excerpts${if (export.excludedDownloadedWorks > 0) ", and ${export.excludedDownloadedWorks} downloaded stories over the size limit" else ""}.",
+                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts. Download text is excluded unless this device has verified permission for that saved copy, and when a copy fails validation, exceeds the $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, or does not fit the 16 MiB size limit. Reading metadata stays included.",
+                        color = palette.mut,
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        backupExportExclusionDetail(export),
                         color = palette.mut,
                         fontSize = 13.sp,
                     )
@@ -275,7 +281,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists. If restore fails, existing data stays intact.",
+                        "Restoring replaces current local history, positions, bookmarks, saved flags, local lists, and any downloaded copies in the file. If restore fails, existing data stays intact.",
                         color = palette.ink,
                         fontSize = 14.sp,
                     )
@@ -294,6 +300,12 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     if (!p.storyTextIncluded) {
                         Text(
                             "This backup contains metadata only (no downloaded story text).",
+                            color = palette.mut,
+                            fontSize = 13.sp,
+                        )
+                    } else {
+                        Text(
+                            "Restored downloaded stories stay readable on this device, but their text is not exported again until this device records its own export permission.",
                             color = palette.mut,
                             fontSize = 13.sp,
                         )
@@ -364,12 +376,28 @@ private suspend fun readBoundedBackupText(context: Context, uri: Uri): String = 
     }
 }
 
+internal fun backupCancelledMessage(isExport: Boolean): String =
+    if (isExport) "Export cancelled." else "Restore cancelled."
+
+internal fun backupExportExclusionDetail(export: BackupExportResult): String {
+    val p = export.preview
+    val breakdown = export.excludedByPermission + export.excludedByCount +
+        export.excludedByValidation + export.excludedBySize
+    val excluded = maxOf(export.excludedDownloadedWorks, breakdown)
+    if (excluded == 0) {
+        return "Downloaded stories: ${p.downloadedWorkCount} included, 0 excluded."
+    }
+    return "Downloaded stories: ${p.downloadedWorkCount} included, $excluded excluded " +
+        "(permission unknown or denied: ${export.excludedByPermission}, " +
+        "count limit: ${export.excludedByCount}, " +
+        "validation: ${export.excludedByValidation}, " +
+        "size limit: ${export.excludedBySize})."
+}
+
 private fun buildExportDoneMessage(export: BackupExportResult): String {
     val p = export.preview
     val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists, ${p.downloadedWorkCount} downloaded stories)."
-    return if (export.excludedDownloadedWorks > 0) {
-        "$base ${export.excludedDownloadedWorks} downloaded stories were excluded due to size limits."
-    } else base
+    return "$base ${backupExportExclusionDetail(export)}"
 }
 
 private fun buildRestoreDoneMessage(summary: RestoreSummary): String {
@@ -447,15 +475,5 @@ private fun SectionTitle(text: String, palette: Palette) {
         modifier = Modifier
             .padding(top = 24.dp, bottom = 2.dp)
             .semantics { heading() },
-    )
-}
-
-@Composable
-private fun Hairline(palette: Palette) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(palette.rule),
     )
 }

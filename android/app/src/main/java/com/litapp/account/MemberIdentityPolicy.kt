@@ -50,6 +50,7 @@ internal enum class IdentityUnconfirmedReason {
     ClockChanged,
     RestrictedScope,
     MalformedReturnedIdentity,
+    RestartProofNotApproved,
 }
 
 internal enum class IdentityRejectedReason {
@@ -326,6 +327,9 @@ private fun identityExplanationFor(reason: IdentityUnconfirmedReason): String = 
     IdentityUnconfirmedReason.MalformedReturnedIdentity ->
         "Private account content stays locked because the identity response was missing or malformed. " +
             "Your saved login is kept on this device; retry later."
+    IdentityUnconfirmedReason.RestartProofNotApproved ->
+        "Saved login cannot be restored to a verified session without an approved password-free restart " +
+            "proof. Sign in again for this session; private account content stays locked."
 }
 
 private fun identityExplanationFor(reason: IdentityRejectedReason): String = when (reason) {

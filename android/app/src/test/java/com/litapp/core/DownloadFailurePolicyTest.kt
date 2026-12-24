@@ -290,6 +290,29 @@ class DownloadFailurePolicyTest {
     }
 
     @Test
+    fun resolverPositionMessagesAreUnverifiablePaginationNotRetryable() {
+        val messages = listOf(
+            StoryPagePositionResult.Missing.message(),
+            StoryPagePositionResult.Malformed.message(),
+            StoryPagePositionResult.Conflicting.message(),
+            StoryPagePositionResult.OutOfRange.message(),
+            StoryPagePositionResult.WrongForRequest.message(),
+        )
+        messages.forEach { message ->
+            val result = info(error = message, jobState = "failed")
+            assertEquals(
+                "Expected unverifiable pagination for: $message",
+                DownloadFailureCategory.UnverifiablePagination,
+                result.category,
+            )
+            assertFalse(result.retryable)
+            assertFalse(result.shouldAutoRetry)
+            assertTrue(result.preserveLastGoodCopy)
+            assertTrue(result.canContinueOnlineReading)
+        }
+    }
+
+    @Test
     fun unsupportedOfflineSaveIsNotOfferedAsConnectivityRetry() {
         val message = "This story cannot be saved offline."
         val result = info(error = message)

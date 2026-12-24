@@ -104,16 +104,15 @@ class AuthProductionRegressionTest {
     }
 
     @Test
-    fun typedFallbackUsernameIsIgnoredAndBlankClaimFallsBackToNameOnly() {
+    fun blankUsernameClaimFallsBackToNameOnly() {
         val withBlankUsername = jwt("""{"sub":42,"username":"   ","name":"display","exp":2000}""")
-        val session = LiteroticaApiClient.parseJwtSession(withBlankUsername, "typed-fallback", 1_000L)
+        val session = LiteroticaApiClient.parseJwtSession(withBlankUsername, 1_000L)
         assertNotNull(session)
         assertEquals(42L, session?.userId)
         assertEquals("display", session?.username)
-        assertFalse(session?.username == "typed-fallback")
 
         val withoutName = jwt("""{"sub":42,"exp":2000}""")
-        val empty = LiteroticaApiClient.parseJwtSession(withoutName, "typed-fallback", 1_000L)
+        val empty = LiteroticaApiClient.parseJwtSession(withoutName, 1_000L)
         assertEquals("", empty?.username)
     }
 }

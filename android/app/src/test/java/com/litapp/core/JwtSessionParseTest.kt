@@ -36,15 +36,14 @@ class JwtSessionParseTest {
     }
 
     @Test
-    fun fallbackUsernameIsNeverUsedAsIdentityOrName() {
+    fun missingUsernameClaimYieldsEmptyDisplayName() {
         val token = jwt("""{"sub":42,"exp":2000}""")
 
-        val session = LiteroticaApiClient.parseJwtSession(token, "typed-username", nowEpochSeconds = 1000L)
+        val session = LiteroticaApiClient.parseJwtSession(token, nowEpochSeconds = 1000L)
 
         assertNotNull(session)
         assertEquals(42L, session?.userId)
         assertEquals("", session?.username)
-        assertEquals("", LiteroticaApiClient.parseJwtSession(token, 1000L)?.username)
     }
 
     @Test

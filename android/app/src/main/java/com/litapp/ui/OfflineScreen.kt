@@ -362,8 +362,3 @@ private fun marked(text: String, query: String, palette: Palette): AnnotatedStri
         }
     }
 }
-
-@Composable
-private fun Hairline(palette: Palette) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-}

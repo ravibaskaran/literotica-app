@@ -461,10 +461,6 @@ private fun AddWorkRow(palette: Palette, listName: String, onClick: () -> Unit) 
     }
 }
 
-@Composable
-private fun Hairline(palette: Palette) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-}
 
 @Composable
 private fun NameDialog(

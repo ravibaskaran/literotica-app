@@ -29,10 +29,8 @@ internal enum class PageIntegrityProblem {
 internal sealed interface SequenceIntegrity {
     /**
      * Integrity established. [positionVerified] is true only when authoritative
-     * returned positions were present and matched every requested page.
-     * [unsupported] records documented cases, such as a multi-page response
-     * without authoritative positions, that were accepted via request order,
-     * consistent slug/count and non-empty pages.
+     * returned positions were present and matched every requested page. Only a
+     * single page can be complete without authoritative positions.
      */
     data class Complete(
         val pages: List<PageIdentity>,
@@ -168,13 +166,12 @@ internal fun pageIdentityProblem(
  * Checks: identity, bounded consistent page count, requested page coverage,
  * no repeated request index, no out-of-order pages, per-page identity and
  * position, and non-empty paragraphs. When authoritative positions are
- * present they must match each requested page and must not repeat. When every
- * position is absent (documented unsupported response shape), request order
- * plus consistent count/slug and distinct non-empty page bodies establish
- * [SequenceIntegrity.Complete] with positionVerified=false. If absent-position
- * multi-page bodies repeat whole-page content, integrity cannot be established
- * and the result is [SequenceIntegrity.Unverifiable], never [Incomplete] based
- * solely on equal paragraphs. Equal paragraph content is never invalid.
+ * present they must match each requested page and must not repeat. A single
+ * page needs no position and may complete with positionVerified=false. A
+ * multi-page sequence without an authoritative position on every page cannot
+ * be verified from request order, total count or prose, and returns
+ * [SequenceIntegrity.Unverifiable]. Equal paragraph content is never invalid
+ * when positions are present.
  */
 internal fun validatePageSequence(
     pages: List<PageIdentity>,
@@ -267,14 +264,11 @@ internal fun validatePageSequence(
     val fingerprints = pages.map { pageResponseFingerprint(it.paragraphs) }
     if (fingerprints.distinct().size != fingerprints.size) {
         // Could be a repeated response or genuinely identical pages; content alone
-        // cannot establish identity, so preserve the copy without marking complete.
+        // cannot establish identity or position.
         return SequenceIntegrity.Unverifiable(PageIntegrityProblem.RepeatedResponse)
     }
-    return SequenceIntegrity.Complete(
-        pages = pages,
-        positionVerified = false,
-        unsupported = listOf(PageIntegrityProblem.UnsupportedCase),
-    )
+    // Request order, total count and distinct prose never prove page position.
+    return SequenceIntegrity.Unverifiable(PageIntegrityProblem.UnsupportedCase)
 }
 
 /**
@@ -299,9 +293,10 @@ internal class StoryDownloadSequence(requestedSlug: String) {
 
     /**
      * True only when every page in `1..totalPages` was accepted and the sequence
-     * verifies as [SequenceIntegrity.Complete]. Multi-page sequences without an
-     * authoritative returned position fail closed (UnsupportedCase) rather than
-     * trusting request order; a single page needs no position to be unambiguous.
+     * verifies as [SequenceIntegrity.Complete]. A multi-page page without an
+     * authoritative returned position is rejected by [accept] with
+     * UnsupportedCase rather than trusting request order; a single page needs no
+     * position to be unambiguous.
      */
     fun isComplete(): Boolean = evaluate() is SequenceIntegrity.Complete
 
@@ -322,9 +317,11 @@ internal class StoryDownloadSequence(requestedSlug: String) {
         if (problem != null) return problem
         val expectedNext = accepted.size + 1
         if (page.requestedPage != expectedNext) return PageIntegrityProblem.WrongOrder
-        if (expectedTotal == null) {
-            expectedTotal = page.pagesCount ?: return PageIntegrityProblem.MissingPageCount
+        val total = expectedTotal ?: page.pagesCount ?: return PageIntegrityProblem.MissingPageCount
+        if (total > 1 && page.returnedPosition == null) {
+            return PageIntegrityProblem.UnsupportedCase
         }
+        expectedTotal = total
         accepted.add(page)
         return null
     }

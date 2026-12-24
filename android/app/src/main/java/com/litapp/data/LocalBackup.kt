@@ -3,6 +3,7 @@ package com.litapp.data
 import org.json.JSONObject
 
 const val MAX_LOCAL_BACKUP_BYTES = 16 * 1024 * 1024
+const val MAX_LOCAL_BACKUP_DOWNLOADED_WORKS = 512
 
 data class BackupPreview(
     val version: Int,
@@ -38,12 +39,20 @@ data class BackupExportResult(
     val backupJson: String,
     val preview: BackupPreview,
     val excludedDownloadedWorks: Int,
+    val excludedByPermission: Int,
+    val excludedByCount: Int,
+    val excludedByValidation: Int,
+    val excludedBySize: Int,
 ) {
     companion object {
         fun from(json: JSONObject) = BackupExportResult(
             backupJson = json.getString("backupJson"),
             preview = BackupPreview.from(json.getJSONObject("preview")),
             excludedDownloadedWorks = json.getInt("excludedDownloadedWorks"),
+            excludedByPermission = json.optInt("excludedDownloadedWorksByPermission", 0),
+            excludedByCount = json.optInt("excludedDownloadedWorksByCount", 0),
+            excludedByValidation = json.optInt("excludedDownloadedWorksByValidation", 0),
+            excludedBySize = json.optInt("excludedDownloadedWorksBySize", 0),
         )
     }
 }

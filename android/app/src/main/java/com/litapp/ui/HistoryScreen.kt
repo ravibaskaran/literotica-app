@@ -303,10 +303,6 @@ private fun EmptyHistory(palette: Palette, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun Hairline(palette: Palette) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-}
 
 /** An empty query shows everything; title and author match case-insensitively. */
 private fun filterHistory(works: List<Work>, query: String): List<Work> {

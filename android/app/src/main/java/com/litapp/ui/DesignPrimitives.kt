@@ -488,10 +488,15 @@ internal fun FlowChip(
 }
 
 @Composable
+internal fun Hairline(palette: Palette) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+}
+
+@Composable
 internal fun MonogramAvatar(
     name: String,
-    size: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
 ) {
     val fill = ChickletPalettes.avatarFillForKey(name)
     Box(

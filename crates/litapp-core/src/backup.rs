@@ -283,6 +283,14 @@ pub struct BackupExport {
     pub preview: BackupPreview,
     #[serde(rename = "excludedDownloadedWorks")]
     pub excluded_downloaded_works: usize,
+    #[serde(rename = "excludedDownloadedWorksByPermission")]
+    pub excluded_downloaded_works_by_permission: usize,
+    #[serde(rename = "excludedDownloadedWorksByCount")]
+    pub excluded_downloaded_works_by_count: usize,
+    #[serde(rename = "excludedDownloadedWorksByValidation")]
+    pub excluded_downloaded_works_by_validation: usize,
+    #[serde(rename = "excludedDownloadedWorksBySize")]
+    pub excluded_downloaded_works_by_size: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -499,36 +507,42 @@ pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), Stri
         if !unique.insert(work.work_id.as_str()) {
             return Err("duplicate downloaded work identity".into());
         }
-        work_id(&work.cover_key)?;
-        bounded_string(&work.title, MAX_WORK_ID_BYTES, "work title")?;
-        bounded_string(&work.author, MAX_WORK_ID_BYTES, "work author")?;
-        bounded_string(&work.category, MAX_NAME_BYTES, "work category")?;
-        bounded_string(&work.content_type, MAX_NAME_BYTES, "work content type")?;
-        if let Some(source_id) = &work.source_id {
-            bounded_string(source_id, MAX_WORK_ID_BYTES, "work source id")?;
-        }
-        nonnegative(work.word_count, "work word count")?;
-        if work.revision_ordinal < 1 {
-            return Err("invalid revision ordinal".into());
-        }
-        nonnegative(work.created_at_seconds, "work timestamp")?;
-        bounded_len(&work.chapters, MAX_WORK_CHAPTERS, "work chapters")?;
-        bounded_len(&work.blocks, MAX_WORK_BLOCKS, "work blocks")?;
-        if work.blocks.is_empty() {
-            return Err("downloaded work must contain blocks".into());
-        }
-        for chapter in &work.chapters {
-            nonnegative(chapter.index, "chapter index")?;
-            bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
-            nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
-            nonnegative(chapter.block_count, "chapter block count")?;
-        }
-        for block in &work.blocks {
-            nonnegative(block.ordinal, "block ordinal")?;
-            nonnegative(block.chapter_index, "block chapter index")?;
-            bounded_string(&block.text, MAX_BLOCK_TEXT_BYTES, "block text")?;
-            validate_hash(&block.text_hash)?;
-        }
+        validate_downloaded_work(work)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<(), String> {
+    work_id(&work.work_id)?;
+    work_id(&work.cover_key)?;
+    bounded_string(&work.title, MAX_WORK_ID_BYTES, "work title")?;
+    bounded_string(&work.author, MAX_WORK_ID_BYTES, "work author")?;
+    bounded_string(&work.category, MAX_NAME_BYTES, "work category")?;
+    bounded_string(&work.content_type, MAX_NAME_BYTES, "work content type")?;
+    if let Some(source_id) = &work.source_id {
+        bounded_string(source_id, MAX_WORK_ID_BYTES, "work source id")?;
+    }
+    nonnegative(work.word_count, "work word count")?;
+    if work.revision_ordinal < 1 {
+        return Err("invalid revision ordinal".into());
+    }
+    nonnegative(work.created_at_seconds, "work timestamp")?;
+    bounded_len(&work.chapters, MAX_WORK_CHAPTERS, "work chapters")?;
+    bounded_len(&work.blocks, MAX_WORK_BLOCKS, "work blocks")?;
+    if work.blocks.is_empty() {
+        return Err("downloaded work must contain blocks".into());
+    }
+    for chapter in &work.chapters {
+        nonnegative(chapter.index, "chapter index")?;
+        bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
+        nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
+        nonnegative(chapter.block_count, "chapter block count")?;
+    }
+    for block in &work.blocks {
+        nonnegative(block.ordinal, "block ordinal")?;
+        nonnegative(block.chapter_index, "block chapter index")?;
+        bounded_string(&block.text, MAX_BLOCK_TEXT_BYTES, "block text")?;
+        validate_hash(&block.text_hash)?;
     }
     Ok(())
 }

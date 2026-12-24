@@ -77,7 +77,6 @@ class MemberVaultOwnerTest {
             )
             assertEquals(MemberVaultReadResult.Stale, owner.read(beforeRotation))
 
-            fake.savePlan.add(VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible))
             assertEquals(
                 MemberVaultSaveResult.Skipped,
                 owner.save(session(8L), beforeRotation),
@@ -163,7 +162,10 @@ class MemberVaultOwnerTest {
                 owner.save(session(2L), tokenB),
             )
             assertNull(owner.completeInvalidation(oldInvalidation))
+            assertNull(owner.retryPendingClear())
             assertFalse(owner.hasPendingClear())
+            assertEquals(1, fake.clearCalls)
+            assertEquals(1, fake.saveCalls)
             assertEquals(
                 VaultReadOutcome.Restored(session(2L)),
                 owner.read(owner.beginAttempt()).freshOutcome(),
@@ -181,7 +183,9 @@ class MemberVaultOwnerTest {
             fake.clearPlan.add(VaultClearOutcome.Durable)
             fake.clearPlan.add(VaultClearOutcome.Cleared)
 
-            assertTrue(owner.invalidate() is VaultClearOutcome.Failed)
+            val failed = owner.invalidate()
+            assertTrue(failed is VaultClearOutcome.Failed)
+            assertTrue((failed as VaultClearOutcome.Failed).retryRecommended)
             assertTrue(owner.hasPendingClear())
             assertTrue(fake.hasRecord())
             // A pending logout prevents a recreated owner restoring the old record.
@@ -201,6 +205,7 @@ class MemberVaultOwnerTest {
 
             assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
             assertFalse(owner.hasPendingClear())
+            assertEquals(3, fake.clearCalls)
             assertTrue(fake.signedOutMarker)
             assertFalse(fake.hasRecord())
             assertEquals(
@@ -232,6 +237,7 @@ class MemberVaultOwnerTest {
 
             assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
             assertFalse(owner.hasPendingClear())
+            assertEquals(3, fake.clearCalls)
             assertFalse(fake.hasRecord())
         }
     }
@@ -325,6 +331,7 @@ class MemberVaultOwnerTest {
             fake.clearPlan.add(VaultClearOutcome.Cleared)
             assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
             assertFalse(owner.hasPendingClear())
+            assertEquals(3, fake.clearCalls)
             assertFalse(fake.hasRecord())
         }
     }
@@ -432,7 +439,6 @@ class MemberVaultOwnerTest {
             val delayedToken = owner.beginAttempt()
 
             assertEquals(VaultClearOutcome.Cleared, owner.invalidate())
-            fake.savePlan.add(VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible))
             assertEquals(
                 MemberVaultSaveResult.Skipped,
                 owner.save(session(2L), delayedToken),

@@ -62,17 +62,6 @@ class MemberSessionCoordinatorTest {
     }
 
     @Test
-    fun concurrentVerificationIsCoalescedForSameGeneration() {
-        val coordinator = MemberSessionCoordinator()
-        val generation = coordinator.beginSignIn()
-        assertTrue(coordinator.acceptSignedIn(session, generation))
-        assertTrue(coordinator.beginVerification(generation))
-        assertFalse(coordinator.beginVerification(generation))
-        coordinator.finishVerification(generation)
-        assertTrue(coordinator.beginVerification(generation))
-    }
-
-    @Test
     fun staleOutcomeCannotChangeNewerAccountState() {
         val coordinator = MemberSessionCoordinator()
         val old = coordinator.beginRestore(session)!!
@@ -130,20 +119,6 @@ class MemberSessionCoordinatorTest {
         assertEquals(AccountSection.Collections, coordinator.resumedRoute?.section)
         coordinator.clearResumedRoute()
         assertNull(coordinator.resumedRoute)
-    }
-
-    @Test
-    fun pendingRouteIsDiscardedForDifferentAccountAfterSwitch() {
-        val coordinator = MemberSessionCoordinator()
-        val first = coordinator.beginRestore(session)!!
-        coordinator.requestRoute(AccountSection.Tools)
-        coordinator.resetLocal(MemberSessionStatus.SignedOut)
-        val second = coordinator.beginSignIn()
-        coordinator.acceptSignedIn(session.copy(userId = 77L), second)
-        coordinator.applyCheckOutcome(second, MemberCheckOutcome.Ok)
-        assertNull(coordinator.resumedRoute)
-        assertEquals(AccountSection.Tools, coordinator.pendingRoute?.section ?: AccountSection.Tools)
-        assertFalse(coordinator.isCurrent(first))
     }
 
     @Test

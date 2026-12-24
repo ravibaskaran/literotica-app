@@ -23,8 +23,11 @@ internal object FailClosedNativeIdentityVerifier : NativeIdentityVerifier {
 }
 
 internal sealed interface NativeAuthPersistence {
-    /** Session-only (B): no vault read, attempt, save or cleanup is performed. */
+    /** Session-only (B): capability has no approved persistence; no vault call is performed. */
     data object NotPersisted : NativeAuthPersistence
+    /** Persistent capability available, but the user did not opt in; no vault call is performed. */
+    data object OptedOut : NativeAuthPersistence
+    /** Only a confirmed committed vault write reports Saved. */
     data class Saved(val pendingClearResolved: Boolean) : NativeAuthPersistence
     data class Failed(
         val reason: VaultFailureReason,
@@ -61,6 +64,7 @@ internal class NativeAuthOrchestrator(
         username: String,
         password: String,
         generation: Long,
+        persistOptIn: Boolean = false,
         isCurrent: (Long) -> Boolean,
         promote: (MemberSession, Long) -> Boolean,
     ): NativeAuthOutcome {
@@ -74,8 +78,11 @@ internal class NativeAuthOrchestrator(
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
         val client = transport ?: return NativeAuthOutcome.Failure("Sign in is unavailable right now.")
 
-        val persistent = loginPolicy.mode == NativeAuthMode.Persistent
-        val vaultToken = if (persistent) vaultOwner?.beginAttempt() else null
+        val persistentCapable = loginPolicy.mode == NativeAuthMode.Persistent && loginPolicy.canSaveToken
+        val persistenceAllowed = memberPersistenceAllowed(loginPolicy, persistOptIn)
+        // Every attempt advances the vault ordering generation, even without opt-in, so an
+        // older in-flight save cannot commit after a newer account switch.
+        val vaultToken = vaultOwner?.beginAttempt()
 
         val loginResult = try {
             client.login(username, password)
@@ -124,6 +131,8 @@ internal class NativeAuthOrchestrator(
             currentGeneration = generation,
             identityOutcome = verificationOutcome,
             mode = loginPolicy.mode,
+            persistOptIn = persistOptIn,
+            canSaveToken = loginPolicy.canSaveToken,
         )
         if (!promotion.promoted) {
             return when (promotion.denial) {
@@ -132,14 +141,20 @@ internal class NativeAuthOrchestrator(
                     NativeAuthOutcome.Failure("Sign-in session expired. Sign in again.")
                 CandidatePromotionDenial.AccountMismatch ->
                     NativeAuthOutcome.Rejected(
-                        decideIdentity(
+                        decideMemberVerification(
+                            MemberVerificationOrigin.FreshSignIn,
                             IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.AccountMismatch),
+                            loginPolicy,
                         ),
                     )
                 CandidatePromotionDenial.ModeUnavailable ->
                     NativeAuthOutcome.Blocked(loginPolicy.explanation)
                 CandidatePromotionDenial.IdentityNotConfirmed -> {
-                    val decision = decideIdentity(verificationOutcome)
+                    val decision = decideMemberVerification(
+                        MemberVerificationOrigin.FreshSignIn,
+                        verificationOutcome,
+                        loginPolicy,
+                    )
                     if (verificationOutcome is IdentityConfirmationOutcome.Rejected) {
                         NativeAuthOutcome.Rejected(decision)
                     } else {
@@ -153,8 +168,11 @@ internal class NativeAuthOrchestrator(
         if (!promote(candidate, generation)) return NativeAuthOutcome.Stale
         if (!isCurrent(generation)) return NativeAuthOutcome.Stale
 
-        if (!persistent) {
+        if (!persistentCapable) {
             return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.NotPersisted)
+        }
+        if (!persistOptIn) {
+            return NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut)
         }
         val owner = vaultOwner
         val token = vaultToken

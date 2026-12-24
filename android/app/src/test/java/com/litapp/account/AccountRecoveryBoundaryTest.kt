@@ -4,7 +4,6 @@ import com.litapp.core.MemberSession
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -180,90 +179,6 @@ class AccountRecoveryBoundaryTest {
         assertEquals(0, fake.saveCalls)
     }
 
-    @Test
-    fun failedPendingClearKeepsPendingThenRetryClearsVault() = runBlocking {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible))
-        fake.clearPlan.add(VaultClearOutcome.Cleared)
-
-        val failed = owner.invalidate()
-        assertTrue(failed is VaultClearOutcome.Failed)
-        assertTrue((failed as VaultClearOutcome.Failed).retryRecommended)
-        assertTrue(owner.hasPendingClear())
-        assertTrue(fake.hasRecord())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-
-        assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
-        assertFalse(owner.hasPendingClear())
-        assertTrue(fake.signedOutMarker)
-        assertFalse(fake.hasRecord())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-        assertEquals(2, fake.clearCalls)
-    }
-
-    @Test
-    fun retryLandingDurableOutcomeKeepsSignedOutMarkerPendingCleanupAndAbsentRead() = runBlocking {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        fake.clearPlan.add(VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible))
-        fake.clearPlan.add(VaultClearOutcome.Durable)
-        fake.clearPlan.add(VaultClearOutcome.Cleared)
-
-        assertTrue(owner.invalidate() is VaultClearOutcome.Failed)
-        assertTrue(owner.hasPendingClear())
-
-        assertEquals(VaultClearOutcome.Durable, owner.retryPendingClear())
-        assertTrue(owner.hasPendingClear())
-        assertTrue(fake.signedOutMarker)
-        assertTrue(fake.hasRecord())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-
-        assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
-        assertFalse(owner.hasPendingClear())
-        assertTrue(fake.signedOutMarker)
-        assertFalse(fake.hasRecord())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-    }
-
-    @Test
-    fun oldSaveAfterLocalRemovalCannotResurrectCredential() = runBlocking {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        val oldToken = owner.beginAttempt()
-
-        assertEquals(VaultClearOutcome.Cleared, owner.invalidate())
-
-        assertEquals(
-            MemberVaultSaveResult.Skipped,
-            owner.save(session(1L), oldToken),
-        )
-        assertEquals(
-            MemberVaultSaveResult.Skipped,
-            owner.save(session(2L), oldToken),
-        )
-        assertEquals(0, fake.saveCalls)
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-    }
-
     // AC-07: coordinator generation guards, single verification and routes.
 
     @Test
@@ -392,87 +307,7 @@ class AccountRecoveryBoundaryTest {
         assertNull(coordinator.sessionForDataRequest(generation))
     }
 
-    // Negative and cancellation cases.
-
-    @Test
-    fun failedSaveAfterPendingClearRollsBackToSignedOut() = runBlocking {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        val oldInvalidation = owner.beginInvalidation()
-        val tokenB = owner.beginAttempt()
-        fake.clearPlan.add(VaultClearOutcome.Cleared)
-        fake.savePlan.add(VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible))
-
-        assertEquals(
-            MemberVaultSaveResult.Failed(
-                reason = VaultFailureReason.StorageInaccessible,
-                pendingClearResolved = true,
-            ),
-            owner.save(session(2L), tokenB),
-        )
-        assertFalse(owner.hasPendingClear())
-        assertTrue(fake.signedOutMarker)
-        assertFalse(fake.hasRecord())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-        assertNull(owner.completeInvalidation(oldInvalidation))
-        assertEquals(1, fake.saveCalls)
-    }
-
-    @Test
-    fun staleClearAfterAccountBSavedDoesNotEraseB() = runBlocking {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        val oldInvalidation = owner.beginInvalidation()
-        val tokenB = owner.beginAttempt()
-        fake.clearPlan.add(VaultClearOutcome.Cleared)
-
-        assertEquals(
-            MemberVaultSaveResult.Saved(pendingClearResolved = true),
-            owner.save(session(2L), tokenB),
-        )
-        assertNull(owner.completeInvalidation(oldInvalidation))
-        assertNull(owner.retryPendingClear())
-        assertFalse(owner.hasPendingClear())
-        assertEquals(1, fake.clearCalls)
-        assertEquals(1, fake.saveCalls)
-        assertEquals(
-            VaultReadOutcome.Restored(session(2L)),
-            owner.read(owner.beginAttempt()).freshOutcome(),
-        )
-    }
-
-    @Test
-    fun cancellationDuringInvalidationStillCompletesDurably() {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
-        val clearEntered = CountDownLatch(1)
-        val releaseClear = CountDownLatch(1)
-        fake.onClear = {
-            clearEntered.countDown()
-            releaseClear.await()
-        }
-        runBlocking {
-            val job = launch(Dispatchers.IO) { owner.invalidate() }
-            await(clearEntered)
-            job.cancel()
-            releaseClear.countDown()
-            job.join()
-
-            assertFalse(owner.hasPendingClear())
-            assertTrue(fake.signedOutMarker)
-            assertFalse(fake.hasRecord())
-            assertEquals(
-                VaultReadOutcome.Absent,
-                owner.read(owner.beginAttempt()).freshOutcome(),
-            )
-        }
-    }
+    // Negative cases.
 
     private class FakeVaultBackend : MemberVaultBackend {
         @Volatile

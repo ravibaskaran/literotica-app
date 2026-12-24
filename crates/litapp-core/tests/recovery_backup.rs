@@ -1,9 +1,9 @@
 //! Phase 5 P5-06.1 host coverage for backup compatibility, excluded records,
 //! interrupted writes and rollback. Isolated temporary stores only.
 
-use litapp_core::anchor::{anchor_for, Resolution};
+use litapp_core::anchor::{anchor_for, text_hash, Resolution};
 use litapp_core::store::{
-    BeginPartialLiveWorkPayload, LiveWorkPayload, SeedChapter, SeedPayload, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, LiveWorkPayload, SeedChapter, SeedPayload, Store,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -41,7 +41,7 @@ fn seed_payload() -> SeedPayload {
     .unwrap()
 }
 
-fn saved_work(id: &str, text: &str) -> LiveWorkPayload {
+fn saved_work(id: &str, text: &str, download_generation: Option<i64>) -> LiveWorkPayload {
     LiveWorkPayload {
         work_id: id.into(),
         cover_key: id.into(),
@@ -55,8 +55,28 @@ fn saved_work(id: &str, text: &str) -> LiveWorkPayload {
             paragraphs: vec![text.into()],
         }],
         mark_downloaded: true,
-        download_generation: None,
+        download_generation,
     }
+}
+
+fn publish_saved_work(store: &mut Store, id: &str, text: &str) {
+    let job = store
+        .enqueue_download(&DownloadJobInput {
+            work_id: id.into(),
+            slug: "offline-story".into(),
+            title: "Offline Story".into(),
+            author: "A. Reed".into(),
+            category: "FICTION".into(),
+            content_type: "story".into(),
+            allow_download: true,
+        })
+        .unwrap();
+    store
+        .start_download_job(&job.work_id, job.generation)
+        .unwrap();
+    store
+        .upsert_live_work(&saved_work(id, text, Some(job.generation)))
+        .unwrap();
 }
 
 fn partial_input(work_id: &str, pages_total: i64, first_page: &str) -> BeginPartialLiveWorkPayload {
@@ -98,9 +118,7 @@ fn backup_v2_round_trip_keeps_metadata_and_saved_work_but_excludes_partial_text(
 
     let saved_id = "lit:backup-saved";
     let saved_text = "The saved lighthouse stays offline.";
-    source
-        .upsert_live_work(&saved_work(saved_id, saved_text))
-        .unwrap();
+    publish_saved_work(&mut source, saved_id, saved_text);
     let saved_manifest = source.open_reader(saved_id).unwrap().unwrap();
     let saved_anchor = anchor_for(saved_manifest.revision_id, 0, saved_text, 4);
     source.save_position(saved_id, &saved_anchor).unwrap();
@@ -370,6 +388,489 @@ fn failed_restore_and_append_roll_back_without_changing_prior_data() {
         .unwrap();
     assert!(completed.complete);
     assert_eq!(completed.manifest.pages_done, 2);
+
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+fn insert_raw_downloaded_work(
+    conn: &rusqlite::Connection,
+    work_id: &str,
+    title: &str,
+    blocks: &[(i64, String)],
+    permission: Option<&str>,
+) {
+    conn.execute(
+        "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
+         VALUES (?1, ?1, ?2, 'A. Reed', 'FICTION', 'story', 'raw-story', ?3)",
+        rusqlite::params![work_id, title, blocks.len() as i64],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO revision(work_id, ordinal, created_at, is_current)
+         VALUES (?1, 1, 1700000000, 1)",
+        [work_id],
+    )
+    .unwrap();
+    let revision_id = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO chapter(revision_id, idx, title, first_ordinal, block_count)
+         VALUES (?1, 0, 'Part one', 0, ?2)",
+        rusqlite::params![revision_id, blocks.len() as i64],
+    )
+    .unwrap();
+    for (ordinal, text) in blocks {
+        conn.execute(
+            "INSERT INTO block(revision_id, ordinal, chapter_index, text, text_hash)
+             VALUES (?1, ?2, 0, ?3, ?4)",
+            rusqlite::params![revision_id, ordinal, text, text_hash(text)],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO downloaded_revision(work_id, revision_id) VALUES (?1, ?2)",
+        rusqlite::params![work_id, revision_id],
+    )
+    .unwrap();
+    if let Some(value) = permission {
+        let value = value.replace("{rev}", &revision_id.to_string());
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
+            rusqlite::params![format!("work_export_permission:{work_id}"), value],
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn export_requires_verified_permission_and_reimport_does_not_grant_it() {
+    let folder = temp_folder("permission");
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+
+    let allowed_id = "lit:allowed";
+    let allowed_text = "ALLOWED-MARKER prose stays export eligible.";
+    publish_saved_work(&mut source, allowed_id, allowed_text);
+
+    let legacy_id = "lit:legacy-unknown";
+    let legacy_text = "LEGACY-MARKER prose stays readable only.";
+    source
+        .upsert_live_work(&saved_work(legacy_id, legacy_text, None))
+        .unwrap();
+    let legacy_manifest = source.open_reader(legacy_id).unwrap().unwrap();
+    let legacy_anchor = anchor_for(legacy_manifest.revision_id, 0, legacy_text, 4);
+    source.save_position(legacy_id, &legacy_anchor).unwrap();
+    source
+        .add_bookmark(legacy_id, &legacy_anchor, Some("Legacy note"))
+        .unwrap();
+    source.set_saved(legacy_id, true).unwrap();
+    source.touch_history(legacy_id).unwrap();
+    let list_id = source.create_list("Legacy list").unwrap();
+    source.add_to_list(list_id, legacy_id).unwrap();
+
+    let denied_id = "lit:denied";
+    let denied_text = "DENIED-MARKER prose stays readable only.";
+    publish_saved_work(&mut source, denied_id, denied_text);
+    {
+        let conn = rusqlite::Connection::open(&source_path).unwrap();
+        let revision_id: i64 = conn
+            .query_row(
+                "SELECT revision_id FROM downloaded_revision WHERE work_id = ?1",
+                [denied_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let changed = conn
+            .execute(
+                "UPDATE meta SET value = ?2 WHERE key = ?1",
+                rusqlite::params![
+                    format!("work_export_permission:{denied_id}"),
+                    format!("denied:{revision_id}")
+                ],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+    }
+
+    for (id, text) in [
+        (allowed_id, allowed_text),
+        (legacy_id, legacy_text),
+        (denied_id, denied_text),
+    ] {
+        assert!(source.has_downloaded_copy(id).unwrap());
+        let manifest = source.open_reader(id).unwrap().unwrap();
+        assert_eq!(
+            source
+                .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+                .unwrap()[0]
+                .text,
+            text
+        );
+    }
+
+    let export = source.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works, 2);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 2);
+    assert_eq!(export.excluded_downloaded_works_by_count, 0);
+    assert_eq!(export.excluded_downloaded_works_by_validation, 0);
+    assert_eq!(export.excluded_downloaded_works_by_size, 0);
+    assert!(export.backup_json.contains(allowed_text));
+    assert!(!export.backup_json.contains(legacy_text));
+    assert!(!export.backup_json.contains(denied_text));
+
+    let exported_value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+    let downloaded = exported_value["downloadedWorks"].as_array().unwrap();
+    assert_eq!(downloaded.len(), 1);
+    assert_eq!(downloaded[0]["workId"], allowed_id);
+    assert!(exported_value["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["workId"] == legacy_id));
+    assert!(exported_value["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["workId"] == legacy_id));
+    assert!(exported_value["bookmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["workId"] == legacy_id && entry["note"] == "Legacy note"));
+    assert!(exported_value["saved"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["workId"] == legacy_id));
+    assert!(exported_value["lists"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["workId"] == legacy_id));
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    let summary = target
+        .restore_local_metadata_backup(export.backup_json.as_bytes())
+        .unwrap();
+    assert_eq!(summary.restored_downloaded_work_count, 1);
+    assert!(summary.story_text_included);
+    assert!(target.has_downloaded_copy(allowed_id).unwrap());
+    let restored = target.open_reader(allowed_id).unwrap().unwrap();
+    assert_eq!(
+        target
+            .read_blocks(restored.revision_id, 0, 1, i64::MAX)
+            .unwrap()[0]
+            .text,
+        allowed_text
+    );
+
+    let reexport = target.export_local_metadata_backup().unwrap();
+    assert_eq!(reexport.preview.downloaded_work_count, 0);
+    assert!(!reexport.preview.story_text_included);
+    assert_eq!(reexport.excluded_downloaded_works_by_permission, 1);
+    assert!(!reexport.backup_json.contains(allowed_text));
+
+    let mut with_imported_flag: serde_json::Value =
+        serde_json::from_str(&export.backup_json).unwrap();
+    with_imported_flag["downloadedWorks"][0]["exportAllowed"] = serde_json::json!(true);
+    let flagged_bytes = serde_json::to_vec(&with_imported_flag).unwrap();
+    let error = match target.preview_local_metadata_restore(&flagged_bytes) {
+        Ok(_) => panic!("imported flag must be rejected"),
+        Err(error) => error,
+    };
+    assert!(error.contains("invalid backup format"));
+    assert!(target
+        .restore_local_metadata_backup(&flagged_bytes)
+        .is_err());
+    let after_flag = target.export_local_metadata_backup().unwrap();
+    assert!(!after_flag.backup_json.contains(allowed_text));
+
+    drop(target);
+    drop(source);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn upgrade_backfills_only_verified_permissions_and_keeps_legacy_data() {
+    let folder = temp_folder("upgrade-permission");
+    let path = folder.join("library.db");
+    let path_str = path.to_str().unwrap().to_string();
+    let allowed_id = "lit:upgrade-allowed";
+    let allowed_text = "UPGRADE-ALLOWED prose remains exportable.";
+    let legacy_id = "lit:upgrade-legacy";
+    let legacy_text = "UPGRADE-LEGACY prose remains readable.";
+    {
+        let mut store = Store::open(&path_str).unwrap();
+        publish_saved_work(&mut store, allowed_id, allowed_text);
+        store
+            .upsert_live_work(&saved_work(legacy_id, legacy_text, None))
+            .unwrap();
+        let manifest = store.open_reader(legacy_id).unwrap().unwrap();
+        let anchor = anchor_for(manifest.revision_id, 0, legacy_text, 5);
+        store.save_position(legacy_id, &anchor).unwrap();
+        store
+            .add_bookmark(legacy_id, &anchor, Some("Kept note"))
+            .unwrap();
+        store.set_saved(legacy_id, true).unwrap();
+        store.touch_history(legacy_id).unwrap();
+        let list_id = store.create_list("Kept list").unwrap();
+        store.add_to_list(list_id, legacy_id).unwrap();
+    }
+
+    // Simulate a pre-feature database: no permission records or backfill marker.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "DELETE FROM meta
+             WHERE key = 'export_permission_backfill_v1'
+                OR key LIKE 'work_export_permission:%';",
+        )
+        .unwrap();
+    }
+
+    let mut upgraded = Store::open(&path_str).unwrap();
+    assert_eq!(upgraded.schema_version().unwrap(), 8);
+    assert!(upgraded.has_downloaded_copy(allowed_id).unwrap());
+    assert!(upgraded.has_downloaded_copy(legacy_id).unwrap());
+    for (id, text) in [(allowed_id, allowed_text), (legacy_id, legacy_text)] {
+        let manifest = upgraded.open_reader(id).unwrap().unwrap();
+        assert_eq!(
+            upgraded
+                .read_blocks(manifest.revision_id, 0, 1, i64::MAX)
+                .unwrap()[0]
+                .text,
+            text
+        );
+    }
+    assert!(upgraded.is_saved(legacy_id).unwrap());
+    assert_eq!(
+        upgraded.list_bookmarks(legacy_id).unwrap()[0]
+            .note
+            .as_deref(),
+        Some("Kept note")
+    );
+    assert_eq!(upgraded.list_lists().unwrap()[0].name, "Kept list");
+
+    let export = upgraded.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+    assert!(export.backup_json.contains(allowed_text));
+    assert!(!export.backup_json.contains(legacy_text));
+    assert!(export.backup_json.contains(legacy_id));
+
+    drop(upgraded);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn export_excludes_downloaded_works_beyond_count_limit() {
+    let folder = temp_folder("count-limit");
+    let path = folder.join("count.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        let tx = conn.transaction().unwrap();
+        for index in 0..513 {
+            let id = format!("lit:count-{index:04}");
+            let text = format!("Count story {index}.");
+            insert_raw_downloaded_work(
+                &tx,
+                &id,
+                &format!("Count {index}"),
+                &[(0, text)],
+                Some("allowed:{rev}"),
+            );
+        }
+        tx.commit().unwrap();
+    }
+
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 512);
+    assert_eq!(export.excluded_downloaded_works, 1);
+    assert_eq!(export.excluded_downloaded_works_by_count, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 0);
+    assert_eq!(export.excluded_downloaded_works_by_validation, 0);
+    assert_eq!(export.excluded_downloaded_works_by_size, 0);
+    assert!(export.backup_json.len() <= 16 * 1024 * 1024);
+    let value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+    let downloaded = value["downloadedWorks"].as_array().unwrap();
+    assert_eq!(downloaded.len(), 512);
+    assert!(downloaded
+        .iter()
+        .any(|work| work["workId"] == "lit:count-0000"));
+    assert!(!downloaded
+        .iter()
+        .any(|work| work["workId"] == "lit:count-0512"));
+    assert!(!export.backup_json.contains("Count story 512."));
+
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn export_reports_validation_and_size_exclusions_without_prose() {
+    let folder = temp_folder("validation-size");
+    let path = folder.join("sizes.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+    let valid_id = "lit:valid";
+    let valid_text = "VALID-MARKER prose is exportable.";
+    publish_saved_work(&mut store, valid_id, valid_text);
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        let tx = conn.transaction().unwrap();
+        insert_raw_downloaded_work(
+            &tx,
+            "lit:invalid-empty",
+            "Invalid Empty",
+            &[],
+            Some("allowed:{rev}"),
+        );
+        let long_text = format!("OVERSIZE-VALIDATION-MARKER {}", "x".repeat(70_000));
+        insert_raw_downloaded_work(
+            &tx,
+            "lit:invalid-long",
+            "Invalid Long",
+            &[(0, long_text)],
+            Some("allowed:{rev}"),
+        );
+        let large_text = format!("SIZEB-{}", "b".repeat(60_000));
+        let blocks: Vec<(i64, String)> = (0..145)
+            .map(|ordinal| (ordinal, large_text.clone()))
+            .collect();
+        insert_raw_downloaded_work(
+            &tx,
+            "lit:size-large",
+            "Size Large",
+            &blocks,
+            Some("allowed:{rev}"),
+        );
+        tx.commit().unwrap();
+    }
+
+    let export = store.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+    assert_eq!(export.excluded_downloaded_works, 3);
+    assert_eq!(export.excluded_downloaded_works_by_validation, 2);
+    assert_eq!(export.excluded_downloaded_works_by_size, 1);
+    assert_eq!(export.excluded_downloaded_works_by_permission, 0);
+    assert_eq!(export.excluded_downloaded_works_by_count, 0);
+    assert!(export.backup_json.len() <= 16 * 1024 * 1024);
+    assert!(export.backup_json.contains(valid_text));
+    assert!(!export.backup_json.contains("OVERSIZE-VALIDATION-MARKER"));
+    assert!(!export.backup_json.contains("SIZEB-"));
+    let value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+    let downloaded = value["downloadedWorks"].as_array().unwrap();
+    assert_eq!(downloaded.len(), 1);
+    assert_eq!(downloaded[0]["workId"], valid_id);
+
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn backup_codec_enforces_sixteen_mib_bound_and_rejects_bad_input() {
+    use litapp_core::backup::{
+        self, DownloadedBlockBackup, DownloadedChapterBackup, DownloadedWorkBackup,
+        LocalMetadataBackup, BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_BYTES,
+    };
+
+    assert_eq!(MAX_BACKUP_BYTES, 16 * 1024 * 1024);
+    let oversized_input = vec![b' '; MAX_BACKUP_BYTES + 1];
+    let oversized_error = match backup::validate_and_preview(&oversized_input) {
+        Ok(_) => panic!("oversized backup must be rejected"),
+        Err(error) => error,
+    };
+    assert_eq!(oversized_error, "backup exceeds maximum size");
+    assert!(backup::validate_and_preview(b"").is_err());
+    assert!(backup::validate_and_preview(b"{not json").is_err());
+
+    let blocks: Vec<DownloadedBlockBackup> = (0..260)
+        .map(|ordinal| DownloadedBlockBackup {
+            ordinal,
+            chapter_index: 0,
+            text: "a".repeat(65_536),
+            text_hash: "0123456789abcdef".into(),
+        })
+        .collect();
+    let oversized = LocalMetadataBackup {
+        format: BACKUP_FORMAT.into(),
+        version: BACKUP_VERSION,
+        exported_at_millis: 0,
+        history: Vec::new(),
+        positions: Vec::new(),
+        bookmarks: Vec::new(),
+        saved: Vec::new(),
+        lists: Vec::new(),
+        downloaded_works: vec![DownloadedWorkBackup {
+            work_id: "lit:oversized".into(),
+            cover_key: "lit:oversized".into(),
+            title: "Oversized".into(),
+            author: "A. Reed".into(),
+            category: "FICTION".into(),
+            content_type: "story".into(),
+            source_id: Some("oversized".into()),
+            word_count: 1,
+            revision_ordinal: 1,
+            created_at_seconds: 0,
+            chapters: vec![DownloadedChapterBackup {
+                index: 0,
+                title: "Part one".into(),
+                first_ordinal: 0,
+                block_count: 260,
+            }],
+            blocks,
+        }],
+    };
+    assert_eq!(
+        backup::encode(&oversized).unwrap_err(),
+        "backup exceeds maximum size"
+    );
+}
+
+#[test]
+fn malformed_truncated_and_oversized_restore_inputs_leave_store_unchanged() {
+    use litapp_core::backup::MAX_BACKUP_BYTES;
+
+    let folder = temp_folder("bad-input");
+    let path = folder.join("store.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+    store.seed(&seed_payload()).unwrap();
+    let alpha = store.open_reader("work:alpha").unwrap().unwrap();
+    let alpha_text = store
+        .read_blocks(alpha.revision_id, 0, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let anchor = anchor_for(alpha.revision_id, 0, &alpha_text, 2);
+    store.save_position("work:alpha", &anchor).unwrap();
+    store
+        .add_bookmark("work:alpha", &anchor, Some("Keep"))
+        .unwrap();
+    let backup = store.export_local_metadata_backup().unwrap().backup_json;
+    let truncated = &backup.as_bytes()[..backup.len() / 2];
+
+    let oversized_input = vec![b' '; MAX_BACKUP_BYTES + 1];
+    for bad in [
+        b"".as_slice(),
+        b"not a backup".as_slice(),
+        truncated,
+        oversized_input.as_slice(),
+    ] {
+        assert!(store.preview_local_metadata_restore(bad).is_err());
+        assert!(store.restore_local_metadata_backup(bad).is_err());
+    }
+    assert_eq!(store.list_bookmarks("work:alpha").unwrap().len(), 1);
+    assert_eq!(
+        store.list_bookmarks("work:alpha").unwrap()[0]
+            .note
+            .as_deref(),
+        Some("Keep")
+    );
+    assert_eq!(store.list_works("history").unwrap().len(), 0);
 
     drop(store);
     fs::remove_dir_all(folder).unwrap();

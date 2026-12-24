@@ -1,5 +1,6 @@
 package com.litapp.core
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -64,6 +65,8 @@ class TokenVault(context: Context) : MemberVaultBackend {
         saveLocked(session)
     }
 
+    // Synchronous commits are required so a reported save or rollback is durable before returning.
+    @SuppressLint("ApplySharedPref")
     private fun saveLocked(session: MemberSession): VaultWriteOutcome {
         // A-02 defense in depth: no approved verifier means no credential persistence.
         if (!memberTokenSaveAllowed(
@@ -248,16 +251,9 @@ class TokenVault(context: Context) : MemberVaultBackend {
         }
     }
 
-    fun getExistingKey(): SecretKey? = synchronized(lock) {
+    private fun getExistingKey(): SecretKey? = synchronized(lock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-    }
-
-    @Deprecated("Use read() and handle VaultReadOutcome explicitly")
-    fun load(): MemberSession? = (read() as? VaultReadOutcome.Restored)?.session
-
-    fun clear(): Boolean = synchronized(lock) {
-        removeRecordAndMarkSignedOut()
     }
 
     /**
@@ -269,6 +265,8 @@ class TokenVault(context: Context) : MemberVaultBackend {
      * `Durable` means only the signed-out marker committed; the stale blob is unreadable
      * but its keys are still stored, so [hasPendingCleanup] reports true after restart.
      */
+    // Synchronous commit keeps the signed-out marker durable before returning.
+    @SuppressLint("ApplySharedPref")
     override fun clearDurably(): VaultClearOutcome = synchronized(lock) {
         if (removeRecordAndMarkSignedOut()) return@synchronized VaultClearOutcome.Cleared
         val marked = try {
@@ -295,6 +293,8 @@ class TokenVault(context: Context) : MemberVaultBackend {
         }
     }
 
+    // Synchronous commit keeps deletion and marker atomic and durable.
+    @SuppressLint("ApplySharedPref")
     private fun removeRecordAndMarkSignedOut(): Boolean = try {
         prefs.edit()
             .remove(KEY_IV)

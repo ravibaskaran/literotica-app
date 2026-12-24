@@ -25,9 +25,7 @@ internal class MemberSessionMemory {
 internal object MemberSessionMemoryRegistry {
     private val memory = MemberSessionMemory()
 
-    fun current(): MemberSession? = memory.current()
+    internal fun memory(): MemberSessionMemory = memory
 
-    fun store(session: MemberSession) = memory.store(session)
-
-    fun clear() = memory.clear()
+    internal fun resetForTests() = memory.clear()
 }

@@ -2,5 +2,4 @@
 <resources>
     <!-- Fallback window colours before the app applies its own theme. -->
     <color name="litapp_bg">#FAF7EF</color>
-    <color name="litapp_ink">#182E2C</color>
 </resources>

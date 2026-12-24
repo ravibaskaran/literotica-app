@@ -194,16 +194,17 @@ class DownloadIntegrityTest {
     }
 
     @Test
-    fun sequenceWithoutPositionsUsesRequestOrderAndMarksUnsupported() {
+    fun sequenceWithoutPositionsOnMultiPageIsUnverifiable() {
         val pages = listOf(
             page(1, returnedPosition = null, pagesCount = 2, paragraphs = listOf("One.")),
             page(2, returnedPosition = null, pagesCount = 2, paragraphs = listOf("Two.")),
         )
         val result = validatePageSequence(pages, "story-slug")
-        assertTrue(result is SequenceIntegrity.Complete)
-        result as SequenceIntegrity.Complete
-        assertFalse(result.positionVerified)
-        assertEquals(listOf(PageIntegrityProblem.UnsupportedCase), result.unsupported)
+        assertTrue(result is SequenceIntegrity.Unverifiable)
+        assertEquals(
+            PageIntegrityProblem.UnsupportedCase,
+            (result as SequenceIntegrity.Unverifiable).reason,
+        )
     }
 
     @Test
@@ -486,47 +487,90 @@ class DownloadIntegrityTest {
     @Test
     fun sequenceSeamFailsClosedOnAbsentPositionsForMultiPageSequences() {
         val sequence = StoryDownloadSequence("story-slug")
-        assertNull(sequence.accept(page(1, pagesCount = 2, paragraphs = listOf("One."))))
-        assertNull(sequence.accept(page(2, pagesCount = 2, paragraphs = listOf("Two."))))
-        assertFalse(sequence.isComplete())
-        val result = sequence.finish()
-        assertTrue(result is SequenceIntegrity.Unverifiable)
         assertEquals(
             PageIntegrityProblem.UnsupportedCase,
-            (result as SequenceIntegrity.Unverifiable).reason,
+            sequence.accept(page(1, pagesCount = 2, paragraphs = listOf("One."))),
         )
-        assertEquals(PageIntegrityProblem.UnsupportedCase.message(), sequence.finishError())
+        assertNull(sequence.totalPages)
+        assertTrue(sequence.pages.isEmpty())
+        assertFalse(sequence.isComplete())
+        val result = sequence.finish()
+        assertTrue(result is SequenceIntegrity.Incomplete)
+        assertEquals(
+            PageIntegrityProblem.MissingCoverage,
+            (result as SequenceIntegrity.Incomplete).reason,
+        )
+        assertEquals(PageIntegrityProblem.MissingCoverage.message(), sequence.finishError())
     }
 
     @Test
-    fun sequenceSeamFinishUnverifiableOnMixedPositionMetadata() {
+    fun sequenceSeamRejectsMissingPositionOnLaterPage() {
         val sequence = StoryDownloadSequence("story-slug")
         assertNull(sequence.accept(page(1, returnedPosition = 1, pagesCount = 2)))
-        assertNull(sequence.accept(page(2, returnedPosition = null, pagesCount = 2)))
-        assertFalse(sequence.isComplete())
-        val result = sequence.finish()
-        assertTrue(result is SequenceIntegrity.Unverifiable)
         assertEquals(
             PageIntegrityProblem.UnsupportedCase,
-            (result as SequenceIntegrity.Unverifiable).reason,
+            sequence.accept(page(2, returnedPosition = null, pagesCount = 2)),
         )
-        assertEquals(PageIntegrityProblem.UnsupportedCase.message(), sequence.finishError())
+        assertFalse(sequence.isComplete())
+        assertEquals(1, sequence.pages.size)
+        val result = sequence.finish()
+        assertTrue(result is SequenceIntegrity.Incomplete)
+        assertEquals(
+            PageIntegrityProblem.MissingCoverage,
+            (result as SequenceIntegrity.Incomplete).reason,
+        )
+        assertEquals(PageIntegrityProblem.MissingCoverage.message(), sequence.finishError())
     }
 
     @Test
-    fun sequenceSeamFinishUnverifiableOnRepeatedFullResponseBodies() {
+    fun sequenceSeamRejectsAbsentPositionsAndRepeatedBodiesOnMultiPage() {
         val sameBody = listOf("Same body.")
         val sequence = StoryDownloadSequence("story-slug")
-        assertNull(sequence.accept(page(1, pagesCount = 2, paragraphs = sameBody)))
-        assertNull(sequence.accept(page(2, pagesCount = 2, paragraphs = sameBody)))
+        assertEquals(
+            PageIntegrityProblem.UnsupportedCase,
+            sequence.accept(page(1, pagesCount = 2, paragraphs = sameBody)),
+        )
         assertFalse(sequence.isComplete())
-        val result = sequence.finish()
-        assertTrue(result is SequenceIntegrity.Unverifiable)
+        assertTrue(sequence.pages.isEmpty())
+
+        val repeated = validatePageSequence(
+            listOf(
+                page(1, pagesCount = 2, paragraphs = sameBody),
+                page(2, pagesCount = 2, paragraphs = sameBody),
+            ),
+            "story-slug",
+        )
+        assertTrue(repeated is SequenceIntegrity.Unverifiable)
         assertEquals(
             PageIntegrityProblem.RepeatedResponse,
-            (result as SequenceIntegrity.Unverifiable).reason,
+            (repeated as SequenceIntegrity.Unverifiable).reason,
         )
-        assertEquals(PageIntegrityProblem.RepeatedResponse.message(), sequence.finishError())
+    }
+
+    @Test
+    fun sequenceSeamRejectsDuplicateAndOutOfOrderReturnedPositions() {
+        val duplicate = StoryDownloadSequence("story-slug")
+        assertNull(duplicate.accept(page(1, returnedPosition = 1, pagesCount = 2)))
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            duplicate.accept(page(2, returnedPosition = 1, pagesCount = 2)),
+        )
+        assertEquals(1, duplicate.pages.size)
+
+        val outOfOrder = StoryDownloadSequence("story-slug")
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            outOfOrder.accept(page(1, returnedPosition = 2, pagesCount = 2)),
+        )
+        assertTrue(outOfOrder.pages.isEmpty())
+
+        val outOfOrderLater = StoryDownloadSequence("story-slug")
+        assertNull(outOfOrderLater.accept(page(1, returnedPosition = 1, pagesCount = 3)))
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            outOfOrderLater.accept(page(2, returnedPosition = 3, pagesCount = 3)),
+        )
+        assertEquals(1, outOfOrderLater.pages.size)
     }
 
     @Test

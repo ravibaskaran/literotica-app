@@ -1261,14 +1261,6 @@ class LiteroticaApiClient(
                 body.contains("__cf_chl_", ignoreCase = true)
         }
 
-        // Compatibility overload: the submitted username is never used as identity or name.
-        @Suppress("UNUSED_PARAMETER")
-        internal fun parseJwtSession(
-            jwt: String,
-            fallbackUsername: String,
-            nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
-        ): MemberSession? = parseJwtSession(jwt, nowEpochSeconds)
-
         internal fun parseJwtSession(
             jwt: String,
             nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,

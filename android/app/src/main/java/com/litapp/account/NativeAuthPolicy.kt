@@ -48,11 +48,21 @@ internal data class CandidatePromotionDecision(
 private fun denyPromotion(denial: CandidatePromotionDenial): CandidatePromotionDecision =
     CandidatePromotionDecision(promoted = false, shouldPersist = false, denial = denial)
 
+/** Capability and explicit user consent are both required before any persistent write. */
+internal fun memberPersistenceAllowed(
+    mode: NativeAuthMode,
+    canSaveToken: Boolean,
+    persistOptIn: Boolean,
+): Boolean = mode == NativeAuthMode.Persistent && canSaveToken && persistOptIn
+
+internal fun memberPersistenceAllowed(policy: MemberLoginPolicy, persistOptIn: Boolean): Boolean =
+    memberPersistenceAllowed(policy.mode, policy.canSaveToken, persistOptIn)
+
 /**
  * Promotes a privately held candidate only for the current generation after an
  * approved verifier confirmed the same positive userId and the candidate has a
- * strictly future expiry. Persistence is granted only in Persistent mode.
- * The username is never consulted.
+ * strictly future expiry. Persistence is granted only in Persistent mode and only
+ * with explicit user opt-in. The username is never consulted.
  */
 internal fun decideCandidatePromotion(
     candidate: MemberSession,
@@ -61,6 +71,8 @@ internal fun decideCandidatePromotion(
     currentGeneration: Long,
     identityOutcome: IdentityConfirmationOutcome,
     mode: NativeAuthMode,
+    persistOptIn: Boolean = false,
+    canSaveToken: Boolean = true,
 ): CandidatePromotionDecision {
     if (isStaleMemberResult(resultGeneration, currentGeneration)) {
         return denyPromotion(CandidatePromotionDenial.StaleGeneration)
@@ -78,7 +90,7 @@ internal fun decideCandidatePromotion(
     }
     return CandidatePromotionDecision(
         promoted = true,
-        shouldPersist = mode == NativeAuthMode.Persistent,
+        shouldPersist = memberPersistenceAllowed(mode, canSaveToken, persistOptIn),
         denial = null,
     )
 }

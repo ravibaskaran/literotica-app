@@ -34,7 +34,7 @@ Set-Item -Path "Env:AR_$($triple.Replace('-','_'))" -Value (Join-Path $bin "llvm
 Set-Item -Path "Env:CARGO_TARGET_$($triple.ToUpper().Replace('-','_'))_RUSTFLAGS" -Value "-C link-arg=-Wl,-z,max-page-size=16384"
 
 Write-Output "building $triple with $clang"
-cargo build --release --target $triple -p litapp-ffi --manifest-path (Join-Path $root "Cargo.toml")
+cargo build --release --locked --offline --target $triple -p litapp-ffi --manifest-path (Join-Path $root "Cargo.toml")
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
 $so = Join-Path $targetDir "$triple\release\liblitapp_ffi.so"
@@ -47,9 +47,30 @@ Write-Output "copied to $out\liblitapp_ffi.so"
 
 $readelf = Join-Path $bin "llvm-readelf.exe"
 $headers = & $readelf -l (Join-Path $out "liblitapp_ffi.so")
-$aligns = ($headers | Select-String "LOAD" | ForEach-Object { ($_ -split "\s+") | Where-Object { $_ -match "^0x[0-9a-f]+$" } | Select-Object -Last 1 }) | Sort-Object -Unique
-Write-Output "LOAD alignments: $($aligns -join ', ')"
-if ($Abi -eq "arm64-v8a" -and -not ($aligns -contains "0x4000")) {
-  throw "16 KiB alignment check failed: expected 0x4000, saw $($aligns -join ', ')"
+$loadLines = @($headers | Where-Object { $_ -match '^\s*LOAD\s' })
+$loadAligns = @()
+foreach ($line in $loadLines) {
+  $tokens = @($line -split '\s+' | Where-Object { $_ -ne '' })
+  if ($tokens.Count -gt 0) { $loadAligns += $tokens[-1] }
 }
+$aligns = @($loadAligns | Sort-Object -Unique)
+Write-Output "LOAD segments: $($loadLines.Count); alignments: $($aligns -join ', ')"
+if ($Abi -eq "arm64-v8a") {
+  $bad = @($loadAligns | Where-Object { $_ -ne "0x4000" })
+  if ($loadLines.Count -eq 0 -or $bad.Count -gt 0) {
+    throw "16 KiB alignment check failed: every LOAD segment must be 0x4000, saw $($aligns -join ', ')"
+  }
+}
+
+$nm = Join-Path $bin "llvm-nm.exe"
+if (-not (Test-Path -LiteralPath $nm)) {
+  throw "llvm-nm not found for JNI export verification: $nm"
+}
+$exports = & $nm --dynamic --defined-only (Join-Path $out "liblitapp_ffi.so")
+if (-not ($exports | Select-String -Pattern '\sJava_com_litapp_core_Native_call$')) {
+  throw "missing JNI export Java_com_litapp_core_Native_call"
+}
+Write-Output "JNI export verified: Java_com_litapp_core_Native_call"
+$libraryHash = (Get-FileHash -LiteralPath (Join-Path $out "liblitapp_ffi.so") -Algorithm SHA256).Hash
+Write-Output "liblitapp_ffi.so SHA-256: $libraryHash"
 Write-Output "native build ok"

@@ -6,8 +6,6 @@ import androidx.compose.runtime.setValue
 import com.litapp.account.AccountSection
 import com.litapp.account.ActivityFeedPage
 import com.litapp.account.ActivityFeedState
-import com.litapp.account.IdentityConfirmationOutcome
-import com.litapp.account.IdentityUnconfirmedReason
 import com.litapp.account.LatestOperation
 import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
@@ -40,12 +38,14 @@ import com.litapp.account.signOutKindForCurrentState
 import com.litapp.account.memberSignInAllowed
 import com.litapp.account.shouldClearBusy
 import com.litapp.account.shouldPublishSectionResult
-import com.litapp.account.decideIdentity
-import com.litapp.account.hasApprovedIndependentIdentityContract
+import com.litapp.account.MemberMemoryPersistence
+import com.litapp.account.MemberSessionRestore
+import com.litapp.account.MemberSessionStateRegistry
+import com.litapp.account.MemberVerificationOrigin
+import com.litapp.account.failClosedVerificationDecision
 import com.litapp.account.identityContractAvailability
 import com.litapp.account.MemberSessionCoordinator
 import com.litapp.account.MemberSectionRequestCounts
-import com.litapp.account.MemberSessionMemoryRegistry
 import com.litapp.account.MemberSessionStatus
 import com.litapp.account.PendingMemberRoute
 import com.litapp.account.SeenMarkerSnapshot
@@ -1272,6 +1272,8 @@ class AppState(
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
+    /** Process-scoped SessionOnly memory/quarantine owner shared across Activity recreation. */
+    private val memberSessionState = MemberSessionStateRegistry.forProcess()
     /** A usable approved verifier adapter is not wired in this build (A-03 blocked). */
     private val identityVerifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED
     /** No approved password-free restart proof exists; keep Persistent (A) off. */
@@ -1317,6 +1319,9 @@ class AppState(
     var memberAccountNotice by mutableStateOf<String?>(null)
         private set
     var memberPersistenceWarning by mutableStateOf<String?>(null)
+        private set
+    /** True only after the current session's credential was durably saved with explicit opt-in. */
+    var memberSessionSavedForCurrentAccount by mutableStateOf(false)
         private set
     var memberPendingRoute by mutableStateOf<PendingMemberRoute?>(null)
         private set
@@ -2999,6 +3004,7 @@ class AppState(
         memberSession = null
         memberSessionStatus = status
         memberQuarantined = false
+        memberSessionSavedForCurrentAccount = false
         memberPersistenceWarning = null
         memberAccountNotice = null
         memberPendingRoute = null
@@ -3009,7 +3015,7 @@ class AppState(
         memberChallengeUrl = null
         memberChallengeFromSignIn = false
         memberChallengeGeneration = -1L
-        MemberSessionMemoryRegistry.clear()
+        memberSessionState.onLogout()
         clearMemberSeenMarkers()
         memberCoordinator.markCleared(status)
         clearMemberContentOnly()
@@ -3073,32 +3079,61 @@ class AppState(
     private suspend fun restoreMemberSessionOnce(force: Boolean = false) {
         if (memberRestoreAttempted && !force) return
         memberRestoreAttempted = true
-        if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
-            // B is memory-only: rotation within this process restores the verified in-memory
-            // session; no vault read, write or restore is attempted.
-            val remembered = MemberSessionMemoryRegistry.current()
-            memberCredentialPresence = MemberCredentialPresence.Absent
-            memberCredentialFailureReason = null
-            val eligible = remembered != null &&
-                checkActivationCandidate(remembered, System.currentTimeMillis() / 1000L) ==
-                ActivationCandidateCheck.Eligible
-            if (eligible && memberCoordinator.acceptVerified(remembered, memberCoordinator.generation)) {
+        when (val restoredMemory = memberSessionState.restoreForRotation()) {
+            is MemberSessionRestore.Verified -> {
+                // SessionOnly or opted-out/failed Persistent memory survives ordinary rotation only.
+                // It is never serialized to disk and no vault operation is performed.
+                memberCredentialPresence = restoredMemory.presence
+                memberCredentialFailureReason = null
+                memberSessionSavedForCurrentAccount = false
+                memberPersistenceWarning = if (restoredMemory.persistence == MemberMemoryPersistence.SaveFailed) {
+                    persistenceWarningForWrite(true)
+                } else {
+                    null
+                }
+                if (memberCoordinator.acceptVerified(restoredMemory.session, memberCoordinator.generation)) {
+                    clearMemberContentOnly()
+                    memberSession = restoredMemory.session
+                    memberQuarantined = false
+                    memberSessionStatus = MemberSessionStatus.Verified
+                    memberAuthError = null
+                    memberChallengeUrl = null
+                    memberChallengeFromSignIn = false
+                    memberChallengeGeneration = -1L
+                    syncPendingRoutesFromCoordinator()
+                }
+                return
+            }
+            is MemberSessionRestore.Quarantined -> {
+                // A rejected or quarantined process session must not return as Verified after
+                // recreation, and private content must remain locked.
+                memberCredentialPresence = restoredMemory.presence
+                memberCredentialFailureReason = null
+                memberSessionSavedForCurrentAccount = false
+                val generation = memberCoordinator.beginRestore(restoredMemory.session)
+                    ?: memberCoordinator.nextGeneration()
                 clearMemberContentOnly()
-                memberSession = remembered
-                memberQuarantined = false
-                memberSessionStatus = MemberSessionStatus.Verified
-                memberAuthError = null
+                memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Unavailable)
+                memberSession = restoredMemory.session
+                memberQuarantined = memberCoordinator.quarantined
+                memberSessionStatus = memberCoordinator.status
+                memberAuthError = sectionDeniedMessage()
                 memberChallengeUrl = null
                 memberChallengeFromSignIn = false
                 memberChallengeGeneration = -1L
                 syncPendingRoutesFromCoordinator()
-            } else {
-                MemberSessionMemoryRegistry.clear()
-                memberSession = null
-                memberSessionStatus = MemberSessionStatus.SignedOut
-                memberQuarantined = false
-                memberAuthError = null
+                return
             }
+            MemberSessionRestore.Absent -> Unit
+        }
+        if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
+            // B is memory-only: after process death or expiry there is no vault read to try.
+            memberCredentialPresence = MemberCredentialPresence.Absent
+            memberCredentialFailureReason = null
+            memberSession = null
+            memberSessionStatus = MemberSessionStatus.SignedOut
+            memberQuarantined = false
+            memberAuthError = null
             return
         }
         val owner = vaultOwner ?: run {
@@ -3200,7 +3235,9 @@ class AppState(
                     memberChallengeUrl = null
                     memberChallengeFromSignIn = false
                     memberSessionStatus = MemberSessionStatus.Verifying
-                    memberScope.launch { verifyMemberSession(generation) }
+                    memberScope.launch {
+                        verifyMemberSession(generation, MemberVerificationOrigin.ColdRestore)
+                    }
                 }
             }
             is VaultReadOutcome.TransientFailure -> {
@@ -3220,7 +3257,10 @@ class AppState(
         }
     }
 
-    private suspend fun verifyMemberSession(generation: Long) {
+    private suspend fun verifyMemberSession(
+        generation: Long,
+        origin: MemberVerificationOrigin,
+    ) {
         if (!memberCoordinator.beginVerification(generation)) return
         val session = memberSession ?: run {
             memberCoordinator.finishVerification(generation)
@@ -3229,7 +3269,7 @@ class AppState(
         }
         val candidateCheck = checkActivationCandidate(session, System.currentTimeMillis() / 1000L)
         if (candidateCheck != ActivationCandidateCheck.Eligible) {
-            MemberSessionMemoryRegistry.clear()
+            memberSessionState.onExpired(session)
             memberCoordinator.finishVerification(generation)
             memberCoordinator.markCleared(MemberSessionStatus.ExpiredOrRevoked)
             clearMemberContentOnly()
@@ -3246,16 +3286,8 @@ class AppState(
         // A list response, decoded JWT claims or the sign-in response alone are not independent
         // identity confirmation. No approved independent verifier is wired in this build, so
         // fail closed and keep private member UI locked with the unconfirmed credential quarantined.
-        val contract = identityContractAvailability()
-        val decision = if (hasApprovedIndependentIdentityContract(contract)) {
-            // Future approved contract seam: until implemented, do not fall back to unverified data.
-            decideIdentity(IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract))
-        } else {
-            decideIdentity(
-                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),
-            )
-        }
-        MemberSessionMemoryRegistry.clear()
+        val decision = failClosedVerificationDecision(origin, memberLoginPolicy)
+        memberSessionState.clear()
         if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
             // SessionOnly has no saved credential to lock; an unverifiable memory session
             // returns to explicit sign-in instead of a locked dead-end surface.
@@ -3304,10 +3336,18 @@ class AppState(
         memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Unavailable)
         memberSessionStatus = memberCoordinator.status
         memberQuarantined = memberCoordinator.quarantined
+        memberSessionState.onSectionRejected(session)
         memberChallengeUrl = null
-        memberAuthError = "Access denied for this section. Your saved login is kept on this device."
+        memberAuthError = sectionDeniedMessage()
         syncPendingRoutesFromCoordinator()
     }
+
+    private fun sectionDeniedMessage(): String =
+        if (memberLoginPolicy.mode == NativeAuthMode.Persistent) {
+            "Access denied for this section. Your saved login is kept on this device."
+        } else {
+            "Access denied for this section. Private views stay locked; sign in again to retry."
+        }
 
     /** Recheck a restored session on foreground and retry transient/expired local state once. */
     fun onAppForeground() {
@@ -3319,10 +3359,15 @@ class AppState(
             return
         }
         if (memberCoordinator.isVerificationInFlight()) return
+        // A quarantined session stays locked until an explicit user retry; foreground return
+        // must not automatically clear or re-promote it.
+        if (memberQuarantined) return
         val now = System.currentTimeMillis() / 1000L
         if (needsVerificationBeforeUse(session, memberSessionStatus, now)) {
             val generation = memberCoordinator.generation
-            memberScope.launch { verifyMemberSession(generation) }
+            memberScope.launch {
+                verifyMemberSession(generation, MemberVerificationOrigin.ForegroundRetry)
+            }
         }
     }
 
@@ -3342,7 +3387,7 @@ class AppState(
             return
         }
         val generation = memberCoordinator.generation
-        verifyMemberSession(generation)
+        verifyMemberSession(generation, MemberVerificationOrigin.ForegroundRetry)
     }
 
     /**
@@ -3413,7 +3458,7 @@ class AppState(
         val now = System.currentTimeMillis() / 1000L
         if (checkActivationCandidate(session, now) != ActivationCandidateCheck.Eligible) {
             val generation = memberCoordinator.generation
-            verifyMemberSession(generation)
+            verifyMemberSession(generation, MemberVerificationOrigin.ForegroundRetry)
             session = memberSession ?: return null
         }
         if (!memberCanRequestData()) return null
@@ -3423,7 +3468,12 @@ class AppState(
         return session
     }
 
-    suspend fun signInMember(username: String, password: String) {
+    suspend fun signInMember(
+        username: String,
+        password: String,
+        persistOptIn: Boolean = false,
+    ) {
+        if (memberAuthBusy) return
         val loginPolicy = memberLoginPolicy
         if (!memberSignInAllowed(
                 identityContractAvailability(),
@@ -3434,7 +3484,7 @@ class AppState(
             memberAuthError = loginPolicy.explanation
             return
         }
-        MemberSessionMemoryRegistry.clear()
+        memberSessionState.onAccountSwitch()
         val authOp = memberAuthOps.begin()
         val generation = memberCoordinator.beginSignIn()
         val priorPresence = memberCredentialPresence
@@ -3447,6 +3497,7 @@ class AppState(
         memberSession = null
         memberSessionStatus = MemberSessionStatus.SignedOut
         memberQuarantined = false
+        memberSessionSavedForCurrentAccount = false
         if (!memberVaultClearPending) memberPersistenceWarning = null
         memberResumedRoute = null
         try {
@@ -3454,6 +3505,7 @@ class AppState(
                 username = username.trim(),
                 password = password,
                 generation = generation,
+                persistOptIn = persistOptIn,
                 isCurrent = { current ->
                     memberCoordinator.isCurrent(current) && memberAuthOps.isCurrent(authOp)
                 },
@@ -3498,34 +3550,62 @@ class AppState(
                 is NativeAuthOutcome.Verified -> {
                     memberAuthError = null
                     when (val persistence = outcome.persistence) {
-                        NativeAuthPersistence.NotPersisted -> {
-                            // B: session-only, never write the vault or claim persistence.
-                            MemberSessionMemoryRegistry.store(outcome.session)
+                        NativeAuthPersistence.NotPersisted,
+                        NativeAuthPersistence.OptedOut,
+                        -> {
+                            // B or A opt-out: session stays in process memory; no vault write.
+                            val nextPresence = when {
+                                memberCredentialPresence == MemberCredentialPresence.Checking ->
+                                    if (priorPresence == MemberCredentialPresence.Checking) {
+                                        MemberCredentialPresence.Absent
+                                    } else {
+                                        priorPresence
+                                    }
+                                else -> memberCredentialPresence
+                            }
+                            memberCredentialPresence = nextPresence
+                            memberSessionState.rememberVerified(
+                                outcome.session,
+                                persistence = if (persistence == NativeAuthPersistence.OptedOut) {
+                                    MemberMemoryPersistence.OptedOut
+                                } else {
+                                    MemberMemoryPersistence.SessionOnly
+                                },
+                                presence = nextPresence,
+                            )
                             memberVaultClearPending = vaultOwner?.hasPendingClear() == true
                             if (!memberVaultClearPending) memberPersistenceWarning = null
-                            if (memberCredentialPresence == MemberCredentialPresence.Checking) {
-                                memberCredentialPresence = if (priorPresence == MemberCredentialPresence.Checking) {
-                                    MemberCredentialPresence.Absent
-                                } else {
-                                    priorPresence
-                                }
-                            }
+                            memberSessionSavedForCurrentAccount = false
                         }
                         is NativeAuthPersistence.Saved -> {
-                            MemberSessionMemoryRegistry.clear()
+                            memberSessionState.clear()
                             memberVaultClearPending = vaultOwner?.hasPendingClear() == true
                             memberPersistenceWarning = null
                             memberCredentialPresence = MemberCredentialPresence.Present
                             memberCredentialFailureReason = null
+                            memberSessionSavedForCurrentAccount = true
                         }
                         is NativeAuthPersistence.Failed -> {
-                            MemberSessionMemoryRegistry.clear()
-                            memberVaultClearPending = vaultOwner?.hasPendingClear() == true
-                            if (persistence.pendingClearResolved) {
-                                memberCredentialPresence = MemberCredentialPresence.Absent
-                                memberCredentialFailureReason = null
+                            val nextPresence = when {
+                                persistence.pendingClearResolved -> MemberCredentialPresence.Absent
+                                memberCredentialPresence == MemberCredentialPresence.Checking ->
+                                    if (priorPresence == MemberCredentialPresence.Checking) {
+                                        MemberCredentialPresence.Absent
+                                    } else {
+                                        priorPresence
+                                    }
+                                else -> memberCredentialPresence
                             }
+                            memberCredentialPresence = nextPresence
+                            if (persistence.pendingClearResolved) memberCredentialFailureReason = null
+                            memberSessionState.rememberVerified(
+                                outcome.session,
+                                persistence = MemberMemoryPersistence.SaveFailed,
+                                presence = nextPresence,
+                            )
+                            memberVaultClearPending = vaultOwner?.hasPendingClear() == true
                             memberPersistenceWarning = persistenceWarningForWrite(true)
+                            memberSessionSavedForCurrentAccount = false
                         }
                     }
                 }
@@ -5146,6 +5226,7 @@ class AppState(
                             responsePage = pageNumber,
                             responsePagesCount = page.pagesCount,
                             responseParagraphs = page.paragraphs,
+                            responseReturnedPosition = page.returnedPosition,
                         )
                     if (problem != null) {
                         markPartialFetchFailed(

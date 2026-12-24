@@ -69,8 +69,35 @@ class ProgressiveReadingTest {
             canAppendStoryPage(7, 7, true, false, 2, 3, 2, 4, listOf("Text.")),
             canAppendStoryPage(7, 7, true, false, 2, 3, 2, 3, emptyList()),
             canAppendStoryPage(7, 7, true, false, 2, 3, 2, 3, listOf("ok", "   ")),
+            canAppendStoryPage(
+                7, 7, true, false, 2, 3, 2, 3, listOf("Text."),
+                responseReturnedPosition = 3,
+            ),
         )
         rejects.forEach { reason -> assertNotNull("expected a rejection", reason) }
+    }
+
+    @Test
+    fun canAppendStoryPageAcceptsMatchingOrAbsentReturnedPositionForOrdinaryReading() {
+        assertNull(
+            canAppendStoryPage(
+                7, 7, true, false, 2, 3, 2, 3, listOf("Text."),
+                responseReturnedPosition = 2,
+            ),
+        )
+        assertNull(
+            canAppendStoryPage(
+                7, 7, true, false, 2, 3, 2, 3, listOf("Text."),
+                responseReturnedPosition = null,
+            ),
+        )
+        assertEquals(
+            "Story page position did not match the requested page.",
+            canAppendStoryPage(
+                7, 7, true, false, 2, 3, 2, 3, listOf("Text."),
+                responseReturnedPosition = 1,
+            ),
+        )
     }
 
     @Test

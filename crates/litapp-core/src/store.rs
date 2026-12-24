@@ -29,6 +29,23 @@ pub use search_prefs::{ReadingStateRow, SavedSearchRow};
 
 pub const SCHEMA_VERSION: i64 = 8;
 
+const EXPORT_PERMISSION_PREFIX: &str = "work_export_permission:";
+const EXPORT_PERMISSION_ALLOWED: &str = "allowed:";
+const EXPORT_PERMISSION_BACKFILL_KEY: &str = "export_permission_backfill_v1";
+
+type ExistingSeedWork = (i64, String, String, String, String, String, i64, i64);
+type BackupWorkRevisions = (HashMap<String, Option<i64>>, usize, usize);
+type SkippedEntryCounts = (usize, usize, usize, usize, usize);
+type ResolvedAnchor = (i64, String, i64, String);
+
+fn export_permission_key(work_id: &str) -> String {
+    format!("{EXPORT_PERMISSION_PREFIX}{work_id}")
+}
+
+fn export_permission_allowed(revision_id: i64) -> String {
+    format!("{EXPORT_PERMISSION_ALLOWED}{revision_id}")
+}
+
 const MIGRATION_1: &str = r#"
 CREATE TABLE work(
   id TEXT PRIMARY KEY,
@@ -584,7 +601,48 @@ impl Store {
             path: path.to_string(),
         };
         store.migrate()?;
+        store.ensure_export_permissions()?;
         Ok(store)
+    }
+
+    /// Export permission is stored independently from retention in `meta`.
+    /// Backfill it once from existing completed download jobs without
+    /// regranting rights to later restored or imported copies.
+    fn ensure_export_permissions(&mut self) -> Result<(), String> {
+        if self.meta_get(EXPORT_PERMISSION_BACKFILL_KEY)?.is_some() {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| "could not record export permissions".to_string())?;
+        let recorded: Option<String> = tx
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![EXPORT_PERMISSION_BACKFILL_KEY],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| "could not record export permissions".to_string())?;
+        if recorded.is_none() {
+            tx.execute(
+                "INSERT OR IGNORE INTO meta(key, value)
+                 SELECT 'work_export_permission:' || d.work_id,
+                        'allowed:' || d.revision_id
+                 FROM downloaded_revision d
+                 JOIN download_job j ON j.work_id = d.work_id
+                 WHERE j.allow_download = 1 AND j.state = 'completed'",
+                [],
+            )
+            .map_err(|_| "could not record export permissions".to_string())?;
+            tx.execute(
+                "INSERT INTO meta(key, value) VALUES (?1, 'done')",
+                params![EXPORT_PERMISSION_BACKFILL_KEY],
+            )
+            .map_err(|_| "could not record export permissions".to_string())?;
+        }
+        tx.commit()
+            .map_err(|_| "could not record export permissions".to_string())
     }
 
     /// Captures only bounded, device-local metadata from one SQLite read
@@ -782,10 +840,11 @@ impl Store {
         Ok(snapshot)
     }
 
-    /// Exports bounded local reading metadata plus eligible downloaded works
-    /// (`downloaded_revision`) as UTF-8 JSON within `MAX_BACKUP_BYTES`. Any
-    /// downloaded work that does not fit the export ceiling is excluded and
-    /// reported in `excluded_downloaded_works`.
+    /// Exports bounded local reading metadata plus downloaded works that this
+    /// device is independently permitted to export (`work_export_permission`
+    /// with a matching revision). Copies without a verified permission record
+    /// stay locally readable but their text is excluded. Works excluded by
+    /// permission, count limit, validation or size are counted separately.
     pub fn export_local_metadata_backup(&mut self) -> Result<BackupExport, String> {
         let mut snapshot = self.local_metadata_snapshot()?;
         snapshot.version = BACKUP_VERSION;
@@ -797,6 +856,18 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(|_| "could not read local backup metadata".to_string())?;
 
+        let excluded_by_permission: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM downloaded_revision d
+                 JOIN revision r ON r.id = d.revision_id
+                 LEFT JOIN meta m ON m.key = 'work_export_permission:' || d.work_id
+                 WHERE m.value IS NULL OR m.value != ('allowed:' || r.id)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| "could not read local backup metadata".to_string())?;
+        let excluded_downloaded_works_by_permission = excluded_by_permission.max(0) as usize;
+
         let mut downloaded_rows = Vec::new();
         {
             let mut stmt = tx
@@ -806,6 +877,8 @@ impl Store {
                      FROM downloaded_revision d
                      JOIN work w ON w.id = d.work_id
                      JOIN revision r ON r.id = d.revision_id
+                     JOIN meta m ON m.key = 'work_export_permission:' || d.work_id
+                      AND m.value = ('allowed:' || r.id)
                      ORDER BY w.id ASC",
                 )
                 .map_err(|_| "could not read local backup metadata".to_string())?;
@@ -832,7 +905,9 @@ impl Store {
             }
         }
 
-        let mut excluded_downloaded_works = 0usize;
+        let mut excluded_downloaded_works_by_count = 0usize;
+        let mut excluded_downloaded_works_by_validation = 0usize;
+        let mut excluded_downloaded_works_by_size = 0usize;
         for (
             work_id,
             cover_key,
@@ -848,7 +923,7 @@ impl Store {
         ) in downloaded_rows
         {
             if snapshot.downloaded_works.len() >= MAX_DOWNLOADED_WORKS {
-                excluded_downloaded_works += 1;
+                excluded_downloaded_works_by_count += 1;
                 continue;
             }
             let mut chapters = Vec::new();
@@ -900,10 +975,6 @@ impl Store {
                     blocks.push(block);
                 }
             }
-            if blocks.is_empty() || body_bytes.saturating_mul(2) > remaining_budget {
-                excluded_downloaded_works += 1;
-                continue;
-            }
             let candidate = DownloadedWorkBackup {
                 work_id,
                 cover_key,
@@ -918,12 +989,25 @@ impl Store {
                 chapters,
                 blocks,
             };
+            if backup::validate_downloaded_work(&candidate).is_err() {
+                excluded_downloaded_works_by_validation += 1;
+                continue;
+            }
+            if body_bytes.saturating_mul(2) > remaining_budget {
+                excluded_downloaded_works_by_size += 1;
+                continue;
+            }
             snapshot.downloaded_works.push(candidate);
-            if backup::encode(&snapshot).is_err() {
-                snapshot.downloaded_works.pop();
-                excluded_downloaded_works += 1;
-            } else {
-                remaining_budget = remaining_budget.saturating_sub(body_bytes);
+            match backup::encode(&snapshot) {
+                Ok(_) => remaining_budget = remaining_budget.saturating_sub(body_bytes),
+                Err(error) => {
+                    snapshot.downloaded_works.pop();
+                    if error == "backup exceeds maximum size" {
+                        excluded_downloaded_works_by_size += 1;
+                    } else {
+                        excluded_downloaded_works_by_validation += 1;
+                    }
+                }
             }
         }
         tx.commit()
@@ -933,10 +1017,18 @@ impl Store {
         let bytes = backup::encode(&snapshot)?;
         let backup_json =
             String::from_utf8(bytes).map_err(|_| "could not encode backup".to_string())?;
+        let excluded_downloaded_works = excluded_downloaded_works_by_permission
+            + excluded_downloaded_works_by_count
+            + excluded_downloaded_works_by_validation
+            + excluded_downloaded_works_by_size;
         Ok(BackupExport {
             backup_json,
             preview,
             excluded_downloaded_works,
+            excluded_downloaded_works_by_permission,
+            excluded_downloaded_works_by_count,
+            excluded_downloaded_works_by_validation,
+            excluded_downloaded_works_by_size,
         })
     }
 
@@ -990,6 +1082,12 @@ impl Store {
 
         let mut restored_downloaded_work_count = 0usize;
         for work in &backup.downloaded_works {
+            // Imported text never grants export permission; only local evidence can.
+            tx.execute(
+                "DELETE FROM meta WHERE key = ?1",
+                params![export_permission_key(&work.work_id)],
+            )
+            .map_err(|_| "could not restore local backup".to_string())?;
             tx.execute(
                 "INSERT INTO work(id, cover_key, title, author, category, content_type, source_id, word_count)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -1351,7 +1449,7 @@ impl Store {
         let mut inserted_blocks = 0i64;
 
         for work in &payload.works {
-            let existing: Option<(i64, String, String, String, String, String, i64, i64)> = tx
+            let existing: Option<ExistingSeedWork> = tx
                 .query_row(
                     "SELECT r.id, w.title, w.author, w.category, w.content_type, w.cover_key,
                             (SELECT COUNT(*) FROM block b WHERE b.revision_id = r.id),
@@ -1663,6 +1761,24 @@ impl Store {
                 params![payload.work_id, revision_id],
             )
             .map_err(|e| format!("mark live downloaded revision: {e}"))?;
+            if payload.download_generation.is_some() {
+                // The active job check above verified the author permission.
+                tx.execute(
+                    "INSERT INTO meta(key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![
+                        export_permission_key(&payload.work_id),
+                        export_permission_allowed(revision_id)
+                    ],
+                )
+                .map_err(|e| format!("record export permission: {e}"))?;
+            } else {
+                tx.execute(
+                    "DELETE FROM meta WHERE key = ?1",
+                    params![export_permission_key(&payload.work_id)],
+                )
+                .map_err(|e| format!("clear unverified export permission: {e}"))?;
+            }
             if let Some(generation) = payload.download_generation {
                 let chapter_count = chapters.len() as i64;
                 let updated = tx
@@ -2810,7 +2926,7 @@ fn resolve_backup_work_revisions(
     conn: &Connection,
     backup: &LocalMetadataBackup,
     include_backup_downloads: bool,
-) -> Result<(HashMap<String, Option<i64>>, usize, usize), String> {
+) -> Result<BackupWorkRevisions, String> {
     let mut revisions: HashMap<String, Option<i64>> = HashMap::new();
     let mut available_works = 0usize;
     let mut unavailable_works = 0usize;
@@ -2865,7 +2981,7 @@ fn resolve_backup_work_revisions(
 fn count_skipped_entries(
     backup: &LocalMetadataBackup,
     revisions: &HashMap<String, Option<i64>>,
-) -> (usize, usize, usize, usize, usize) {
+) -> SkippedEntryCounts {
     let missing = |work_id: &str| revisions.get(work_id).copied().flatten().is_none();
     let skipped_history = backup
         .history
@@ -2904,7 +3020,7 @@ fn resolve_anchor_in_conn(
     ordinal: i64,
     text_hash: &str,
     utf16_offset: i64,
-) -> Result<(i64, String, i64, String), String> {
+) -> Result<ResolvedAnchor, String> {
     let probe = Anchor {
         revision_id,
         ordinal,

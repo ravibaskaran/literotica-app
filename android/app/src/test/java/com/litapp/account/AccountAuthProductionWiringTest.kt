@@ -142,7 +142,12 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 1L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            1L,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -197,7 +202,12 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 5L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            5L,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -236,7 +246,12 @@ class AccountAuthProductionWiringTest {
                 nowEpochSeconds = { now },
             )
             var promoted = false
-            val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 3L, { true }) { _, _ ->
+            val outcome = orchestrator.attemptSignIn(
+                "member",
+                "synthetic-password",
+                3L,
+                isCurrent = { true },
+            ) { _, _ ->
                 promoted = true
                 true
             }
@@ -262,7 +277,12 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            3L,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -290,7 +310,12 @@ class AccountAuthProductionWiringTest {
                 nowEpochSeconds = { now },
             )
             var promoted = false
-            val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 3L, { true }) { _, _ ->
+            val outcome = orchestrator.attemptSignIn(
+                "member",
+                "synthetic-password",
+                3L,
+                isCurrent = { true },
+            ) { _, _ ->
                 promoted = true
                 true
             }
@@ -318,7 +343,12 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 9L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            9L,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -348,7 +378,13 @@ class AccountAuthProductionWiringTest {
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
         )
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 4L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            4L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             events += "promote"
             promoted.set(true)
             true
@@ -379,7 +415,13 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 6L, { current.get() }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            6L,
+            persistOptIn = true,
+            isCurrent = { current.get() },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -409,7 +451,13 @@ class AccountAuthProductionWiringTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "synthetic-password", 2L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            2L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -653,5 +701,102 @@ class AccountAuthProductionWiringTest {
                 canShowCredentialForm = false,
             ),
         )
+    }
+
+    @Test
+    fun signOutDuringVerificationLeavesNoPromotedSessionOrRestorableMemory() = runBlocking {
+        val coordinator = MemberSessionCoordinator()
+        val memory = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        val generation = coordinator.beginSignIn()
+        val verifier = object : NativeIdentityVerifier {
+            override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome {
+                coordinator.resetLocal(MemberSessionStatus.SignedOut)
+                memory.onLogout()
+                return confirmed
+            }
+        }
+        val orchestrator = NativeAuthOrchestrator(
+            transport = FakeTransport(LiveResult.Ok(candidate)),
+            verifier = verifier,
+            vaultOwner = null,
+            gate = approved(NativeAuthMode.SessionOnly),
+            nowEpochSeconds = { now },
+        )
+        var promoted = false
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            generation,
+            isCurrent = { coordinator.isCurrent(it) },
+        ) { session, promotedGeneration ->
+            promoted = true
+            coordinator.acceptVerified(session, promotedGeneration).also {
+                if (it) memory.rememberVerified(session)
+            }
+        }
+        assertEquals(NativeAuthOutcome.Stale, outcome)
+        assertFalse(promoted)
+        assertNull(coordinator.current)
+        assertFalse(coordinator.canRequestData())
+        assertNull(coordinator.sessionForDataRequest(generation))
+        assertEquals(MemberSessionRestore.Absent, memory.restoreForRotation())
+    }
+
+    @Test
+    fun lateVerificationForAccountACannotReplaceAccountBMemory() = runBlocking {
+        val coordinator = MemberSessionCoordinator()
+        val memory = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        val accountA = MemberSession("synthetic-jwt-a", 42L, "memberA", now + 600)
+        val accountB = MemberSession("synthetic-jwt-b", 77L, "memberB", now + 900)
+        val verifyEntered = CountDownLatch(1)
+        val releaseVerify = CountDownLatch(1)
+        val verifier = object : NativeIdentityVerifier {
+            override suspend fun verify(candidate: MemberSession, generation: Long): IdentityConfirmationOutcome {
+                if (candidate.userId == accountA.userId) {
+                    verifyEntered.countDown()
+                    releaseVerify.await()
+                    return IdentityConfirmationOutcome.Confirmed(accountA.userId, "approved-ref")
+                }
+                return IdentityConfirmationOutcome.Confirmed(candidate.userId, "approved-ref")
+            }
+        }
+        val transport = object : NativeAuthTransport {
+            override suspend fun login(username: String, password: String): LiveResult<MemberSession> =
+                if (username == "memberA") LiveResult.Ok(accountA) else LiveResult.Ok(accountB)
+        }
+        val orchestrator = NativeAuthOrchestrator(
+            transport = transport,
+            verifier = verifier,
+            vaultOwner = null,
+            gate = approved(NativeAuthMode.SessionOnly),
+            nowEpochSeconds = { now },
+        )
+        val generationA = coordinator.beginSignIn()
+        val pendingA = async(Dispatchers.IO) {
+            orchestrator.attemptSignIn(
+                "memberA",
+                "synthetic-password",
+                generationA,
+                isCurrent = { coordinator.isCurrent(it) },
+            ) { session, promotedGeneration ->
+                coordinator.acceptVerified(session, promotedGeneration).also {
+                    if (it) memory.rememberVerified(session)
+                }
+            }
+        }
+        assertTrue(verifyEntered.await(5, TimeUnit.SECONDS))
+
+        // Account switch to B while A's verification is still in flight.
+        val generationB = coordinator.beginSignIn()
+        assertTrue(coordinator.acceptVerified(accountB, generationB))
+        memory.rememberVerified(accountB)
+        releaseVerify.countDown()
+
+        assertEquals(NativeAuthOutcome.Stale, pendingA.await())
+        assertEquals(accountB, coordinator.current)
+        assertEquals(MemberSessionRestore.Verified(accountB), memory.restoreForRotation())
+        // A late rejection from A's old credential must not quarantine B.
+        assertFalse(memory.onSectionRejected(accountA))
+        assertEquals(MemberSessionRestore.Verified(accountB), memory.restoreForRotation())
     }
 }

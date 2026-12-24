@@ -89,6 +89,9 @@ internal fun nextPageToFetch(pagesDone: Int, pagesTotal: Int): Int? =
 /**
  * Validates one fetched story page against the current partial revision.
  * Returns null when appendable, otherwise a short user-safe reason.
+ * [responseReturnedPosition] is the authoritative returned page position when
+ * the response supplies one; null is allowed for ordinary reading of a work
+ * whose response carries no position, while downloads fail closed separately.
  */
 internal fun canAppendStoryPage(
     revisionId: Long,
@@ -100,6 +103,7 @@ internal fun canAppendStoryPage(
     responsePage: Int,
     responsePagesCount: Int,
     responseParagraphs: List<String>,
+    responseReturnedPosition: Int? = null,
 ): String? {
     if (revisionId <= 0L || revisionId != currentRevisionId) {
         return "Story revision changed. Reload the story."
@@ -111,6 +115,9 @@ internal fun canAppendStoryPage(
     }
     if (expectedPage !in 1..pagesTotal) return "Story page is beyond the page count."
     if (responsePage != expectedPage) return "Story page response did not match the requested page."
+    if (responseReturnedPosition != null && responseReturnedPosition != expectedPage) {
+        return "Story page position did not match the requested page."
+    }
     if (responsePagesCount != pagesTotal) return "Story page count changed between pages."
     if (responseParagraphs.isEmpty()) return "Story page $expectedPage is empty."
     if (responseParagraphs.any { it.isBlank() }) {

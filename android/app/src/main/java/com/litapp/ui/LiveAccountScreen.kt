@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -197,6 +200,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         var username by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         var obscure by rememberSaveable { mutableStateOf(true) }
+        var persistOptIn by remember { mutableStateOf(false) }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -245,7 +249,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         if (!state.memberAuthBusy && username.isNotBlank() && password.isNotBlank()) {
                             val pw = password
                             password = ""
-                            scope.launch { state.signInMember(username, pw) }
+                            val remember = persistOptIn && loginPolicy.mode == NativeAuthMode.Persistent
+                            scope.launch { state.signInMember(username, pw, persistOptIn = remember) }
                         }
                     }),
                     trailing = {
@@ -271,12 +276,44 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     onVerifyInApp = challengeOnVerify,
                 )
             }
+            if (loginPolicy.mode == NativeAuthMode.Persistent && loginPolicy.persistenceOptInRequired) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = persistOptIn,
+                                role = Role.Checkbox,
+                                onValueChange = { persistOptIn = it },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = persistOptIn,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = palette.act,
+                                uncheckedColor = palette.mut,
+                                checkmarkColor = palette.on,
+                            ),
+                        )
+                        Text(
+                            "Save my login on this device",
+                            color = palette.ink,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+            }
             item {
                 Button(
                     onClick = {
                         val pw = password
                         password = ""
-                        scope.launch { state.signInMember(username, pw) }
+                        val remember = persistOptIn && loginPolicy.mode == NativeAuthMode.Persistent
+                        scope.launch { state.signInMember(username, pw, persistOptIn = remember) }
                     },
                     enabled = !state.memberAuthBusy && username.isNotBlank() && password.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -706,10 +743,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                if (loginPolicy.mode == NativeAuthMode.Persistent) {
-                    "Saved login on this device · Website sign-in stays separate."
-                } else {
-                    "App session only · Website sign-in stays separate."
+                when {
+                    loginPolicy.mode == NativeAuthMode.Persistent &&
+                        state.memberSessionSavedForCurrentAccount ->
+                        "Saved login on this device · Website sign-in stays separate."
+                    loginPolicy.mode == NativeAuthMode.Persistent ->
+                        "Login not saved for this account on this device · Website sign-in stays separate."
+                    else -> "App session only · Website sign-in stays separate."
                 },
                 color = palette.mut,
                 fontSize = 12.sp,

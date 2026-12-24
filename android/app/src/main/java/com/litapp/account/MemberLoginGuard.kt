@@ -29,6 +29,10 @@ data class MemberLoginPolicy(
     val explanation: String,
     val browserButtonLabel: String,
     val mode: NativeAuthMode = NativeAuthMode.Unavailable,
+    /** Capability says saving is possible; the user must still opt in explicitly before any write. */
+    val persistenceOptInRequired: Boolean = false,
+    /** Rechecking a held session is a distinct capability from showing/using fresh sign-in. */
+    val canRecheckHeldSession: Boolean = canShowCredentialForm,
 ) {
     val preservesGuestAccess: Boolean get() = true
 }
@@ -65,11 +69,14 @@ internal fun memberLoginGate(
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
             explanation = "An approved identity verifier is installed and restart proof is approved, so native " +
-                "sign-in is enabled for this session and can be saved for password-free restart. " +
+                "sign-in is enabled for this session and can be saved for password-free restart only with " +
+                "your explicit opt-in. Without opt-in nothing is saved. " +
                 "Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member features. " +
                 "Restoring after restart still requires an approved identity recheck.",
             browserButtonLabel = browserLabel,
             mode = NativeAuthMode.Persistent,
+            persistenceOptInRequired = true,
+            canRecheckHeldSession = true,
         )
     }
     if (mode == NativeAuthMode.SessionOnly) {
@@ -87,6 +94,7 @@ internal fun memberLoginGate(
                 "until a separate restart proof is approved.",
             browserButtonLabel = browserLabel,
             mode = NativeAuthMode.SessionOnly,
+            canRecheckHeldSession = true,
         )
     }
     val recovery = memberRecoveryMessage(MemberSessionStatus.IdentityLocked).orEmpty()

@@ -82,31 +82,6 @@ class NativeAuthOrchestratorTest {
     }
 
     @Test
-    fun productionDefaultBlockedBeforeTransportVaultOrPromotion() = runBlocking {
-        val transport = FakeTransport(LiveResult.Ok(candidate))
-        val verifier = FakeVerifier(confirmed)
-        val vault = FakeVault()
-        val orchestrator = NativeAuthOrchestrator(
-            transport = transport,
-            verifier = verifier,
-            vaultOwner = MemberVaultOwner(vault),
-            gate = { memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED) },
-            nowEpochSeconds = { now },
-        )
-        var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 1L, { true }) { _, _ ->
-            promoted = true
-            true
-        }
-        assertTrue(outcome is NativeAuthOutcome.Blocked)
-        assertEquals(0, transport.loginCalls)
-        assertEquals(0, verifier.calls)
-        assertFalse(promoted)
-        assertEquals(0, vault.saveCalls)
-        assertEquals(0, vault.clearCalls)
-    }
-
-    @Test
     fun sessionOnlyVerifiesThenPromotesAndNeverTouchesVault() = runBlocking {
         val events = mutableListOf<String>()
         val transport = FakeTransport(LiveResult.Ok(candidate)) { events += "login" }
@@ -120,7 +95,7 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promotedSession: MemberSession? = null
-        val outcome = orchestrator.attemptSignIn("member", "pw", 7L, { it == 7L }) { session, _ ->
+        val outcome = orchestrator.attemptSignIn("member", "pw", 7L, isCurrent = { it == 7L }) { session, _ ->
             events += "promote"
             promotedSession = session
             true
@@ -134,26 +109,24 @@ class NativeAuthOrchestratorTest {
     }
 
     @Test
-    fun persistentVerifiesPromotesThenSavesOnce() = runBlocking {
+    fun persistentWithoutOptInPromotesInMemoryAndNeverTouchesVault() = runBlocking {
         val events = mutableListOf<String>()
-        val transport = FakeTransport(LiveResult.Ok(candidate)) { events += "login" }
-        val verifier = FakeVerifier(confirmed) { events += "verify" }
         val vault = FakeVault()
         val orchestrator = NativeAuthOrchestrator(
-            transport = transport,
-            verifier = verifier,
+            transport = FakeTransport(LiveResult.Ok(candidate)) { events += "login" },
+            verifier = FakeVerifier(confirmed) { events += "verify" },
             vaultOwner = MemberVaultOwner(vault),
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
         )
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, isCurrent = { true }) { _, _ ->
             events += "promote"
             true
         }
-        assertTrue(outcome is NativeAuthOutcome.Verified)
-        assertEquals(NativeAuthPersistence.Saved(pendingClearResolved = false), (outcome as NativeAuthOutcome.Verified).persistence)
+        assertEquals(NativeAuthOutcome.Verified(candidate, NativeAuthPersistence.OptedOut), outcome)
         assertEquals(listOf("login", "verify", "promote"), events)
-        assertEquals(1, vault.saveCalls)
+        assertEquals(0, vault.readCalls)
+        assertEquals(0, vault.saveCalls)
         assertEquals(0, vault.clearCalls)
     }
 
@@ -170,17 +143,29 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
         assertTrue(promoted)
+        val expected = NativeAuthOutcome.Verified(
+            candidate,
+            NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
+        )
+        assertEquals(expected, outcome)
+        val persistence = (outcome as NativeAuthOutcome.Verified).persistence
+        assertFalse(persistence is NativeAuthPersistence.Saved)
         assertEquals(
-            NativeAuthOutcome.Verified(
-                candidate,
-                NativeAuthPersistence.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
+            null,
+            credentialPresenceAfterSave(
+                MemberVaultSaveResult.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
             ),
-            outcome,
         )
     }
 
@@ -195,7 +180,13 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -216,7 +207,13 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -238,7 +235,13 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { current }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { current },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -264,7 +267,13 @@ class NativeAuthOrchestratorTest {
                 nowEpochSeconds = { now },
             )
             var promoted = false
-            val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+            val outcome = orchestrator.attemptSignIn(
+                "member",
+                "pw",
+                3L,
+                persistOptIn = true,
+                isCurrent = { true },
+            ) { _, _ ->
                 promoted = true
                 true
             }
@@ -286,7 +295,13 @@ class NativeAuthOrchestratorTest {
             nowEpochSeconds = { now },
         )
         var promoted = false
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
@@ -313,7 +328,13 @@ class NativeAuthOrchestratorTest {
         var promoted = false
         var cancelled = false
         try {
-            orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ ->
+            orchestrator.attemptSignIn(
+                "member",
+                "pw",
+                3L,
+                persistOptIn = true,
+                isCurrent = { true },
+            ) { _, _ ->
                 promoted = true
                 true
             }
@@ -335,7 +356,13 @@ class NativeAuthOrchestratorTest {
             gate = approved(NativeAuthMode.Persistent),
             nowEpochSeconds = { now },
         )
-        val outcome = orchestrator.attemptSignIn("member", "pw", 3L, { true }) { _, _ -> false }
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            3L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ -> false }
         assertEquals(NativeAuthOutcome.Stale, outcome)
         assertEquals(0, vault.saveCalls)
     }

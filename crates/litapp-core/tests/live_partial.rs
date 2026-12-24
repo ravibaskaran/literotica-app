@@ -75,7 +75,7 @@ fn begin_partial_creates_partial_session_but_excludes_from_offline_and_saved_byt
     let opened = store
         .begin_partial_live_work(&payload(work_id, 3, &["Alpha page one.", "Beta page one."]))
         .unwrap();
-    assert_eq!(opened.manifest.partial, true);
+    assert!(opened.manifest.partial);
     assert_eq!(opened.manifest.pages_total, 3);
     assert_eq!(opened.manifest.pages_done, 1);
     assert_eq!(opened.manifest.block_count, 2);
@@ -132,7 +132,7 @@ fn append_pages_in_order_completes_and_searches_full_text() {
         .append_live_page(work_id, revision_id, 2, &page(&["Second page beta."]))
         .unwrap();
     assert!(!second.complete);
-    assert_eq!(second.manifest.partial, true);
+    assert!(second.manifest.partial);
     assert_eq!(second.manifest.pages_done, 2);
     assert_eq!(second.manifest.pages_total, 3);
     assert_eq!(second.manifest.chapters.len(), 2);
@@ -147,7 +147,7 @@ fn append_pages_in_order_completes_and_searches_full_text() {
         .append_live_page(work_id, revision_id, 3, &page(&["Third page gamma."]))
         .unwrap();
     assert!(third.complete);
-    assert_eq!(third.manifest.partial, false);
+    assert!(!third.manifest.partial);
     assert_eq!(third.manifest.pages_done, 3);
     assert_eq!(third.manifest.pages_total, 3);
     assert_eq!(third.manifest.block_count, 3);
@@ -201,7 +201,7 @@ fn append_rejects_out_of_order_stale_blank_and_downloaded_atomically() {
     let after = store.open_reader(work_id).unwrap().unwrap();
     assert_eq!(after.block_count, before.block_count);
     assert_eq!(after.pages_done, 1);
-    assert_eq!(after.partial, true);
+    assert!(after.partial);
     assert!(store
         .search_local(work_id, "Repeat", 10)
         .unwrap()
@@ -215,7 +215,10 @@ fn append_rejects_out_of_order_stale_blank_and_downloaded_atomically() {
     assert!(store
         .append_live_page(work_id, revision_id, 2, &page(&["Repeat after complete."]))
         .is_err());
-    assert_eq!(store.search_local(work_id, "Repeat", 10).unwrap().len(), 0);
+    assert!(store
+        .search_local(work_id, "Repeat", 10)
+        .unwrap()
+        .is_empty());
 
     // A saved copy is never overwritten by begin_partial_live_work, and a
     // saved revision cannot be appended to.
@@ -550,7 +553,7 @@ fn api_dispatch_contract_for_partial_reader() {
             "paragraphs": ["Too far."]
         }),
     );
-    assert!(bad["error"].as_str().unwrap().len() > 0);
+    assert!(!bad["error"].as_str().unwrap().is_empty());
 
     let appended = api(
         &db,
@@ -598,6 +601,61 @@ fn anchor_round_trip_still_uses_current_revision_after_append() {
     let blocks = store.read_blocks(revision_id, 0, 10, i64::MAX).unwrap();
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[1].text, "Second block text.");
+}
+
+#[test]
+fn failed_later_page_keeps_partial_resumable_and_removal_is_noop() {
+    let db = temp_db("resume-removal");
+    let mut store = Store::open(&db).unwrap();
+    let work_id = "lit:partial-resume";
+    let opened = store
+        .begin_partial_live_work(&payload(work_id, 3, &["First page alpha."]))
+        .unwrap();
+    let revision_id = opened.manifest.revision_id;
+
+    assert!(store
+        .append_live_page(work_id, revision_id, 3, &page(&["Out of order gamma."]))
+        .is_err());
+    assert!(store
+        .append_live_page(work_id, revision_id, 2, &page(&["ok", "   "]))
+        .is_err());
+    assert_eq!(store.open_reader(work_id).unwrap().unwrap().pages_done, 1);
+    assert!(store.search_local(work_id, "gamma", 10).unwrap().is_empty());
+    assert!(store.search_all("alpha", 10).unwrap().is_empty());
+    assert!(store
+        .list_works("offline")
+        .unwrap()
+        .iter()
+        .all(|work| work.id != work_id));
+    assert!(!store.remove_download(work_id).unwrap());
+
+    let second = store
+        .append_live_page(work_id, revision_id, 2, &page(&["Second page beta."]))
+        .unwrap();
+    assert!(!second.complete);
+    assert_eq!(second.manifest.pages_done, 2);
+    assert_eq!(store.search_local(work_id, "beta", 10).unwrap().len(), 1);
+    assert!(store.search_all("beta", 10).unwrap().is_empty());
+    drop(store);
+
+    // Reopen and resume from the stored page count.
+    let mut store = Store::open(&db).unwrap();
+    let manifest = store.open_reader(work_id).unwrap().unwrap();
+    assert_eq!(manifest.pages_done, 2);
+    assert!(manifest.partial);
+    assert!(store
+        .append_live_page(work_id, revision_id, 2, &page(&["Repeat."]))
+        .is_err());
+    let third = store
+        .append_live_page(work_id, revision_id, 3, &page(&["Third page gamma."]))
+        .unwrap();
+    assert!(third.complete);
+    assert!(!third.manifest.partial);
+    assert_eq!(store.search_local(work_id, "gamma", 10).unwrap().len(), 1);
+    assert!(store.search_all("gamma", 10).unwrap().is_empty());
+    assert!(!store.has_downloaded_copy(work_id).unwrap());
+    assert!(!store.remove_download(work_id).unwrap());
+    assert_eq!(store.open_reader(work_id).unwrap().unwrap().pages_done, 3);
 }
 
 #[test]

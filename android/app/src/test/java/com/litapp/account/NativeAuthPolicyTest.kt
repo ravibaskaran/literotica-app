@@ -78,7 +78,23 @@ class NativeAuthPolicyTest {
     }
 
     @Test
-    fun persistentPromotesAndPersists() {
+    fun persistentPromotesAndPersistsOnlyWithExplicitOptIn() {
+        val decision = decideCandidatePromotion(
+            candidate = valid,
+            nowEpochSeconds = now,
+            resultGeneration = 3L,
+            currentGeneration = 3L,
+            identityOutcome = confirmed,
+            mode = NativeAuthMode.Persistent,
+            persistOptIn = true,
+        )
+        assertTrue(decision.promoted)
+        assertTrue(decision.shouldPersist)
+        assertNull(decision.denial)
+    }
+
+    @Test
+    fun persistentWithoutExplicitOptInPromotesButNeverPersists() {
         val decision = decideCandidatePromotion(
             candidate = valid,
             nowEpochSeconds = now,
@@ -88,8 +104,33 @@ class NativeAuthPolicyTest {
             mode = NativeAuthMode.Persistent,
         )
         assertTrue(decision.promoted)
-        assertTrue(decision.shouldPersist)
+        assertFalse(decision.shouldPersist)
         assertNull(decision.denial)
+
+        val sessionOnly = decideCandidatePromotion(
+            candidate = valid,
+            nowEpochSeconds = now,
+            resultGeneration = 3L,
+            currentGeneration = 3L,
+            identityOutcome = confirmed,
+            mode = NativeAuthMode.SessionOnly,
+            persistOptIn = true,
+        )
+        assertTrue(sessionOnly.promoted)
+        assertFalse(sessionOnly.shouldPersist)
+    }
+
+    @Test
+    fun persistenceRequiresCapabilityAndUserConsentSeparately() {
+        val approved = IdentityContractAvailability.Approved("approved-ref")
+        val unavailable = memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED)
+        val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
+        val persistent = memberLoginGate(approved, verifierInstalled = true, restartProofApproved = true)
+
+        assertFalse(memberPersistenceAllowed(unavailable, persistOptIn = true))
+        assertFalse(memberPersistenceAllowed(sessionOnly, persistOptIn = true))
+        assertFalse(memberPersistenceAllowed(persistent, persistOptIn = false))
+        assertTrue(memberPersistenceAllowed(persistent, persistOptIn = true))
     }
 
     @Test
