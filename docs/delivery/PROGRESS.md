@@ -1,6 +1,6 @@
 # Candidate evidence
 
-**0.4.1 / versionCode 11, com.litapp, arm64-v8a, source commit `104a28efd284a06c34e958d8ecb6389fb2981c0b`. Signed testing candidate built and verified on the host; not installed or exercised on the Poco because `KRTCNJXCR4JZ55OV` was not connected during this pass. The 0.3.2 SessionOnly live acceptance remains the latest device evidence. Full READINESS matrix and REL-01 remain open; not distribution-ready.**
+**0.4.1 / versionCode 11, com.litapp, arm64-v8a, source commit `a95d660a13cb27b6876be75d83499152e869480b` (tree-identical to local pre-sync `104a28efd284a06c34e958d8ecb6389fb2981c0b`, preserved on `backup/pre-sync-0.4.1-f14857b`). Signed testing candidate built and verified on the host; not installed or exercised on the Poco because `KRTCNJXCR4JZ55OV` was not connected during this pass. The 0.3.2 SessionOnly live acceptance remains the latest device evidence. Full READINESS matrix and REL-01 remain open; not distribution-ready.**
 
 ## Host
 
