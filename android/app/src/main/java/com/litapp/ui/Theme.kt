@@ -1,5 +1,8 @@
 package com.litapp.ui
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -208,6 +211,52 @@ val DarkPalette = Palette(
     acc = Color(0xFFF4AF91),
     panel = Color(0xFF20322A),
 )
+
+/**
+ * Material 3 color roles mapped from the LitApp palette so Material controls,
+ * dialogs, ripples and sheets use the approved theme instead of default purple.
+ */
+fun materialColorScheme(palette: Palette, dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = palette.act,
+        onPrimary = palette.on,
+        primaryContainer = palette.soft,
+        onPrimaryContainer = palette.ink,
+        inversePrimary = palette.act,
+        secondary = palette.act,
+        onSecondary = palette.on,
+        secondaryContainer = palette.soft,
+        onSecondaryContainer = palette.ink,
+        tertiary = palette.acc,
+        onTertiary = palette.on,
+        tertiaryContainer = palette.panel,
+        onTertiaryContainer = palette.ink,
+        background = palette.bg,
+        onBackground = palette.ink,
+        surface = palette.bg,
+        onSurface = palette.ink,
+        surfaceVariant = palette.panel,
+        onSurfaceVariant = palette.mut,
+        surfaceTint = palette.act,
+        surfaceContainer = palette.panel,
+        surfaceContainerLow = palette.bg,
+        surfaceContainerLowest = palette.bg,
+        surfaceContainerHigh = palette.panel,
+        surfaceContainerHighest = palette.panel,
+        surfaceDim = palette.bg,
+        surfaceBright = palette.panel,
+        inverseSurface = palette.ink,
+        inverseOnSurface = palette.bg,
+        error = palette.acc,
+        onError = palette.on,
+        errorContainer = palette.panel,
+        onErrorContainer = palette.ink,
+        outline = palette.rule,
+        outlineVariant = palette.rule,
+        scrim = Color.Black,
+    )
+}
 
 /** A cover palette: paper, title ink and motif ink, in the handoff's order. */
 data class CoverPalette(val paper: Color, val titleInk: Color, val motifInk: Color)

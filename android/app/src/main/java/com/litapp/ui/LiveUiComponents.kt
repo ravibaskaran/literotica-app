@@ -72,6 +72,7 @@ internal fun LiveStatusBanner(
     ) {
         if (challengeUrl != null) {
             if (onVerifyInApp != null) {
+                // A browser clearance cannot be transferred to the app; offer only the in-app flow.
                 Button(
                     onClick = { onVerifyInApp(challengeUrl) },
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -79,13 +80,6 @@ internal fun LiveStatusBanner(
                     colors = ButtonDefaults.buttonColors(containerColor = palette.act, contentColor = palette.on),
                 ) {
                     Text("Verify in app", fontSize = 13.5.sp)
-                }
-                OutlinedButton(
-                    onClick = { browserFailed = !openPinnedSiteBrowser(context, challengeUrl) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text("Browser", color = palette.act, fontSize = 13.5.sp)
                 }
             } else {
                 Button(
@@ -113,7 +107,9 @@ internal fun LiveStatusBanner(
             "No browser could open Literotica. Check your default browser and retry.",
             color = palette.acc,
             fontSize = 12.5.sp,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }

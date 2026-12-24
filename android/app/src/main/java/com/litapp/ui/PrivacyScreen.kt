@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val BACKUP_EXPORT_POLICY_NOTE =
-    "Export or restore reading history, positions, bookmarks, notes, saved items, local lists, and downloaded stories. " +
+    "Export or restore reading history, positions, bookmarks, notes, saved items, and local lists. " +
         "This build has no approved independent export-permission mechanism, so downloaded story text is excluded from backups; " +
         "download eligibility alone never grants export permission. Missing or denied permission, the " +
         "$MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit exclude story text " +
@@ -156,16 +156,25 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         InfoRow("Reader preferences", "Typeface, spacing and margins", palette)
 
         SectionTitle("On this device", palette)
-        InfoRow("Reading history", "Enabled", palette)
+        InfoRow("Reading history", "Clear from the History screen", palette)
         Hairline(palette)
         InfoRow("Storage", "Usage on this device", palette)
         when {
             failed -> Note("The storage figures could not be read.", palette)
-            stats == null -> Note("Reading storage figures.", palette)
+            stats == null -> Note(
+                "Reading storage figures…",
+                palette,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             else -> StorageFigures(stats, palette)
         }
         Hairline(palette)
         InfoRow("Clear history", "Review before removing history, on the History screen", palette)
+        Note(
+            "Backup includes history, reading positions, bookmarks, notes, saved items and local lists. " +
+                "The reading queue, saved-search presets and exclusions, derived suggestions, cache and app preferences are not included.",
+            palette,
+        )
 
         SectionTitle("Backup & restore", palette)
         Note(
@@ -245,9 +254,19 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             onDismissRequest = { pendingExport = null },
             title = { Text("Export backup preview", color = palette.ink) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
-                        "Included: ${preview.historyCount} history, ${preview.positionCount} positions, ${preview.bookmarkCount} bookmarks, ${preview.savedCount} saved, ${preview.listCount} lists (${preview.listItemCount} items), ${preview.downloadedWorkCount} downloaded stories.",
+                        "Included: ${preview.historyCount} history, ${preview.positionCount} positions, ${preview.bookmarkCount} bookmarks, ${preview.savedCount} saved, ${preview.listCount} lists (${preview.listItemCount} items). Downloaded story text: " +
+                            if (preview.storyTextIncluded) {
+                                "${preview.downloadedWorkCount} downloaded stories included."
+                            } else {
+                                "excluded in this build."
+                            },
                         color = palette.ink,
                         fontSize = 14.sp,
                     )
@@ -288,20 +307,33 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             },
             title = { Text("Confirm restore", color = palette.ink) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         restoreScopeCopy(),
                         color = palette.ink,
                         fontSize = 14.sp,
                     )
                     Text(
-                        "Backup contains: ${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.savedCount} saved, ${p.listCount} lists, ${p.downloadedWorkCount} downloaded stories.",
+                        "Backup contains: ${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.savedCount} saved, ${p.listCount} lists. Downloaded story text: " +
+                            if (p.storyTextIncluded) "${p.downloadedWorkCount} downloaded stories included." else "not included (metadata only).",
                         color = palette.mut,
                         fontSize = 13.sp,
                     )
                     if (restorePreview.unavailableWorks > 0) {
                         Text(
                             "${restorePreview.unavailableWorks} referenced stories are not stored locally and their metadata entries will be skipped.",
+                            color = palette.acc,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    restoreSkippedDetail(restorePreview)?.let { skippedDetail ->
+                        Text(
+                            skippedDetail,
                             color = palette.acc,
                             fontSize = 13.sp,
                         )
@@ -410,7 +442,18 @@ private fun buildExportDoneMessage(export: BackupExportResult): String {
 }
 
 internal fun restoreScopeCopy(): String =
-    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. Downloaded stories in the file are restored or replaced, while downloaded stories already on this device that are not in the file stay on this device. If restore fails, existing data stays intact."
+    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. Downloaded story text is not included in this build; downloaded stories already on this device stay on this device. If restore fails, existing data stays intact."
+
+internal fun restoreSkippedDetail(preview: RestorePreview): String? {
+    val parts = buildList {
+        if (preview.skippedHistoryCount > 0) add("${preview.skippedHistoryCount} history")
+        if (preview.skippedPositionCount > 0) add("${preview.skippedPositionCount} positions")
+        if (preview.skippedBookmarkCount > 0) add("${preview.skippedBookmarkCount} bookmarks")
+        if (preview.skippedSavedCount > 0) add("${preview.skippedSavedCount} saved")
+        if (preview.skippedListItemCount > 0) add("${preview.skippedListItemCount} list items")
+    }
+    return if (parts.isEmpty()) null else "Skipped entries that refer to unavailable works: ${parts.joinToString(", ")}."
+}
 
 internal fun buildRestoreDoneMessage(summary: RestoreSummary): String {
     val base = "Restored ${summary.restoredHistoryCount} history, ${summary.restoredPositionCount} positions, ${summary.restoredBookmarkCount} bookmarks, ${summary.restoredListCount} lists, ${summary.restoredDownloadedWorkCount} downloaded stories."
@@ -476,8 +519,8 @@ private fun StatRow(label: String, value: String, palette: Palette) {
 }
 
 @Composable
-private fun Note(text: String, palette: Palette) {
-    Text(text, color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp))
+private fun Note(text: String, palette: Palette, modifier: Modifier = Modifier) {
+    Text(text, color = palette.mut, fontSize = 14.sp, modifier = modifier.padding(vertical = 4.dp))
 }
 
 @Composable

@@ -288,7 +288,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
         }
         if (state.liveSeriesLoading) {
             item { Text("Loading series works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-        } else if (state.liveSeriesWorks.isEmpty() && state.liveSeriesError == null) {
+        } else if (state.liveSeriesWorks.isEmpty() && state.liveSeriesError == null && state.liveSeriesChallengeUrl == null) {
             item { Text("No works returned in this series.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         }
         itemsIndexed(state.liveSeriesWorks, key = { _, sub -> sub.workId }) { idx, sub ->
@@ -659,7 +659,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
         }
         if (state.liveAuthorLoading && state.liveAuthorWorks.isEmpty()) {
             item { Text("Loading author works…", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-        } else if (state.liveAuthorWorks.isEmpty() && state.liveAuthorError == null) {
+        } else if (state.liveAuthorWorks.isEmpty() && state.liveAuthorError == null && state.liveAuthorChallengeUrl == null) {
             item { Text("No stories found for this author.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->

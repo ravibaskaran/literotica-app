@@ -121,12 +121,18 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                 EmptyStateIllustration(
                     icon = LitIcons.BookOpen,
                     title = "No new stories",
-                    body = "Nothing was returned for this page. Try again or go to page 1.",
+                    body = if (state.newStoriesPage > 1) {
+                        "Nothing was returned for this page. Go back to page 1 or try again."
+                    } else {
+                        "Nothing was returned for this page. Try again."
+                    },
                     palette = palette,
-                    ctaLabel = if (state.newStoriesPage > 1) "Page 1" else null,
-                    onCta = if (state.newStoriesPage > 1) {
-                        { scope.launch { state.loadNewStoriesPage(1) } }
-                    } else null,
+                    ctaLabel = if (state.newStoriesPage > 1) "Go to page 1" else "Retry",
+                    onCta = {
+                        scope.launch {
+                            state.loadNewStoriesPage(if (state.newStoriesPage > 1) 1 else state.newStoriesPage)
+                        }
+                    },
                 )
             }
         }

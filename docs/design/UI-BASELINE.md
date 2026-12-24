@@ -37,6 +37,10 @@ Use the [native member screen map](ACCOUNT-COVERAGE.md) and review renders [ligh
 
 For inspection at other sizes, use the [native guest source](mockups/native-guest.html), [gated Focus source](mockups/focused-live.html) or [gated native account/tools source](mockups/native-site.html) (`?tools` for tools, `dark` for the dark theme). The named PNG pair remains the fixed review reference.
 
+## 0.4.0 draft proposal (not binding, pending owner sign-off)
+
+[UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) records a "Tactile shelf, quiet page" proposal with draft 392 x 816 dp light/dark sheets (ignored project-local evidence under `.cache/0.4.0-run/design/`). It is a draft only: it does **not** replace or promote any reference on this page, and no visually different design is implemented against it until the owner signs off. Source-only audit findings and the technical fixes that did not change the visual direction are recorded in [UI-AUDIT-0.4.0.md](UI-AUDIT-0.4.0.md).
+
 ## Layout density contract (owner-approved, 2026-12-21)
 
 LitApp supports a user-settable **Layout density** option in **App appearance** (`Compact` default, `Spacious` optional) applied across Browse, Search, Lists, Hubs, and Library. Reader typography (font size, line spacing, page margin) stays independent inside **Reader -> Aa**.

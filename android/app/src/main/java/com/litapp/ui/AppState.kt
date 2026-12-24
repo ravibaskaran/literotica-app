@@ -1475,17 +1475,56 @@ class AppState(
     private var memberActivityRetryLoadMore = false
     private var memberListRequestedPage = 1
 
+    private data class StartupSnapshot(
+        val works: List<Work>,
+        val saved: List<Work>,
+        val history: List<Work>,
+        val offline: List<Work>,
+        val lists: List<LocalList>,
+        val downloadJobs: List<DownloadJob>,
+        val downloadStorage: DownloadStorageUsage?,
+    )
+
+    private var startupLoadAttempted = false
+
+    /** First composition runs startup once; a retained AppState must not rerun startup recovery on rotation. */
+    suspend fun loadOnce() {
+        if (startupLoadAttempted) return
+        startupLoadAttempted = true
+        try {
+            load()
+        } catch (cancelled: CancellationException) {
+            if (!ready) startupLoadAttempted = false
+            throw cancelled
+        }
+    }
+
     suspend fun load() {
         failure = null
         try {
-            works = repo.listWorks("all")
-            saved = repo.listWorks("saved")
-            history = repo.listWorks("history")
-            offline = repo.listWorks("offline")
-            refreshLists()
-            repo.recoverInterruptedDownloadJobs()
-            downloadJobs = repo.listDownloadJobs()
-            downloadStorage = runCatching { repo.downloadStorage() }.getOrNull()
+            val startup = withContext(Dispatchers.IO) {
+                val loadedWorks = repo.listWorks("all")
+                val loadedSaved = repo.listWorks("saved")
+                val loadedHistory = repo.listWorks("history")
+                val loadedOffline = repo.listWorks("offline")
+                val loadedLists = repo.lists()
+                repo.recoverInterruptedDownloadJobs()
+                val loadedJobs = repo.listDownloadJobs()
+                val loadedStorage = runCatching { repo.downloadStorage() }.getOrNull()
+                StartupSnapshot(loadedWorks, loadedSaved, loadedHistory, loadedOffline, loadedLists, loadedJobs, loadedStorage)
+            }
+            works = startup.works
+            saved = startup.saved
+            history = startup.history
+            offline = startup.offline
+            lists = startup.lists
+            localListMemberWorkIds = withContext(Dispatchers.IO) {
+                runCatching {
+                    startup.lists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
+                }.getOrDefault(localListMemberWorkIds)
+            }
+            downloadJobs = startup.downloadJobs
+            downloadStorage = startup.downloadStorage
             savedSearches = withContext(Dispatchers.IO) {
                 runCatching { repo.listSavedSearches() }.getOrDefault(emptyList())
             }
@@ -1613,10 +1652,37 @@ class AppState(
             .toSet()
     }
 
+    var offlineSearchLoading by mutableStateOf(false)
+        private set
+    var offlineSearchError by mutableStateOf<String?>(null)
+        private set
+    private var offlineSearchGeneration = 0
+
     /** Cross-work search over stored text only, for the offline screen. */
     suspend fun searchEverywhere(query: String) {
+        val generation = ++offlineSearchGeneration
         globalQuery = query
-        globalHits = if (query.isBlank()) emptyList() else repo.searchAll(query)
+        offlineSearchError = null
+        if (query.isBlank()) {
+            globalHits = emptyList()
+            offlineSearchLoading = false
+            return
+        }
+        offlineSearchLoading = true
+        try {
+            val hits = withContext(Dispatchers.IO) { repo.searchAll(query) }
+            if (generation != offlineSearchGeneration || globalQuery != query) return
+            globalHits = hits
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (generation == offlineSearchGeneration) {
+                globalHits = emptyList()
+                offlineSearchError = "Couldn't search stored text. Try again."
+            }
+        } finally {
+            if (generation == offlineSearchGeneration) offlineSearchLoading = false
+        }
     }
 
     suspend fun openGlobalHit(hit: GlobalHit) {
@@ -3214,6 +3280,10 @@ class AppState(
         val readResult = try {
             owner.read(readToken)
         } catch (cancelled: CancellationException) {
+            if (memberCoordinator.generation == restoreGeneration) {
+                // Rotation can cancel the startup read; allow the retained state's next load to retry it.
+                memberRestoreAttempted = false
+            }
             if (memberCoordinator.generation == restoreGeneration &&
                 memberCredentialPresence == MemberCredentialPresence.Checking
             ) {

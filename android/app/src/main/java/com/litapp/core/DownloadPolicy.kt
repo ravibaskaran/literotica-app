@@ -16,6 +16,9 @@ internal fun isDownloadStateActive(state: String): Boolean = when (state) {
     else -> false
 }
 
+internal fun downloadJobProgress(pagesDone: Int, pagesTotal: Int): Float? =
+    if (pagesTotal > 0) (pagesDone.toFloat() / pagesTotal.toFloat()).coerceIn(0f, 1f) else null
+
 internal fun downloadJobStateLabel(state: String): String = when (state) {
     "queued" -> "Queued"
     "running" -> "Downloading"

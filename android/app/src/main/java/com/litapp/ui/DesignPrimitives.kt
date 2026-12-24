@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -298,8 +300,8 @@ internal fun EditorialTabRow(
                 Column(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Tab) { onSelect(idx) }
-                        .semantics { contentDescription = "$label${if (selected) ", selected" else ""}" },
+                        .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
+                        .semantics { contentDescription = label },
                     verticalArrangement = Arrangement.Bottom,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -351,11 +353,11 @@ internal fun SegmentedPeriodBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (selected) activeBg else Color.Transparent, RoundedCornerShape(7.dp))
-                    .clickable(role = Role.Tab) { onSelect(idx) }
-                    .semantics { contentDescription = "$label${if (selected) ", selected" else ""}" }
+                    .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
+                    .semantics { contentDescription = label }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -440,7 +442,7 @@ internal fun FlowChip(
     modifier: Modifier = Modifier,
     accent: Boolean = false,
     removable: Boolean = false,
-    a11yLabel: String = "$label${if (selected) ", selected" else ""}",
+    a11yLabel: String = label,
 ) {
     val dark = LocalIsDarkTheme.current
     val bg = when {
@@ -455,9 +457,12 @@ internal fun FlowChip(
     }
     Box(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = a11yLabel },
+            .semantics(mergeDescendants = true) {
+                contentDescription = a11yLabel
+                if (selected) this.selected = true
+            },
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -472,7 +477,7 @@ internal fun FlowChip(
                 color = fg,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (removable) {
@@ -573,7 +578,7 @@ internal fun StickyActionBar(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 46.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .background(if (primaryEnabled) palette.act else palette.rule, RoundedCornerShape(11.dp))
                         .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary)

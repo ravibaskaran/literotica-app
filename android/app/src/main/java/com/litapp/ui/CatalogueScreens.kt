@@ -108,35 +108,52 @@ fun CategoriesScreen(
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            // Borderless tonal search trigger with Filters chicklet badge
+            // Borderless tonal search trigger with a sibling 48dp Filters control
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = density.sectionGap)
-                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.panel, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClick = onSearchStories)
-                    .padding(start = 12.dp, end = 8.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Search stories, tags, or authors" },
+                    .padding(start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
-                Text(
-                    "Search stories, tags, or authors",
-                    color = palette.mut,
-                    fontSize = 13.5.sp,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onSearchStories)
+                        .semantics(mergeDescendants = true) { contentDescription = "Search stories" }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Search stories",
+                        color = palette.mut,
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(palette.act)
-                        .clickable { (onOpenFilters ?: onSearchStories).invoke() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { (onOpenFilters ?: onSearchStories).invoke() }
+                        .semantics { contentDescription = "Filters" }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text("Filters", color = palette.on, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Filters",
+                        color = palette.on,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(palette.act, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
                 }
             }
 

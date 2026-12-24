@@ -26,6 +26,22 @@
 | RD-01 Bookmark anchor | P1 | None | Tap A, scroll to B, bookmark, reopen at B. Keep deliberate active selection and prevent duplicates. | Host fixed 2026-12-24; device reproduction open |
 | RD-02 Find retry | P1 | None | Retry unchanged query after failure. Separate empty results, preserve match on return and invalidate stale work. | Host fixed 2026-12-24; device reproduction open |
 
+## 0.4.0 epic: native UI audit and technical recovery
+
+Source-only audit at `f093651`; findings and evidence in [UI-AUDIT-0.4.0.md](../design/UI-AUDIT-0.4.0.md). The proposed visual system [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md) is **DRAFT, not binding and not implemented** until owner sign-off; `UI-BASELINE.md` references are unchanged.
+
+| ID | Required result | Status |
+|---|---|---|
+| UI-01 Rotation retention | Keep in-memory `AppState` across Activity configuration changes only; close on finish/process death; no auth/vault persistence change. | Source-verified + QA review fixes (`loadOnce`, restore cancellation); device rotation check open |
+| UI-02 Theme and platform conformance | Map Material 3 color scheme from the LitApp palette; no Material purple defaults in dialogs/controls/sheets. | Unit-tested mapping (`ThemeTest`); runtime/device visual check open |
+| UI-03 Navigation and touch semantics | Bottom tabs use `Role.Tab` + selected state and scaling `sp` labels; shared chips/tabs/sticky actions enforce 48dp targets; Browse Search/Filters are sibling 48dp controls. | Source-verified; TalkBack/200% device checks open |
+| UI-04 Adaptivity and large text | Wrap/stack high-risk controls (Tags/Authors hubs, Advanced Search fields, Activity tabs/refresh, Find actions, dialogs); density tokens on local routes; IME padding. | Source-verified; 200%/landscape device checks open |
+| UI-05 State honesty and recovery | Offline FTS off main thread with loading/error/retry and generation guard; download progress; always-removable offline copy; Device Lists error recovery; New Stories retry; challenge vs empty; Account empty/loaded gating and copy. | Source-verified + pure helper tests; device flows open |
+| UI-06 Privacy and backup copy | Metadata-only backup copy, explicit includes/excludes, scrollable preview dialogs, skipped-entry counts before restore. | Unit-tested copy/helpers (`PrivacyBackupCopyTest`); SAF round trip open |
+| UI-07 Account accessibility | Account tabs `Role.Tab`, row source/saved semantics, saved badge wording, in-app challenge CTA only, 48dp filter field. | Source-verified; TalkBack/live negative matrix open |
+| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | **DRAFT awaiting owner sign-off; not implemented** |
+| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Open follow-up |
+
 ## Other required work, independent of authentication
 
 | ID | Required result | Status |

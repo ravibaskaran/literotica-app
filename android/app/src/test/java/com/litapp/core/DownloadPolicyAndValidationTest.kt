@@ -87,4 +87,13 @@ class DownloadPolicyAndValidationTest {
         assertEquals("Downloading", downloadJobStateLabel("running"))
         assertEquals("Waiting", downloadJobStateLabel("waiting"))
     }
+
+    @Test
+    fun downloadJobProgressIsClampedAndUnknownWithoutTotal() {
+        assertEquals(0.5f, downloadJobProgress(2, 4) ?: -1f, 0.0001f)
+        assertEquals(0f, downloadJobProgress(0, 4) ?: -1f, 0.0001f)
+        assertEquals(1f, downloadJobProgress(9, 4) ?: -1f, 0.0001f)
+        assertNull(downloadJobProgress(1, 0))
+        assertNull(downloadJobProgress(1, -3))
+    }
 }

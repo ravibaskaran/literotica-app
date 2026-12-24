@@ -73,10 +73,21 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     var addingTo by remember { mutableStateOf<LocalList?>(null) }
     // Set by a tap so its works are brought into view once the list loads.
     var reveal by remember { mutableStateOf<Long?>(null) }
+    var listError by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
     val selected = state.selectedList
     val visibleListItems = remember(state.listItems) { state.listItems.filterNot(Work::isDeferredMedia) }
 
-    LaunchedEffect(Unit) { state.refreshLists() }
+    LaunchedEffect(retry) {
+        listError = null
+        try {
+            state.refreshLists()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            listError = "Couldn't load reading lists on this device."
+        }
+    }
 
     LaunchedEffect(reveal, selected?.id) {
         val id = reveal ?: return@LaunchedEffect
@@ -89,7 +100,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = LocalDensityTokens.current.gutter),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "head") {
@@ -113,6 +124,22 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
 
         item(key = "create") {
             CreateListButton(palette) { creating = true }
+        }
+
+        listError?.let { message ->
+            item(key = "list-error") {
+                AccentStatusBanner(
+                    isChallenge = false,
+                    title = "Reading lists",
+                    body = message,
+                    palette = palette,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    TextButton(onClick = { retry++ }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Retry", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
 
         item(key = "lists-heading") { SectionHeading("Your lists", palette) }
@@ -179,7 +206,17 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                     listName = selected.name,
                     palette = palette,
                     onOpen = { state.openDetails(work) },
-                    onRemove = { scope.launch { state.removeFromList(selected.id, work.id) } },
+                    onRemove = {
+                    scope.launch {
+                        try {
+                            state.removeFromList(selected.id, work.id)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            listError = "Couldn't remove the work from this list."
+                        }
+                    }
+                },
                 )
             }
 
@@ -196,7 +233,16 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             initial = "",
             body = "Lists stay on this device. Your account and the website are unchanged.",
             palette = palette,
-            onSubmit = { state.createList(it) },
+            onSubmit = { name ->
+                try {
+                    state.createList(name)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    listError = "Couldn't create the list."
+                    false
+                }
+            },
             onDismiss = { creating = false },
         )
     }
@@ -208,7 +254,16 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             initial = list.name,
             body = "The list and its works stay on this device.",
             palette = palette,
-            onSubmit = { state.renameList(list.id, it) },
+            onSubmit = { name ->
+                try {
+                    state.renameList(list.id, name)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    listError = "Couldn't rename the list."
+                    false
+                }
+            },
             onDismiss = { renaming = null },
         )
     }
@@ -218,7 +273,15 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             list = list,
             palette = palette,
             onConfirm = {
-                scope.launch { state.deleteList(list.id) }
+                scope.launch {
+                    try {
+                        state.deleteList(list.id)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        listError = "Couldn't delete the list."
+                    }
+                }
                 deleting = null
             },
             onDismiss = { deleting = null },
@@ -231,7 +294,16 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             works = state.works.filterNot(Work::isDeferredMedia),
             memberIds = state.listItems.map { it.id }.toSet(),
             palette = palette,
-            onAdd = { workId -> state.addToList(list.id, workId) },
+            onAdd = { workId ->
+                try {
+                    state.addToList(list.id, workId)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    listError = "Couldn't add the work to this list."
+                    false
+                }
+            },
             onDismiss = { addingTo = null },
         )
     }

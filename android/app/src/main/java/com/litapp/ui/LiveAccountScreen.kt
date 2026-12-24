@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -223,7 +224,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             item {
                 Text("Account", color = palette.ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
                 Text(
-                    "Checking saved login",
+                    "Checking account status",
                     color = palette.act,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -692,8 +693,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             if (pendingRoute != null) {
                 item {
+                    val pendingLabel = when (pendingRoute.section) {
+                        AccountSection.Home -> "Home"
+                        AccountSection.Activity -> "Activity"
+                        AccountSection.Collections, AccountSection.Lists -> "Lists"
+                        AccountSection.Following -> "Following"
+                        AccountSection.Tools -> "Tools"
+                    }
                     Text(
-                        "Requested destination: ${pendingRoute.section.name}. It resumes only after this account is independently confirmed.",
+                        "Requested destination: $pendingLabel. It resumes only after the member session is confirmed by a member read.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
@@ -794,11 +802,29 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
     val collectionInfos = remember(rawLists) { rawLists.associate { it.id to classifyMemberList(it) } }
     val favoriteList = remember(rawLists) { findFavoriteStories(rawLists) }
     val readLaterList = remember(rawLists) { findReadLater(rawLists) }
-    val activityScroll = rememberLazyListState(
-        initialFirstVisibleItemIndex = state.memberActivityScrollIndex,
-        initialFirstVisibleItemScrollOffset = state.memberActivityScrollOffset,
+    val savedActivityIndex = state.memberActivityScrollIndex
+    val savedActivityOffset = state.memberActivityScrollOffset
+    val currentActivityScroll = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (state.memberActivityArchived) 0 else savedActivityIndex,
+        initialFirstVisibleItemScrollOffset = if (state.memberActivityArchived) 0 else savedActivityOffset,
     )
-    DisposableEffect(section) {
+    val archiveActivityScroll = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (state.memberActivityArchived) savedActivityIndex else 0,
+        initialFirstVisibleItemScrollOffset = if (state.memberActivityArchived) savedActivityOffset else 0,
+    )
+    val activityScroll = if (state.memberActivityArchived) archiveActivityScroll else currentActivityScroll
+    val homeScroll = rememberLazyListState()
+    val collectionsScroll = rememberLazyListState()
+    val followingScroll = rememberLazyListState()
+    val toolsScroll = rememberLazyListState()
+    val sectionScroll = when (section) {
+        AccountSection.Home -> homeScroll
+        AccountSection.Collections, AccountSection.Lists -> collectionsScroll
+        AccountSection.Following -> followingScroll
+        AccountSection.Tools -> toolsScroll
+        AccountSection.Activity -> activityScroll
+    }
+    DisposableEffect(section, state.memberActivityArchived) {
         onDispose {
             if (section == AccountSection.Activity) {
                 state.saveMemberActivityScroll(
@@ -814,7 +840,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             BrowserErrorText(message, palette, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
         }
         LazyColumn(
-            state = if (section == AccountSection.Activity) activityScroll else rememberLazyListState(),
+            state = sectionScroll,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -978,7 +1004,11 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 } else if (state.memberActivity.isEmpty()) {
                     item {
                         Text(
-                            state.memberActivityEmptyMessage ?: "No published-story activity.",
+                            if (!state.memberActivityLoaded) {
+                                "Published stories have not loaded yet."
+                            } else {
+                                state.memberActivityEmptyMessage ?: "No published-story activity."
+                            },
                             color = palette.mut,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
@@ -1022,12 +1052,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             AccountTabChip("Current", !state.memberActivityArchived, palette) {
                                 scope.launch { state.loadMemberActivity(archived = false, loadMore = false) }
                             }
@@ -1038,6 +1068,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         TextButton(
                             onClick = { scope.launch { state.loadMemberActivity(state.memberActivityArchived, false) } },
                             enabled = !state.memberActivityLoading,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("Refresh", color = palette.act)
                         }
@@ -1061,10 +1092,14 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 }
                 if (state.memberActivityLoading && state.memberActivity.isEmpty()) {
                     item { Text("Loading published stories.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-                } else if (state.memberActivity.isEmpty() && state.memberActivityError == null) {
+                } else if (state.memberActivity.isEmpty() && state.memberActivityError == null && state.memberActivityChallengeUrl == null) {
                     item {
                         Text(
-                            state.memberActivityEmptyMessage ?: "No published-story activity.",
+                            if (!state.memberActivityLoaded) {
+                                "Published stories have not loaded yet."
+                            } else {
+                                state.memberActivityEmptyMessage ?: "No published-story activity."
+                            },
                             color = palette.mut,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
@@ -1120,15 +1155,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                         Text("Read-only view. Edit lists in the browser.", color = palette.mut, fontSize = 12.5.sp)
                         TextButton(
                             onClick = { scope.launch { state.loadMemberLists(force = true) } },
                             enabled = !state.memberListsLoading,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("Refresh", color = palette.act)
                         }
@@ -1190,10 +1222,14 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 }
                 if (state.memberListsLoading && state.memberLists.isEmpty()) {
                     item { Text("Loading website lists.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-                } else if (state.memberLists.isEmpty() && state.memberListsError == null) {
+                } else if (state.memberLists.isEmpty() && state.memberListsError == null && state.memberListsChallengeUrl == null) {
                     item {
                         Text(
-                            "No website lists returned. You can open Reading Lists on the website.",
+                            if (!state.memberListsAreLoaded()) {
+                                "Website lists have not loaded yet."
+                            } else {
+                                "No website lists returned. You can open Reading Lists on the website."
+                            },
                             color = palette.mut,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
@@ -1460,7 +1496,7 @@ private fun WebsiteRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$title. $subtitle" }
+            .semantics(mergeDescendants = true) { contentDescription = "$title. $sourceLabel. $subtitle" }
             .padding(vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1962,7 +1998,14 @@ internal fun LiveSubmissionRow(
                 .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
                 .clickable(onClick = onOpen)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "${submission.title} by ${submission.authorName}. Open story."
+                    val description = buildString {
+                        append("${submission.title} by ${submission.authorName}")
+                        if (!extraMetric.isNullOrBlank()) append(", $extraMetric")
+                        if (isSaved) append(", saved on this device")
+                        if (submission.contestWinner) append(", contest winner")
+                        append(". Open story.")
+                    }
+                    contentDescription = description
                 }
                 .padding(vertical = density.rowVerticalPad),
             verticalAlignment = Alignment.CenterVertically,
@@ -2013,7 +2056,7 @@ internal fun LiveSubmissionRow(
                         }
                         if (isSaved) {
                             Text(
-                                "Saved",
+                                "Saved on this device",
                                 color = palette.act,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2024,7 +2067,7 @@ internal fun LiveSubmissionRow(
                         }
                         if (submission.contestWinner) {
                             Text(
-                                "★ Winner",
+                                "Winner",
                                 color = ChickletPalettes.goldText(dark),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -2090,8 +2133,8 @@ private fun AccountTabChip(label: String, selected: Boolean, palette: Palette, o
             .heightIn(min = 48.dp)
             .border(1.dp, if (selected) palette.act else palette.rule, RoundedCornerShape(24.dp))
             .background(if (selected) palette.soft else Color.Transparent, RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$label tab" }
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }
             .padding(horizontal = 14.dp, vertical = 11.dp),
     )
 }
@@ -2109,9 +2152,10 @@ private fun AccountTextField(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .background(palette.panel, RoundedCornerShape(12.dp))
             .border(1.dp, palette.rule, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         if (value.isEmpty()) Text(placeholder, color = palette.mut, fontSize = 16.sp)
         BasicTextField(

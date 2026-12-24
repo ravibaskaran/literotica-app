@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -579,6 +580,7 @@ private fun SearchResultRow(
 @Composable
 fun SearchFiltersScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
+    val stackedFields = LocalDensity.current.fontScale >= 1.5f
     val categories = remember(state.liveCategories) { state.liveCategories.map { it.name }.sorted() }
     val draft = state.searchDraftFilters
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
@@ -666,34 +668,66 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
 
-                // Paired Tags & Author side-by-side
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
-                        TonalField(
-                            value = state.searchAdvancedTagsText,
-                            onValueChange = state::editSearchTags,
-                            placeholder = "slow, office",
-                            palette = palette,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                            a11yLabel = "Tags, comma-separated",
-                        )
+                // Paired Tags & Author when space allows; stack at large font sizes.
+                if (stackedFields) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            TonalField(
+                                value = state.searchAdvancedTagsText,
+                                onValueChange = state::editSearchTags,
+                                placeholder = "slow, office",
+                                palette = palette,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                                a11yLabel = "Tags, comma-separated",
+                            )
+                        }
+                        Column {
+                            SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            TonalField(
+                                value = draft.author.orEmpty(),
+                                onValueChange = { input ->
+                                    state.editSearchFilters(draft.copy(author = input.takeIf { it.isNotBlank() }))
+                                },
+                                placeholder = "Username",
+                                palette = palette,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                                a11yLabel = "Author username",
+                            )
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
-                        TonalField(
-                            value = draft.author.orEmpty(),
-                            onValueChange = { input ->
-                                state.editSearchFilters(draft.copy(author = input.takeIf { it.isNotBlank() }))
-                            },
-                            placeholder = "Username",
-                            palette = palette,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                            a11yLabel = "Author username",
-                        )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionKicker("Tags", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            TonalField(
+                                value = state.searchAdvancedTagsText,
+                                onValueChange = state::editSearchTags,
+                                placeholder = "slow, office",
+                                palette = palette,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                                a11yLabel = "Tags, comma-separated",
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionKicker("Author", palette, modifier = Modifier.padding(bottom = 5.dp))
+                            TonalField(
+                                value = draft.author.orEmpty(),
+                                onValueChange = { input ->
+                                    state.editSearchFilters(draft.copy(author = input.takeIf { it.isNotBlank() }))
+                                },
+                                placeholder = "Username",
+                                palette = palette,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                                a11yLabel = "Author username",
+                            )
+                        }
                     }
                 }
 
