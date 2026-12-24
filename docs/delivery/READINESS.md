@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.2.4 / versionCode 6 (`.cache/release/native-auth-0.2.4-litapp-arm64-v8a-signed.apk`); native authentication remains unreachable (neither A nor B) and no device/live pass is recorded. [Progress](PROGRESS.md) records evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
+**NO-GO until all required journeys pass on the intended signed artifact.** Current signed host candidate: 0.3.0 / versionCode 7 (`.cache/release/litapp-0.3.0-arm64-v8a-signed.apk`); native authentication remains unreachable (neither A nor B) and no device/live pass is recorded. [Progress](PROGRESS.md) records host evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device and real-site results. Neither a fixture, a browser session nor an older build proves a live pass.
 
 ## Host and packaging
 

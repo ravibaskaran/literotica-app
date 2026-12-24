@@ -17,8 +17,10 @@ Build from the repository root. Version pins come from the checked-in Gradle, Ru
 
 cargo fmt --all -- --check
 cargo test --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline
 
 # Run after native/core changes or if the arm64 JNI binary needs building.
+# The script builds --locked --offline and verifies every LOAD segment plus the JNI export.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --offline

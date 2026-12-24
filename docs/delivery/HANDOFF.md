@@ -1,19 +1,19 @@
-# OpenCode prompt: native authentication
+# OpenCode prompt: next LitApp slice
 
-Work in E:\tmp\literotica-app on main. Use DeepSeek 4.1 Flash. Implement the eligible fixes, not another investigation or APK. Use the current working tree, including local documentation edits. Check status and changes since e41fbd9. Preserve user edits, attachments and artifacts.
+Work in E:\tmp\literotica-app on main. Baseline is the 0.3.0 / versionCode 7 testing candidate recorded in [Progress](PROGRESS.md). Read `AGENTS.md` and its required files, [Backlog](BACKLOG.md), [Readiness](READINESS.md), [Native authentication evidence](NATIVE-INTEGRATION-EVIDENCE.md) and [Toolchain](TOOLCHAIN.md). Check the working tree and git history before editing.
 
-Read AGENTS.md and its required files, then docs/delivery/NATIVE-INTEGRATION-EVIDENCE.md and TOOLCHAIN.md. Follow the NA rows of BACKLOG.md. NA-01 is complete: neither fresh identity nor password-free restart is established. Unless new authoritative evidence is supplied, **deliver NA-02 through NA-05 and stop before activation**.
+This is a guest-only testing candidate, not distribution approval. Native authentication is reachable as neither A nor B:
+- NA-06 is blocked on approved independent, session-bound fresh viewer proof and an approved read scope.
+- NA-07 additionally needs documented password-free token revalidation after process death with expiry/revocation rules and explicit opt-in.
+- DL-01 is blocked on authoritative returned page positions or an approved revision-bound equivalent for multi-page downloads.
+Do not repeat the external research, flip capability flags, accept decoded JWT claims/list success/browser login as identity, save passwords, replay credentials, import browser cookies, or probe new endpoints. If evidence is still absent, leave those rows Blocked and keep the fail-closed defaults.
 
-Dispatch three parallel workers, one writer per file:
+Eligible next work:
+1. Run the [Readiness](READINESS.md) device and live matrix on the exact 0.3.0 signed APK. Complete ordinary guest journeys, single-page offline copies, export eligibility/exclusion checks, accessibility, 392 x 816 dp light/dark inspection and process-death recovery. Keep live account and multi-page download checks open.
+2. Exercise on a device the host-tested 0.3.0 hardening: section 401 quarantine surviving Activity recreation, opt-in consent and failed-save warning across rotation (only when a verifier/restart proof is later approved; production stays Unavailable), and backup export permission/exclusion counts with mixed eligible and legacy copies.
+3. Run QA-01, QA-02 and QA-03 on an owner-approved handset and eligible content; record sanitized evidence. Do not claim a pass from host tests, fixtures or an older APK.
+4. Only with new authoritative provider evidence for NA-06 and read scope, implement the shared fresh verifier path. Only with restart proof for NA-07, implement persistent A. Prefer A; implement B only with fresh proof. Otherwise deliver only independent hardening and report the exact missing provider fact once.
 
-1. NA-02, session policy: distinguish unavailable, fresh-only and restart-capable. Enforce candidate → verify current identity → accept → optionally persist. Reject bad expiry, mismatches and stale results. No private reads before verification.
-2. NA-03, HTTP client: isolate temporary cookies per attempt. Test cancellation, overlapping attempts and late logout. Preserve pinned origins, bounded requests and manual challenge handling.
-3. NA-04, vault: distinguish a signed-out marker from confirmed deletion. Make retry durable and safe across restart and account switch. Keep local removal separate from server logout.
+Rules: one writer per shared file, coordinator owns AppState.kt/LiveAccountScreen.kt/shared contracts/build files/docs, no new dependencies, no version bump or signed release without approval, preserve prior signed APKs and signing material, no device/account use or push without approval. Produce a testing candidate only when host gates pass and clearly state blocked items.
 
-You own AppState.kt, LiveAccountScreen.kt, shared interfaces and integration. Agree interfaces before dispatch. Name route and light/dark references before UI changes. Then assign NA-05 to QA: exercise actual production wiring, including failure, rotation, process death, no saves in session-only mode, and logout during verification. Add regression tests that fail on the old behaviour. Have a fresh reviewer trace UI → transport → vault → UI and fix findings. If parallelism is unavailable, work serially.
-
-Only with approved independent identity and read scope implement NA-06. Prefer A (NA-07, password-free restart) with separate revalidation proof. Otherwise deliver B (verified process-only login) if fresh proof exists. Follow NA-08/09 for acceptance. No flag-only activation, stored passwords, browser imports, credential replay or private logs. Never treat decoded claims or a successful list request as verification.
-
-Run offline unit tests, lint, debug assembly and diff checks. Run Rust checks if touched. Report actual command results, not prior totals. Update BACKLOG.md and PROGRESS.md without overwriting signed-build evidence with host results. No unrelated changes, new dependencies, account/device use, signing, version bump, commits or pushes without approval.
-
-Finish with changed files, tests, open risks, reachable mode (A/B/neither) and the precise missing provider fact. Do not ask for passwords. Start now.
+Finish with changed files, actual test/lint/Clippy results, independent review findings, reachable mode (A/B/neither), APK identity and hashes if rebuilt, and open device/live gates.

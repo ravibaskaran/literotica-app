@@ -2,7 +2,7 @@
 
 Native Android story reader for Literotica. Browse, Search, Library and Account use Compose. Rust and SQLite own reading progress and offline data. This is an unofficial client.
 
-**0.2.4 is a guest-only candidate, not a distribution release.** Native auth hardening (NA-02 to NA-05) is host tested, but native login and password-free restart still lack independent identity proof. Multi-page downloads require trustworthy returned page positions. Browser access and online reading do not close those gaps.
+**0.3.0 is a guest-only testing candidate, not a distribution release.** Native auth hardening (NA-02 to NA-05) is host tested, including section-401 quarantine across recreation, unified verification decisions and explicit Persistent opt-in, but native login and password-free restart still lack independent identity proof. Local backup text export now requires independent per-work permission records with exclusion counts. Multi-page downloads require trustworthy returned page positions and stay fail-closed. Browser access and online reading do not close those gaps.
 
 | Need | Start here |
 |---|---|

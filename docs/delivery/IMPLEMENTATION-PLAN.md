@@ -12,6 +12,10 @@ Use [Backlog](BACKLOG.md) for acceptance, [evidence](NATIVE-INTEGRATION-EVIDENCE
 
 **Stop at wave 2 with current evidence.** Do not collect credentials or turn on a login flag. Missing restart evidence alone should not block verified session-only sign-in. A blocked identity contract is not permission to replace the product with browser login.
 
+## 0.3.0 candidate status
+
+Host hardening is complete for NA-02 through NA-05 plus backup export eligibility and download fail-closed consistency, and the 0.3.0 / versionCode 7 testing candidate is built from the recorded source commit. NA-06 and NA-07 remain blocked on the provider facts in [Native evidence](NATIVE-INTEGRATION-EVIDENCE.md). DL-01 remains blocked on authoritative returned page positions. Device/live QA-01, QA-02, QA-03 and distribution REL-01 remain open. See [Progress](PROGRESS.md) for current host results and artifact identity.
+
 ## Release sequence
 
 Keep authentication separate from download changes. DL-01 may proceed independently with owner approval. Run the single-page subset of DL-02 without claiming multi-page acceptance. QA-01/02/03 can proceed independently on identified builds; repeat affected journeys on the final candidate. REL-01 is last. Never transfer a pass between APKs without retesting.
