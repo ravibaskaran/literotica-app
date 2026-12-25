@@ -1,8 +1,20 @@
 # Candidate evidence
 
-**0.4.3 / versionCode 13, com.litapp, arm64-v8a, source snapshot `3dc78af655c1d066d1f3adc1d08a42ab2e90a543`. Host-built signed testing candidate; NOT installed or device-verified. Signed 0.4.2 / 12 remains the installed, partially exercised build. Current signed-in and 0.4.3 device/live acceptance is outstanding; the last live B pass was on 0.3.2. REL-01 remains open.**
+**0.4.4 / versionCode 14, com.litapp, arm64-v8a, source snapshot `4cea55fbfe1d91f24a745975afb43bd05a07894f`. Host-built signed testing candidate; NOT installed or device-verified. Signed 0.4.2 / 12 remains the installed, partially exercised build. Current signed-in and 0.4.4 device/live acceptance is outstanding; the last live B pass was on 0.3.2. REL-01 remains open.**
 
-## 0.4.3 host evidence
+## 0.4.4 host evidence
+
+- Scope: T-01 Library shelf dedupe, T-02 dead production helper removal, T-03 owner-approved removal of test-only `AnnotationsPolicy.kt` and its test, T-04 ticket/evidence reconciliation. No Rust, dependency, authentication, download-integrity, backup-permission, signing or version-policy changes beyond the approved 0.4.4 version bump.
+- Rust unchanged from 0.4.3: fmt exit 0, 103 tests passed, Clippy 0 warnings.
+- Native library unchanged: 2,347,160 bytes, SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`; 3 LOAD segments at `0x4000` and JNI export verified on 0.4.3; packaged library in the 0.4.4 APK matches this hash.
+- Android offline chain (`:app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:lintVitalRelease :app:minifyReleaseWithR8 :app:assembleRelease`) BUILD SUCCESSFUL in 6m 41s. JUnit: **85 suites, 734 tests**, 0 failures, 0 errors, 0 skipped (8 test-only `AnnotationsPolicyTest` tests removed with the unwired module). Lint: **0 errors, 21 warnings, 29 hints** (pre-existing Compose deprecations, UseKtx, OldTargetApi, ChromeOsAbiSupport, DataExtractionRules, ObsoleteSdkInt, AutoboxingStateCreation). Unsigned release APK 4,462,420 bytes.
+- Signed artifact: `.cache/release/litapp-0.4.4-arm64-v8a-signed.apk` (copy `.cache/release/litapp-arm64-v8a-signed.apk`), 4,480,831 bytes, 16 KiB zipaligned, apksigner v2/v3 verified, non-debuggable, signer matches prior releases, package `com.litapp`, versionCode 14, versionName 0.4.4, arm64-v8a. Checksums at `.cache/release/litapp-0.4.4-checksums.txt`; R8 mapping at `.cache/release/litapp-0.4.4-mapping.txt` / `.prt`.
+- APK SHA-256: `17814C356E3517976597D220BDF9F64123CFE5055C3234D83B48EEDEE64A6D55`
+- Signer SHA-256: `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`
+- Packaged liblitapp_ffi.so: 2,347,160 bytes, SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`
+- Device/live: NOT run for 0.4.4 (Poco `KRTCNJXCR4JZ55OV` disconnected during this pass); all 0.4.4/0.4.3 device/live acceptance remains OPEN. DL-01 Blocked; REL-01 open. Prior candidates preserved untouched: 0.4.3 at `.cache/release/litapp-0.4.3-arm64-v8a-signed.apk` (`ED587D9E129AD350DCA6B9F645DFA7C4E442FCC9F7D9EE7B23BD995E8F10D3B7`); 0.4.2 (`E00CC37362073C09AE58B0C2CE7D7D64E9287F1AC982B412ACBA734BE270D701`); earlier candidates unchanged.
+
+## 0.4.3 evidence (preserved)
 
 - Rust: `cargo fmt --all -- --check` exit 0; `cargo test --workspace --locked --offline` passed **103 tests** (57 lib, 2 api_flow, 2 cover_vectors, 10 live_partial, 1 long_chapter, 3 reading_journal, 11 recovery_backup, 13 store_flow, 4 upgrade_migration); `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` exit 0 with 0 warnings.
 - Rust changes: schema version 10 (`crates/litapp-core/src/store/annotations.rs` adds `reading_jump`, `highlight` and `reading_session`, bounded/deduplicated jump history, range-validated highlights and notes with no source prose, deduplicated reading sessions); APIs and rollback/migration coverage updated; `crates/litapp-core/tests/reading_journal.rs` adds 3 integration tests. Backup metadata export still excludes highlights, notes, jumps, sessions and journal data; Privacy copy now names those exclusions.

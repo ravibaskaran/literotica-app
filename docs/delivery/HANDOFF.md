@@ -1,14 +1,21 @@
-# Handoff: LitApp 0.4.3
+# Handoff: LitApp 0.4.4
 
-Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required files, [Progress](PROGRESS.md), [Readiness](READINESS.md), [Backlog](BACKLOG.md), [Implementation plan](IMPLEMENTATION-PLAN.md), [Native authentication evidence](NATIVE-INTEGRATION-EVIDENCE.md), [Toolchain](TOOLCHAIN.md), [UI-AUDIT-0.4.0.md](../design/UI-AUDIT-0.4.0.md), [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md), [ACCOUNT-COVERAGE.md](../design/ACCOUNT-COVERAGE.md) and [UI-BASELINE.md](../design/UI-BASELINE.md).
+Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required files, [Progress](PROGRESS.md), [Readiness](READINESS.md), [Backlog](BACKLOG.md), [Tickets](TICKETS-0.4.4.md), [Implementation plan](IMPLEMENTATION-PLAN.md), [Native authentication evidence](NATIVE-INTEGRATION-EVIDENCE.md), [Toolchain](TOOLCHAIN.md), [UI-AUDIT-0.4.0.md](../design/UI-AUDIT-0.4.0.md), [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md), [ACCOUNT-COVERAGE.md](../design/ACCOUNT-COVERAGE.md) and [UI-BASELINE.md](../design/UI-BASELINE.md).
 
 ## Current state
 
-- Source snapshot: `3dc78af655c1d066d1f3adc1d08a42ab2e90a543` (`feat(0.4.3): implement P0 account intent fixes and nine reader epics`), on top of the 0.4.2 history; the 0.4.3 documentation commit follows this file.
-- Signed testing candidate: `.cache/release/litapp-0.4.3-arm64-v8a-signed.apk` (copy `.cache/release/litapp-arm64-v8a-signed.apk`), `4,480,831` bytes, SHA-256 `ED587D9E129AD350DCA6B9F645DFA7C4E442FCC9F7D9EE7B23BD995E8F10D3B7`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, versionCode 13 / versionName 0.4.3, package `com.litapp`, arm64-v8a, non-debuggable, 16 KiB zipaligned, apksigner v2/v3 verified. Packaged `liblitapp_ffi.so` SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`.
-- Host evidence: Rust 103 tests passed, Clippy 0 warnings, fmt exit 0; offline Gradle full chain BUILD SUCCESSFUL `8m 44s`; JUnit 86 suites / 742 tests, 0 failures/errors/skipped; lint 0 errors / 21 warnings / 29 hints; unsigned release APK `4,462,424` bytes. R8 mapping and checksums at `.cache/release/litapp-0.4.3-*`.
-- Device/live: NOT run for 0.4.3. The Poco `KRTCNJXCR4JZ55OV` was not connected during this pass. Signed 0.4.2 / 12 remains the installed, partially exercised build; the last live B pass was on 0.3.2. All 0.4.3 device/live acceptance is OPEN; DL-01 remains Blocked; REL-01 remains open.
-- Prior candidates preserved untouched: 0.4.2 (`E00CC373...D701`), 0.4.1 (`DD7BE4F2...`), 0.4.0 (`B020E80A...`), 0.3.2 (`2B1EF25E...`), 0.3.1 (`ABD1E3DA...`), 0.3.0 (`BD4E9D5B...`), 0.2.4, 0.2.3 and the Phase 4 baseline.
+- Source snapshot: `4cea55fbfe1d91f24a745975afb43bd05a07894f` (`refactor(0.4.4): ...`) plus the 0.4.3 history; the 0.4.4 documentation commit follows.
+- Signed testing candidate: `.cache/release/litapp-0.4.4-arm64-v8a-signed.apk` (copy `.cache/release/litapp-arm64-v8a-signed.apk`), `4,480,831` bytes, SHA-256 `17814C356E3517976597D220BDF9F64123CFE5055C3234D83B48EEDEE64A6D55`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, versionCode 14 / versionName 0.4.4, package `com.litapp`, arm64-v8a, non-debuggable, 16 KiB zipaligned, apksigner v2/v3 verified. Packaged `liblitapp_ffi.so` 2,347,160 bytes, SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`.
+- Host evidence: Rust 103 tests passed, Clippy 0 warnings, fmt exit 0; native library unchanged; offline Gradle full chain BUILD SUCCESSFUL `6m 41s`; JUnit 85 suites / 734 tests, 0 failures/errors/skipped; lint 0 errors / 21 warnings / 29 hints; unsigned release APK `4,462,420` bytes. R8 mapping and checksums at `.cache/release/litapp-0.4.4-*`.
+- Device/live: NOT run for 0.4.4. The Poco `KRTCNJXCR4JZ55OV` was not connected during this pass. Signed 0.4.2 / 12 remains the installed, partially exercised build; the last live B pass was on 0.3.2. All 0.4.4/0.4.3 device/live acceptance is OPEN; DL-01 remains Blocked; REL-01 remains open.
+- Prior candidates preserved untouched: 0.4.3 (`ED587D9E...D3B7`), 0.4.2 (`E00CC373...D701`), 0.4.1 (`DD7BE4F2...`), 0.4.0 (`B020E80A...`), 0.3.2 (`2B1EF25E...`), 0.3.1 (`ABD1E3DA...`), 0.3.0 (`BD4E9D5B...`), 0.2.4, 0.2.3 and the Phase 4 baseline.
+
+## What changed in 0.4.4
+
+- Library shelves: Continue reading and Reading queue remain canonical; extra shelves show only In progress, Saved not started and Completed (no duplicate Resume/Up next).
+- Ponytail cleanup: removed unreferenced production helpers and the owner-approved test-only `AnnotationsPolicy.kt` module plus `AnnotationsPolicyTest.kt`; JR-01/JR-02 remain wired through `Repo`, `AppState` and `ReaderExtrasUi`.
+- Version bumped to 0.4.4 / versionCode 14; no dependency, authentication, download-integrity, backup-permission or signing changes.
+- Pending/blocked tickets remain listed in [TICKETS-0.4.4.md](TICKETS-0.4.4.md) (provider DL-01, dependency SI-08, device T-07..T-10).
 
 ## What changed in 0.4.3
 

@@ -4,7 +4,7 @@
 
 Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. Epic numbers rank product value, not dependencies. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Text-to-speech is excluded.
 
-0.4.2 is the installed candidate; 0.4.3 is a host-built testing candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
+0.4.2 is the installed candidate; 0.4.4 is the current host-built testing candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
 
 ## 0.4.3 host status (2026-12-25)
 

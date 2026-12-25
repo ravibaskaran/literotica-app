@@ -2,7 +2,7 @@
 
 Native Android story reader for Literotica. Browse, Search, Library and Account use Compose. Rust and SQLite own reading progress and offline data. This is an unofficial client.
 
-**0.4.3 / 13 is a host-built signed testing candidate, not installed or approved for distribution.** It implements the P0 account intent fixes and the nine reader epics (RC, FN, TY, LB, DS, JR, IN) on top of the approved [visual baseline](docs/design/UI-BASELINE.md). SessionOnly login was last exercised live on 0.3.2; 0.4.3 device/live acceptance is open. Multi-page downloads remain gated and backup is metadata-only. See [current evidence](docs/delivery/PROGRESS.md), [ranked audit fixes and nine reader epics](docs/delivery/BACKLOG.md) and [implementation order](docs/delivery/IMPLEMENTATION-PLAN.md).
+**0.4.4 / 14 is a host-built signed testing candidate, not installed or approved for distribution.** It adds the 0.4.4 cleanup pass (deduplicated Library shelves, dead-helper removal and ticket evidence) on top of the 0.4.3 P0 account intent fixes and nine reader epics (RC, FN, TY, LB, DS, JR, IN) and the approved [visual baseline](docs/design/UI-BASELINE.md). SessionOnly login was last exercised live on 0.3.2; 0.4.4 device/live acceptance is open. Multi-page downloads remain gated and backup is metadata-only. See [current evidence](docs/delivery/PROGRESS.md), [pending tickets](docs/delivery/TICKETS-0.4.4.md), [ranked audit fixes and nine reader epics](docs/delivery/BACKLOG.md) and [implementation order](docs/delivery/IMPLEMENTATION-PLAN.md).
 
 | Need | Start here |
 |---|---|
