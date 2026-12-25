@@ -27,3 +27,7 @@ This is the target, not a list of passing tests. Use [current evidence](../deliv
 [Account coverage](ACCOUNT-COVERAGE.md) defines native and browser scope. 0.3.2 requires [fresh native sign-in](../delivery/NATIVE-INTEGRATION-EVIDENCE.md), scoped member reads, sign-out and re-entry without password retention. Verify encrypted token-only restart separately. Keep public discovery, Reader and existing eligible copies usable while signed out. Unsupported site tools, registration, recovery, posting, ratings, following and all website edits stay in the browser.
 
 No private-reading epic, new media routes, scraping, unattended challenge handling, background collection, analytics, redesign or distribution permission is implied. Audio, poetry and creator management are not native launch targets.
+
+## Post-0.4.2 reader scope
+
+The [ranked backlog](../delivery/BACKLOG.md) adds nine product goals, not claims about shipped features: passage continuity, dependable offline reading, typography profiles, smart Library, personalised membership, contextual Find, local discovery, annotations and reading insights. Speech playback is excluded. Preserve 0.4.2 defaults on upgrade. Use explicit opt-in for behavioural personalisation and active-time measurement. Provide disable/reset, keep derived data local, and never include private feeds, credentials or story excerpts in exports. Metadata-only production backup remains in force. Whole-work features must describe actual coverage. A local display page is never evidence of a provider page.

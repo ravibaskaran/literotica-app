@@ -656,11 +656,6 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
 }
 
 @Composable
-internal fun SelectableChip(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
-    FlowChip(label = label, selected = selected, palette = palette, onClick = onClick)
-}
-
-@Composable
 internal fun ShortcutChip(label: String, palette: Palette, onClick: () -> Unit) {
     FlowChip(label = label, selected = false, palette = palette, onClick = onClick, a11yLabel = "Open $label")
 }

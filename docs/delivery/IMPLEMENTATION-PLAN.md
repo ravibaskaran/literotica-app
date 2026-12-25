@@ -1,19 +1,28 @@
-# Implementation order: 0.4.2
+# LitApp implementation order after 0.4.2
 
-**Continue the approved "Tactile shelf, quiet page" implementation with the adaptive navigation rail, restore the deeper Details stack after tag search, clean dead code, verify independently, and prepare a signed 0.4.2 / versionCode 12 candidate.** Native authentication remains H-02 v2 SessionOnly (B); Persistent (A) is not included without an approved token-only restart proof. [Backlog](BACKLOG.md) defines acceptance; [Readiness](READINESS.md) owns the device/live matrix. One coordinator owns shared files, device, build, signing and Git.
+[Ranked stories](BACKLOG.md) define scope and acceptance. [Readiness](READINESS.md) controls distribution. [Progress](PROGRESS.md) records results. No release number, distribution approval or new visual baseline is implied.
 
-## 0.4.1 baseline status
+## Starting point
 
-0.4.1 / versionCode 11 was host built and verified only and was not installed on the Poco (`KRTCNJXCR4JZ55OV` was not connected). Source commit `a95d660a13cb27b6876be75d83499152e869480b`, candidate `.cache/release/litapp-0.4.1-arm64-v8a-signed.apk` (4,304,703 bytes, SHA-256 `DD7BE4F29FECD1FAA4AA04DD4CAD400F2C5E772DF03663866BAAD5CEB3F81050`); evidence preserved in [Progress](PROGRESS.md). Latest live evidence remains 0.3.2 SessionOnly (B) acceptance on the exact signed artifact.
+0.4.2 / 12 is installed and digest-matched on the Poco. Guest checks are partial, latest signed-in live acceptance is 0.3.2. Keep H-02 v2 SessionOnly, metadata-only backup, page safeguards and the approved [UI baseline](../design/UI-BASELINE.md). Do not reopen waived checks. Text-to-speech is outside scope.
 
-| Wave | Work | Exit |
+## Execution waves
+
+Priorities govern selection; waves govern dependencies. Start P0 first. Follow a blocked item with the highest eligible independent work. Do not wait on the phone to write tests or silently close a blocked item.
+
+| Wave | Parallel work packages | Integration exit |
 |---|---|---|
-| 1. Orient | Verify Git/device state; audit remaining 0.4.1 follow-ups and dead code in source. | Findings recorded; Poco disconnected. |
-| 2. Adaptive rail | Implement `AdaptiveLayout.kt` width classes; rail at `>=600dp`, bottom bar below; 640dp content cap, 560dp Reader prose cap; pure tests. | Source compiles; `AdaptiveLayoutTest` passes; device visual open. |
-| 3. Details history and cleanup | Restore deeper Details stack after tag search (`DetailsHistoryPolicy.kt`); pure Kotlin `SearchPresetCodec`; remove unused policy models/test-only helpers/counters/duplicate copy; clarify metadata-only restore copy; restricted-list Retry. | Focused tests pass; no auth/download/backup weakening. |
-| 4. Independent review | Read-only review of the 0.4.2 diff; resolve confirmed findings and re-check affected paths. | No unresolved blocker/major; findings recorded in [Progress](PROGRESS.md). |
-| 5. Candidate and sync | Rust fmt/test/clippy; Gradle debug/lint/R8/release; sign 0.4.2 / versionCode 12 preserving prior APKs; update docs; clean disposable artifacts; commit and push normally. | Signed candidate identity recorded; remaining device/live gates OPEN; REL-01 not granted. |
+| 0. Establish evidence | Verify HEAD, actual installed build and capability limits. QA-04 test inventory; inspect existing DL-01 and NA-07 evidence once. Capture baseline QA-02 only if approved. | Record artifact identity, reproducible gaps and external blockers. No speculative endpoint probes. |
+| 1. Protect users | Membership: AC-01, AC-02, AC-03 then SI-08. Reader: RD-01, RD-02. Data: DL-02 single-page and QA-03. QA: QA-01, QA-02 and NA-09 with one device operator. | Reproduce findings, verify fixes, record unavailable live checks. QA-03 precedes migrations on real data. Keep REL-01 open. |
+| 2. Reading foundations | Reader: RC-01 then RC-02 and RC-03. Offline: OF-01, OF-03; OF-02 only after DL-01. Design: UX-07, UX-08. Library: LB-01 using the agreed resume contract. | One anchor contract and one authoritative local reading model; no changes to download permission, page proof or metadata ownership. |
+| 3. Personal reading | Appearance: TY-01 then TY-02. Library: LB-02. Membership: AC-04 and separately gated NA-07. Navigation: FN-01, FN-02 after RC-02. | Test reflow, local/website isolation and return from every jump. Serialize readers of changed layout contracts behind their owner. |
+| 4. Local enhancements | Discovery: DS-01, DS-02 using existing estimates. Journal: JR-01 then JR-02. Insights: IN-01 then IN-02; integrate calibrated estimates last. | Test opt-out, deletion, migration and export boundaries. No cross-account imports. No telemetry. |
+| 5. Candidate decision | Independent diff review, repair, recheck, host chain and approved exact-build device checks. Reconcile all P0 outcomes including NA-09, DL-02, QA-01 to QA-04, RD-01 and RD-02. | REL-01 is evaluated per candidate, not granted by completing the roadmap. List blockers and remaining optional scope separately. |
 
-Do not weaken page-evidence rules, export controls, authentication boundaries or data preservation to make tests pass. Multi-page downloads (DL-01) remain fail-closed until authoritative returned-position evidence exists. Device `KRTCNJXCR4JZ55OV` was not connected during the 0.4.2 pass, so no 0.4.2 install, rendered visual, expanded-width rail, TalkBack, 200% font, landscape, backup/restore, offline or account device check is claimed; those remain OPEN in [Readiness](READINESS.md).
+## Ownership and evidence
 
-**0.4.2 checkpoint:** source committed at `56d7f2daf4e3eca7d9338a8d8cb3423d5760feae`; signed 0.4.2 / versionCode 12 testing candidate `.cache/release/litapp-0.4.2-arm64-v8a-signed.apk` (4,321,087 bytes, SHA-256 `E00CC37362073C09AE58B0C2CE7D7D64E9287F1AC982B412ACBA734BE270D701`, signer `97890d7f...a94eaa0`, packaged liblitapp_ffi.so `2570512D...81BDC`). Host gates passed (Rust 97 / Clippy 0; JUnit 73 suites / 628 tests; lint 0 errors / 21 warnings / 28 hints; debug and release/R8 chains). Device/live was not run because the Poco was not connected; UI-BASELINE promotion and REL-01 remain open. See [Progress](PROGRESS.md).
+- Coordinator owns AppState.kt, Screens.kt, shared navigation, schema/version sequencing, JNI contracts, build configuration, integration, docs, device and Git. Assign each other file to one writer per wave. Serialize shared Reader and design primitives changes. No parallel Gradle or database migration writers.
+- Before UI work name the registry row and paired references. Use approved components and reserve owner sign-off for genuinely new design directions. No retroactive visual pass. Preserve Reader calm and downloads-first Library.
+- Agree data contracts before parallel consumers: stable work/revision/anchor identity, member generation, query context, complete versus partial coverage, estimate provenance. For schema changes require old-database migration, failure rollback and backup compatibility tests. Do not add sensitive data to exports by default.
+- Each story needs a failing reproduction or identified gap, focused tests, production integration, independent review and evidence by environment. Mark host-only or partial explicitly. Do not transfer passes across builds. Capture safe outcomes, not private materials.
+- Keep scratch in ignored project-local `.cache/reader-run/`. Use [Toolchain](TOOLCHAIN.md). Obtain required approvals before changes to configuration, dependencies, device settings, signing, installs, destructive actions or publishing.

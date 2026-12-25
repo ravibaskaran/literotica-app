@@ -8,12 +8,16 @@ import com.litapp.data.Bookmark
 import com.litapp.data.DownloadJob
 import com.litapp.data.DownloadStorageUsage
 import com.litapp.data.GlobalHit
+import com.litapp.data.Highlight
 import com.litapp.data.LocalList
 import com.litapp.data.Located
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.PartialReaderOpen
 import com.litapp.data.ReaderManifest
+import com.litapp.data.ReadingJump
+import com.litapp.data.ReadingNote
 import com.litapp.data.ReadingQueueItem
+import com.litapp.data.ReadingSession
 import com.litapp.data.ReadingStateRow
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
@@ -302,9 +306,6 @@ class Repo(private val dbPath: String) {
         )
     }
 
-    fun evictStalePartialSessions(cutoffCreatedAt: Long): Long =
-        call("evict_partial_sessions", "cutoffCreatedAt" to cutoffCreatedAt).optLong("removed", 0L)
-
     fun hasDownloadedCopy(workId: String): Boolean {
         val reply = call("download_status", "downloadId" to workId)
         return !reply.has("coreError") && reply.optBoolean("downloaded", false)
@@ -461,5 +462,93 @@ class Repo(private val dbPath: String) {
 
     fun moveReadingQueue(workId: String, direction: Int) {
         call("move_reading_queue", "workId" to workId, "direction" to direction)
+    }
+
+    fun pushReadingJump(workId: String, anchor: Anchor, kind: String, label: String? = null): ReadingJump {
+        val input = JSONObject()
+            .put("workId", workId)
+            .put("anchor", anchor.toJson())
+            .put("kind", kind)
+            .put("label", label)
+        return ReadingJump.from(call("push_reading_jump", "input" to input).getJSONObject("jump"))
+    }
+
+    fun listReadingJumps(workId: String): List<ReadingJump> {
+        val items = call("list_reading_jumps", "workId" to workId).optJSONArray("jumps") ?: JSONArray()
+        return (0 until items.length()).map { ReadingJump.from(items.getJSONObject(it)) }
+    }
+
+    fun deleteReadingJump(id: Long) {
+        call("delete_reading_jump", "id" to id)
+    }
+
+    fun addHighlight(
+        workId: String,
+        revisionId: Long,
+        startOrdinal: Long,
+        startOffset: Long,
+        endOrdinal: Long,
+        endOffset: Long,
+        color: String? = null,
+        note: String? = null,
+    ): Highlight {
+        val input = JSONObject()
+            .put("workId", workId)
+            .put("revisionId", revisionId)
+            .put("startOrdinal", startOrdinal)
+            .put("startOffset", startOffset)
+            .put("endOrdinal", endOrdinal)
+            .put("endOffset", endOffset)
+            .put("color", color)
+            .put("note", note)
+        return Highlight.from(call("add_highlight", "input" to input).getJSONObject("highlight"))
+    }
+
+    fun listHighlights(workId: String): List<Highlight> {
+        val items = call("list_highlights", "workId" to workId).optJSONArray("highlights") ?: JSONArray()
+        return (0 until items.length()).map { Highlight.from(items.getJSONObject(it)) }
+    }
+
+    fun updateHighlight(id: Long, color: String?, note: String?): Highlight? {
+        val reply = call("update_highlight", "id" to id, "color" to color, "note" to note)
+        return if (reply.isNull("highlight")) null else Highlight.from(reply.getJSONObject("highlight"))
+    }
+
+    fun deleteHighlight(id: Long) {
+        call("delete_highlight", "id" to id)
+    }
+
+    fun listReadingNotes(): List<ReadingNote> {
+        val items = call("list_reading_notes").optJSONArray("notes") ?: JSONArray()
+        return (0 until items.length()).map { ReadingNote.from(items.getJSONObject(it)) }
+    }
+
+    fun saveReadingSession(
+        workId: String,
+        revisionId: Long,
+        clientSessionId: String,
+        startedAt: Long,
+        endedAt: Long,
+        activeMs: Long,
+        wordsEstimate: Long,
+    ): ReadingSession {
+        val input = JSONObject()
+            .put("workId", workId)
+            .put("revisionId", revisionId)
+            .put("clientSessionId", clientSessionId)
+            .put("startedAt", startedAt)
+            .put("endedAt", endedAt)
+            .put("activeMs", activeMs)
+            .put("wordsEstimate", wordsEstimate)
+        return ReadingSession.from(call("save_reading_session", "input" to input).getJSONObject("session"))
+    }
+
+    fun listReadingSessions(): List<ReadingSession> {
+        val items = call("list_reading_sessions").optJSONArray("sessions") ?: JSONArray()
+        return (0 until items.length()).map { ReadingSession.from(items.getJSONObject(it)) }
+    }
+
+    fun clearReadingSessions() {
+        call("clear_reading_sessions")
     }
 }

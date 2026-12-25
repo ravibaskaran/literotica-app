@@ -39,6 +39,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.ReaderFontFamily
+import com.litapp.core.ReaderProfileMode
+import com.litapp.core.ReaderTextAlignment
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -57,6 +60,9 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
     val textIndex = stepIndex(ReaderSettings.TEXT_SIZES, ReaderSettings.BASE_TEXT_SP * settings.fontScale)
     val spacingIndex = stepIndex(ReaderSettings.LINE_SPACINGS, settings.lineSpacing)
     val marginIndex = stepIndex(ReaderSettings.MARGINS, settings.margin)
+    val paragraphIndex = stepIndex(ReaderSettings.PARAGRAPH_SPACINGS, settings.paragraphSpacing)
+    val wordIndex = stepIndex(ReaderSettings.WORD_SPACINGS, settings.wordSpacing)
+    val characterIndex = stepIndex(ReaderSettings.CHARACTER_SPACINGS, settings.characterSpacing)
 
     Column(
         modifier = modifier
@@ -79,6 +85,48 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             style = AppType.supporting,
         )
 
+        SectionHeading("Reading profile", palette)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ReaderProfileMode.entries.forEach { mode ->
+                PaletteChip(
+                    name = null,
+                    label = if (mode == ReaderProfileMode.Day) "Day" else "Night",
+                    selected = settings.profileMode == mode,
+                    palette = palette,
+                    onSelect = { state.chooseReaderProfile(mode) },
+                )
+            }
+            PaletteChip(
+                name = null,
+                label = "Reset profile",
+                selected = false,
+                palette = palette,
+                onSelect = state::resetReaderProfile,
+            )
+        }
+
+        SectionHeading("Reading mode", palette)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                ReaderPageMode.Vertical to "Scroll",
+                ReaderPageMode.Paginated to "Pages",
+            ).forEach { (mode, label) ->
+                PaletteChip(
+                    name = null,
+                    label = label,
+                    selected = settings.pageMode == mode,
+                    palette = palette,
+                    onSelect = { state.applyReaderSettings(settings.copy(pageMode = mode)) },
+                )
+            }
+        }
+
         SectionHeading("Reader palette", palette)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -94,8 +142,96 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             }
         }
 
+        SectionHeading("Safe custom colours", palette)
+        Text(
+            "Optional opaque background and body text pairs, checked for at least 4.5:1 contrast. " +
+                "Applies over the palette above.",
+            color = palette.mut,
+            style = AppType.supporting,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PaletteChip(
+                name = null,
+                label = "Use palette",
+                selected = settings.customBackgroundArgb == null,
+                palette = palette,
+                onSelect = { state.applyReaderSettings(settings.withCustomColors(null, null)) },
+            )
+            ReaderSettings.CUSTOM_COLOR_PRESETS.forEach { (name, colors) ->
+                PaletteChip(
+                    name = null,
+                    label = name,
+                    selected = settings.customBackgroundArgb == colors.first && settings.customTextArgb == colors.second,
+                    palette = palette,
+                    onSelect = { state.applyReaderSettings(settings.withCustomColors(colors.first, colors.second)) },
+                )
+            }
+        }
+        settings.customContrastRatio?.let { ratio ->
+            Text(
+                "Custom pair contrast: ${(ratio * 10).roundToInt() / 10.0}:1",
+                color = if (settings.customColorsValid) palette.mut else palette.acc,
+                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+            )
+        }
+
         SectionHeading("Typography", palette)
-        TypefaceRow(palette)
+        Text("Typeface", color = palette.ink, style = AppType.control)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                ReaderFontFamily.Serif to "Serif",
+                ReaderFontFamily.Sans to "Sans",
+                ReaderFontFamily.Monospace to "Mono",
+            ).forEach { (family, label) ->
+                PaletteChip(
+                    name = null,
+                    label = label,
+                    selected = settings.fontFamily == family,
+                    palette = palette,
+                    onSelect = { state.applyReaderSettings(settings.copy(fontFamily = family)) },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ReaderSettings.FONT_WEIGHTS.forEach { weight ->
+                PaletteChip(
+                    name = null,
+                    label = when (weight) { 500 -> "Medium"; 600 -> "Semibold"; else -> "Regular" },
+                    selected = settings.fontWeight == weight,
+                    palette = palette,
+                    onSelect = { state.applyReaderSettings(settings.copy(fontWeight = weight)) },
+                )
+            }
+        }
+        Text("Alignment", color = palette.ink, style = AppType.control)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                ReaderTextAlignment.Start to "Start",
+                ReaderTextAlignment.Center to "Centre",
+                ReaderTextAlignment.End to "End",
+                ReaderTextAlignment.Justified to "Justified",
+            ).forEach { (alignment, label) ->
+                PaletteChip(
+                    name = null,
+                    label = label,
+                    selected = settings.alignment == alignment,
+                    palette = palette,
+                    onSelect = { state.applyReaderSettings(settings.copy(alignment = alignment)) },
+                )
+            }
+        }
         Hairline(palette)
         StepperRow(
             label = "Text size",
@@ -151,6 +287,48 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             palette = palette,
         )
         Hairline(palette)
+        StepperRow(
+            label = "Paragraph spacing",
+            value = "${settings.paragraphSpacing.roundToInt()} dp",
+            canDecrease = paragraphIndex > 0,
+            canIncrease = paragraphIndex < ReaderSettings.PARAGRAPH_SPACINGS.lastIndex,
+            onDecrease = {
+                state.applyReaderSettings(settings.copy(paragraphSpacing = ReaderSettings.PARAGRAPH_SPACINGS[paragraphIndex - 1]))
+            },
+            onIncrease = {
+                state.applyReaderSettings(settings.copy(paragraphSpacing = ReaderSettings.PARAGRAPH_SPACINGS[paragraphIndex + 1]))
+            },
+            palette = palette,
+        )
+        Hairline(palette)
+        StepperRow(
+            label = "Word spacing",
+            value = "${settings.wordSpacing.roundToInt()} sp",
+            canDecrease = wordIndex > 0,
+            canIncrease = wordIndex < ReaderSettings.WORD_SPACINGS.lastIndex,
+            onDecrease = {
+                state.applyReaderSettings(settings.copy(wordSpacing = ReaderSettings.WORD_SPACINGS[wordIndex - 1]))
+            },
+            onIncrease = {
+                state.applyReaderSettings(settings.copy(wordSpacing = ReaderSettings.WORD_SPACINGS[wordIndex + 1]))
+            },
+            palette = palette,
+        )
+        Hairline(palette)
+        StepperRow(
+            label = "Character spacing",
+            value = "${settings.characterSpacing} sp",
+            canDecrease = characterIndex > 0,
+            canIncrease = characterIndex < ReaderSettings.CHARACTER_SPACINGS.lastIndex,
+            onDecrease = {
+                state.applyReaderSettings(settings.copy(characterSpacing = ReaderSettings.CHARACTER_SPACINGS[characterIndex - 1]))
+            },
+            onIncrease = {
+                state.applyReaderSettings(settings.copy(characterSpacing = ReaderSettings.CHARACTER_SPACINGS[characterIndex + 1]))
+            },
+            palette = palette,
+        )
+        Hairline(palette)
 
         AppButton(
             label = "Done",
@@ -171,11 +349,13 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
 @Composable
 private fun Preview(settings: ReaderSettings, reader: ReaderPalette, palette: Palette) {
     val shape = RoundedCornerShape(12.dp)
+    val background = settings.customBackgroundArgb?.let { Color(it) } ?: reader.background
+    val textColor = settings.customTextArgb?.let { Color(it) } ?: reader.text
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(reader.background)
+            .background(background)
             .border(1.dp, palette.rule, shape)
             .height(IntrinsicSize.Min),
     ) {
@@ -184,25 +364,19 @@ private fun Preview(settings: ReaderSettings, reader: ReaderPalette, palette: Pa
             PREVIEW_TEXT,
             modifier = Modifier.padding(horizontal = settings.margin.dp, vertical = 16.dp),
             style = TextStyle(
-                color = reader.text,
-                fontFamily = FontFamily.Serif,
+                color = textColor,
+                fontFamily = when (settings.fontFamily) {
+                    ReaderFontFamily.Serif -> FontFamily.Serif
+                    ReaderFontFamily.Sans -> FontFamily.SansSerif
+                    ReaderFontFamily.Monospace -> FontFamily.Monospace
+                },
                 fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight(settings.fontWeight),
                 fontSize = (ReaderSettings.BASE_TEXT_SP * settings.fontScale).sp,
                 lineHeight = (ReaderSettings.BASE_TEXT_SP * settings.fontScale * settings.lineSpacing).sp,
+                letterSpacing = settings.characterSpacing.sp,
             ),
         )
-    }
-}
-
-/**
- * The baseline shows a Typeface row with a fixed value and no picker, so this
- * echoes it as text; there is no font family control anywhere in the baseline.
- */
-@Composable
-private fun TypefaceRow(palette: Palette) {
-    Column(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text("Typeface", color = palette.ink, style = AppType.control)
-        Text("Book serif", color = palette.mut, style = AppType.supporting)
     }
 }
 
@@ -260,10 +434,11 @@ private fun StepButton(
 
 @Composable
 private fun PaletteChip(
-    name: ReaderPaletteName,
+    name: ReaderPaletteName?,
     selected: Boolean,
     palette: Palette,
     onSelect: () -> Unit,
+    label: String? = null,
 ) {
     val shape = RoundedCornerShape(50)
     Box(
@@ -277,7 +452,7 @@ private fun PaletteChip(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            chipLabel(name),
+            label ?: name?.let(::chipLabel).orEmpty(),
             color = palette.ink,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

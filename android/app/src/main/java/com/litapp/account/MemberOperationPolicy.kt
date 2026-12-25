@@ -76,3 +76,32 @@ internal fun shouldPublishSectionResult(
 
 internal fun shouldClearBusy(operationCurrent: Boolean, generationCurrent: Boolean): Boolean =
     operationCurrent && generationCurrent
+
+/**
+ * AC-01: a list intent is bound to the session generation observed before any suspension.
+ * Expiry, logout, account switch or replacement invalidates the whole intent, including
+ * selection, draft, flags and results.
+ */
+internal fun memberListIntentStillOwned(
+    boundGeneration: Long,
+    currentGeneration: Long,
+): Boolean = !isStaleMemberResult(boundGeneration, currentGeneration)
+
+/**
+ * AC-01: a missing session may only render an explicit restricted list state while the same
+ * session still owns the screen. Expired, signed-out or identity-locked states never revive
+ * a selected list, query or draft.
+ */
+internal fun memberListMayRenderRestrictedState(
+    boundGeneration: Long,
+    currentGeneration: Long,
+    sessionPresent: Boolean,
+    status: MemberSessionStatus,
+): Boolean = memberListIntentStillOwned(boundGeneration, currentGeneration) &&
+    sessionPresent &&
+    status !in setOf(
+        MemberSessionStatus.SignedOut,
+        MemberSessionStatus.ExpiredOrRevoked,
+        MemberSessionStatus.IdentityLocked,
+        MemberSessionStatus.Restoring,
+    )

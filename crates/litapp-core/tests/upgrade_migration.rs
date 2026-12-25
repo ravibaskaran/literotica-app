@@ -259,9 +259,12 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
          DROP TABLE search_pref;
          DROP TABLE work_reading_status;
          DROP TABLE reading_queue;
+         DROP TABLE reading_jump;
+         DROP TABLE highlight;
+         DROP TABLE reading_session;
          ALTER TABLE revision DROP COLUMN partial;
          ALTER TABLE revision DROP COLUMN pages_total;
-         DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8,9);",
+         DELETE FROM schema_migrations WHERE version IN (4,5,6,7,8,9,10);",
     )
     .expect("restore v3 schema shape");
     drop(conn);
@@ -396,7 +399,10 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
          DROP TABLE search_pref;
          DROP TABLE work_reading_status;
          DROP TABLE reading_queue;
-         DELETE FROM schema_migrations WHERE version IN (7,8,9);",
+         DROP TABLE reading_jump;
+         DROP TABLE highlight;
+         DROP TABLE reading_session;
+         DELETE FROM schema_migrations WHERE version IN (7,8,9,10);",
     )
     .expect("restore v6 schema shape");
     drop(conn);
@@ -575,8 +581,13 @@ fn v8_inferred_export_permission_is_cleared_while_explicit_permission_survives()
             [],
         )
         .unwrap();
-        conn.execute("DELETE FROM schema_migrations WHERE version = 9", [])
-            .unwrap();
+        conn.execute_batch(
+            "DROP TABLE reading_jump;
+             DROP TABLE highlight;
+             DROP TABLE reading_session;
+             DELETE FROM schema_migrations WHERE version IN (9,10);",
+        )
+        .unwrap();
     }
 
     let mut upgraded = Store::open(&db).expect("upgrade v8 permission data");

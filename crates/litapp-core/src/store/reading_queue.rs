@@ -443,7 +443,7 @@ mod tests {
         let path = temp_path("queue-upgrade");
         {
             let mut store = Store::open(&path).unwrap();
-            assert_eq!(crate::store::SCHEMA_VERSION, 9);
+            assert_eq!(crate::store::SCHEMA_VERSION, 10);
             store.save_search("Keep search", "{\"version\":1}").unwrap();
             store.set_search_pref("default_search_preset", "7").unwrap();
             store
@@ -456,7 +456,10 @@ mod tests {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
             "DROP TABLE reading_queue;
-             DELETE FROM schema_migrations WHERE version IN (8,9);",
+             DROP TABLE reading_jump;
+             DROP TABLE highlight;
+             DROP TABLE reading_session;
+             DELETE FROM schema_migrations WHERE version IN (8,9,10);",
         )
         .unwrap();
         drop(conn);
