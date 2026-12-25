@@ -17,6 +17,7 @@ enum class SpeechAvailabilityIssue {
     NetworkNotApproved,
     LocalOnlyExcluded,
     Disabled,
+    ProviderNotDefault,
 }
 
 data class SpeechVoice(
@@ -34,6 +35,8 @@ data class SpeechEngineInstall(
     val engineLabel: String,
     val state: SpeechEngineState = SpeechEngineState.Ready,
     val voices: List<SpeechVoice> = emptyList(),
+    /** True only when this package equals the user's current system default TTS engine. */
+    val isSystemDefault: Boolean = false,
 )
 
 data class SpeechRoute(
@@ -182,20 +185,29 @@ fun defaultPreferenceEntries(
     engines: List<SpeechEngineInstall>,
     consent: ListenConsentState,
 ): List<ListenPreferenceEntry> {
-    if (normalizeLocaleTag(localeTag).isEmpty()) return emptyList()
+    val requested = normalizeLocaleTag(localeTag)
+    if (requested.isEmpty()) return emptyList()
     return engines
         .asSequence()
         .filter { it.state == SpeechEngineState.Ready }
         .flatMap { it.voices.asSequence() }
-        .filter { speechLanguageMatches(it.localeTag, localeTag) }
+        .filter { it.enginePackage == GOOGLE_TTS_PACKAGE }
+        .filter { speechLanguageMatches(it.localeTag, requested) }
+        .groupBy { VoiceGroupKey(normalizeLocaleTag(it.localeTag), it.networkRequired) }
+        .values
+        .map { voices ->
+            voices.minWithOrNull(
+                compareBy<SpeechVoice>({ -it.quality }, { it.latency }, { it.voiceName }),
+            ) ?: error("Empty voice group")
+        }
         .sortedWith(
             compareBy<SpeechVoice>(
-                { googleOrder(it) },
-                { it.engineLabel },
-                { it.enginePackage },
-                { it.voiceName },
+                { if (normalizeLocaleTag(it.localeTag) == requested) 0 else 1 },
+                { if (it.networkRequired) 0 else 1 },
                 { normalizeLocaleTag(it.localeTag) },
-                { it.networkRequired },
+                { -it.quality },
+                { it.latency },
+                { it.voiceName },
             ),
         )
         .map { ListenPreferenceEntry(route = it.toRoute()) }
@@ -203,10 +215,12 @@ fun defaultPreferenceEntries(
         .toList()
 }
 
-private fun googleOrder(voice: SpeechVoice): Int = when {
-    voice.enginePackage != GOOGLE_TTS_PACKAGE -> 2
-    voice.networkRequired -> 0
-    else -> 1
+private data class VoiceGroupKey(val localeTag: String, val networkRequired: Boolean)
+
+fun hasStoredPreferenceEntries(preferences: ListenPreferences, localeTag: String): Boolean {
+    val normalized = normalizeLocaleTag(localeTag)
+    if (normalized.isEmpty()) return false
+    return preferences.routesByLanguage.keys.any { normalizeLocaleTag(it) == normalized }
 }
 
 fun ensurePreferenceEntries(
@@ -215,8 +229,11 @@ fun ensurePreferenceEntries(
     engines: List<SpeechEngineInstall>,
     consent: ListenConsentState,
 ): List<ListenPreferenceEntry> {
-    val stored = prefs.entriesFor(localeTag)
-    return if (stored.isNotEmpty()) stored else defaultPreferenceEntries(localeTag, engines, consent)
+    return if (hasStoredPreferenceEntries(prefs, localeTag)) {
+        prefs.entriesFor(localeTag)
+    } else {
+        defaultPreferenceEntries(localeTag, engines, consent)
+    }
 }
 
 fun reorderPreference(
@@ -267,9 +284,8 @@ fun resolveRouteCandidates(
 ): List<ListenRouteCandidate> {
     val normalizedLocale = normalizeLocaleTag(localeTag)
     if (normalizedLocale.isEmpty()) return emptyList()
-    val stored = preferences.entriesFor(normalizedLocale)
-    val entries = if (stored.isNotEmpty()) {
-        stored
+    val entries = if (hasStoredPreferenceEntries(preferences, normalizedLocale)) {
+        preferences.entriesFor(normalizedLocale)
     } else {
         defaultPreferenceEntries(normalizedLocale, engines, consent)
     }
@@ -310,6 +326,7 @@ private fun routeAvailability(
     if (!speechLanguageMatches(route.localeTag, localeTag)) return SpeechAvailabilityIssue.MissingVoice
     val key = routeKey(route)
     if (engine.voices.none { routeKey(it.toRoute()) == key }) return SpeechAvailabilityIssue.MissingVoice
+    if (!engine.isSystemDefault) return SpeechAvailabilityIssue.ProviderNotDefault
     if (route.networkRequired && offline) return SpeechAvailabilityIssue.Offline
     if (!entry.enabled) return SpeechAvailabilityIssue.Disabled
     return routeAuthorizationIssue(route, consent)
@@ -333,4 +350,5 @@ fun issueLabel(issue: SpeechAvailabilityIssue?): String? = when (issue) {
     SpeechAvailabilityIssue.NetworkNotApproved -> "Online use not approved"
     SpeechAvailabilityIssue.LocalOnlyExcluded -> "Local-only mode"
     SpeechAvailabilityIssue.Disabled -> "Disabled"
+    SpeechAvailabilityIssue.ProviderNotDefault -> "Neutral preview only; not the system speech engine"
 }

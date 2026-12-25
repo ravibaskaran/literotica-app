@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO for distribution.** Signed 0.4.4 / 14 is a host-built testing candidate, not installed or device-verified. Signed 0.4.2 / 12 remains the installed and partially exercised build. See [Progress](PROGRESS.md) for hashes, [Tickets](TICKETS-0.4.4.md) for pending blocked/device items and [Backlog](BACKLOG.md) for open gates. The handset waiver below overrides generic checklist references including rotation, large type, TalkBack, motion and rendered comparisons. Do not reopen or count them as passed.
+**NO-GO for distribution.** Signed 0.4.6 / 16 is a host-built, independently reviewed testing candidate; NOT installed or device-tested because the Poco was disconnected at install attempt. Latest partial device evidence is 0.4.5 / 15 (previously installed in place). See [Progress](PROGRESS.md) for hashes, [Tickets](TICKETS-0.4.4.md) for pending blocked/device items and [Backlog](BACKLOG.md) for open gates. The handset waiver below overrides generic checklist references including rotation, large type, TalkBack, motion and rendered comparisons. Do not reopen or count them as passed.
 
 ## Host and packaging
 
@@ -50,9 +50,9 @@ Before REL-01 report each applicable [story](BACKLOG.md) by build digest, enviro
 
 For new features require focused automated tests plus applicable functional evidence: resume after layout change, return from Find, partial versus complete search, interrupted offline refresh, annotation migration without prose export, opt-out/reset of derived data and fallback estimates. Do not treat conditional NA-07 as required for SessionOnly. DL-01 remains a distribution blocker under current scope.
 
-## Listen acceptance (0.4.5 host candidate; device/live OPEN)
+## Listen acceptance (0.4.6 host candidate; device/live OPEN)
 
-All LS checks remain OPEN for complete acceptance. Host implementation and JVM policy/segmenter/playback-policy/consent tests exist. On exact 0.4.5 / 15, local-only Google voice playback on a public New Stories story, Play/Pause/Resume/Stop, consent/local-only controls, generic foreground notification and service stop were observed; external engines, neutral online preview, Google network-required voice execution, audio routes/headphones-only, lock screen/headset controls, timers, focus interruption, failure injection and provider exhaustion remain unverified. Respect existing waivers. Use neutral text for engine, privacy and route tests. For narrative tests use only owner-approved eligible material, with explicit engine/network permission. No recorded audio, story text, private captures, notification details or identity in evidence.
+All LS checks remain OPEN for complete acceptance. 0.4.6 / 16 is host-built, independently reviewed PASS after fixing audit blockers/majors, and has 91 suites / 872 JVM tests (138 Listen) with production-controller fakes; it was NOT installed or device-tested because the Poco was disconnected. Latest partial device evidence remains exact 0.4.5: local-only Google narration on a public New Stories story, Play/Pause/Resume/Stop, consent/local-only controls, generic foreground notification/service. For 0.4.6, open items include install/digest, source-policy/local Google narration, neutral online preview, non-default engine neutral-preview-only/provider constraint behavior, external engines (none installed on Poco), network-loss failover, audio routes/headphones-only, lock screen/headset, timers, focus, service failure/notification-disabled, provider exhaustion and full LS-12 matrix. Respect existing waivers. Use neutral text for engine, privacy and route tests. For narrative tests use only owner-approved eligible material, with explicit engine/network permission. No recorded audio, story text, private captures, notification details or identity in evidence.
 
 | Check | Required evidence |
 |---|---|

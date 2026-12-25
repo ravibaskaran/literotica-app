@@ -715,9 +715,6 @@ class AppState(
     var listenFollowSuspended by mutableStateOf(false)
         private set
     var listenPreviewMessage by mutableStateOf<String?>(null)
-    var listenDocumentWorkId by mutableStateOf<String?>(null)
-        private set
-    private var pendingListenAnchor: ListenAnchor? = null
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
     private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -821,6 +818,7 @@ class AppState(
             chapters = current.manifest.chapters,
             languageTag = currentListenLanguageTag(),
             readerEpoch = current.epoch,
+            sourcePolicy = com.litapp.listen.DefaultListenSourcePolicy,
             loadBlock = loader,
         )
     }
@@ -851,7 +849,6 @@ class AppState(
         if (reader == null) return
         listenPreviewMessage = null
         if (listenConsent.approvedEngines.isEmpty()) {
-            pendingListenAnchor = ListenAnchor(ordinal, offset.coerceAtLeast(0).toLong())
             listenConsentPrompt = true
             return
         }
@@ -861,17 +858,19 @@ class AppState(
     fun answerListenConsent(choice: ListenConsentChoice) {
         listenConsentPrompt = false
         val controller = listenController
-        val pending = pendingListenAnchor
-        pendingListenAnchor = null
         if (choice == ListenConsentChoice.Cancel || controller == null) return
-        controller.applyConsentChoice(choice)
+        val saved = controller.applyConsentChoice(choice)
         listenConsent = controller.consent.value
-        if (pending != null) startListenAt(pending.ordinal, pending.utf16Offset.toInt())
+        if (!saved) {
+            listenPreviewMessage = controller.state.value.message ?: "Consent couldn't be saved. Check storage and try again."
+            return
+        }
+        // Consent and playback are separate actions: the user must deliberately start narration next.
+        listenPreviewMessage = "Voice consent saved. Tap Listen to start narration."
     }
 
     fun dismissListenConsentPrompt() {
         listenConsentPrompt = false
-        pendingListenAnchor = null
     }
 
     private fun startListenAt(ordinal: Long, offset: Int) {
@@ -879,14 +878,12 @@ class AppState(
         val controller = listenController ?: return
         val document = buildListenDocument() ?: return
         listenFollowSuspended = false
-        listenDocumentWorkId = current.work.id
         controller.start(document, ListenAnchor(ordinal, offset.coerceAtLeast(0).toLong()))
     }
 
     fun stopListening() {
         listenController?.stop()
         listenFollowSuspended = false
-        listenDocumentWorkId = null
         listenPreviewMessage = null
     }
 
@@ -929,38 +926,61 @@ class AppState(
 
     fun approveListenEngine(enginePackage: String) {
         val controller = listenController ?: return
-        controller.approveEngine(enginePackage)
+        val saved = controller.approveEngine(enginePackage)
         listenConsent = controller.consent.value
+        if (!saved) listenPreviewMessage = controller.state.value.message
     }
 
     fun revokeListenEngine(enginePackage: String) {
         val controller = listenController ?: return
-        controller.revokeEngine(enginePackage)
+        val saved = controller.revokeEngine(enginePackage)
         listenConsent = controller.consent.value
+        if (!saved) listenPreviewMessage = controller.state.value.message
     }
 
     fun setListenNetworkApproval(enginePackage: String, approved: Boolean) {
         val controller = listenController ?: return
-        controller.setNetworkApproval(enginePackage, approved)
+        val saved = controller.setNetworkApproval(enginePackage, approved)
         listenConsent = controller.consent.value
+        if (!saved) listenPreviewMessage = controller.state.value.message
     }
 
     fun setListenLocalOnly(localOnly: Boolean) {
         val controller = listenController ?: return
-        controller.setLocalOnly(localOnly)
+        val saved = controller.setLocalOnly(localOnly)
         listenConsent = controller.consent.value
+        if (!saved) listenPreviewMessage = controller.state.value.message
+    }
+
+    fun setListenEngineOnline(enginePackage: String, approved: Boolean) {
+        val controller = listenController ?: return
+        val saved = controller.setEngineOnlineApproval(enginePackage, approved)
+        listenConsent = controller.consent.value
+        if (!saved) listenPreviewMessage = controller.state.value.message
     }
 
     fun updateListenRouteEntries(localeTag: String, entries: List<ListenPreferenceEntry>) {
         val controller = listenController ?: return
         controller.updateRouteEntries(localeTag, entries)
         listenPreferences = controller.preferences.value
+        val message = controller.state.value.message
+        if (message != null && message.contains("couldn't be saved")) {
+            listenPreviewMessage = message
+        } else if (message == null) {
+            listenPreviewMessage = null
+        }
     }
 
     fun resetListenRoutePreferences(localeTag: String) {
         val controller = listenController ?: return
         controller.resetRoutePreferences(localeTag)
         listenPreferences = controller.preferences.value
+        val message = controller.state.value.message
+        if (message != null && message.contains("couldn't be reset")) {
+            listenPreviewMessage = message
+        } else if (message == null) {
+            listenPreviewMessage = null
+        }
     }
 
     fun previewListenVoice(route: SpeechRoute) {
@@ -1009,7 +1029,6 @@ class AppState(
     private fun stopListeningForContentChange() {
         listenController?.stop()
         listenFollowSuspended = false
-        listenDocumentWorkId = null
     }
 
     fun loadNextPartialPageForListening() {

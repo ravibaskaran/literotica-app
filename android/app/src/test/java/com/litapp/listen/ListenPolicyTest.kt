@@ -29,12 +29,16 @@ class ListenPolicyTest {
         network: Boolean = false,
         enginePackage: String = GOOGLE_TTS_PACKAGE,
         engineLabel: String = GOOGLE_ENGINE_LABEL,
+        quality: Int = 0,
+        latency: Int = 0,
     ) = SpeechVoice(
         enginePackage = enginePackage,
         engineLabel = engineLabel,
         voiceName = name,
         localeTag = locale,
         networkRequired = network,
+        quality = quality,
+        latency = latency,
     )
 
     private fun route(
@@ -56,6 +60,7 @@ class ListenPolicyTest {
         engineLabel = GOOGLE_ENGINE_LABEL,
         state = SpeechEngineState.Ready,
         voices = voices.toList(),
+        isSystemDefault = true,
     )
 
     private fun install(
@@ -63,11 +68,13 @@ class ListenPolicyTest {
         engineLabel: String,
         voices: List<SpeechVoice>,
         state: SpeechEngineState = SpeechEngineState.Ready,
+        isSystemDefault: Boolean = true,
     ) = SpeechEngineInstall(
         enginePackage = enginePackage,
         engineLabel = engineLabel,
         state = state,
         voices = voices,
+        isSystemDefault = isSystemDefault,
     )
 
     private fun googleOnlineConsent() =
@@ -256,7 +263,7 @@ class ListenPolicyTest {
     }
 
     @Test
-    fun defaultEntriesOrderGoogleOnlineThenGoogleLocalThenExternal() {
+    fun defaultEntriesIncludeOnlyGoogleOrderedOnlineThenLocal() {
         val google = googleInstall(
             voice("aa-local", network = false),
             voice("zz-online", network = true),
@@ -275,15 +282,67 @@ class ListenPolicyTest {
             listOf(voice("voice-a", enginePackage = "com.beta.tts", engineLabel = "Beta TTS")),
         )
         val entries = defaultPreferenceEntries("en-US", listOf(google, beta, acme), googleOnlineConsent())
+        assertEquals(listOf("zz-online", "aa-local"), entries.map { it.route.voiceName })
         assertEquals(
-            listOf("zz-online", "aa-local", "voice-a", "voice-b", "voice-a"),
-            entries.map { it.route.voiceName },
-        )
-        assertEquals(
-            listOf(GOOGLE_TTS_PACKAGE, GOOGLE_TTS_PACKAGE, "com.acme.tts", "com.acme.tts", "com.beta.tts"),
+            listOf(GOOGLE_TTS_PACKAGE, GOOGLE_TTS_PACKAGE),
             entries.map { it.route.enginePackage },
         )
         assertTrue(entries.all { it.enabled })
+    }
+
+    @Test
+    fun defaultEntriesOrderExactLocaleBeforeSameLanguageVariant() {
+        val engines = listOf(
+            googleInstall(
+                voice("gb-online", locale = "en-GB", network = true),
+                voice("gb-local", locale = "en-GB", network = false),
+                voice("us-local", locale = "en-US", network = false),
+                voice("us-online", locale = "en-US", network = true),
+            ),
+        )
+        val entries = defaultPreferenceEntries("en-US", engines, googleOnlineConsent())
+        assertEquals(
+            listOf("us-online", "us-local", "gb-online", "gb-local"),
+            entries.map { it.route.voiceName },
+        )
+        assertEquals(
+            listOf("en-US", "en-US", "en-GB", "en-GB"),
+            entries.map { it.route.localeTag },
+        )
+    }
+
+    @Test
+    fun defaultEntriesPickOneBestVoicePerLocaleAndMode() {
+        val engines = listOf(
+            googleInstall(
+                voice("local-low", quality = 1, latency = 5),
+                voice("local-high-slow", quality = 5, latency = 20),
+                voice("local-high-fast", quality = 5, latency = 10),
+                voice("local-high-fast-b", quality = 5, latency = 10),
+                voice("online-low", network = true, quality = 5, latency = 1),
+                voice("online-high-slow", network = true, quality = 9, latency = 50),
+                voice("online-high-slower", network = true, quality = 9, latency = 80),
+                voice("online-high-slow-a", network = true, quality = 9, latency = 50),
+            ),
+        )
+        val entries = defaultPreferenceEntries("en-US", engines, googleOnlineConsent())
+        assertEquals(listOf("online-high-slow", "local-high-fast"), entries.map { it.route.voiceName })
+        assertEquals(listOf(true, false), entries.map { it.route.networkRequired })
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun defaultEntriesExcludeExternalVoicesEvenWhenOnlyExternalInstalled() {
+        val externalPackage = "com.example.tts"
+        val external = install(
+            externalPackage,
+            "Example TTS",
+            listOf(voice("ext-local", enginePackage = externalPackage, engineLabel = "Example TTS")),
+        )
+        val engines = listOf(googleInstall(googleLocalVoice), external)
+        assertEquals(listOf(googleLocalVoice.voiceName), defaultPreferenceEntries("en-US", engines, googleOnlineConsent()).map { it.route.voiceName })
+        assertTrue(defaultPreferenceEntries("en-US", listOf(external), googleOnlineConsent()).isEmpty())
+        assertTrue(resolveRouteCandidates("en-US", listOf(external), googleOnlineConsent(), ListenPreferences.Default).isEmpty())
     }
 
     @Test
@@ -333,7 +392,7 @@ class ListenPolicyTest {
     }
 
     @Test
-    fun defaultEntriesKeepExternalVoicesEnabledBeforeApproval() {
+    fun defaultEntriesStayGoogleOnlyAndUnauthorizedBeforeConsent() {
         val engines = listOf(
             googleInstall(googleLocalVoice, googleOnlineVoice),
             install(
@@ -345,11 +404,13 @@ class ListenPolicyTest {
             ),
         )
         val entries = defaultPreferenceEntries("en-US", engines, ListenConsentState())
-        assertEquals(3, entries.size)
+        assertEquals(listOf(googleOnlineVoice.voiceName, googleLocalVoice.voiceName), entries.map { it.route.voiceName })
+        assertEquals(2, entries.size)
         assertTrue(entries.all { it.enabled })
+        assertTrue(entries.none { it.route.enginePackage == "com.example.tts" })
 
         val candidates = resolveRouteCandidates("en-US", engines, ListenConsentState(), ListenPreferences.Default)
-        assertEquals(3, candidates.size)
+        assertEquals(2, candidates.size)
         assertTrue(candidates.all { !it.authorized })
         assertTrue(candidates.all { it.availability == SpeechAvailabilityIssue.NotApproved })
         assertTrue(usableRouteCandidates(candidates).isEmpty())
@@ -435,7 +496,69 @@ class ListenPolicyTest {
 
         val defaults = ensurePreferenceEntries(ListenPreferences.Default, "en-US", engines, googleOnlineConsent())
         assertEquals(defaultPreferenceEntries("en-US", engines, googleOnlineConsent()), defaults)
-        assertEquals(3, defaults.size)
+        assertEquals(2, defaults.size)
+    }
+
+    @Test
+    fun explicitEmptyStoredPreferenceListIsRespectedInsteadOfDefaults() {
+        val engines = listOf(googleInstall(googleLocalVoice, googleOnlineVoice))
+        val prefs = ListenPreferences(routesByLanguage = mapOf("en-US" to emptyList()))
+        assertTrue(ensurePreferenceEntries(prefs, "en-US", engines, googleOnlineConsent()).isEmpty())
+        assertTrue(resolveRouteCandidates("en-US", engines, googleOnlineConsent(), prefs).isEmpty())
+
+        val unnormalizedEmpty = ListenPreferences(routesByLanguage = mapOf("en_us" to emptyList()))
+        assertTrue(ensurePreferenceEntries(unnormalizedEmpty, "en-US", engines, googleOnlineConsent()).isEmpty())
+        assertTrue(resolveRouteCandidates("en-US", engines, googleOnlineConsent(), unnormalizedEmpty).isEmpty())
+    }
+
+    @Test
+    fun hasStoredPreferenceEntriesMatchesNormalizedLocaleKeys() {
+        val entry = ListenPreferenceEntry(googleLocalVoice.toRoute())
+        val storedEmpty = ListenPreferences(routesByLanguage = mapOf("en_us" to emptyList()))
+        assertTrue(hasStoredPreferenceEntries(storedEmpty, "en-US"))
+        assertTrue(hasStoredPreferenceEntries(storedEmpty, " EN-US "))
+        assertFalse(hasStoredPreferenceEntries(storedEmpty, "fr-FR"))
+        assertFalse(hasStoredPreferenceEntries(storedEmpty, "  "))
+
+        val storedNonEmpty = ListenPreferences(routesByLanguage = mapOf("en-US" to listOf(entry)))
+        assertTrue(hasStoredPreferenceEntries(storedNonEmpty, "en_us"))
+        assertFalse(hasStoredPreferenceEntries(ListenPreferences.Default, "en-US"))
+    }
+
+    @Test
+    fun externalStoredEntriesRemainEligibleAndKeepUserOrder() {
+        val externalPackage = "com.example.tts"
+        val externalLabel = "Example TTS"
+        val externalOnline = route("ext-online", network = true, enginePackage = externalPackage, engineLabel = externalLabel)
+        val externalLocal = route("ext-local", enginePackage = externalPackage, engineLabel = externalLabel)
+        val engines = listOf(
+            googleInstall(googleLocalVoice, googleOnlineVoice),
+            install(
+                externalPackage,
+                externalLabel,
+                listOf(
+                    voice("ext-online", network = true, enginePackage = externalPackage, engineLabel = externalLabel),
+                    voice("ext-local", enginePackage = externalPackage, engineLabel = externalLabel),
+                ),
+            ),
+        )
+        val consent = setNetworkApproval(
+            approveEngine(googleOnlineConsent(), externalPackage),
+            externalPackage,
+            true,
+        )
+        val stored = listOf(
+            ListenPreferenceEntry(externalOnline),
+            ListenPreferenceEntry(googleLocalVoice.toRoute()),
+            ListenPreferenceEntry(externalLocal),
+        )
+        val prefs = ListenPreferences(routesByLanguage = mapOf("en-US" to stored))
+        val candidates = resolveRouteCandidates("en-US", engines, consent, prefs)
+        assertEquals(stored.map { it.route }, candidates.map { it.route })
+        assertEquals(listOf(0, 1, 2), candidates.map { it.preferenceIndex })
+        assertTrue(candidates.all { it.authorized && it.availability == null })
+        assertEquals(candidates, usableRouteCandidates(candidates))
+        assertEquals(stored, prefs.entriesFor("en-US"))
     }
 
     @Test
@@ -452,7 +575,7 @@ class ListenPolicyTest {
         )
         val consent = approveEngine(googleOnlineConsent(), "com.example.tts")
         val candidates = resolveRouteCandidates("en-US", engines, consent, ListenPreferences.Default)
-        assertEquals(3, candidates.size)
+        assertEquals(2, candidates.size)
         val first = candidates.first()
         assertEquals(googleOnlineVoice.toRoute(), first.route)
         assertEquals(0, first.preferenceIndex)
@@ -461,7 +584,7 @@ class ListenPolicyTest {
         assertNull(first.availability)
         assertTrue(first.isDefaultGoogleOnline)
         assertFalse(candidates[1].isDefaultGoogleOnline)
-        assertFalse(candidates[2].isDefaultGoogleOnline)
+        assertTrue(candidates.none { it.route.enginePackage == "com.example.tts" })
         assertEquals(candidates, usableRouteCandidates(candidates))
         assertEquals(first, firstUsableRoute(candidates))
     }
@@ -624,6 +747,28 @@ class ListenPolicyTest {
     }
 
     @Test
+    fun nonSystemDefaultEngineVoiceIsProviderNotDefaultForNarration() {
+        val externalPackage = "com.ext.tts"
+        val externalVoice = voice("ext", enginePackage = externalPackage, engineLabel = "Ext TTS")
+        val engines = listOf(
+            install(
+                externalPackage,
+                "Ext TTS",
+                listOf(externalVoice),
+                isSystemDefault = false,
+            ),
+        )
+        val consent = setNetworkApproval(approveEngine(ListenConsentState(), externalPackage), externalPackage, true)
+        val prefs = ListenPreferences(
+            routesByLanguage = mapOf("en-US" to listOf(ListenPreferenceEntry(externalVoice.toRoute()))),
+        )
+        val candidates = resolveRouteCandidates("en-US", engines, consent, prefs)
+        val candidate = candidates.single()
+        assertEquals(SpeechAvailabilityIssue.ProviderNotDefault, candidate.availability)
+        assertTrue(usableRouteCandidates(candidates).isEmpty())
+    }
+
+    @Test
     fun resolveNetworkUnapprovedAndExternalUnapprovedStatuses() {
         val externalPackage = "com.ext.tts"
         val engines = listOf(
@@ -635,7 +780,17 @@ class ListenPolicyTest {
             ),
         )
         val consent = approveEngine(ListenConsentState(localOnly = false), GOOGLE_TTS_PACKAGE)
-        val candidates = resolveRouteCandidates("en-US", engines, consent, ListenPreferences.Default)
+        val externalRoute = route("ext", enginePackage = externalPackage, engineLabel = "Ext TTS")
+        val prefs = ListenPreferences(
+            routesByLanguage = mapOf(
+                "en-US" to listOf(
+                    ListenPreferenceEntry(googleOnlineVoice.toRoute()),
+                    ListenPreferenceEntry(googleLocalVoice.toRoute()),
+                    ListenPreferenceEntry(externalRoute),
+                ),
+            ),
+        )
+        val candidates = resolveRouteCandidates("en-US", engines, consent, prefs)
 
         val online = candidates.first { routeKey(it.route) == routeKey(googleOnlineVoice.toRoute()) }
         assertEquals(SpeechAvailabilityIssue.NetworkNotApproved, online.availability)
