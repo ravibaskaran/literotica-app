@@ -28,10 +28,6 @@ Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required fil
 - Keep project scratch/evidence under `.cache/0.4.2-run/` (or the next ignored run directory); never capture private account data, credentials, cookies, tokens, reading history or private XML.
 - Device serial `KRTCNJXCR4JZ55OV` only, one writer; owner enters credentials on the phone; ask before installs, setting changes, clearing data or destructive restores; never use destructive broad git commands or force-push.
 
-## Next steps
+## Next work
 
-1. Sync check: verify local `main` equals `origin/main` and remote refs after the docs push; inspect `git status` (leave `.codex-attachments/` untouched).
-2. Design baseline: owner approval recorded in `docs/design/UI-BASELINE.md` on 2026-12-25; visual comparison, rail/landscape review, 200% font, TalkBack, rotation and reduced-motion checks were waived.
-3. Complete the remaining [Readiness](READINESS.md) functional matrix on the Poco: owner sign-in once for Account/Activity/Lists negative and positive checks (credentials entered on the phone only), backup/restore file picker, single-page offline save/reopen/search/removal, RD-01 scroll anchor and RD-02 failure/retry reproductions, website-only action Back, account negative paths and Reader timing.
-4. Reconcile device/live evidence separately in [Progress](PROGRESS.md) and [Readiness](READINESS.md); keep DL-01 Blocked, backup metadata-only, and REL-01 not granted until all gates pass.
-5. Independent device/runtime QA remains needed for Compose/AppState boundaries (no Compose UI test dependency in this build); do not claim a visual or accessibility pass from source or mockups.
+Use the [ranked backlog](BACKLOG.md) and [parallel implementation plan](IMPLEMENTATION-PLAN.md) as the active queue, not earlier release prompts. Start with P0 state isolation, recovery and release evidence. Preserve approval and privacy rules above. Record partial outcomes against the exact build in [Progress](PROGRESS.md) and [Readiness](READINESS.md). Keep blocked work explicit; do not assign a new version or publish by implication.

@@ -1,90 +1,108 @@
-# Implementation backlog
+# LitApp backlog: release assurance and nine reader epics
 
-## 0.4.2 epic: adaptive rail, Details history and code-quality cleanup
+[Execution order](IMPLEMENTATION-PLAN.md) · [Release evidence](PROGRESS.md) · [Acceptance matrix](READINESS.md) · [Product contract](../design/REQUIREMENTS-RESET.md)
 
-Owner follow-up 2026-12-24 continued the approved UI implementation without promoting `UI-BASELINE.md`. Host changes only; device/live/visual checks remain OPEN and no authentication, download, backup or data-preservation rule was weakened.
+Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. Epic numbers rank product value, not dependencies. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Text-to-speech is excluded.
 
-| ID | Required result | Status |
+0.4.2 is the installed candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
+
+## P0 · Audit epic A: correct and isolate signed-in state
+
+| ID | User outcome | Acceptance |
 |---|---|---|
-| UI-10 Adaptive width navigation | Expanded width `>=600dp` uses a four-destination navigation rail; content capped at 640dp and Reader prose at 560dp; compact keeps the bottom bar; pure width-class helper tested. | Host verified (`AdaptiveLayoutTest`, rail scrollable, top-level only); expanded-width rail/landscape visual check waived by owner 2026-12-25 |
-| UI-11 Details history stack | Tag search opened from Details restores the originating Details work, Back origin and deeper details stack; other origins do not capture. | Host tested (`DetailsHistoryPolicyTest`); full device reproduction open |
-| UI-12 Code-quality cleanup | Pure Kotlin `SearchPresetCodec` without JVM `org.json`; remove unused `MemberCapability`, `MemberHubModel`, `MemberPerformance` and test-only/dead helpers, page-fetch counters, duplicate copy and unused imports; keep metadata-only backup copy honest. | Host verified; focused tests pass; metadata-only Privacy copy observed on Poco 0.4.2 2026-12-25 |
-| QA-0.4.2 Independent review | Read-only review of the 0.4.2 diff; resolve confirmed findings and re-check affected paths. | PASS WITH FIXES; fixes applied (rail scroll and top-level-only rail, gated restricted-list Retry, consolidated browser copy, corrected docs, extra codec test); targeted re-check PASS with no new Blocker/Major; static review only, device/visual open |
-| REL-0.4.2 Candidate | Version 0.4.2 / versionCode 12 signed candidate; Rust/Gradle/lint/R8/native checks; docs, cleanup, push. | Host candidate `.cache/release/litapp-0.4.2-arm64-v8a-signed.apk` (4,321,087 bytes, SHA-256 `E00CC37362073C09AE58B0C2CE7D7D64E9287F1AC982B412ACBA734BE270D701`) observed on Poco 2026-12-25: install-in-place digest match, preserved Library/storage counts, Reader/Find/bookmark, DEV-01 guest search message, guest Account copy and metadata-only Privacy copy. UI baseline approved; visual/a11y waived. Remaining functional device/live gates open; REL-01 not granted |
+| AC-01 | Expiry cannot revive a private list | In AppState.openMemberList bind the operation to the original session generation before any suspension. Expiry, logout or replacement must not restore old selection, query, draft, flags or results, nor cancel a newer account's request. Test late success, failure and same-session restriction separately. |
+| AC-02 | Latest activity is current | After Current → Archive → Home show only Current events or its own loading, empty or retry state. Keep Archive position on return. Reverse response order and check delayed Archive cannot overwrite Current. |
+| AC-03 | Favorites and Read Later open on the first tap | Tap before, during and after index loading. Resolve the latest intent once by stable list ID in the same session. Retry preserves intent; Back, superseding tap, logout and switch cancel it. Missing or restricted lists get an explicit state, never an unexplained generic landing. |
+| SI-08 | Runtime regressions are detectable | Exercise AC-01 through AC-03 via actual AppState and rendered controls, including rapid taps, interrupted load, query/page return and stale responses. Pure helpers alone are insufficient. Record automation gaps separately. |
+| NA-09 | Signed-in journeys work on this candidate | After SI-08, owner signs in on device. Check session-bound Activity, Archive, Favorites, Read Later, custom lists, query/sort/page, Reader return, expiry/restriction, offline logout, re-login, switching where available and cold-start guest. Back cannot reveal private data. Preserve local Library. NA-08 on 0.3.2 is historical only. |
 
-## 0.4.1 epic: "Tactile shelf, quiet page" UI implementation and AUTH-01 fixes
+## P0 · Audit epic B: safe release and recovery
 
-Owner assignment 2026-12-24 directed implementation of the [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md) direction. Source changes are host tested; `UI-BASELINE.md` paired references are unchanged until explicit owner sign-off. Device/live/visual checks remain OPEN; multi-page download DL-01 stays blocked and was not weakened.
-
-| ID | Required result | Status |
+| ID | User outcome | Acceptance |
 |---|---|---|
-| UX-01 Unified design system | `AppType` editorial roles, spacing/typography hierarchy, shared `SectionHeading`, `FieldLabel`, `AppButton`, `SourceBadge`, status banners and unified `TagChip` family; retire decorative uppercase `SectionKicker`. | Host verified 2026-12-24; visual/200%/landscape device checks open |
-| UX-02 Signed-in Account dashboard | Compact 2x2 colourful chicklets (Favorites terracotta, Read Later pine, Activity slate, My Lists plum), Continue reading, Latest activity preview, grouped Website tools, visible Sign out, session-only badge; no generic Control Panel action. | Host verified 2026-12-24; device visual/TalkBack/negative matrix open |
-| UX-03 Tags and discovery | One `TagChip` family with Navigation / Selectable / Removable / Static variants and semantics across Browse, Tags, Search, Details, Reader info; neutral tags around prose, accent in discovery. | Host verified 2026-12-24; device open |
-| UX-04 Member collections and story rows | Coloured collection header, website/read-only badges, shared filter/sort/search, clear loading/empty/retry states, local progress where legitimate; no website mutations. | Host verified 2026-12-24; live/device open |
-| UX-05 Reader, Library and supporting screens | Calm Reader and sheet typography; Details reads/save hierarchy and tag navigation; Library downloads-first with Continue reading emphasis; consistent Search/Offline/Privacy/Device Lists/Settings styling. | Host verified 2026-12-24; device open |
-| UX-06 Motion and interaction | Restrained press/selection motion; motion gated by system animator scale via `rememberMotionEnabled()`; static state cues retained. | Host verified 2026-12-24; reduced-motion device check open |
-| AUTH-01A Password visibility lifecycle | `CredentialFormState` masks and clears password after submit/cancel/failure; not in saved state; password keyboard stays sensitive while revealed; `toString` redacts password. | Host tested (`MemberCredentialFormPolicyTest`); runtime/device open |
-| AUTH-01B Interrupted collection loading | `MemberCollectionLoadState` distinguishes NotRequested/Loading/Loaded/Empty/Interrupted/Failed/Restricted/ChallengeRequired; cancellation shows Interrupted, never false empty; stale errors cleared. | Host tested (`MemberCollectionLoadStateTest`); runtime/device open |
-| AUTH-01C Account navigation consistency | Single authoritative `state.memberSection`; removed competing saved section state; retained AppState across rotation. | Source-verified; device rotation open |
-| AUTH-01D Collection search restoration | In-session `memberListQueryDraft` and `memberListRequestedPage` restored in active session only; cleared on close/logout/account switch; pure helper tested. | Host tested helper; runtime/device open |
-| AUTH-01E Independent member loading | Home Activity and Lists load independently under generation/operation guards; one failure does not block the other. | Source-verified; live/device open |
-| AUTH-01F Logout and account isolation | Private state, draft, flags and pending routes cleared on logout/account clear; local Library preserved; remote logout best effort. | Source-verified; live/offline logout matrix open |
-| PERF-01 Performance and code quality | Bounded cover-parameter LRU cache; Advanced Search category sheet virtualized as lazy rows (single column at >=150% font); reduced motion gate; unused `AccountTextField`/imports removed; `MemberHubModel`/`MemberCapability` retained as pure tested policy models then removed as unused in 0.4.2. | Host implemented; device performance open |
-| QA-0.4.1 Independent review | Independent read-only QA over the 0.4.1 tree; resolve confirmed P2 findings and re-check affected paths. | PASS WITH FIXES, no Blocker/P0 or Major/P1; P2 fixes applied; targeted re-check PASS WITH FIXES with no remaining P0/P1 (static source review only; Gradle/Cargo/device separate) |
-| REL-0.4.1 Candidate | Version 0.4.1 / versionCode 11 signed candidate; Rust/Gradle/lint/R8/native checks; docs, cleanup, push. | Host candidate `.cache/release/litapp-0.4.1-arm64-v8a-signed.apk` (4,304,703 bytes, SHA-256 `DD7BE4F29FECD1FAA4AA04DD4CAD400F2C5E772DF03663866BAAD5CEB3F81050`) recorded in [Progress](PROGRESS.md); Poco not connected so device/live gates open; REL-01 not granted |
+| QA-03 | Backup and upgrade preserve data | On approved recoverable state verify in-place upgrade and Android picker export/restore. Reconcile included, skipped and excluded counts. Cancel, reject malformed input without mutation, confirm replacement, compare metadata and reopen retained offline works. No story text export. |
+| DL-02 | Offline basics are dependable | On eligible single-page content save, cold-open without network, find text, open result, remove and verify index removal but retained bookmarks, notes, history, positions and memberships. Verify denial, interruption, retry and previous-copy protection. Multi-page repeat waits for DL-01. |
+| RD-01 | Bookmark follows the intended passage | On device tap A, scroll to B, save twice, reopen B once. Test deliberate selection separately. A paragraph-one save alone does not pass. |
+| RD-02 | Failed Find is recoverable | Fail once, retry unchanged text, jump previous/next, return and verify query, selection and scroll. No stale completion after change of work or revision. |
+| QA-01 | Public navigation remains reliable | Verify named website action and Back, browser unavailable, shared links, guest discovery, exclusions, queue, resume and Details → tag search → Back. Preserve the recorded visual waivers. |
+| QA-02 | First paragraph arrives promptly | Run the paired timing protocol in Readiness, report failures and sample size; no performance claim without comparable measurements. |
+| QA-04 | Coverage and evidence are credible | Map removed or merged tests between 0.4.0 and 0.4.2 to retained behavior. Restore missing meaningful coverage. Reconcile warnings and audit evidence; distinguish previous versions, waivers and unrun tests. |
+| REL-01 | Distribution decision is evidence-based | Independent review, no unresolved release defects, complete applicable P0 evidence including DL-01 and multi-page DL-02, signed artifact checks and explicit owner authorization. No silent scope reduction or approval by test count. |
 
-## 0.3.2 epic: sign in and read as a member
+## P0 safety gate · Part of epic 2
 
-[H-02 v2](NATIVE-INTEGRATION-EVIDENCE.md) · [Order](IMPLEMENTATION-PLAN.md) · [Proof](READINESS.md). B is the required process-only session. A adds optional encrypted restart. No guest-only 0.3.2.
-
-| Story | Priority | Needs | Acceptance criteria | Status |
-|---|---|---|---|---|
-| NA-01 Review H-02 | P0 | None | Separate fresh issuance from verified profile and token-only restart. | Decision updated, not live proof |
-| NA-02 Separate candidate and verified states | P0 | None | Split fresh and restore capabilities. Require current-generation session proof before acceptance, saving or reads. Reject missing/invalid expiry. No stuck checking, stale promotion, fallback-name identity or save in B. | Host verified 2026-12-24; H-02 v2 wiring host tested |
-| NA-03 Isolate authentication transport | P0 | None | Per-attempt temporary cookies, bounded pinned requests, clear on every exit. Late logout and overlapping attempts cannot share or erase each other's cookies. No password retention, replay or secret logging. | Host verified 2026-12-24; clearance-only seeding added |
-| NA-04 Make sign-out results precise | P1 | None | Distinguish deletion from durable signed-out marker, allow safe cleanup retry across restart. Separate local forget from best-effort remote logout. No stale retry clears a newer credential. | Host verified 2026-12-24 |
-| NA-05 Prove production wiring | P0 | NA-02, NA-03, NA-04 | Exercise actual production orchestration and controls, not a parallel model. Cover failure, lifecycle, account switch, absence of vault writes in B, and guest regression. Keep live gate separate. | Host tested at production boundaries; AppState/Compose runtime and device/live gate open |
-| NA-06 Native exchange | P0 | NA-01, NA-05 | Implement H-02 v2 through the production client, coordinator and AppState. Only fresh bound success promotes B. No verifier stub, saved password, arbitrary token promotion or B vault save. | Host verified 2026-12-24; device/live proof open |
-| SI-01 Sign in | P0 | NA-06 | From cold Account, enter login and masked password, reveal accessibly, submit once, cancel or recover. Never restore the password. Keep guest reading. No generic Control Panel action on any branch. | Host verified 2026-12-24; live device form/login observed, full matrix open |
-| SI-02 Member home | P0 | SI-01 | Show signed-in status, Activity, Favorites, Read Later, custom Lists and Sign out. No unverified identity or false saved indicator. Distinguish local and website data. | Host verified 2026-12-24; live device hub observed |
-| SI-03 Published stories | P0 | SI-02 | Current and Archive: load, page, refresh, handle empty, partial, denied and retry. Filter to supported story events. Ignore stale replies. | Host verified 2026-12-24; live Current/Archive observed, negative matrix open |
-| SI-04 Website collections | P0 | SI-02 | Resolve Favorites, Read Later and custom story lists by stable IDs, not names. Search, page and offer only supported sort. No website mutations. | Host verified 2026-12-24; live Favorite Stories search/sort observed |
-| SI-05 Return to source | P0 | SI-03, SI-04 | Open Details or Reader and return to same section, list, query, order and position. Discard private return intent on logout, expiry or switch. | Host verified 2026-12-24; live Reader return observed; Details/scroll matrix open |
-| SI-06 Sign out and switch | P0 | SI-02 | Immediately hide member data, invalidate work and clear session, including on offline logout. Report removal vs pending cleanup vs failure. Preserve local Library. Re-login cannot reveal previous account data. | Host verified 2026-12-24; live sign-out/re-login/cold guest observed; offline/switch matrix open |
-| SI-07 Recover safely | P0 | SI-06 | Separate bad credentials, offline, timeout, manual challenge, section denial and expired session. Lock rejected credentials, offer explicit retry or re-entry. No retry loop or stuck progress. | Host verified 2026-12-24; full recovery matrix open |
-| SI-08 Runtime coverage | P0 | SI-05, SI-07 | Exercise production AppState and rendered Compose controls through success and negative transitions including rotation, concurrent logout, stale responses, Back and process recreation. | Partial: live device success paths and cold restart observed; automated AppState/Compose, rotation, negative and visual matrix open |
-| NA-08 Prove B | P0 | SI-08 | Owner completes native login, session-dependent read, sign-out, re-login and cold restart on device. No password retention, Remember option or saved B token. | Device/live verified for B 2026-12-24 on exact signed 0.3.2 artifact |
-| NA-07 Remember session | P1 | NA-06 | Only if supported, opt in to encrypted token-only restart. Revalidate same account before private display. Handle revoked, offline, corrupt, legacy and expired records safely. | Conditional, unproven; A not included |
-| NA-09 Candidate proof | P0 | NA-08 | Repeat B on exact signed artifact. If A included also require NA-07 and full A matrix. Record build and evidence separately. | B verified on exact signed 0.3.2 artifact 2026-12-24 (installed digest matches); A not included; REL-01 distribution open |
-| RD-01 Bookmark anchor | P1 | None | Tap A, scroll to B, bookmark, reopen at B. Keep deliberate active selection and prevent duplicates. | Host fixed 2026-12-24; device reproduction open |
-| RD-02 Find retry | P1 | None | Retry unchanged query after failure. Separate empty results, preserve match on return and invalidate stale work. | Host fixed 2026-12-24; device reproduction open |
-
-## 0.4.0 epic: native UI audit and technical recovery
-
-Source-only audit at `f093651`; findings and evidence in [UI-AUDIT-0.4.0.md](../design/UI-AUDIT-0.4.0.md). The proposed visual system [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md) is **DRAFT, not binding and not implemented** until owner sign-off; `UI-BASELINE.md` references are unchanged.
-
-| ID | Required result | Status |
+| ID | User outcome | Acceptance |
 |---|---|---|
-| UI-01 Rotation retention | Keep in-memory `AppState` across Activity configuration changes only; close on finish/process death; no auth/vault persistence change. | Source-verified + QA review fixes (`loadOnce`, restore cancellation); device rotation check open |
-| UI-02 Theme and platform conformance | Map Material 3 color scheme from the LitApp palette; no Material purple defaults in dialogs/controls/sheets. | Unit-tested mapping (`ThemeTest`); runtime/device visual check open |
-| UI-03 Navigation and touch semantics | Bottom tabs use `Role.Tab` + selected state and scaling `sp` labels; shared chips/tabs/sticky actions enforce 48dp targets; Browse Search/Filters are sibling 48dp controls. | Source-verified; TalkBack/200% device checks open |
-| UI-04 Adaptivity and large text | Wrap/stack high-risk controls (Tags/Authors hubs, Advanced Search fields, Activity tabs/refresh, Find actions, dialogs); density tokens on local routes; IME padding. | Source-verified; 200%/landscape device checks open |
-| UI-05 State honesty and recovery | Offline FTS off main thread with loading/error/retry and generation guard; download progress; always-removable offline copy; Device Lists error recovery; New Stories retry; challenge vs empty; Account empty/loaded gating and copy. | Source-verified + pure helper tests; device flows open |
-| UI-06 Privacy and backup copy | Metadata-only backup copy, explicit includes/excludes, scrollable preview dialogs, skipped-entry counts before restore. | Unit-tested copy/helpers (`PrivacyBackupCopyTest`); SAF round trip open |
-| UI-07 Account accessibility | Account tabs `Role.Tab`, row source/saved semantics, saved badge wording, in-app challenge CTA only, 48dp filter field. | Source-verified; TalkBack/live negative matrix open |
-| UI-08 Visual direction | "Tactile shelf, quiet page": Account destination chicklets, unified tag system, kicker removal, expanded-width rail, component consolidation. | Implemented in 0.4.1-0.4.2 (see 0.4.2 epic above); `UI-BASELINE.md` promotion awaits owner sign-off |
-| UI-09 Remaining source follow-ups | Cover caching, Advanced Search category virtualization, Cloudflare browser CTA, `MemberHubModel` wiring/removal, reduced-motion gating. | Addressed in 0.4.1-0.4.2: cover LRU cache, category sheet lazy rows, external Browser CTA removed, reduced-motion gate; unused `MemberHubModel`/`MemberCapability` removed in 0.4.2; device checks open |
+| DL-01 | Never publish the wrong pages | **Blocked on authoritative returned positions.** Apply [page rules](PUBLIC-FOCUS-SOURCE.md) to both queue and full fetch. Reject missing, duplicate, reordered, mixed-revision or wrong-work pages. No guessed aliases, requested-position substitution or approval from successful online reading. Keep eligible single-page support independent. |
 
-## Other required work, independent of authentication
+## P1 · 1. Intelligent reading continuity
 
-| ID | Required result | Status |
+| ID | User outcome | Acceptance |
 |---|---|---|
-| DL-01 | Establish authoritative returned positions on an approved eligible multi-page work. Apply [page rules](PUBLIC-FOCUS-SOURCE.md) consistently in queue and full fetch. | Blocked on evidence; resolver fails closed for unapproved aliases |
-| DL-02 | Verify single and multi-page download, interruption, retry, offline search, refresh rollback, export eligibility and removal on device. | Single-page checks open; multi needs DL-01 |
-| QA-01 | Run visual, accessibility, guest, search, share, Reader, queue and navigation regressions on the exact build. | Partial: guest DEV-01 search result messaging observed on 0.3.2; 0.4.0 candidate host verified only and not installed; visual/accessibility/rotation/Reader/queue/share/navigation matrix open |
-| QA-02 | Compare first-paragraph timing to the full-fetch baseline using the paired protocol. | Live baseline required |
-| QA-03 | Prove backup, controlled restore and signed upgrade without data loss. | Owner/device required |
-| REL-01 | Check final artifact and reconcile NA-09, DL and QA evidence, approvals, unresolved warnings and independent review. | No distribution approval; 0.4.0 signed testing candidate recorded, device/live matrix open |
+| RC-01 | One-tap resume | Use one local resume model on Library and Account. Open the last intentional passage after reflow or restart. Display progress and remaining time only when supportable. Recover changed revisions explicitly; exclude deleted or unavailable items with a clear fallback. |
+| RC-02 | Return to where I was | Add a bounded per-work jump history for Contents, Find and bookmark jumps. Return restores the original anchor, not a new bookmark. Repeated jumps unwind correctly; ordinary scroll does not flood history. Clear invalid anchors and keep screen Back distinct. |
+| RC-03 | Continue a series | At verified end offer the next known instalment in order. Distinguish pages from works, handle gaps and last work, respect manual unread and never auto-advance, auto-save or mark the next work read. |
 
-[Readiness](READINESS.md) owns the full test matrix. Update this queue only when state changes. Keep test results in [Progress](PROGRESS.md).
+## P1 · 2. Dependable offline reading
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| OF-01 | Understand and control transfers | Build on DL-02: show verified progress or indeterminate status, pause/resume where safely supported, cancel, retry and recover after process death. Recheck eligibility and revision; distinguish restart from resume. Do not persist unapproved partial text. |
+| OF-02 | Trust long downloads | **Requires DL-01.** Validate every page before atomic replacement; simulate interruption, revision change, low storage and failed refresh. Old complete copy remains usable. Repeat DL-02 on a real eligible multi-page work offline. |
+| OF-03 | Manage storage predictably | Show per-work and total size, completeness and refresh status. Explicit removal cleans text and full-text index together without removing user metadata. Reconcile orphaned index rows after failure. |
+
+## P1 · 3. Personalised typography
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| TY-01 | Choose a comfortable reading profile | Add font family and weight, paragraph, word and character spacing, alignment and custom contrast-safe colours alongside current size, margins and line spacing. Preview, reset and save day/night profiles. Migrate existing preferences without changing defaults or losing RC-01 position. |
+| TY-02 | Read by scrolling or turning pages | After RC-01 and TY-01, offer optional paginated layout. Preserve the same text anchor across modes, profile changes and restart. Separate display pages from provider pages. No skipped or repeated paragraphs; long paragraphs and incomplete source coverage remain navigable. |
+
+## P1 · 4. Smart Library and reading queue
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| LB-01 | Find the next read quickly | Keep downloads-first access and surface Resume, Up next, In progress, saved-not-started and Completed with honest empty states. Reorder and remove queue items persistently without changing downloads or website lists. |
+| LB-02 | Explore automatic local shelves | Derive short/long reads, unfinished series, recently completed and frequent authors from local metadata. Deduplicate by work ID, handle unknown lengths, update after edits/removal and never infer completion from opening. |
+
+## P1 · 5. Personalised membership and secure continuity
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| AC-04 | A simpler personal home | After AC-02, AC-03 and RC-01 use one destination hierarchy, retain the four colourful shortcuts and visible Sign out. Use concise source labels, Resume, current preview and session-only recent collections. Avoid duplicate navigation, invented counts and claims of followed-author data. Keep named website tools secondary. |
+| NA-07 | Stay signed in safely | **Conditional on supported same-account token-only revalidation.** Apply [H-02](NATIVE-INTEGRATION-EVIDENCE.md). Only then offer encrypted opt-in, revalidate before display, test offline lock, expiry, revocation, opt-out, logout and account change. Otherwise retain B with no Remember. Never store or replay passwords. |
+
+## P1 · 6. Navigation and Find
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| FN-01 | Know exactly what Find searched | Distinguish loaded pages, complete eligible offline work and whole-story search. Provide snippets, match position, previous/next and RC-02 return. Whole-story mode requires proven complete coverage and permitted reads; otherwise explain the limit. Never shift the reading anchor just by searching. |
+| FN-02 | Navigate by context | Provide an accessible timeline with chapter boundaries, bookmarks and progress. Preview then jump, return via RC-02. Unknown totals stay unknown. Verify long works and partial coverage without treating missing pages as read. |
+
+## P1 · Audit epic C: consistent interaction
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| UX-07 | Tags behave consistently | Inventory TagChip, TagChicklet and FlowChip callers. Share typography, spacing and state semantics while retaining discovery emphasis and quiet Reader variants. Test navigation, selection, removal and static metadata across Browse, Tags, Search, Details and Reader. Remove only proven duplication. |
+| UX-08 | Less explanation, clearer ownership | Consolidate repeated guidance into one contextual message. Use source badges for Website, Local and Read-only. Keep eligibility, destructive confirmations, session limits and recovery actionable. No redesign of the approved baseline by implication. |
+
+## P2 · 7. On-device discovery
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| DS-01 | Relevant, explainable suggestions | Use opt-in local signals from authors, tags, series and completions. Explain why, respect exclusions and hidden read works, deduplicate and diversify, offer reset/disable and a cold-start fallback. No private list ingestion or remote profiling. |
+| DS-02 | Find a story for available time | Offer 10, 20, 30 and 60 minutes and long reads using existing estimates, later enhanced by IN-02. Mark unknown durations and loaded-result limits honestly. Preserve applied filters and Back. |
+
+## P2 · 8. Highlights and reading journal
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| JR-01 | Annotate a passage | Anchor local highlights and user notes to work, revision and range. Edit, delete and return across reflow; mark unresolved after source changes. Store offsets, not copied prose. Preserve existing bookmarks and notes. |
+| JR-02 | Revisit and export my own notes | After JR-01 aggregate and search user notes and bookmark metadata by work and series. Preview and export only permitted locations and user-authored notes, never source excerpts, credentials or private feeds. Test cancellation, deletion, migration and backup exclusions. |
+
+## P2 · 9. Private reading insights
+
+| ID | User outcome | Acceptance |
+|---|---|---|
+| IN-01 | Understand reading habits | Opt-in local active reading time, estimated words, completed works, authors/categories, weekly/monthly summaries and queue estimates. Exclude idle/background time and duplicated opens. Test clock changes, explicit unread, reset, disable and data deletion. No telemetry or streak pressure. |
+| IN-02 | Get personal time estimates | Calibrate only after sufficient valid IN-01 samples. Ignore outliers, use existing fallback for sparse/disabled data and never extrapolate from incomplete totals. Apply consistently to RC-01, LB-02 and DS-02. |

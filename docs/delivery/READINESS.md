@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO for distribution until all required journeys pass on the intended signed artifact.** Current signed testing candidate: 0.4.2 / versionCode 12 (`.cache/release/litapp-0.4.2-arm64-v8a-signed.apk`, 4,321,087 bytes, SHA-256 `E00CC37362073C09AE58B0C2CE7D7D64E9287F1AC982B412ACBA734BE270D701`, signer `97890d7f...a94eaa0`). It was host built and verified only; it was **not installed or exercised on the Poco** during the 0.4.2 pass (the handset was not connected). Latest device/live evidence remains 0.3.2 / versionCode 9 on the exact signed artifact: H-02 v2 SessionOnly (B) native login, Current/Archive Activity read, Favorite Stories list search/sort and Reader return, sign-out, re-login and cold-restart guest; guest DEV-01 search result messaging was also observed. Persistent (A) is not included. The owner approved the 0.4.2 UI baseline and waived rendered visual comparison, rail/landscape visual review, 200% font, TalkBack, rotation and reduced-motion device checks on 2026-12-25. Remaining functional matrix (signed-in login/Activity/Lists, backup/restore file picker, offline save/search/removal, RD-01/RD-02 full reproductions, website Back, account negative paths, timings) and REL-01 remain OPEN; record them on the exact candidate before any distribution decision. [Progress](PROGRESS.md) records evidence. [Backlog](BACKLOG.md) tracks outstanding work. Separate host, device, visual and live results. Neither a fixture, a browser session nor an older build proves a live pass.
+**NO-GO for distribution.** Signed 0.4.2 / 12 is installed and partially exercised. See [Progress](PROGRESS.md) for hashes and [Backlog](BACKLOG.md) for open gates. The handset waiver below overrides generic checklist references including rotation, large type, TalkBack, motion and rendered comparisons. Do not reopen or count them as passed.
 
 ## Host and packaging
 
@@ -19,14 +19,14 @@ Use an approved handset and eligible real content. Stop on denial, rate limiting
 | Reading | Progressive open, missing pages, Find jump, Contents, resume across process death, rotation and large type, bookmarks, notes, comments, similar works, author, series, queue order and completion overrides. No duplicate in-flight reads or speculative fetch beyond one adjacent page. |
 | Offline | Eligible single and multi-page copies plus forbidden work. Test interruption, retry, cancel, changed revision, missing/conflicting page and failed refresh. Force-stop, disconnect, reopen and search full text. Remove and verify search removal plus retained Library metadata. Use host cases for faults that cannot safely be produced live. |
 | Account | Guest, unreadable and saved states. Removal twice, removal failure, browser unavailable and Back. After verification test Activity Current/Archive, Lists search/sort/paging, Favorites, Read Later, source return, restricted access, expiry and switching accounts. No stale data or website mutation. |
-| Accessibility | Inspect [paired references](../design/UI-BASELINE.md) at 392 x 816 dp in light/dark. Include Browse, Search, Details, Reader, Library, lists, Offline, Privacy and Account. Check TalkBack labels and announcements, touch targets, keyboard, 200% font, landscape, rotation and settings restoration. |
+| Visual/accessibility | Owner-waived device comparisons as stated above. Preserve existing semantic and adaptive host regressions. No visual pass inferred. |
 
 ### Membership acceptance
 
 - **Host and runtime:** prove the real production wiring reaches Sign in. Test login rejection, missing or cross-attempt cookies, challenge/HTML, malformed, stale, expired and mismatched tokens, cancellation, account switch, unavailable network, section denial, logout races and legacy vault handling. Verify no password persistence, logging or replay. Separate runtime UI results from JVM checks.
-- **B required:** owner manually signs in from cold Account. No browser CTA, no Remember. Demonstrate a session-dependent member read per [H-02](NATIVE-INTEGRATION-EVIDENCE.md). Check Current/Archive, story Lists, Reader return and rotation. Sign out, confirm private Back stack gone and Library intact, reopen, sign in again, force-stop while signed in and confirm guest on restart. Repeat offline logout.
+- **B required:** owner manually signs in from cold Account. No browser CTA, no Remember. Demonstrate a session-dependent member read per [H-02](NATIVE-INTEGRATION-EVIDENCE.md). Check Current/Archive, story Lists, Reader return. Sign out, confirm private Back stack gone and Library intact, reopen, sign in again, force-stop while signed in and confirm guest on restart. Repeat offline logout.
 - **A if included:** also test opt-in, encrypted restart, successful same-account live revalidation before member display, offline lock, revoked/expired token, opt-out and sign-out across restart. No password replay.
-- **Proof:** record sanitized stage, outcome, build SHA-256 and mode only, not account details, credentials, cookies or private content. Repeat on exact signed candidate. Without observed login, member read, logout and re-login, hold 0.3.2. No guest substitute.
+- **Proof:** record sanitized stage, outcome, build SHA-256 and mode only, not account details, credentials, cookies or private content. Repeat on exact signed candidate. Without observed login, member read, logout and re-login, hold the candidate. No guest substitute.
 
 ### Backup and signed upgrade
 
@@ -43,3 +43,9 @@ For a synthetic host rehearsal, run the core `upgrade_migration` test using [Too
 Use the prior full-fetch baseline (3A8401A9 prefix) and progressive candidate of the same build type. Record hashes. Pair the same phone, network, order and reading distance across at least nine uncached eligible works, including single, short and long multi-page stories. Never clear personal data. Measure tap to first required paragraph laid out, not network completion. Record page count, elapsed time, requests, failures and abandoned opens, not content or identifiers.
 
 Report sample size, median, interquartile range, range and failures for each build. Target at least 50% lower median: (baseline minus candidate) / baseline. With fewer than three comparable successful pairs or missing approvals, leave the percentage unverified.
+
+## Regression evidence for changed features
+
+Before REL-01 report each applicable [story](BACKLOG.md) by build digest, environment, outcome and remaining gaps. Verify AC-01 expiry during a list request, AC-02 Archive → Home and AC-03 a shortcut tapped before the index arrives. Recheck the exact signed build after fixes. Preserve owner-only login, controlled backup restore and the no-private-captures rule.
+
+For new features require focused automated tests plus applicable functional evidence: resume after layout change, return from Find, partial versus complete search, interrupted offline refresh, annotation migration without prose export, opt-out/reset of derived data and fallback estimates. Do not treat conditional NA-07 as required for SessionOnly. DL-01 remains a distribution blocker under current scope.

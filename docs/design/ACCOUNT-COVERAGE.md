@@ -40,3 +40,7 @@ Public references: [Control Panel](https://www.literotica.com/faq/control-panel)
 - Activity (MBR-02, 31)  Within Account after fresh sign-in or successful revalidation, show **Published stories** with **Current** and **Archive**. Refresh and page until the eligible stream ends. Ignore unsupported event types without exposing private raw data. Loading, verified empty, denied/expired and refresh error are distinct. No broader all-activity, following or personal events feed.
 
 Resolve pending section and stable list ID only for the same active session. Keep search, sort, paging and Reader return context. Surface browser launch errors on every branch. Back never implies a website change. Keep local indicators separate from site notifications. Use the [route registry](UI-BASELINE.md) for all paired references.
+
+## Post-audit acceptance
+
+[AC-01 to AC-04](../delivery/BACKLOG.md) refine rather than expand read permissions. Home previews Current independently of Archive. A collection tap remains scoped to its session until resolved or cancelled. Session invalidation takes precedence over retries and late results. Recent website destinations are memory-only and cleared on session end. Local Resume is not imported website history. No persistent login without NA-07 evidence.
