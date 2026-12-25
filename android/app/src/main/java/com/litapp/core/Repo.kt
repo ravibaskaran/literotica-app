@@ -306,9 +306,6 @@ class Repo(private val dbPath: String) {
         )
     }
 
-    fun evictStalePartialSessions(cutoffCreatedAt: Long): Long =
-        call("evict_partial_sessions", "cutoffCreatedAt" to cutoffCreatedAt).optLong("removed", 0L)
-
     fun hasDownloadedCopy(workId: String): Boolean {
         val reply = call("download_status", "downloadId" to workId)
         return !reply.has("coreError") && reply.optBoolean("downloaded", false)
@@ -483,10 +480,6 @@ class Repo(private val dbPath: String) {
 
     fun deleteReadingJump(id: Long) {
         call("delete_reading_jump", "id" to id)
-    }
-
-    fun clearReadingJumps(workId: String) {
-        call("clear_reading_jumps", "workId" to workId)
     }
 
     fun addHighlight(

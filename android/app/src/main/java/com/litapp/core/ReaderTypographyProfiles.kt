@@ -241,11 +241,6 @@ data class ReaderTypographyProfiles(
         }
     }
 
-    fun saveAll(
-        day: ReaderTypographyProfile,
-        night: ReaderTypographyProfile,
-    ): ReaderTypographyProfiles? =
-        if (day.isValid() && night.isValid()) copy(day = day, night = night) else null
 
     companion object {
         val Default = ReaderTypographyProfiles()

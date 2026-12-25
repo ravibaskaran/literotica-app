@@ -115,6 +115,7 @@ import com.litapp.core.readerFetchFooterText
 import com.litapp.core.readingHubCounts
 import com.litapp.core.buildLibraryShelves
 import com.litapp.core.buildLibraryShelfSections
+import com.litapp.core.LibraryShelfKind
 import com.litapp.core.ReadingSuggestion
 import com.litapp.core.shouldMarkReachedEnd
 import com.litapp.core.ReaderFontFamily
@@ -617,73 +618,6 @@ private fun Kicker(text: String, color: Color) {
 @Composable
 private fun SerifTitle(text: String, palette: Palette, size: Int = 36) {
     Text(text, color = palette.ink, fontSize = size.sp, fontFamily = FontFamily.Serif)
-}
-
-@Composable
-private fun ContinueCard(work: Work, palette: Palette, onResume: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.soft, RoundedCornerShape(16.dp))
-            .padding(16.dp)
-            .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(
-            coverKey = work.coverKey,
-            title = work.title,
-            category = work.category,
-            surface = palette.soft,
-            modifier = Modifier.width(100.dp).height(100.dp / JACKET_ASPECT),
-        )
-        Column(modifier = Modifier.padding(start = 16.dp).weight(1f)) {
-            Kicker("Continue reading", palette.acc)
-            Text(
-                work.title,
-                color = palette.ink,
-                fontSize = 22.sp,
-                fontFamily = FontFamily.Serif,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                progressLine(work),
-                color = palette.mut,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Row(
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .heightIn(min = 48.dp)
-                    .clickable { onResume() },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Resume reading",
-                    color = palette.act,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = palette.act,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            }
-        }
-    }
-}
-
-/** "Chapter 2 · 38% read", or a plain count when there is no stored position. */
-private fun progressLine(work: Work): String {
-    val chapter = work.chapterIndex?.plus(1)
-    val percent = work.progressPercent
-    return when {
-        chapter != null && percent != null -> "Chapter $chapter · $percent% read"
-        work.blockCount > 0 -> "${work.chapterCount} chapters · ${work.blockCount} paragraphs"
-        else -> "${work.contentType} · metadata only"
-    }
 }
 
 @Composable
@@ -1201,35 +1135,6 @@ private fun PrimaryButton(label: String, palette: Palette, onClick: () -> Unit, 
 }
 
 @Composable
-private fun DetailRow(
-    title: String,
-    detail: String,
-    icon: ImageVector,
-    palette: Palette,
-    onClick: (() -> Unit)? = null,
-) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-                .padding(vertical = 8.dp)
-                .semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = palette.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                if (detail.isNotBlank()) Text(detail, color = palette.mut, fontSize = 15.sp)
-            }
-            Icon(icon, contentDescription = null, tint = palette.act, modifier = Modifier.size(22.dp))
-        }
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
-    }
-}
-
-@Composable
 private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyListState) {
     val scope = rememberCoroutineScope()
     val stories = state.offline.filterNot(Work::isDeferredMedia)
@@ -1542,13 +1447,15 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 SectionHeading("Reading shelves", palette)
                 Text(
-                    "Fixed order from local metadata; downloads and website lists stay separate.",
+                    "Additional shelves from local metadata; downloads and website lists stay separate.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
             }
         }
-        shelfSections.forEach { section ->
+        shelfSections
+            .filter { it.kind != LibraryShelfKind.Resume && it.kind != LibraryShelfKind.UpNext }
+            .forEach { section ->
             item(key = "reading-shelf:${section.kind.name}") {
                 Column(modifier = Modifier.padding(top = 4.dp)) {
                     Text("${section.title} (${section.items.size})", color = palette.ink, style = AppType.control)

@@ -26,7 +26,6 @@ data class DiscoveryPreferences(
     val hiddenWorkIds: Set<String> = emptySet(),
 ) {
     fun disabled(): DiscoveryPreferences = copy(enabled = false)
-    fun enabledState(): DiscoveryPreferences = copy(enabled = true)
 
     /** Clears explicit discovery hides while keeping the opt-in choice. */
     fun reset(): DiscoveryPreferences = DiscoveryPreferences(enabled = enabled)

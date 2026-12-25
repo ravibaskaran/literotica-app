@@ -668,7 +668,6 @@ class AppState(
     val downloadedIds: Set<String>
         get() = offline.mapTo(mutableSetOf()) { it.id }
     fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
-    fun downloadJobStatus(workId: String): String? = downloadJobFor(workId)?.let(::downloadJobStatusText)
     private val preferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
@@ -3836,11 +3835,6 @@ class AppState(
         memberSection = AccountSection.Collections
     }
 
-    fun clearPendingMemberCollectionIntent() {
-        memberPendingCollectionKind = null
-        memberCollectionShortcutMessage = null
-    }
-
     /** AC-03: resolve once by stable list ID for the same session; missing lists stay explicit. */
     suspend fun resolvePendingMemberCollectionShortcut() {
         val kind = memberPendingCollectionKind ?: return
@@ -4186,14 +4180,6 @@ class AppState(
             }
             memberSignOutBusy = false
             memberPendingSignOutKind = null
-        }
-    }
-
-    /** Backward-compatible entry point: locked removal stays local; verified sign-out is active. */
-    suspend fun signOutMember() {
-        when (signOutKindForCurrentState(memberSession != null, memberSessionStatus)) {
-            MemberSignOutKind.ActiveSignOut -> signOutActiveMember()
-            MemberSignOutKind.LocalRemoval -> removeSavedMemberLogin()
         }
     }
 
@@ -4858,11 +4844,6 @@ class AppState(
         applySearchFilters()
     }
 
-    fun editSearchSort(sort: SearchSort) {
-        searchDraftSort = sort
-        searchDraftError = null
-    }
-
     private fun currentSearchDraftState(): SearchDraftState {
         val query = cleanedQueryTerms(searchSpec.query)
         return SearchDraftState(query = query, spec = searchSpec.copy(query = query))
@@ -5440,17 +5421,6 @@ class AppState(
         } else {
             showBookmarkFeedback(current, "Couldn't save the highlight.")
         }
-    }
-
-    suspend fun updateHighlightNote(highlight: Highlight, note: String?) {
-        val updated = withContext(Dispatchers.IO) {
-            runCatching { repo.updateHighlight(highlight.id, highlight.color, note) }.getOrNull()
-        }
-        refreshCurrentHighlights(highlight.workId)
-        if (updated == null) showBookmarkFeedback(
-            reader ?: return,
-            "Couldn't update the note.",
-        )
     }
 
     suspend fun deleteHighlight(highlight: Highlight) {
@@ -6415,17 +6385,6 @@ class AppState(
         noteReaderActivity()
     }
 
-    /** Save a position inside a stanza without creating an additional bookmark. */
-    suspend fun savePoetryPosition(ordinal: Long, offset: Long) {
-        val current = reader ?: return
-        if (current.work.contentType != "poetry") return
-        val anchor = repo.anchorForBlock(current.manifest.revisionId, ordinal, offset) ?: return
-        repo.savePosition(current.work.id, anchor)
-        if (reader?.work?.id == current.work.id) {
-            reader = reader?.copy(selectedOrdinal = ordinal, selectedOffset = anchor.utf16Offset, focusOrdinal = ordinal)
-        }
-    }
-
     /**
      * Persist passive prose progress only for the reader/revision that produced
      * the viewport sample. The Rust anchor API rejects missing revisions and
@@ -6826,6 +6785,5 @@ class AppState(
         }
     }
 
-    private fun workFor(workId: String): Work? = works.firstOrNull { it.id == workId }
 }
 
