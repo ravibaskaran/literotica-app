@@ -4,7 +4,11 @@
 
 Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. Epic numbers rank product value, not dependencies. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Text-to-speech is excluded.
 
-0.4.2 is the installed candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
+0.4.2 is the installed candidate; 0.4.3 is a host-built testing candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
+
+## 0.4.3 host status (2026-12-25)
+
+Host implemented and JVM/Cargo tested, device and live acceptance still OPEN: AC-01, AC-02, AC-03, RC-01, RC-02, RC-03, FN-01, FN-02, TY-01, TY-02, LB-01, LB-02, DS-01, DS-02, JR-01, JR-02, IN-01, IN-02. P0 safety gate DL-01 remains Blocked (no authoritative returned page positions); DL-02, QA-01, QA-02, QA-03, QA-04, RD-01, RD-02, SI-08, NA-09 and REL-01 remain open or blocked. No story is claimed device-verified from host totals alone.
 
 ## P0 · Audit epic A: correct and isolate signed-in state
 

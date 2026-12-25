@@ -1,6 +1,6 @@
 # Release checks
 
-**NO-GO for distribution.** Signed 0.4.2 / 12 is installed and partially exercised. See [Progress](PROGRESS.md) for hashes and [Backlog](BACKLOG.md) for open gates. The handset waiver below overrides generic checklist references including rotation, large type, TalkBack, motion and rendered comparisons. Do not reopen or count them as passed.
+**NO-GO for distribution.** Signed 0.4.3 / 13 is a host-built testing candidate, not installed or device-verified. Signed 0.4.2 / 12 remains the installed and partially exercised build. See [Progress](PROGRESS.md) for hashes and [Backlog](BACKLOG.md) for open gates. The handset waiver below overrides generic checklist references including rotation, large type, TalkBack, motion and rendered comparisons. Do not reopen or count them as passed.
 
 ## Host and packaging
 
