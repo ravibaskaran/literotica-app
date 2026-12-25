@@ -63,6 +63,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.core.AvailableTimeOption
+import com.litapp.core.AvailableTimeState
+import com.litapp.core.availableTimeOptions
+import com.litapp.core.findAvailableTimeWorks
 import com.litapp.core.SearchDraftState
 import com.litapp.core.SearchResultsState
 import com.litapp.core.activeSearchConstraints
@@ -137,6 +141,40 @@ fun SearchScreen(state: AppState, palette: Palette) {
     )
     val emptyMessage = searchEmptyMessage(resultsState, resultCounts)
     val showRecovery = resultsState == SearchResultsState.EmptyServerResults
+    val availableTimeOption = state.availableTimeOption
+    val availableTimeResult = remember(
+        availableTimeOption,
+        state.searchPage.works,
+        state.readingStates,
+        state.searchSpec.filters,
+        state.readingInsightsEnabled,
+        state.readingInsightsState.sessions.size,
+    ) {
+        availableTimeOption?.let { option ->
+            findAvailableTimeWorks(
+                state = AvailableTimeState(
+                    option = option,
+                    filters = state.searchSpec.filters,
+                    backContext = state.searchOriginName,
+                ),
+                works = state.searchPage.works,
+                readingStates = state.readingStates,
+                tagsByWorkId = state.liveSubmissions.mapValues { it.value.tags },
+                partialIncompleteIds = state.searchPage.works
+                    .filter { state.isPartialWork(it.id) }
+                    .map { it.id }
+                    .toSet(),
+                sourceTotal = resultCounts.serverTotal,
+                loadedResultsIncomplete = state.searchPage.total > state.searchPage.works.size ||
+                    state.searchPage.next != null,
+                estimateMinutes = { work -> state.availableTimeEstimateFor(work) },
+            )
+        }
+    }
+    val displayWorks = availableTimeResult?.let { result ->
+        val matchIds = result.matches.mapTo(HashSet()) { it.workId }
+        state.searchPage.works.filter { it.id in matchIds }
+    } ?: state.searchPage.works
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -205,6 +243,67 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 minHeight = 48.dp,
                 modifier = Modifier.focusRequester(focusRequester).padding(bottom = 8.dp),
             )
+            Column(modifier = Modifier.padding(bottom = 6.dp)) {
+                FieldLabel("Time available", palette)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    FlowChip(
+                        label = "Any length",
+                        selected = availableTimeOption == null,
+                        palette = palette,
+                        onClick = { state.selectAvailableTimeOption(null) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                    availableTimeOptions().forEach { option ->
+                        FlowChip(
+                            label = option.label,
+                            selected = availableTimeOption == option,
+                            palette = palette,
+                            onClick = {
+                                state.selectAvailableTimeOption(
+                                    if (availableTimeOption == option) null else option,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                Text(
+                    "Filters the loaded results using local reading estimates; filters and Back are preserved.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                )
+            }
+        }
+        if (availableTimeOption != null && availableTimeResult != null) {
+            item {
+                Column(modifier = Modifier.padding(bottom = 6.dp)) {
+                    Text(
+                        "${availableTimeResult.matches.size} loaded ${if (availableTimeResult.matches.size == 1) "story fits" else "stories fit"} ${availableTimeOption.label.lowercase()}." +
+                            (availableTimeResult.unknownDurationCount.takeIf { it > 0 }?.let { " $it with unknown duration." } ?: ""),
+                        color = palette.ink,
+                        style = AppType.control,
+                    )
+                    availableTimeResult.partialResultNote?.let { note ->
+                        Text(
+                            note,
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    if (availableTimeResult.empty && state.searchPage.works.isEmpty().not()) {
+                        Text(
+                            "No loaded result fits that time. Choose Any length or load more pages.",
+                            color = palette.mut,
+                            style = AppType.supporting,
+                        )
+                    }
+                }
+            }
         }
         item {
             LiveStoryLoadingNotice(
@@ -328,7 +427,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
-            if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
+            if (displayWorks.isNotEmpty()) items(displayWorks, key = { it.id }) { work ->
                 SearchResultRow(
                     work = work,
                     palette = palette,
@@ -358,7 +457,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     modifier = Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (state.searchPage.works.isNotEmpty()) items(state.searchPage.works, key = { it.id }) { work ->
+            if (displayWorks.isNotEmpty()) items(displayWorks, key = { it.id }) { work ->
                 SearchResultRow(
                     work = work,
                     palette = palette,
@@ -426,7 +525,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 )
             }
         } else {
-            items(state.searchPage.works, key = { it.id }) { work ->
+            items(displayWorks, key = { it.id }) { work ->
                 SearchResultRow(
                     work = work,
                     palette = palette,

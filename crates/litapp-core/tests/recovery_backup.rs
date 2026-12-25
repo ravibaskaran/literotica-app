@@ -3,7 +3,8 @@
 
 use litapp_core::anchor::{anchor_for, text_hash, Resolution};
 use litapp_core::store::{
-    BeginPartialLiveWorkPayload, DownloadJobInput, LiveWorkPayload, SeedChapter, SeedPayload, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, LiveWorkPayload, SeedChapter, SeedPayload,
+    Store, SCHEMA_VERSION,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -684,12 +685,17 @@ fn upgrade_clears_inferred_export_permissions_and_keeps_legacy_data() {
             [],
         )
         .unwrap();
-        conn.execute("DELETE FROM schema_migrations WHERE version = 9", [])
-            .unwrap();
+        conn.execute_batch(
+            "DROP TABLE reading_jump;
+             DROP TABLE highlight;
+             DROP TABLE reading_session;
+             DELETE FROM schema_migrations WHERE version IN (9,10);",
+        )
+        .unwrap();
     }
 
     let mut upgraded = Store::open(&path_str).unwrap();
-    assert_eq!(upgraded.schema_version().unwrap(), 9);
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
     for id in [inferred_id, explicit_id, legacy_id] {
         assert!(upgraded.has_downloaded_copy(id).unwrap());
     }

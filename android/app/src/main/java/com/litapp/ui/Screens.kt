@@ -113,8 +113,24 @@ import com.litapp.core.queueOfflineCount
 import com.litapp.core.queueUnreadCount
 import com.litapp.core.readerFetchFooterText
 import com.litapp.core.readingHubCounts
+import com.litapp.core.buildLibraryShelves
+import com.litapp.core.buildLibraryShelfSections
 import com.litapp.core.ReadingSuggestion
 import com.litapp.core.shouldMarkReachedEnd
+import com.litapp.core.ReaderFontFamily
+import com.litapp.core.ReaderTextAlignment
+import com.litapp.core.DisplaySegment
+import com.litapp.core.PaginatedReadingLayout
+import com.litapp.core.PaginationOptions
+import com.litapp.core.anchorForDisplayPage
+import com.litapp.core.displayCoverageLabel
+import com.litapp.core.displayPageForAnchor
+import com.litapp.core.displayPageLabel
+import com.litapp.core.paginateReading
+import com.litapp.core.providerPageLabel
+import com.litapp.core.resolveDisplayPage
+import com.litapp.core.findCoverageMessage
+import com.litapp.core.findCoverageMode
 import com.litapp.data.Block
 import com.litapp.data.DownloadJob
 import com.litapp.data.ReadingEstimate
@@ -149,7 +165,7 @@ private val TOP_LEVEL = setOf(
 
 /** Screens reached from Library that keep the Library tab selected. */
 private val LIBRARY_CHILDREN = setOf(
-    Route.History, Route.DeviceLists, Route.Offline,
+    Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights,
 )
 
 internal data class ProseViewportCandidate(val ordinal: Long, val utf16Offset: Long)
@@ -192,6 +208,7 @@ fun AppRoot(state: AppState) {
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings,
                 Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
                 Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
+                Route.Journal, Route.ReadingInsights,
             ) || state.tab in LIBRARY_CHILDREN,
         onBack = back,
     )
@@ -386,6 +403,8 @@ private fun ColumnScope.AppRootContent(
             state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
             state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
             state.tab == Route.Offline -> OfflineScreen(state, palette)
+            state.tab == Route.Journal -> JournalScreen(state, palette)
+            state.tab == Route.ReadingInsights -> ReadingInsightsScreen(state, palette)
         }
     }
 
@@ -1227,6 +1246,52 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
     }
     val density = LocalDensityTokens.current
+    val discoveryResult = remember(
+        state.explainableDiscoveryEnabled,
+        state.discoveryHiddenIds,
+        state.works,
+        state.offline,
+        state.history,
+        state.saved,
+        state.readingStates,
+        state.searchSpec.filters,
+        state.seriesInfoCache,
+        state.liveSubmissions,
+    ) { state.explainableDiscovery() }
+    val shelves = remember(
+        state.works,
+        state.offline,
+        state.readingStates,
+        state.seriesInfoCache,
+        state.readingInsightsEnabled,
+        state.readingInsightsState.sessions.size,
+    ) {
+        buildLibraryShelves(
+            works = (state.works + state.offline).distinctBy { it.id },
+            readingStates = state.readingStates,
+            series = state.seriesInfoCache.values.toList(),
+            estimateMinutes = { work -> state.readingEstimateFor(work.id, work.wordCount)?.totalMinutes },
+        ).filter { !it.empty }
+    }
+    val shelfSections = remember(
+        state.works,
+        state.saved,
+        state.offline,
+        state.history,
+        state.readingQueue,
+        state.readingStates,
+        state.readingInsightsEnabled,
+    ) {
+        buildLibraryShelfSections(
+            works = state.works,
+            saved = state.saved,
+            offline = state.offline,
+            history = state.history,
+            queue = state.readingQueue,
+            resumeEntries = emptyList(),
+            statusForWorkId = { workId -> state.readingStatusFor(workId) },
+        )
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -1424,6 +1489,10 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     state = state,
                     palette = palette,
                     scope = scope,
+                    estimate = state.readingEstimateFor(
+                        item.workId,
+                        hubWorksById[item.workId]?.wordCount ?: 0L,
+                    ),
                 )
             }
         }
@@ -1469,6 +1538,68 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 }
             }
         }
+        item(key = "reading-shelf-sections-header") {
+            Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                SectionHeading("Reading shelves", palette)
+                Text(
+                    "Fixed order from local metadata; downloads and website lists stay separate.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                )
+            }
+        }
+        shelfSections.forEach { section ->
+            item(key = "reading-shelf:${section.kind.name}") {
+                Column(modifier = Modifier.padding(top = 4.dp)) {
+                    Text("${section.title} (${section.items.size})", color = palette.ink, style = AppType.control)
+                    section.emptyMessage?.let { message ->
+                        Text(message, color = palette.mut, style = AppType.supporting)
+                    }
+                }
+            }
+            if (section.items.isNotEmpty()) {
+                items(section.items, key = { "reading-shelf-item:${section.kind.name}:${it.workId}" }) { item ->
+                    val work = (state.works + state.saved + state.offline + state.history)
+                        .firstOrNull { it.id == item.workId }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                scope.launch {
+                                    when {
+                                        work != null -> state.openStoryFromWork(work)
+                                        else -> state.readingQueue
+                                            .firstOrNull { it.workId == item.workId }
+                                            ?.let { queueItem -> state.openReadingQueueItem(queueItem) }
+                                    }
+                                }
+                            }
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${item.title} by ${item.author}. ${section.title}. Open."
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(item.title, color = palette.ink, style = AppType.storyTitle)
+                            Text(
+                                "${item.author} · ${readingStatusLabel(item.status)}" +
+                                    if (item.savedOffline) " · On this device" else "",
+                                color = palette.mut,
+                                style = AppType.supporting,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = palette.act,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Hairline(palette)
+                }
+            }
+        }
         if (state.showReadingHubSuggestions) {
             val suggestions = state.readingHubSuggestions
             item(key = "reading-suggestions-header") {
@@ -1486,6 +1617,113 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             } else {
                 items(suggestions, key = { "suggestion:${it.workId}" }) { suggestion ->
                     ReadingSuggestionRow(suggestion, state, palette)
+                }
+            }
+        }
+        if (shelves.isNotEmpty()) {
+            item(key = "library-shelves-header") {
+                Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                    SectionHeading("Shelves", palette)
+                    Text(
+                        "Local shelves from your device library. Estimates use ${state.readingInsightsPaceLabel().lowercase()}.",
+                        color = palette.mut,
+                        style = AppType.supporting,
+                    )
+                }
+            }
+            items(shelves, key = { "shelf:${it.id}" }) { shelf ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 6.dp),
+                ) {
+                    Text("${shelf.title} (${shelf.workIds.size})", color = palette.ink, style = AppType.control)
+                    Text(shelf.reason, color = palette.mut, style = AppType.supporting)
+                }
+                Hairline(palette)
+            }
+        }
+        item(key = "local-discovery") {
+            Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                SectionHeading("Local discovery", palette)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FlowChip(
+                        label = "Local discovery",
+                        selected = state.explainableDiscoveryEnabled,
+                        palette = palette,
+                        onClick = {
+                            scope.launch {
+                                state.setExplainableDiscoveryEnabled(!state.explainableDiscoveryEnabled)
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                stateDescription = if (state.explainableDiscoveryEnabled) "On" else "Off"
+                            },
+                        a11yLabel = "Local discovery, ${if (state.explainableDiscoveryEnabled) "on" else "off"}",
+                    )
+                    if (state.discoveryHiddenIds.isNotEmpty()) {
+                        TextButton(
+                            onClick = { scope.launch { state.resetDiscoveryHiddenWorks() } },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Reset hidden (${state.discoveryHiddenIds.size})", color = palette.act, fontSize = 13.sp)
+                        }
+                    }
+                }
+                Text(
+                    "Opt-in and local only. Uses authors, tags, series and completed works from this device; never private lists or remote profiles.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                )
+                when {
+                    discoveryResult.disabled -> Unit
+                    discoveryResult.empty -> Text(
+                        "No local suggestions yet.",
+                        color = palette.mut,
+                        style = AppType.body,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    else -> discoveryResult.suggestions.forEach { suggestion ->
+                        val work = (state.works + state.offline + state.history + state.saved)
+                            .firstOrNull { it.id == suggestion.workId }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        if (work != null) scope.launch { state.openStoryFromWork(work) }
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "${suggestion.title} by ${suggestion.author}. ${suggestion.reason}. Open."
+                                    },
+                            ) {
+                                Text(suggestion.title, color = palette.ink, style = AppType.storyTitle)
+                                Text(
+                                    "${suggestion.author} · ${suggestion.reason}",
+                                    color = palette.mut,
+                                    style = AppType.supporting,
+                                )
+                            }
+                            TextButton(
+                                onClick = { scope.launch { state.hideDiscoveryWork(suggestion.workId) } },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "Hide ${suggestion.title} from local discovery" },
+                            ) { Text("Hide", color = palette.mut, fontSize = 13.sp) }
+                        }
+                        Hairline(palette)
+                    }
                 }
             }
         }
@@ -1512,6 +1750,27 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     icon = Icons.Filled.Search,
                     palette = palette,
                     onClick = { state.tab = Route.Offline },
+                )
+                GroupedRow(
+                    title = "Reading journal",
+                    subtitle = "Local highlights and personal notes",
+                    icon = LitIcons.BookOpen,
+                    palette = palette,
+                    showDivider = true,
+                    onClick = {
+                        scope.launch {
+                            state.loadJournal()
+                            state.openJournal()
+                        }
+                    },
+                )
+                GroupedRow(
+                    title = "Reading insights",
+                    subtitle = if (state.readingInsightsEnabled) "On · local only" else "Off · optional local insights",
+                    icon = LitIcons.Clock,
+                    palette = palette,
+                    showDivider = true,
+                    onClick = { state.tab = Route.ReadingInsights },
                 )
                 GroupedRow(
                     title = "Privacy & storage",
@@ -1668,6 +1927,7 @@ private fun ReadingQueueRow(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
+    estimate: ReadingEstimate? = null,
 ) {
     val density = LocalDensityTokens.current
     val status = state.readingStatusFor(item.workId)
@@ -1689,9 +1949,15 @@ private fun ReadingQueueRow(
                     color = palette.ink,
                     style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
                 )
+                val estimateText = estimate?.let { value ->
+                    val remaining = value.remainingMinutes
+                    if (status == ReadingStatus.InProgress && remaining != null) "$remaining min left"
+                    else "${value.totalMinutes} min read"
+                }
                 Text(
                     "${item.author} · ${readingStatusLabel(status)}" +
-                        if (offline) " · On this device" else "",
+                        (if (offline) " · On this device" else "") +
+                        (if (estimateText != null) " · $estimateText" else ""),
                     color = palette.mut,
                     style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                     modifier = Modifier.padding(top = 2.dp),
@@ -2070,8 +2336,16 @@ private fun ReaderScreen(
     val settings = state.readerSettings
     var readerMenuExpanded by rememberSaveable(reader.epoch) { mutableStateOf(false) }
     var showQuickSheet by rememberSaveable(reader.epoch) { mutableStateOf(false) }
+    var highlightTarget by remember(reader.epoch) { mutableStateOf<Pair<Long, Int>?>(null) }
+    var highlightNoteDraft by remember(reader.epoch) { mutableStateOf("") }
     val activity = LocalActivity.current
-    val readerPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
+    val baseReaderPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
+    val readerPalette = remember(baseReaderPalette, settings.customBackgroundArgb, settings.customTextArgb) {
+        baseReaderPalette.copy(
+            background = settings.customBackgroundArgb?.let { Color(it) } ?: baseReaderPalette.background,
+            text = settings.customTextArgb?.let { Color(it) } ?: baseReaderPalette.text,
+        )
+    }
     val listState = rememberLazyListState()
     val layoutByOrdinal = remember(reader.epoch) { mutableStateMapOf<Long, TextLayoutResult>() }
     var firstBlockReported by remember(reader.epoch) { mutableStateOf(false) }
@@ -2084,6 +2358,47 @@ private fun ReaderScreen(
     val restoreIndex = restoreOrdinal?.let { ordinal ->
         if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
         else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
+    }
+    val paginatedLayout: PaginatedReadingLayout? = remember(
+        reader.epoch,
+        reader.blocks,
+        reader.manifest.revisionId,
+        settings.pageMode,
+        settings.fontScale,
+        settings.lineSpacing,
+        settings.margin,
+        settings.paragraphSpacing,
+        settings.fontFamily,
+        settings.fontWeight,
+        settings.wordSpacing,
+        settings.characterSpacing,
+        settings.alignment,
+    ) {
+        if (settings.pageMode != ReaderPageMode.Paginated || reader.window != null || reader.blocks.isEmpty()) {
+            null
+        } else {
+            val charBudget = (900 - (settings.fontScale - 1f) * 260f - (settings.margin - 20f) * 4f)
+                .toInt().coerceIn(320, 1800)
+            paginateReading(
+                reader.manifest,
+                reader.blocks,
+                PaginationOptions(
+                    charBudget = charBudget,
+                    paragraphGapChars = (settings.paragraphSpacing * 1.4f).roundToInt().coerceAtLeast(4),
+                ),
+            )
+        }
+    }
+    var displayPageIndex by remember(reader.epoch, paginatedLayout) {
+        val layout = paginatedLayout
+        val initial = layout?.let { current ->
+            resolveDisplayPage(
+                current,
+                focusOrdinal ?: current.pages.firstOrNull()?.startAnchor?.ordinal?.let { it } ?: 0L,
+                readerResumeOffset(reader.passivePosition, reader.selectedOffset),
+            ).pageIndex ?: 0
+        } ?: 0
+        mutableStateOf(initial)
     }
     val chapter = remember(reader.manifest, focusOrdinal) {
         reader.manifest.chapters.lastOrNull { it.firstOrdinal <= (focusOrdinal ?: 0L) }
@@ -2211,11 +2526,14 @@ private fun ReaderScreen(
                 override fun onActivityPaused(paused: Activity) {
                     if (paused === activity) {
                         flushCandidate(workId, revisionId, epoch, latestCandidate)
+                        state.pauseReaderInsightsForBackground()
                     }
                 }
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
                 override fun onActivityStarted(activity: Activity) = Unit
-                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityResumed(resumed: Activity) {
+                    if (resumed === activity) state.resumeReaderInsightsFromBackground()
+                }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
                 override fun onActivityStopped(activity: Activity) = Unit
                 override fun onActivityDestroyed(activity: Activity) = Unit
@@ -2263,6 +2581,19 @@ private fun ReaderScreen(
             }
         }
     }
+    LaunchedEffect(reader.epoch, displayPageIndex, paginatedLayout) {
+        val layout = paginatedLayout ?: return@LaunchedEffect
+        if (layout.sourceComplete && displayPageIndex >= layout.displayPageCount - 1 && !endReported) {
+            endReported = true
+            state.markReachedEnd(reader.work.id)
+        }
+        val page = layout.page(displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0)))
+        val providerPage = pageNumberForOrdinal(
+            reader.manifest.chapters,
+            page?.startAnchor?.ordinal ?: 0L,
+        )
+        state.onReaderPageVisible(reader.work.id, reader.manifest.revisionId, reader.epoch, providerPage)
+    }
 
     // Report the visible page so a partial session prefetches at most the next
     // adjacent page when the reader reaches the last loaded page.
@@ -2294,7 +2625,15 @@ private fun ReaderScreen(
             IconButton(onClick = { state.closeReader() }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = readerPalette.text)
             }
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.canReturnReaderJump) {
+                    TextButton(
+                        onClick = { scope.launch { state.returnReaderJump() } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Return", color = readerPalette.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 IconButton(
                     onClick = { showQuickSheet = true },
                     modifier = Modifier.size(48.dp),
@@ -2431,14 +2770,162 @@ private fun ReaderScreen(
         } else {
             Modifier
         }
-        LazyColumn(
+        if (paginatedLayout != null) {
+            val layout = paginatedLayout
+            val page = layout.page(displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0)))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(proseWidthModifier)
+                    .fillMaxWidth()
+                    .padding(horizontal = settings.margin.dp),
+                verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
+            ) {
+                Text(
+                    "${reader.work.title} / ${chapter?.title ?: "Chapter 1"}",
+                    color = readerPalette.accent,
+                    style = AppType.supporting,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    chapter?.title ?: reader.work.title,
+                    color = readerPalette.text,
+                    fontSize = 30.sp,
+                    fontFamily = readerFontFamily(settings.fontFamily),
+                    fontWeight = FontWeight(settings.fontWeight),
+                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                )
+                page?.segments?.forEach { segment ->
+                    PaginatedSegmentText(
+                        segment = segment,
+                        readerPalette = readerPalette,
+                        settings = settings,
+                        onTap = { localOffset ->
+                            state.select(segment.ordinal, (segment.startOffset + localOffset).toLong())
+                        },
+                        onLongPress = { localOffset ->
+                            val absoluteOffset = segment.startOffset + localOffset
+                            state.select(segment.ordinal, absoluteOffset.toLong())
+                            highlightTarget = segment.ordinal to absoluteOffset
+                            highlightNoteDraft = ""
+                        },
+                    )
+                }
+                displayCoverageLabel(layout)?.let { note ->
+                    Text(note, color = readerPalette.muted, style = AppType.supporting)
+                }
+                providerPageLabel(
+                    providerPage = pageNumberForOrdinal(reader.manifest.chapters, page?.startAnchor?.ordinal ?: 0L),
+                    providerPagesTotal = layout.providerPagesTotal,
+                    providerPagesLoaded = layout.providerPagesLoaded,
+                    partial = layout.providerPartial,
+                )?.let { label ->
+                    Text(label, color = readerPalette.muted, style = AppType.supporting)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            val next = (displayPageIndex - 1).coerceAtLeast(0)
+                            if (next != displayPageIndex) {
+                                displayPageIndex = next
+                                anchorForDisplayPage(layout, next)?.let { anchor ->
+                                    state.select(anchor.ordinal, anchor.utf16Offset.toLong())
+                                    state.saveProsePosition(
+                                        reader.work.id,
+                                        reader.manifest.revisionId,
+                                        reader.epoch,
+                                        anchor.ordinal,
+                                        anchor.utf16Offset.toLong(),
+                                    )
+                                }
+                            }
+                        },
+                        enabled = displayPageIndex > 0,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Previous page", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                    Text(
+                        displayPageLabel(layout, displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0))),
+                        color = readerPalette.muted,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                    TextButton(
+                        onClick = {
+                            val next = (displayPageIndex + 1).coerceAtMost((layout.displayPageCount - 1).coerceAtLeast(0))
+                            if (next != displayPageIndex) {
+                                displayPageIndex = next
+                                anchorForDisplayPage(layout, next)?.let { anchor ->
+                                    state.select(anchor.ordinal, anchor.utf16Offset.toLong())
+                                    state.saveProsePosition(
+                                        reader.work.id,
+                                        reader.manifest.revisionId,
+                                        reader.epoch,
+                                        anchor.ordinal,
+                                        anchor.utf16Offset.toLong(),
+                                    )
+                                }
+                            }
+                        },
+                        enabled = displayPageIndex < layout.displayPageCount - 1,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Next page", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                }
+                if (fetchFooterMessage != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = fetchFooterMessage,
+                            color = readerPalette.muted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (fetchState?.failedPage != null) {
+                                TextButton(
+                                    onClick = { scope.launch { state.retryPartialReaderFetch() } },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("Retry", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                            }
+                            fetchState?.challengeUrl?.let { challengeUrl ->
+                                TextButton(
+                                    onClick = {
+                                        state.openCloudflareVerify(challengeUrl) {
+                                            state.retryPartialReaderFetch()
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) { Text("Verify in app", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+                    }
+                }
+                state.readerSeriesEndOffer()?.takeIf { it.offer && it.target != null }?.let { offer ->
+                    SeriesEndOfferCard(offer, readerPalette, palette) {
+                        offer.target?.let { target -> scope.launch { state.openSeriesEndTarget(target) } }
+                    }
+                }
+            }
+        } else LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .then(proseWidthModifier)
                 .fillMaxWidth()
                 .padding(horizontal = settings.margin.dp),
-            verticalArrangement = Arrangement.spacedBy((12 * settings.lineSpacing).dp),
+            verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
         ) {
             item {
                 Column {
@@ -2490,6 +2977,11 @@ private fun ReaderScreen(
                         selected = reader.selectedOrdinal == block.ordinal,
                         markerOffset = if (reader.selectedOrdinal == block.ordinal) reader.selectedOffset.toInt() else null,
                         onTap = { offset -> state.select(block.ordinal, offset.toLong()) },
+                        onLongPress = { offset ->
+                            state.select(block.ordinal, offset.toLong())
+                            highlightTarget = block.ordinal to offset
+                            highlightNoteDraft = ""
+                        },
                         layoutEpoch = reader.epoch,
                         onLayout = { layout ->
                             if (layout == null) {
@@ -2505,6 +2997,14 @@ private fun ReaderScreen(
                             }
                         },
                     )
+                }
+            }
+
+            state.readerSeriesEndOffer()?.takeIf { it.offer && it.target != null }?.let { offer ->
+                item(key = "reader-series-end-offer") {
+                    SeriesEndOfferCard(offer, readerPalette, palette) {
+                        offer.target?.let { target -> scope.launch { state.openSeriesEndTarget(target) } }
+                    }
                 }
             }
 
@@ -2612,6 +3112,22 @@ private fun ReaderScreen(
         }
     }
 
+    highlightTarget?.let { (ordinal, offset) ->
+        HighlightNoteDialog(
+            palette = palette,
+            draft = highlightNoteDraft,
+            onDraft = { highlightNoteDraft = it },
+            onDismiss = { highlightTarget = null },
+            onSave = { note ->
+                highlightTarget = null
+                scope.launch {
+                    state.select(ordinal, offset.toLong())
+                    state.addReaderHighlight(color = "amber", note = note)
+                }
+            },
+        )
+    }
+
     if (showQuickSheet) {
         ReaderQuickSheet(
             submission = submission,
@@ -2632,6 +3148,7 @@ private fun ReaderScreen(
             onJumpToPage = { index ->
                 showQuickSheet = false
                 scope.launch {
+                    state.recordReaderJumpFor(reader.work.id, "contents", "Website page ${index + 1}")
                     state.openReaderPage(reader.work, index + 1)
                 }
             },
@@ -2718,6 +3235,7 @@ private fun BlockText(
     selected: Boolean,
     markerOffset: Int?,
     onTap: (Int) -> Unit,
+    onLongPress: ((Int) -> Unit)? = null,
     layoutEpoch: Long = 0L,
     onLayout: (TextLayoutResult?) -> Unit = {},
 ) {
@@ -2730,20 +3248,32 @@ private fun BlockText(
         color = readerPalette.text,
         fontSize = size.sp,
         lineHeight = (size * settings.lineSpacing).sp,
-        fontFamily = FontFamily.Serif,
+        fontFamily = readerFontFamily(settings.fontFamily),
+        fontWeight = FontWeight(settings.fontWeight),
+        letterSpacing = settings.characterSpacing.sp,
+        textAlign = readerTextAlign(settings.alignment),
     )
     // The baseline draws no box and no rule around the restored position, so the
     // mark is one highlighted character inside the paragraph. That keeps the
     // text flow intact, which splitting the paragraph into two Texts did not.
-    val content = remember(block.text, selected, markerOffset, readerPalette.accent) {
-        if (!selected || markerOffset == null) {
-            AnnotatedString(block.text)
-        } else {
-            val (start, end) = markedRange(block.text, markerOffset)
-            AnnotatedString.Builder(block.text).apply {
-                addStyle(SpanStyle(background = readerPalette.accent.copy(alpha = 0.35f)), start, end)
-            }.toAnnotatedString()
+    val content = remember(
+        block.text,
+        selected,
+        markerOffset,
+        readerPalette.accent,
+        settings.wordSpacing,
+    ) {
+        val builder = AnnotatedString.Builder(block.text)
+        if (settings.wordSpacing > 0f) {
+            block.text.forEachIndexed { index, ch ->
+                if (ch == ' ') builder.addStyle(SpanStyle(letterSpacing = settings.wordSpacing.sp), index, index + 1)
+            }
         }
+        if (selected && markerOffset != null) {
+            val (start, end) = markedRange(block.text, markerOffset)
+            builder.addStyle(SpanStyle(background = readerPalette.accent.copy(alpha = 0.35f)), start, end)
+        }
+        builder.toAnnotatedString()
     }
 
     Text(
@@ -2755,10 +3285,70 @@ private fun BlockText(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(block.ordinal) {
-                detectTapGestures { position ->
-                    onTap(layout?.getOffsetForPosition(position) ?: 0)
-                }
+            .pointerInput(block.ordinal, onLongPress != null) {
+                detectTapGestures(
+                    onTap = { position -> onTap(layout?.getOffsetForPosition(position) ?: 0) },
+                    onLongPress = onLongPress?.let { callback ->
+                        { position -> callback(layout?.getOffsetForPosition(position) ?: 0) }
+                    },
+                )
+            },
+    )
+}
+
+private fun readerFontFamily(family: ReaderFontFamily): FontFamily = when (family) {
+    ReaderFontFamily.Serif -> FontFamily.Serif
+    ReaderFontFamily.Sans -> FontFamily.SansSerif
+    ReaderFontFamily.Monospace -> FontFamily.Monospace
+}
+
+private fun readerTextAlign(alignment: ReaderTextAlignment) = when (alignment) {
+    ReaderTextAlignment.Start -> androidx.compose.ui.text.style.TextAlign.Start
+    ReaderTextAlignment.Center -> androidx.compose.ui.text.style.TextAlign.Center
+    ReaderTextAlignment.End -> androidx.compose.ui.text.style.TextAlign.End
+    ReaderTextAlignment.Justified -> androidx.compose.ui.text.style.TextAlign.Justify
+}
+
+@Composable
+private fun PaginatedSegmentText(
+    segment: DisplaySegment,
+    readerPalette: ReaderPalette,
+    settings: ReaderSettings,
+    onTap: (Int) -> Unit,
+    onLongPress: ((Int) -> Unit)? = null,
+) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val size = ReaderSettings.BASE_TEXT_SP * settings.fontScale
+    val text = remember(segment.text, settings.wordSpacing) {
+        val builder = AnnotatedString.Builder(segment.text)
+        if (settings.wordSpacing > 0f) {
+            segment.text.forEachIndexed { index, ch ->
+                if (ch == ' ') builder.addStyle(SpanStyle(letterSpacing = settings.wordSpacing.sp), index, index + 1)
+            }
+        }
+        builder.toAnnotatedString()
+    }
+    Text(
+        text = text,
+        style = TextStyle(
+            color = readerPalette.text,
+            fontSize = size.sp,
+            lineHeight = (size * settings.lineSpacing).sp,
+            fontFamily = readerFontFamily(settings.fontFamily),
+            fontWeight = FontWeight(settings.fontWeight),
+            letterSpacing = settings.characterSpacing.sp,
+            textAlign = readerTextAlign(settings.alignment),
+        ),
+        onTextLayout = { layout = it },
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(segment, onLongPress != null) {
+                detectTapGestures(
+                    onTap = { position -> onTap(layout?.getOffsetForPosition(position) ?: 0) },
+                    onLongPress = onLongPress?.let { callback ->
+                        { position -> callback(layout?.getOffsetForPosition(position) ?: 0) }
+                    },
+                )
             },
     )
 }

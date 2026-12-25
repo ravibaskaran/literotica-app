@@ -759,13 +759,35 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.loadMemberLists()
         }
     }
+    LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section) {
+        if (state.memberSessionStatus != MemberSessionStatus.Verified) return@LaunchedEffect
+        if (section == AccountSection.Home &&
+            state.memberHomeActivity.isEmpty() && !state.memberHomeActivityLoading && !state.memberHomeActivityLoaded &&
+            state.memberHomeActivityError == null && state.memberHomeActivityChallengeUrl == null
+        ) {
+            state.loadMemberHomeActivity()
+        }
+    }
     LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section, state.memberActivityArchived) {
         if (state.memberSessionStatus != MemberSessionStatus.Verified) return@LaunchedEffect
-        if (section in setOf(AccountSection.Home, AccountSection.Activity) &&
+        if (section == AccountSection.Activity &&
             state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded &&
             state.memberActivityError == null && state.memberActivityChallengeUrl == null
         ) {
             state.loadMemberActivity(state.memberActivityArchived, loadMore = false)
+        }
+    }
+    LaunchedEffect(
+        verifiedSession.userId,
+        state.memberPendingCollectionKind,
+        state.memberLists,
+        state.memberListsLoading,
+        state.memberListsError,
+        state.memberListsChallengeUrl,
+        state.memberListsAreLoaded(),
+    ) {
+        if (state.memberPendingCollectionKind != null) {
+            state.resolvePendingMemberCollectionShortcut()
         }
     }
     var pendingListId by remember(verifiedSession.userId) { mutableStateOf<Int?>(null) }
@@ -939,11 +961,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             AccountSection.Home -> {
                 val favoriteCount = state.memberLists.firstOrNull { it.id == favoriteList?.id }?.storiesCount
                 val readLaterCount = state.memberLists.firstOrNull { it.id == readLaterList?.id }?.storiesCount
-                val openCollection: (RawMemberList?) -> Unit = { raw ->
-                    selectSection(AccountSection.Collections)
-                    raw?.let { target -> state.memberLists.firstOrNull { it.id == target.id } }?.let { list ->
-                        scope.launch { state.openMemberList(list) }
-                    }
+                val openCollection: (MemberCollectionKind) -> Unit = { kind ->
+                    state.openMemberCollectionShortcut(kind)
                 }
                 val listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null
                 item {
@@ -957,7 +976,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 compact = true,
                                 count = favoriteCount?.takeIf { state.memberListsAreLoaded() && it > 0 },
                                 modifier = Modifier.weight(1f),
-                                onClick = { openCollection(favoriteList) },
+                                onClick = { openCollection(MemberCollectionKind.FavoriteStories) },
                             )
                             HubChickletCard(
                                 title = "Read Later",
@@ -967,7 +986,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 compact = true,
                                 count = readLaterCount?.takeIf { state.memberListsAreLoaded() && it > 0 },
                                 modifier = Modifier.weight(1f),
-                                onClick = { openCollection(readLaterList) },
+                                onClick = { openCollection(MemberCollectionKind.ReadLater) },
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(density.gridGap)) {
@@ -1026,22 +1045,22 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         ) { Text("See all", color = palette.act, fontWeight = FontWeight.SemiBold) }
                     }
                 }
-                if (state.memberActivityError != null || state.memberActivityChallengeUrl != null) {
+                if (state.memberHomeActivityError != null || state.memberHomeActivityChallengeUrl != null) {
                     item {
                         LiveStatusBanner(
-                            error = state.memberActivityError,
-                            challengeUrl = state.memberActivityChallengeUrl,
+                            error = state.memberHomeActivityError,
+                            challengeUrl = state.memberHomeActivityChallengeUrl,
                             palette = palette,
-                            onRetry = { scope.launch { state.retryMemberActivity() } },
+                            onRetry = { scope.launch { state.retryMemberHomeActivity() } },
                             onVerifyInApp = { url ->
                                 val generation = state.memberSessionGeneration
                                 state.openCloudflareVerify(url) {
-                                    state.ifMemberGenerationCurrent(generation) { state.retryMemberActivity() }
+                                    state.ifMemberGenerationCurrent(generation) { state.retryMemberHomeActivity() }
                                 }
                             },
                         )
                     }
-                } else if (state.memberActivityLoading && state.memberActivity.isEmpty()) {
+                } else if (state.memberHomeActivityLoading && state.memberHomeActivity.isEmpty()) {
                     item {
                         Text(
                             "Loading activity…",
@@ -1050,25 +1069,25 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                } else if (state.memberActivity.isEmpty()) {
+                } else if (state.memberHomeActivity.isEmpty()) {
                     item {
-                        if (state.memberActivityLoaded) {
+                        if (state.memberHomeActivityLoaded) {
                             Text(
-                                state.memberActivityEmptyMessage ?: "No published-story activity yet.",
+                                "No current published-story activity yet.",
                                 color = palette.mut,
                                 style = AppType.supporting,
                             )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Activity has not loaded yet.", color = palette.mut, style = AppType.supporting)
-                                TextButton(onClick = { scope.launch { state.retryMemberActivity() } }) {
+                                TextButton(onClick = { scope.launch { state.retryMemberHomeActivity() } }) {
                                     Text("Retry", color = palette.act)
                                 }
                             }
                         }
                     }
                 } else {
-                    items(state.memberActivity.take(2), key = { "home-activity:${it.id}" }) { row ->
+                    items(state.memberHomeActivity.take(2), key = { "home-activity:${it.id}" }) { row ->
                         MemberActivityItem(state, row, palette, scope, showActions = false)
                     }
                 }
@@ -1251,6 +1270,18 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         )
                     }
                 }
+                state.memberCollectionShortcutMessage?.let { message ->
+                    item {
+                        Text(
+                            message,
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier
+                                .padding(vertical = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
                 item {
                     CollectionShortcut(
                         title = "Favorite Stories",
@@ -1259,14 +1290,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         listsLoaded = state.memberListsAreLoaded(),
                         listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null,
                         palette = palette,
-                        onOpenNative = {
-                            favoriteList?.let { raw ->
-                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
-                                    selectSection(AccountSection.Collections)
-                                    scope.launch { state.openMemberList(list) }
-                                }
-                            }
-                        },
+                        onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.FavoriteStories) },
                         onOpenBrowser = { openBrowser(BrowserDestination.FavoriteStories) },
                     )
                 }
@@ -1278,14 +1302,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         listsLoaded = state.memberListsAreLoaded(),
                         listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null,
                         palette = palette,
-                        onOpenNative = {
-                            readLaterList?.let { raw ->
-                                state.memberLists.firstOrNull { it.id == raw.id }?.let { list ->
-                                    selectSection(AccountSection.Collections)
-                                    scope.launch { state.openMemberList(list) }
-                                }
-                            }
-                        },
+                        onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.ReadLater) },
                         onOpenBrowser = { openBrowser(BrowserDestination.Lists) },
                     )
                 }
@@ -1419,7 +1436,7 @@ private fun CollectionShortcut(
         subtitle = presentation.subtitle,
         sourceLabel = presentation.sourceLabel,
         palette = palette,
-        onClick = if (presentation.useNativeRead) onOpenNative else onOpenBrowser,
+        onClick = onOpenNative,
     )
 }
 

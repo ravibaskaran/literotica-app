@@ -17,9 +17,14 @@ use crate::backup::{
 };
 use crate::blocks::split_long_paragraph;
 
+mod annotations;
 mod download;
 mod reading_queue;
 mod search_prefs;
+pub use annotations::{
+    HighlightInput, HighlightRow, ReadingJumpInput, ReadingJumpRow, ReadingNoteRow,
+    ReadingSessionInput, ReadingSessionRow, MAX_READING_JUMPS_PER_WORK,
+};
 pub use download::{
     DownloadJob, DownloadJobInput, DownloadJobRow, DownloadSpec, DownloadStorageUsage, StagedPart,
     WorkStorageUsage,
@@ -27,7 +32,7 @@ pub use download::{
 pub use reading_queue::{ReadingQueueInput, ReadingQueueRow};
 pub use search_prefs::{ReadingStateRow, SavedSearchRow};
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 const EXPORT_PERMISSION_PREFIX: &str = "work_export_permission:";
 const EXPORT_PERMISSION_EXPLICIT: &str = "explicit:";
@@ -1414,6 +1419,7 @@ impl Store {
             (7, search_prefs::MIGRATION_7),
             (8, reading_queue::MIGRATION_8),
             (9, MIGRATION_9),
+            (10, annotations::MIGRATION_10),
         ] {
             if current < version {
                 tx.execute_batch(migration)

@@ -11,6 +11,12 @@ import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberCheckOutcome
 import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberCollectionLoadState
+import com.litapp.account.MemberCollectionKind
+import com.litapp.account.MemberCollectionShortcutResolution
+import com.litapp.account.findMemberCollection
+import com.litapp.account.resolveMemberCollectionShortcut
+import com.litapp.account.memberListIntentStillOwned
+import com.litapp.account.memberListMayRenderRestrictedState
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
 import com.litapp.account.memberCollectionLoadState
@@ -111,6 +117,31 @@ import com.litapp.core.MemberReadAcceptance
 import com.litapp.core.LitLanguage
 import com.litapp.core.MemberSession
 import com.litapp.core.ReadingSuggestion
+import com.litapp.core.ReaderProfileMode
+import com.litapp.core.ReadingInsightsState
+import com.litapp.core.ReadingSession as InsightReadingSession
+import com.litapp.core.beginReadingSession
+import com.litapp.core.endReadingSession
+import com.litapp.core.pauseReadingSession
+import com.litapp.core.resumeReadingSession
+import com.litapp.core.recordReaderActivity
+import com.litapp.core.calibratedWordsPerMinute
+import com.litapp.core.estimateReadingTime
+import com.litapp.core.ReadingTimeSource
+import com.litapp.core.ReadingInsightsSummary
+import com.litapp.core.buildReadingInsightsSummary
+import com.litapp.core.insightsWork
+import com.litapp.core.SeriesEndBoundary
+import com.litapp.core.SeriesEndContinuationResult
+import com.litapp.core.SeriesEndTarget
+import com.litapp.core.seriesEndContinuation
+import com.litapp.core.seriesEndBoundary
+import com.litapp.core.ReaderTimeline
+import com.litapp.core.buildReaderTimeline
+import com.litapp.core.AvailableTimeOption
+import com.litapp.core.DiscoveryPreferences
+import com.litapp.core.ExplainableDiscoveryResult
+import com.litapp.core.buildExplainableDiscovery
 import com.litapp.core.Repo
 import com.litapp.core.TagSort
 import com.litapp.core.buildLocalSuggestions
@@ -170,7 +201,11 @@ import com.litapp.data.ContentsState
 import com.litapp.data.DownloadJob
 import com.litapp.data.DownloadStorageUsage
 import com.litapp.data.GlobalHit
+import com.litapp.data.Highlight
 import com.litapp.data.LocalList
+import com.litapp.data.ReadingJump
+import com.litapp.data.ReadingNote
+import com.litapp.data.ReadingSession as StoredReadingSession
 import com.litapp.data.Located
 import com.litapp.data.ReaderManifest
 import com.litapp.data.ReaderWindowModel
@@ -213,7 +248,7 @@ import kotlinx.coroutines.withContext
 enum class Route {
     Browse, Search, AdvancedFilters, Library, LiveAccount, CloudflareVerify,
     Details, Reader, Appearance, Contents, Find, History, Privacy,
-    ReaderSettings, SaveDestination, DeviceLists, Offline,
+    ReaderSettings, SaveDestination, DeviceLists, Offline, Journal, ReadingInsights,
     CategoryFeed, Series, Author,
     TagsHub, Contests, AuthorsHub, NewStories, StoryComments, HelpEditorial,
 }
@@ -346,6 +381,8 @@ class AppState(
         private set
     var contents by mutableStateOf<ContentsState?>(null)
         private set
+    var readerTimeline by mutableStateOf<ReaderTimeline?>(null)
+        private set
     var contentsTab by mutableStateOf(0)
     var findWork by mutableStateOf<Work?>(null)
     var findState by mutableStateOf(ReaderFindState())
@@ -399,6 +436,15 @@ class AppState(
 
     var searchSpec by mutableStateOf(SearchSpec())
         private set
+    /** DS-02: local available-time filter over already loaded search results. */
+    var availableTimeOption by mutableStateOf<AvailableTimeOption?>(null)
+        private set
+
+    /** DS-01: opt-in on-device discovery; no remote signals or private list ingestion. */
+    var explainableDiscoveryEnabled by mutableStateOf(false)
+        private set
+    var discoveryHiddenIds by mutableStateOf<Set<String>>(emptySet())
+        private set
     var searchDraftQuery by mutableStateOf("")
         private set
     var searchAdvancedQuery by mutableStateOf("")
@@ -410,6 +456,7 @@ class AppState(
     private var searchOrigin by mutableStateOf<Route?>(null)
     private var searchDetailsReturn by mutableStateOf<DetailsHistorySnapshot?>(null)
     val searchFromBrowse: Boolean get() = searchOrigin != null
+    val searchOriginName: String? get() = searchOrigin?.name
     var searchEntryFocusRequested by mutableStateOf(false)
         private set
     var searchPage by mutableStateOf(SearchPage(searchSpec, emptyList(), 0, 0, null, null))
@@ -471,6 +518,9 @@ class AppState(
     companion object {
         private const val PINNED_SEARCH_PREF_KEY = "default_search_preset"
         private const val APPLIED_SEARCH_FILTERS_PREF_KEY = "applied_search_filters"
+        private const val READING_INSIGHTS_PREF_KEY = "reading_insights_enabled"
+        private const val DISCOVERY_ENABLED_PREF_KEY = "discovery_enabled"
+        private const val DISCOVERY_HIDDEN_PREF_KEY = "discovery_hidden_works"
         private const val SHARED_STORY_UNAVAILABLE =
             "Couldn't open that shared story. Check your connection and try again."
         private const val SHARED_STORY_INVALID =
@@ -492,6 +542,33 @@ class AppState(
         private set
     var readerSettings by mutableStateOf(readerSettingsStore.load())
         private set
+
+    // RC-02 bounded per-work jump history, loaded from the local database.
+    var readerJumps by mutableStateOf<List<ReadingJump>>(emptyList())
+        private set
+
+    // JR-01 local highlights and user notes attached to stored revision ranges.
+    var currentHighlights by mutableStateOf<List<Highlight>>(emptyList())
+        private set
+    var journalNotes by mutableStateOf<List<ReadingNote>>(emptyList())
+        private set
+    var journalQuery by mutableStateOf("")
+        private set
+    var journalExportPreview by mutableStateOf<String?>(null)
+        private set
+    var journalNotice by mutableStateOf<String?>(null)
+        private set
+
+    // IN-01/02 opt-in local reading insights; disabled by default.
+    var readingInsightsEnabled by mutableStateOf(false)
+        private set
+    var readingInsightsState by mutableStateOf(ReadingInsightsState())
+        private set
+    var readerAtVerifiedEnd by mutableStateOf(false)
+        private set
+    private var readerInsightClientId = ""
+    private var readerInsightWorkId: String? = null
+    private var readerInsightRevisionId = 0L
 
     // Interactive Cloudflare WebView challenge state (AGENTS.md)
     var cloudflareVerifyUrl by mutableStateOf<String?>(null)
@@ -1392,6 +1469,17 @@ class AppState(
         private set
     var memberActivity by mutableStateOf<List<LiveActivityRow>>(emptyList())
         private set
+    /** AC-02: Home preview is independent of the Activity Current/Archive feed. */
+    var memberHomeActivity by mutableStateOf<List<LiveActivityRow>>(emptyList())
+        private set
+    var memberHomeActivityLoading by mutableStateOf(false)
+        private set
+    var memberHomeActivityError by mutableStateOf<String?>(null)
+        private set
+    var memberHomeActivityChallengeUrl by mutableStateOf<String?>(null)
+        private set
+    var memberHomeActivityLoaded by mutableStateOf(false)
+        private set
     var memberActivityArchived by mutableStateOf(false)
         private set
     var memberActivityLoading by mutableStateOf(false)
@@ -1409,6 +1497,12 @@ class AppState(
     fun memberListsAreLoaded(): Boolean = memberCoordinator.listsAreLoaded(memberCoordinator.generation)
     private var seenMarkers by mutableStateOf<SeenMarkerSnapshot?>(null)
     private val memberActivityRowsById = linkedMapOf<String, LiveActivityRow>()
+    private val memberHomeActivityRowsById = linkedMapOf<String, LiveActivityRow>()
+    private val memberHomeActivityOps = LatestOperation()
+    internal var memberPendingCollectionKind by mutableStateOf<MemberCollectionKind?>(null)
+        private set
+    var memberCollectionShortcutMessage by mutableStateOf<String?>(null)
+        private set
     var memberLists by mutableStateOf<List<LiveUserList>>(emptyList())
         private set
     var memberListsLoading by mutableStateOf(false)
@@ -1551,6 +1645,35 @@ class AppState(
             persistedAppliedFilters = storedFilters
             searchSpec = searchSpec.copy(
                 filters = resolveSuggestionFilters(searchSpec.filters, storedFilters),
+            )
+            readingInsightsEnabled = withContext(Dispatchers.IO) {
+                runCatching { repo.getSearchPref(READING_INSIGHTS_PREF_KEY) == "1" }.getOrDefault(false)
+            }
+            explainableDiscoveryEnabled = withContext(Dispatchers.IO) {
+                runCatching { repo.getSearchPref(DISCOVERY_ENABLED_PREF_KEY) == "1" }.getOrDefault(false)
+            }
+            discoveryHiddenIds = withContext(Dispatchers.IO) {
+                runCatching { repo.getSearchPref(DISCOVERY_HIDDEN_PREF_KEY) }
+                    .getOrNull()
+                    ?.split('|')
+                    ?.filter { it.isNotBlank() }
+                    ?.toSet()
+                    ?: emptySet()
+            }
+            val storedSessions = withContext(Dispatchers.IO) {
+                runCatching { repo.listReadingSessions() }.getOrDefault(emptyList())
+            }
+            readingInsightsState = ReadingInsightsState(
+                enabled = readingInsightsEnabled,
+                sessions = storedSessions.map { session ->
+                    InsightReadingSession(
+                        workId = session.workId,
+                        startedWallMs = session.startedAt,
+                        endedWallMs = session.endedAt,
+                        activeMs = session.activeMs,
+                        estimatedWords = session.wordsEstimate,
+                    )
+                },
             )
             reloadReadingStates()
             reloadReadingQueue()
@@ -1961,8 +2084,36 @@ class AppState(
     }
 
     fun applyReaderSettings(settings: ReaderSettings) {
-        readerSettings = settings
-        readerSettingsStore.save(settings)
+        val clean = ReaderSettings.sanitized(settings)
+        readerSettings = clean
+        readerSettingsStore.save(clean)
+    }
+
+    /** TY-01: Day and Night keep independent typography and colour profiles. */
+    fun chooseReaderProfile(mode: com.litapp.core.ReaderProfileMode) {
+        if (readerSettings.profileMode == mode) return
+        val stored = readerSettingsStore.loadProfile(mode)
+        val next = stored ?: readerSettings.copy(
+            profileMode = mode,
+            palette = when {
+                mode == com.litapp.core.ReaderProfileMode.Night && readerSettings.palette == ReaderPaletteName.AppTheme ->
+                    ReaderPaletteName.Night
+                mode == com.litapp.core.ReaderProfileMode.Day && readerSettings.palette == ReaderPaletteName.Night ->
+                    ReaderPaletteName.AppTheme
+                else -> readerSettings.palette
+            },
+        )
+        applyReaderSettings(next)
+    }
+
+    fun resetReaderProfile() {
+        val defaults = ReaderSettings(
+            profileMode = readerSettings.profileMode,
+            palette = if (readerSettings.profileMode == com.litapp.core.ReaderProfileMode.Night) {
+                ReaderPaletteName.Night
+            } else ReaderPaletteName.AppTheme,
+        )
+        applyReaderSettings(defaults)
     }
 
     fun openDetails(work: Work) {
@@ -3100,8 +3251,17 @@ class AppState(
         memberActivityOps.cancel()
         memberActivityRequestContext = null
         memberActivityRetryLoadMore = false
+        memberHomeActivity = emptyList()
+        memberHomeActivityLoading = false
+        memberHomeActivityError = null
+        memberHomeActivityChallengeUrl = null
+        memberHomeActivityLoaded = false
+        memberHomeActivityOps.cancel()
+        memberHomeActivityRowsById.clear()
         seenMarkers = null
         memberActivityRowsById.clear()
+        memberPendingCollectionKind = null
+        memberCollectionShortcutMessage = null
         memberLists = emptyList()
         memberListsLoading = false
         memberListsError = null
@@ -3408,6 +3568,7 @@ class AppState(
         if (candidateCheck != ActivationCandidateCheck.Eligible) {
             memberSessionState.onExpired(session)
             memberCoordinator.finishVerification(generation)
+            memberCoordinator.nextGeneration()
             memberCoordinator.markCleared(MemberSessionStatus.ExpiredOrRevoked)
             clearMemberContentOnly()
             memberSession = null
@@ -3469,6 +3630,7 @@ class AppState(
             is NativeMemberRecheckOutcome.Rejected -> {
                 memberSessionState.onExpired(session)
                 memberCoordinator.finishVerification(generation)
+                memberCoordinator.nextGeneration()
                 memberCoordinator.markCleared(MemberSessionStatus.ExpiredOrRevoked)
                 clearMemberContentOnly()
                 memberSession = null
@@ -3486,6 +3648,7 @@ class AppState(
                     // SessionOnly has no saved credential to lock; an unverifiable memory session
                     // returns to explicit sign-in instead of a locked dead-end surface.
                     memberCoordinator.finishVerification(generation)
+                    memberCoordinator.nextGeneration()
                     memberCoordinator.markCleared(MemberSessionStatus.SignedOut)
                     clearMemberContentOnly()
                     memberSession = null
@@ -3517,6 +3680,7 @@ class AppState(
         memberCoordinator.finishVerification(generation)
         if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
             memberSessionState.onExpired(session)
+            memberCoordinator.nextGeneration()
             memberCoordinator.markCleared(MemberSessionStatus.SignedOut)
             clearMemberContentOnly()
             memberSession = null
@@ -3658,7 +3822,61 @@ class AppState(
     }
 
     fun selectMemberSection(section: AccountSection) {
+        if (memberPendingCollectionKind != null) {
+            memberPendingCollectionKind = null
+            memberCollectionShortcutMessage = null
+        }
         memberSection = section
+    }
+
+    /** AC-03: remember the latest Home shortcut intent until the session's list index resolves it. */
+    internal fun openMemberCollectionShortcut(kind: MemberCollectionKind) {
+        memberPendingCollectionKind = kind
+        memberCollectionShortcutMessage = null
+        memberSection = AccountSection.Collections
+    }
+
+    fun clearPendingMemberCollectionIntent() {
+        memberPendingCollectionKind = null
+        memberCollectionShortcutMessage = null
+    }
+
+    /** AC-03: resolve once by stable list ID for the same session; missing lists stay explicit. */
+    suspend fun resolvePendingMemberCollectionShortcut() {
+        val kind = memberPendingCollectionKind ?: return
+        val boundGeneration = memberCoordinator.generation
+        val rawLists = memberLists.map { list ->
+            com.litapp.account.RawMemberList(
+                id = list.id,
+                urlName = list.urlName,
+                submissionType = list.submissionType,
+                privacyRaw = list.privacyRaw ?: if (list.isPrivate) "1" else null,
+                title = list.title,
+            )
+        }
+        val listsLoaded = memberListsAreLoaded()
+        val listsFailed = memberListsError != null || memberListsChallengeUrl != null
+        when (val resolution = resolveMemberCollectionShortcut(kind, rawLists, listsLoaded, listsFailed)) {
+            MemberCollectionShortcutResolution.Pending -> return
+            MemberCollectionShortcutResolution.Missing -> {
+                if (!memberListIntentStillOwned(boundGeneration, memberCoordinator.generation)) return
+                memberPendingCollectionKind = null
+                memberCollectionShortcutMessage = when (kind) {
+                    MemberCollectionKind.FavoriteStories ->
+                        "Favorite Stories was not returned by the website lists read. Refresh the lists or open Reading Lists on the website."
+                    MemberCollectionKind.ReadLater ->
+                        "Read Later was not returned by the website lists read. Refresh the lists or open Reading Lists on the website."
+                    else -> "That collection was not returned by the website lists read."
+                }
+            }
+            is MemberCollectionShortcutResolution.Found -> {
+                val list = memberLists.firstOrNull { it.id == resolution.list.id } ?: return
+                if (!memberListIntentStillOwned(boundGeneration, memberCoordinator.generation)) return
+                memberPendingCollectionKind = null
+                memberCollectionShortcutMessage = null
+                openMemberList(list)
+            }
+        }
     }
 
     fun selectMemberListSort(sort: MemberListSort) {
@@ -3982,6 +4200,64 @@ class AppState(
     val memberActivityEmptyMessage: String?
         get() = activityEmptyMessage(memberActivityFeedState)
 
+    /**
+     * AC-02: Home's Latest activity preview always reads Current and owns its own request
+     * state, so Archive rows, loading or errors can never appear on Home.
+     */
+    suspend fun loadMemberHomeActivity() {
+        if (memberHomeActivityLoading) return
+        val boundGeneration = memberCoordinator.generation
+        val session = freshMemberSessionForRequest() ?: return
+        if (!memberListIntentStillOwned(boundGeneration, memberCoordinator.generation)) return
+        val client = apiClient ?: return
+        val generation = boundGeneration
+        val op = memberHomeActivityOps.begin()
+        memberHomeActivityLoading = true
+        memberHomeActivityError = null
+        memberHomeActivityChallengeUrl = null
+        try {
+            val res = withContext(Dispatchers.IO) { client.fetchActivity(session.jwt, archived = false, lastId = null) }
+            if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberHomeActivityOps.isCurrent(op))) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    if (memberQuarantined) return
+                    val liveRows = res.value.rows
+                    cacheLiveSubmissions(liveRows.map { it.submission })
+                    memberHomeActivityRowsById.clear()
+                    liveRows.forEach { memberHomeActivityRowsById[it.id] = it }
+                    memberHomeActivity = liveRows
+                    memberHomeActivityLoaded = true
+                }
+                is LiveResult.Unauthorized -> {
+                    handleMemberUnauthorized(generation, session)
+                    return
+                }
+                is LiveResult.ChallengeRequired -> {
+                    memberHomeActivityChallengeUrl = res.verifyUrl
+                    memberHomeActivityError = res.message
+                }
+                is LiveResult.Offline -> memberHomeActivityError = res.message
+                is LiveResult.RateLimited -> memberHomeActivityError = res.message
+                is LiveResult.NotFound -> memberHomeActivityError = res.message
+                is LiveResult.Unavailable -> memberHomeActivityError = res.message
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberHomeActivityOps.isCurrent(op))) {
+                memberHomeActivityError = "Couldn't load activity. Try again."
+            }
+        } finally {
+            if (shouldClearBusy(memberHomeActivityOps.finish(op), memberCoordinator.isCurrent(generation))) {
+                memberHomeActivityLoading = false
+            }
+        }
+    }
+
+    suspend fun retryMemberHomeActivity() {
+        loadMemberHomeActivity()
+    }
+
     suspend fun loadMemberActivity(archived: Boolean = memberActivityArchived, loadMore: Boolean = false) {
         if (memberActivityLoading && archived == memberActivityArchived && !loadMore) return
         if (loadMore && !shouldOfferLoadMore(memberActivityFeedState)) return
@@ -4171,14 +4447,26 @@ class AppState(
     }
 
     suspend fun openMemberList(list: LiveUserList, query: String = "", page: Int = 1) {
+        // AC-01: bind the intent before any suspension. A later expiry, logout, account switch
+        // or replacement must not restore old selection, draft, flags or results, and must not
+        // cancel a newer account's request.
+        val boundGeneration = memberCoordinator.generation
         val safePage = page.coerceAtLeast(1)
         val requestContext = MemberListRequestContext(list.id, query, safePage)
         val previousContext = memberListRequestContext
         val changedContext = requestContext.changedFrom(previousContext)
         val queryChanged = changedContext && (previousContext == null || previousContext.listId != list.id || previousContext.query != query)
         val session = freshMemberSessionForRequest()
+        if (!memberListIntentStillOwned(boundGeneration, memberCoordinator.generation)) return
         val client = apiClient
         if (session == null || client == null) {
+            if (!memberListMayRenderRestrictedState(
+                    boundGeneration = boundGeneration,
+                    currentGeneration = memberCoordinator.generation,
+                    sessionPresent = memberSession != null,
+                    status = memberSessionStatus,
+                )
+            ) return
             memberListItemsOps.cancel()
             memberListRequestContext = requestContext
             if (changedContext) {
@@ -4200,7 +4488,7 @@ class AppState(
             memberListItemsChallengeUrl = null
             return
         }
-        val generation = memberCoordinator.generation
+        val generation = boundGeneration
         val op = memberListItemsOps.begin()
         memberListRequestContext = requestContext
         if (changedContext) {
@@ -4306,6 +4594,18 @@ class AppState(
         val updated = liveSubmissions.toMutableMap()
         items.forEach { updated[it.workId] = it }
         liveSubmissions = updated
+    }
+
+    fun selectAvailableTimeOption(option: AvailableTimeOption?) {
+        availableTimeOption = option
+    }
+
+    /** DS-02/IN-02: uses the same calibrated or fallback estimate as Library and Details. */
+    fun availableTimeEstimateFor(work: Work): Int? {
+        val status = readingStatusFor(work.id)
+        if (status == ReadingStatus.Completed) return null
+        val estimate = readingEstimateFor(work.id, work.wordCount) ?: return null
+        return if (status == ReadingStatus.InProgress) estimate.remainingMinutes else estimate.totalMinutes
     }
 
     fun searchQuery(query: String) {
@@ -4796,12 +5096,398 @@ class AppState(
 
     fun readingEstimateFor(workId: String, wordCount: Long): ReadingEstimate? {
         val row = readingStates[workId]
+        val status = readingStatusFor(workId)
+        if (readingInsightsEnabled && !isPartialWork(workId) && status != ReadingStatus.Completed) {
+            val calibrated = estimateReadingTime(
+                wordCount = wordCount,
+                progressFraction = if (status == ReadingStatus.InProgress) row?.let(::progressFraction) else null,
+                state = readingInsightsState,
+                totalComplete = true,
+            )
+            if (calibrated != null && calibrated.source == ReadingTimeSource.Calibrated) {
+                val total = calibrated.totalMinutes
+                val remaining = calibrated.remainingMinutes
+                return ReadingEstimate(
+                    totalMinutes = total,
+                    remainingMinutes = remaining,
+                )
+            }
+        }
         return readingEstimateForStatus(
-            status = readingStatusFor(workId),
+            status = status,
             wordCount = wordCount,
             progressFraction = row?.let(::progressFraction),
             partialIncomplete = isPartialWork(workId),
         )
+    }
+
+    fun readingInsightsPaceLabel(): String = when {
+        !readingInsightsEnabled -> "Off"
+        calibratedWordsPerMinute(readingInsightsState) != null ->
+            "${calibratedWordsPerMinute(readingInsightsState)!!.toInt()} words/min calibrated"
+        else -> "220 words/min default"
+    }
+
+    fun readingInsightsSummary(): ReadingInsightsSummary {
+        val byWork = (works + offline + history + saved).distinctBy { it.id }
+            .associate { work -> work.id to insightsWork(work, readingStates[work.id]) }
+        return buildReadingInsightsSummary(readingInsightsState, byWork)
+    }
+
+    suspend fun setExplainableDiscoveryEnabled(enabled: Boolean) {
+        explainableDiscoveryEnabled = enabled
+        withContext(Dispatchers.IO) {
+            runCatching {
+                repo.setSearchPref(DISCOVERY_ENABLED_PREF_KEY, if (enabled) "1" else "0")
+            }
+        }
+    }
+
+    suspend fun hideDiscoveryWork(workId: String) {
+        if (workId.isBlank()) return
+        discoveryHiddenIds = discoveryHiddenIds + workId
+        persistDiscoveryHiddenIds()
+    }
+
+    suspend fun resetDiscoveryHiddenWorks() {
+        discoveryHiddenIds = emptySet()
+        persistDiscoveryHiddenIds()
+    }
+
+    private suspend fun persistDiscoveryHiddenIds() {
+        withContext(Dispatchers.IO) {
+            runCatching { repo.setSearchPref(DISCOVERY_HIDDEN_PREF_KEY, discoveryHiddenIds.joinToString("|")) }
+        }
+    }
+
+    fun explainableDiscovery(): ExplainableDiscoveryResult {
+        val candidates = (works + offline + history + saved).distinctBy { it.id }
+        return buildExplainableDiscovery(
+            works = candidates,
+            history = history,
+            readingStates = readingStates,
+            filters = searchSpec.filters,
+            tagsByWorkId = liveSubmissions.mapValues { it.value.tags },
+            series = seriesInfoCache.values.toList(),
+            preferences = DiscoveryPreferences(
+                enabled = explainableDiscoveryEnabled,
+                hiddenWorkIds = discoveryHiddenIds,
+            ),
+            resetSignals = false,
+            limit = 5,
+        )
+    }
+
+    suspend fun setReadingInsightsEnabled(enabled: Boolean) {
+        if (!enabled) finishReaderInsightSession()
+        readingInsightsEnabled = enabled
+        readingInsightsState = if (enabled) {
+            readingInsightsState.copy(enabled = true)
+        } else {
+            ReadingInsightsState(enabled = false)
+        }
+        withContext(Dispatchers.IO) {
+            runCatching { repo.setSearchPref(READING_INSIGHTS_PREF_KEY, if (enabled) "1" else "0") }
+        }
+    }
+
+    suspend fun resetReadingInsights() {
+        finishReaderInsightSession()
+        readingInsightsState = readingInsightsState.copy(sessions = emptyList(), openSessions = emptyMap())
+        withContext(Dispatchers.IO) { runCatching { repo.clearReadingSessions() } }
+    }
+
+    private fun beginReaderInsightSession(work: Work, revisionId: Long, row: ReadingStateRow?) {
+        if (!readingInsightsEnabled) return
+        finishReaderInsightSession()
+        val nowMono = System.nanoTime() / 1_000_000L
+        val nowWall = System.currentTimeMillis()
+        readerInsightClientId = "ins:$revisionId:${readerEpoch}:${nowMono}"
+        readerInsightWorkId = work.id
+        readerInsightRevisionId = revisionId
+        readingInsightsState = beginReadingSession(
+            state = readingInsightsState,
+            workId = work.id,
+            monotonicNowMs = nowMono,
+            wallNowMs = nowWall,
+            startProgressFraction = row?.let(::progressFraction),
+        )
+    }
+
+    private fun finishReaderInsightSession() {
+        val workId = readerInsightWorkId ?: return
+        val clientId = readerInsightClientId
+        val revisionId = readerInsightRevisionId
+        val wordCount = reader?.takeIf { it.work.id == workId }?.work?.wordCount
+            ?: knownWorkFor(workId)?.wordCount ?: 0L
+        val row = readingStates[workId]
+        val nowMono = System.nanoTime() / 1_000_000L
+        val nowWall = System.currentTimeMillis()
+        val before = readingInsightsState
+        val after = endReadingSession(
+            state = before,
+            workId = workId,
+            monotonicNowMs = nowMono,
+            wallNowMs = nowWall,
+            endProgressFraction = row?.let(::progressFraction),
+            wordCount = wordCount,
+        )
+        val appended = after.sessions.drop(before.sessions.size).lastOrNull()
+        readingInsightsState = after
+        if (appended != null && readingInsightsEnabled && clientId.isNotBlank()) {
+            runCatching {
+                repo.saveReadingSession(
+                    workId = workId,
+                    revisionId = revisionId,
+                    clientSessionId = clientId,
+                    startedAt = appended.startedWallMs,
+                    endedAt = appended.endedWallMs,
+                    activeMs = appended.activeMs,
+                    wordsEstimate = appended.estimatedWords,
+                )
+            }
+        }
+        readerInsightClientId = ""
+        readerInsightWorkId = null
+        readerInsightRevisionId = 0L
+    }
+
+    fun noteReaderActivity() {
+        val workId = readerInsightWorkId ?: return
+        readingInsightsState = recordReaderActivity(
+            state = readingInsightsState,
+            workId = workId,
+            monotonicNowMs = System.nanoTime() / 1_000_000L,
+        )
+    }
+
+    fun pauseReaderInsightsForBackground() {
+        val workId = readerInsightWorkId ?: return
+        readingInsightsState = pauseReadingSession(
+            state = readingInsightsState,
+            workId = workId,
+            monotonicNowMs = System.nanoTime() / 1_000_000L,
+        )
+    }
+
+    fun resumeReaderInsightsFromBackground() {
+        val workId = readerInsightWorkId ?: return
+        readingInsightsState = resumeReadingSession(
+            state = readingInsightsState,
+            workId = workId,
+            monotonicNowMs = System.nanoTime() / 1_000_000L,
+        )
+    }
+
+    /** RC-02: records the departure anchor before a deliberate Contents, Find or Bookmark jump. */
+    suspend fun recordReaderJumpFor(workId: String, kind: String, label: String? = null) {
+        val current = reader?.takeIf { it.work.id == workId } ?: return
+        val candidate = bookmarkAnchor(
+            explicitSelection = current.hasExplicitSelection,
+            selectedOrdinal = current.selectedOrdinal,
+            selectedOffset = current.selectedOffset,
+            passiveOrdinal = current.passivePosition?.ordinal,
+            passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
+            blockCount = current.manifest.blockCount,
+            passiveIsNewer = current.passiveSinceSelection,
+        ) ?: return
+        val anchor = runCatching {
+            repo.anchorForBlock(current.manifest.revisionId, candidate.ordinal, candidate.utf16Offset)
+        }.getOrNull() ?: return
+        withContext(Dispatchers.IO) {
+            runCatching { repo.pushReadingJump(workId, anchor, kind, label) }
+        }
+        reloadReaderJumps(workId)
+    }
+
+    val canReturnReaderJump: Boolean
+        get() {
+            val current = reader ?: return false
+            return readerJumps.any { it.workId == current.work.id }
+        }
+
+    private suspend fun reloadReaderJumps(workId: String, revisionId: Long? = null, blockCount: Long? = null) {
+        val current = reader?.takeIf { it.work.id == workId }
+        val revision = revisionId ?: current?.manifest?.revisionId ?: 0L
+        val blocks = blockCount ?: current?.manifest?.blockCount ?: Long.MAX_VALUE
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { repo.listReadingJumps(workId) }.getOrDefault(emptyList())
+        }
+        val valid = loaded.filter { jump ->
+            revision <= 0L || (jump.revisionId == revision && jump.anchor.ordinal < blocks)
+        }
+        val invalidIds = loaded.filterNot { it in valid }.map { it.id }
+        if (invalidIds.isNotEmpty()) {
+            withContext(Dispatchers.IO) { invalidIds.forEach { runCatching { repo.deleteReadingJump(it) } } }
+        }
+        readerJumps = valid
+    }
+
+    /** RC-02: returns to the newest saved departure anchor without creating a bookmark. */
+    suspend fun returnReaderJump() {
+        val current = reader ?: return
+        val jump = readerJumps.firstOrNull { it.workId == current.work.id } ?: return
+        val target = runCatching { repo.locate(current.work.id, jump.anchor) }.getOrNull()
+        if (target == null || target.resolution == "not_found") {
+            withContext(Dispatchers.IO) { runCatching { repo.deleteReadingJump(jump.id) } }
+            reloadReaderJumps(current.work.id)
+            reader = current.copy(message = "Your previous place is no longer in this copy.")
+            return
+        }
+        withContext(Dispatchers.IO) { runCatching { repo.deleteReadingJump(jump.id) } }
+        openReader(current.work, target.ordinal, target.offset)
+        reader = reader?.copy(message = "Returned to where you left off.")
+        reloadReaderJumps(current.work.id)
+    }
+
+    /** RC-03: offer only, evaluated at the verified end of a complete work. */
+    fun readerSeriesEndOffer(): SeriesEndContinuationResult? {
+        if (!readerAtVerifiedEnd) return null
+        val current = reader ?: return null
+        val submission = liveSubmissions[current.work.id] ?: return null
+        val series = submission.series?.let { seriesInfoCache[it.id] } ?: return null
+        val boundary = seriesEndBoundary(
+            partial = current.manifest.partial,
+            pagesDone = current.manifest.pagesDone,
+            pagesTotal = current.manifest.pagesTotal,
+            blockCount = current.manifest.blockCount,
+            visibleOrdinal = current.manifest.blockCount - 1L,
+        )
+        val manualUnread = readingStates.values
+            .filter { it.status == "unread" }
+            .map { it.workId }
+            .toSet()
+        return seriesEndContinuation(
+            series = series,
+            currentId = submission.id,
+            boundary = boundary,
+            statusForWorkId = { id -> readingStatusFor(id) },
+            manualUnreadWorkIds = manualUnread,
+            savedIds = downloadedIds,
+        )
+    }
+
+    suspend fun openSeriesEndTarget(target: SeriesEndTarget) {
+        val current = reader ?: return
+        val base = liveSubmissions[current.work.id] ?: return
+        openStoryFromSubmission(
+            base.copy(id = target.submissionId, title = target.title, slug = target.slug),
+            cacheBeforeFetch = false,
+        )
+    }
+
+    suspend fun loadJournal() {
+        journalNotes = withContext(Dispatchers.IO) {
+            runCatching { repo.listReadingNotes() }.getOrDefault(emptyList())
+        }
+    }
+
+    fun updateJournalQuery(query: String) {
+        journalQuery = query
+    }
+
+    fun clearJournalNotice() {
+        journalNotice = null
+        journalExportPreview = null
+    }
+
+    fun openJournal() {
+        tab = Route.Journal
+    }
+
+    suspend fun refreshCurrentHighlights(workId: String) {
+        currentHighlights = withContext(Dispatchers.IO) {
+            runCatching { repo.listHighlights(workId) }.getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun addReaderHighlight(color: String? = null, note: String? = null) {
+        val current = reader ?: return
+        val candidate = bookmarkAnchor(
+            explicitSelection = current.hasExplicitSelection,
+            selectedOrdinal = current.selectedOrdinal,
+            selectedOffset = current.selectedOffset,
+            passiveOrdinal = current.passivePosition?.ordinal,
+            passiveOffset = current.passivePosition?.utf16Offset ?: 0L,
+            blockCount = current.manifest.blockCount,
+            passiveIsNewer = current.passiveSinceSelection,
+        ) ?: run {
+            showBookmarkFeedback(current, "Choose a passage to highlight first.")
+            return
+        }
+        val block = current.blocks.firstOrNull { it.ordinal == candidate.ordinal }
+            ?: current.window?.let { window -> loadReaderBlock(window, candidate.ordinal) }
+        val endLength = (block?.text?.length ?: (candidate.utf16Offset.toInt() + 1)).coerceAtLeast(1)
+        val start = candidate.utf16Offset.toInt().coerceIn(0, endLength - 1)
+        val end = endLength.coerceAtLeast(start + 1)
+        val saved = runCatching {
+            withContext(Dispatchers.IO) {
+                repo.addHighlight(
+                    workId = current.work.id,
+                    revisionId = current.manifest.revisionId,
+                    startOrdinal = candidate.ordinal,
+                    startOffset = start.toLong(),
+                    endOrdinal = candidate.ordinal,
+                    endOffset = end.toLong(),
+                    color = color,
+                    note = note,
+                )
+            }
+        }
+        if (saved.isSuccess) {
+            refreshCurrentHighlights(current.work.id)
+            showBookmarkFeedback(current, "Highlight saved on this device.")
+        } else {
+            showBookmarkFeedback(current, "Couldn't save the highlight.")
+        }
+    }
+
+    suspend fun updateHighlightNote(highlight: Highlight, note: String?) {
+        val updated = withContext(Dispatchers.IO) {
+            runCatching { repo.updateHighlight(highlight.id, highlight.color, note) }.getOrNull()
+        }
+        refreshCurrentHighlights(highlight.workId)
+        if (updated == null) showBookmarkFeedback(
+            reader ?: return,
+            "Couldn't update the note.",
+        )
+    }
+
+    suspend fun deleteHighlight(highlight: Highlight) {
+        withContext(Dispatchers.IO) { runCatching { repo.deleteHighlight(highlight.id) } }
+        refreshCurrentHighlights(highlight.workId)
+    }
+
+    suspend fun updateJournalHighlightNote(highlightId: Long, note: String?) {
+        withContext(Dispatchers.IO) {
+            runCatching { repo.updateHighlight(highlightId, null, note) }
+        }
+        loadJournal()
+    }
+
+    suspend fun deleteJournalHighlight(highlightId: Long) {
+        withContext(Dispatchers.IO) { runCatching { repo.deleteHighlight(highlightId) } }
+        loadJournal()
+    }
+
+    fun prepareJournalExport() {
+        val notes = journalNotes.filter { note ->
+            val query = journalQuery.trim()
+            query.isEmpty() ||
+                note.note.contains(query, ignoreCase = true) ||
+                note.workTitle.contains(query, ignoreCase = true) ||
+                note.author.contains(query, ignoreCase = true) ||
+                note.category.contains(query, ignoreCase = true)
+        }
+        journalExportPreview = buildString {
+            appendLine("Reading journal (${notes.size} notes, user-authored only)")
+            notes.forEach { note ->
+                appendLine("${note.workTitle} — ${note.author} [${note.source}]")
+                appendLine(note.note)
+                appendLine()
+            }
+        }.trim()
+        journalNotice = if (notes.isEmpty()) "No journal notes match this search." else "Preview ready. Only your notes and work metadata are included."
     }
 
     private suspend fun reloadReadingStates() {
@@ -4830,6 +5516,7 @@ class AppState(
     }
 
     suspend fun markReachedEnd(workId: String) {
+        if (reader?.work?.id == workId) readerAtVerifiedEnd = true
         if (readingStatusFor(workId) == ReadingStatus.Completed) return
         withContext(Dispatchers.IO) {
             runCatching { repo.setReadingStatus(workId, "completed", "auto_end") }
@@ -5059,7 +5746,7 @@ class AppState(
             }
             Route.AdvancedFilters -> Route.Search
             Route.Reader -> readerFrom
-            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline -> Route.Library
+            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights -> Route.Library
             Route.Appearance -> Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
             Route.SaveDestination -> when {
@@ -5329,7 +6016,11 @@ class AppState(
         markReaderLoadedForTiming(manifest)
         liveReaderError = null
         liveReaderChallengeUrl = null
+        readerAtVerifiedEnd = false
+        reloadReaderJumps(work.id, manifest.revisionId, manifest.blockCount)
+        refreshCurrentHighlights(work.id)
         tab = Route.Reader
+        beginReaderInsightSession(work, manifest.revisionId, readingStates[work.id])
     }
 
     internal suspend fun loadReaderBlock(window: ReaderWindowModel, ordinal: Long): Block? =
@@ -5721,6 +6412,7 @@ class AppState(
             hasExplicitSelection = true,
             passiveSinceSelection = false,
         )
+        noteReaderActivity()
     }
 
     /** Save a position inside a stanza without creating an additional bookmark. */
@@ -5761,6 +6453,7 @@ class AppState(
                     passiveSinceSelection = true,
                 )
             }
+            noteReaderActivity()
             true
         } catch (_: Exception) {
             false
@@ -5830,6 +6523,7 @@ class AppState(
     fun closeReader() {
         cancelReaderPageFetch()
         pendingReaderOpen = null
+        finishReaderInsightSession()
         reader?.work?.id?.let { workId ->
             runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
                 readingStates = readingStates + (workId to row)
@@ -5844,6 +6538,24 @@ class AppState(
         val manifest = repo.openReader(work.id) ?: return
         val stored = repo.getPosition(work.id)
         val located = stored?.let { repo.locate(work.id, it) }
+        val bookmarks = repo.listBookmarks(work.id)
+        val partialIncomplete = isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)
+        readerTimeline = buildReaderTimeline(
+            workId = work.id,
+            revisionId = manifest.revisionId,
+            chapters = manifest.chapters,
+            loadedBlocks = manifest.blockCount,
+            bookmarks = bookmarks,
+            currentOrdinal = located?.ordinal ?: stored?.ordinal,
+            currentOffset = located?.offset ?: stored?.utf16Offset ?: 0L,
+            totalBlocks = manifest.blockCount.takeIf { it > 0L && !partialIncomplete },
+            totalChapters = manifest.chapters.size.takeIf { it > 0 && !partialIncomplete },
+            partial = manifest.partial,
+            pagesLoaded = manifest.pagesDone,
+            pagesTotal = manifest.pagesTotal,
+        )
+        reloadReaderJumps(work.id, manifest.revisionId, manifest.blockCount)
+        refreshCurrentHighlights(work.id)
         val chapters = manifest.chapters.map { chapter ->
             val state = chapterState(located?.ordinal, chapter.firstOrdinal, chapter.blockCount)
             val percent = chapterPercent(
@@ -5866,7 +6578,7 @@ class AppState(
         contents = ContentsState(
             work = work,
             chapters = chapters,
-            bookmarks = repo.listBookmarks(work.id),
+            bookmarks = bookmarks,
             anchorOrdinal = located?.ordinal,
             partial = manifest.partial,
             pagesLoaded = manifest.pagesDone,
@@ -5879,11 +6591,13 @@ class AppState(
 
     suspend fun openChapter(work: Work, chapterIndex: Long) {
         val chapter = contents?.chapters?.firstOrNull { it.index == chapterIndex } ?: return
+        recordReaderJumpFor(work.id, "contents", chapter.title)
         openReader(work, chapter.firstOrdinal, 0L)
     }
 
     suspend fun openBookmark(bookmark: Bookmark) {
         val work = repo.openWork(bookmark.workId) ?: return
+        recordReaderJumpFor(bookmark.workId, "bookmark", bookmark.note?.takeIf { it.isNotBlank() })
         val target = repo.locate(work.id, bookmark.anchor)
         openReader(work, target.ordinal, target.offset)
         reader = reader?.copy(message = when (target.resolution) {
@@ -5968,7 +6682,23 @@ class AppState(
                 }
         }
         val offset = blockText?.let { findMatchOffset(it, current.searchedQuery) } ?: 0L
+        recordReaderJumpFor(work.id, "find", current.searchedQuery.takeIf { it.isNotBlank() })
         openReader(work, hit.ordinal, offset)
+    }
+
+    /** RC-02/FN-02: jumps to a timeline item after the UI confirms its preview. */
+    suspend fun openTimelineTarget(
+        workId: String,
+        revisionId: Long,
+        ordinal: Long,
+        utf16Offset: Long,
+        label: String?,
+    ) {
+        val work = repo.openWork(workId) ?: return
+        if (reader?.manifest?.revisionId == revisionId) {
+            recordReaderJumpFor(workId, "contents", label)
+        }
+        openReader(work, ordinal, utf16Offset)
     }
 
     suspend fun toggleSaved(work: Work) {

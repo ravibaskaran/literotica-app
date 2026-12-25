@@ -434,3 +434,115 @@ data class ReadingQueueItem(
 fun Work.isDeferredMedia(): Boolean =
     contentType.equals("audio", ignoreCase = true) || contentType.equals("poetry", ignoreCase = true)
 
+/** One bounded, local return point for Contents, Find and Bookmark jumps. */
+data class ReadingJump(
+    val id: Long,
+    val workId: String,
+    val revisionId: Long,
+    val anchor: Anchor,
+    val kind: String,
+    val label: String?,
+    val createdAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = ReadingJump(
+            id = json.getLong("id"),
+            workId = json.getString("workId"),
+            revisionId = json.getLong("revisionId"),
+            anchor = Anchor.from(json.getJSONObject("anchor")),
+            kind = json.getString("kind"),
+            label = if (json.isNull("label")) null else json.optString("label"),
+            createdAt = json.optLong("createdAt", 0L),
+        )
+    }
+}
+
+/** A user highlight or attached note on a stored revision range; never contains copied prose. */
+data class Highlight(
+    val id: Long,
+    val workId: String,
+    val revisionId: Long,
+    val startOrdinal: Long,
+    val startOffset: Long,
+    val endOrdinal: Long,
+    val endOffset: Long,
+    val color: String?,
+    val note: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = Highlight(
+            id = json.getLong("id"),
+            workId = json.getString("workId"),
+            revisionId = json.getLong("revisionId"),
+            startOrdinal = json.getLong("startOrdinal"),
+            startOffset = json.getLong("startOffset"),
+            endOrdinal = json.getLong("endOrdinal"),
+            endOffset = json.getLong("endOffset"),
+            color = if (json.isNull("color")) null else json.optString("color"),
+            note = if (json.isNull("note")) null else json.optString("note"),
+            createdAt = json.optLong("createdAt", 0L),
+            updatedAt = json.optLong("updatedAt", 0L),
+        )
+    }
+}
+
+/** User-authored notes and bookmark metadata for the local journal. */
+data class ReadingNote(
+    val source: String,
+    val id: Long,
+    val workId: String,
+    val workTitle: String,
+    val author: String,
+    val category: String,
+    val revisionId: Long,
+    val ordinal: Long,
+    val offset: Long,
+    val note: String,
+    val createdAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = ReadingNote(
+            source = json.getString("source"),
+            id = json.getLong("id"),
+            workId = json.getString("workId"),
+            workTitle = json.getString("workTitle"),
+            author = json.getString("author"),
+            category = json.getString("category"),
+            revisionId = json.getLong("revisionId"),
+            ordinal = json.getLong("ordinal"),
+            offset = json.getLong("offset"),
+            note = json.getString("note"),
+            createdAt = json.optLong("createdAt", 0L),
+        )
+    }
+}
+
+/** One opt-in local active reading session; no telemetry leaves the device. */
+data class ReadingSession(
+    val id: Long,
+    val workId: String,
+    val revisionId: Long,
+    val clientSessionId: String,
+    val startedAt: Long,
+    val endedAt: Long,
+    val activeMs: Long,
+    val wordsEstimate: Long,
+    val createdAt: Long,
+) {
+    companion object {
+        fun from(json: JSONObject) = ReadingSession(
+            id = json.getLong("id"),
+            workId = json.getString("workId"),
+            revisionId = json.getLong("revisionId"),
+            clientSessionId = json.getString("clientSessionId"),
+            startedAt = json.getLong("startedAt"),
+            endedAt = json.getLong("endedAt"),
+            activeMs = json.getLong("activeMs"),
+            wordsEstimate = json.optLong("wordsEstimate", 0L),
+            createdAt = json.optLong("createdAt", 0L),
+        )
+    }
+}
+

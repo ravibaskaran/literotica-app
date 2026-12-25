@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -64,6 +68,7 @@ import kotlinx.coroutines.launch
  * reference also shows a Series section; this build has no series data, so it
  * is omitted rather than invented.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val contents = state.contents ?: return
@@ -73,6 +78,7 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
     var noteTarget by remember { mutableStateOf<Bookmark?>(null) }
     var noteDraft by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<Bookmark?>(null) }
+    var showTimeline by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         FieldLabel(
@@ -80,22 +86,34 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
             palette,
             Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
             Text(
                 text = if (tab == 1) "Bookmarks" else "Contents",
                 color = palette.ink,
                 style = AppType.screenTitle,
-                modifier = Modifier.weight(1f),
             )
-            TextButton(
-                onClick = { state.openDetails(contents.work) },
-                modifier = Modifier.heightIn(min = 48.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                Text("Story details", color = palette.act, fontSize = 14.sp)
+                if (state.readerTimeline != null) {
+                    TextButton(
+                        onClick = { showTimeline = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Timeline", color = palette.act, fontSize = 14.sp) }
+                }
+                if (state.canReturnReaderJump) {
+                    TextButton(
+                        onClick = { scope.launch { state.returnReaderJump() } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Return", color = palette.act, fontSize = 14.sp) }
+                }
+                TextButton(
+                    onClick = { state.openDetails(contents.work) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Story details", color = palette.act, fontSize = 14.sp)
+                }
             }
         }
         EditorialTabRow(
@@ -113,6 +131,37 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
                 style = AppType.supporting,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
             )
+            if (state.currentHighlights.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                ) {
+                    SectionHeading("Highlights", palette)
+                    state.currentHighlights.forEach { highlight ->
+                        val sourceChanged = state.reader?.manifest?.revisionId?.let { it != highlight.revisionId } == true
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                (highlight.note ?: "Paragraph ${highlight.startOrdinal + 1}") +
+                                    if (sourceChanged) " · Unresolved: source changed" else "",
+                                color = if (sourceChanged) palette.mut else palette.ink,
+                                style = AppType.body,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { scope.launch { state.deleteHighlight(highlight) } },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text("Delete", color = palette.mut, fontSize = 14.sp) }
+                        }
+                        Hairline(palette)
+                    }
+                }
+            }
             state.bookmarkFeedback?.takeIf { it.workId == contents.work.id }?.let { feedback ->
                 Text(
                     feedback.message,
@@ -194,6 +243,28 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
             },
             onDismiss = { deleteTarget = null },
         )
+    }
+
+    if (showTimeline) {
+        state.readerTimeline?.let { timeline ->
+            ReaderTimelineDialog(
+                timeline = timeline,
+                palette = palette,
+                onDismiss = { showTimeline = false },
+                onConfirm = { target ->
+                    showTimeline = false
+                    scope.launch {
+                        state.openTimelineTarget(
+                            workId = target.workId,
+                            revisionId = target.revisionId,
+                            ordinal = target.ordinal,
+                            utf16Offset = target.utf16Offset,
+                            label = target.label,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 

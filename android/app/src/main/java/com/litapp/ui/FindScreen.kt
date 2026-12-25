@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -55,7 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.litapp.core.findCoverageLabel
+import com.litapp.core.findCoverageMessage
+import com.litapp.core.findCoverageMode
 import com.litapp.core.findHighlightNeedle
 import com.litapp.data.SearchHit
 import kotlinx.coroutines.delay
@@ -79,8 +81,18 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
     val reader = state.reader?.takeIf {
         it.work.id == state.findWork?.id && it.manifest.revisionId == state.findRevisionId
     }
-    val coverageLabel = reader?.manifest?.let {
-        findCoverageLabel(it.partial, it.pagesDone, it.pagesTotal)
+    val coverageLabel = reader?.manifest?.let { manifest ->
+        val partialIncomplete = manifest.partial &&
+            (manifest.pagesTotal <= 0 || manifest.pagesDone < manifest.pagesTotal)
+        val mode = findCoverageMode(
+            loadedPages = manifest.pagesDone,
+            totalPages = manifest.pagesTotal,
+            offlineComplete = !partialIncomplete &&
+                manifest.pagesTotal > 0 &&
+                manifest.pagesDone >= manifest.pagesTotal &&
+                state.findWork?.id?.let { it in state.downloadedIds } == true,
+        )
+        findCoverageMessage(mode, manifest.pagesDone, manifest.pagesTotal)
     }
     val listState = key(state.findWork?.id, state.findRevisionId) {
         rememberLazyListState(
@@ -141,12 +153,23 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
     }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = LocalDensityTokens.current.gutter)) {
-        Text(
-            "Find in story",
-            color = palette.ink,
-            style = AppType.screenTitle,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "Find in story",
+                color = palette.ink,
+                style = AppType.screenTitle,
+            )
+            if (state.canReturnReaderJump) {
+                TextButton(
+                    onClick = { scope.launch { state.returnReaderJump() } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Return", color = palette.act, fontSize = 15.sp) }
+            }
+        }
 
         StorySearchField(
             query = query,
@@ -205,6 +228,14 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                         if (hits.size == 1) "1 match" else "${hits.size} matches",
                         palette,
                     )
+                    if (state.findSelectedIndex in hits.indices) {
+                        Text(
+                            "Selected: match ${state.findSelectedIndex + 1} of ${hits.size}",
+                            color = palette.mut,
+                            style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),

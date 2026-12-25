@@ -364,7 +364,7 @@ mod tests {
             store.schema_version().unwrap(),
             super::super::SCHEMA_VERSION
         );
-        assert_eq!(super::super::SCHEMA_VERSION, 9);
+        assert_eq!(super::super::SCHEMA_VERSION, 10);
         assert!(store.list_saved_searches().unwrap().is_empty());
         assert_eq!(
             store.get_search_pref("default_search_preset").unwrap(),

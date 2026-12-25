@@ -161,6 +161,36 @@ internal fun findFavoriteStories(lists: List<RawMemberList>): RawMemberList? =
 internal fun findReadLater(lists: List<RawMemberList>): RawMemberList? =
     lists.firstOrNull { classifyMemberList(it).kind == MemberCollectionKind.ReadLater }
 
+internal fun findMemberCollection(
+    kind: MemberCollectionKind,
+    lists: List<RawMemberList>,
+): RawMemberList? = when (kind) {
+    MemberCollectionKind.FavoriteStories -> findFavoriteStories(lists)
+    MemberCollectionKind.ReadLater -> findReadLater(lists)
+    else -> lists.firstOrNull { classifyMemberList(it).kind == kind }
+}
+
+/** AC-03: resolve a pending Home shortcut only after a successful list index read. */
+internal sealed interface MemberCollectionShortcutResolution {
+    data object Pending : MemberCollectionShortcutResolution
+    data class Found(val list: RawMemberList) : MemberCollectionShortcutResolution
+    data object Missing : MemberCollectionShortcutResolution
+}
+
+internal fun resolveMemberCollectionShortcut(
+    kind: MemberCollectionKind,
+    lists: List<RawMemberList>,
+    listsLoaded: Boolean,
+    listsFailed: Boolean,
+): MemberCollectionShortcutResolution {
+    val found = findMemberCollection(kind, lists)
+    return when {
+        found != null -> MemberCollectionShortcutResolution.Found(found)
+        listsLoaded && !listsFailed -> MemberCollectionShortcutResolution.Missing
+        else -> MemberCollectionShortcutResolution.Pending
+    }
+}
+
 // P6-04.3 page-local sorting helpers. Sorting never claims global list order.
 
 enum class MemberListSort {

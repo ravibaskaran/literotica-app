@@ -183,4 +183,34 @@ class MemberOperationPolicyTest {
         assertFalse(operation.finish(token))
         assertFalse(shouldClearBusy(operation.isCurrent(token), generationCurrent = true))
     }
+
+    @Test
+    fun ac01ListIntentIsBoundToOriginalGenerationBeforeSuspension() {
+        assertTrue(memberListIntentStillOwned(4L, 4L))
+        assertFalse(memberListIntentStillOwned(4L, 5L))
+        val activeStatuses = listOf(
+            MemberSessionStatus.Verified,
+            MemberSessionStatus.ChallengeRequired,
+            MemberSessionStatus.Unavailable,
+        )
+        activeStatuses.forEach { status ->
+            assertTrue(
+                "same session $status may show explicit restricted state",
+                memberListMayRenderRestrictedState(4L, 4L, sessionPresent = true, status = status),
+            )
+        }
+        assertFalse(memberListMayRenderRestrictedState(4L, 5L, sessionPresent = true, status = MemberSessionStatus.Verified))
+        assertFalse(memberListMayRenderRestrictedState(4L, 4L, sessionPresent = false, status = MemberSessionStatus.Verified))
+        listOf(
+            MemberSessionStatus.SignedOut,
+            MemberSessionStatus.ExpiredOrRevoked,
+            MemberSessionStatus.IdentityLocked,
+            MemberSessionStatus.Restoring,
+        ).forEach { status ->
+            assertFalse(
+                "expired/signed-out $status must not revive private list state",
+                memberListMayRenderRestrictedState(4L, 4L, sessionPresent = true, status = status),
+            )
+        }
+    }
 }

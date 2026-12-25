@@ -14,8 +14,8 @@ use crate::anchor::Anchor;
 use crate::backup::MAX_BACKUP_BYTES;
 use crate::cover::{cover_key_for, cover_params};
 use crate::store::{
-    BeginPartialLiveWorkPayload, DownloadJobInput, DownloadSpec, LiveWorkPayload,
-    ReadingQueueInput, SeedPayload, StagedPart, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, DownloadSpec, HighlightInput, LiveWorkPayload,
+    ReadingJumpInput, ReadingQueueInput, ReadingSessionInput, SeedPayload, StagedPart, Store,
 };
 use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 
@@ -376,6 +376,50 @@ fn handle(request: &str) -> Result<String, String> {
             let moved =
                 store.move_reading_queue(&text(&req, "workId")?, number(&req, "direction")?)?;
             json!({ "ok": true, "moved": moved })
+        }
+        "push_reading_jump" => {
+            let input: ReadingJumpInput = serde_json::from_value(req["input"].clone())
+                .map_err(|_| "bad reading jump input")?;
+            json!({ "jump": store.push_reading_jump(&input)? })
+        }
+        "list_reading_jumps" => {
+            json!({ "jumps": store.list_reading_jumps(&text(&req, "workId")?)? })
+        }
+        "delete_reading_jump" => {
+            let removed = store.delete_reading_jump(number(&req, "id")?)?;
+            json!({ "removed": removed })
+        }
+        "clear_reading_jumps" => {
+            let removed = store.clear_reading_jumps(&text(&req, "workId")?)?;
+            json!({ "removed": removed })
+        }
+        "add_highlight" => {
+            let input: HighlightInput =
+                serde_json::from_value(req["input"].clone()).map_err(|_| "bad highlight input")?;
+            json!({ "highlight": store.add_highlight(&input)? })
+        }
+        "list_highlights" => {
+            json!({ "highlights": store.list_highlights(&text(&req, "workId")?)? })
+        }
+        "update_highlight" => {
+            let color = req.get("color").and_then(Value::as_str);
+            let note = req.get("note").and_then(Value::as_str);
+            json!({ "highlight": store.update_highlight(number(&req, "id")?, color, note)? })
+        }
+        "delete_highlight" => {
+            let removed = store.delete_highlight(number(&req, "id")?)?;
+            json!({ "removed": removed })
+        }
+        "list_reading_notes" => json!({ "notes": store.list_reading_notes()? }),
+        "save_reading_session" => {
+            let input: ReadingSessionInput = serde_json::from_value(req["input"].clone())
+                .map_err(|_| "bad reading session input")?;
+            json!({ "session": store.save_reading_session(&input)? })
+        }
+        "list_reading_sessions" => json!({ "sessions": store.list_reading_sessions()? }),
+        "clear_reading_sessions" => {
+            let removed = store.clear_reading_sessions()?;
+            json!({ "removed": removed })
         }
         "list_lists" => json!({ "lists": store.list_lists()? }),
         "create_list" => json!({ "id": store.create_list(&text(&req, "name")?)? }),

@@ -170,7 +170,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         Note(
             "Backups contain library and reading metadata only: history, reading positions, bookmarks, notes, saved items " +
                 "and local lists. Story text, the reading queue, saved-search presets and exclusions, derived suggestions, " +
-                "cache and app preferences are not included.",
+                "highlight ranges, reading journal entries, reading insight sessions, cache and app preferences are not included.",
             palette,
         )
 

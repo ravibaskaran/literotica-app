@@ -368,4 +368,31 @@ class MemberCollectionsTest {
         assertEquals(listOf("lit:b", "lit:a"), original.map { it.workId })
         assertNotNull(sortedByTitleKey.first())
     }
+
+    @Test
+    fun ac03ShortcutIntentStaysPendingUntilListIndexArrivesThenResolvesOrReportsMissing() {
+        val favorites = RawMemberList(11, "favorite-stories", "story", "0", "Favorite Stories")
+        val readLater = RawMemberList(12, "read-later", "story", "0", "Read Later")
+
+        assertEquals(
+            MemberCollectionShortcutResolution.Pending,
+            resolveMemberCollectionShortcut(MemberCollectionKind.FavoriteStories, emptyList(), listsLoaded = false, listsFailed = false),
+        )
+        assertEquals(
+            MemberCollectionShortcutResolution.Pending,
+            resolveMemberCollectionShortcut(MemberCollectionKind.FavoriteStories, emptyList(), listsLoaded = true, listsFailed = true),
+        )
+        assertEquals(
+            MemberCollectionShortcutResolution.Found(favorites),
+            resolveMemberCollectionShortcut(MemberCollectionKind.FavoriteStories, listOf(readLater, favorites), listsLoaded = true, listsFailed = false),
+        )
+        assertEquals(
+            MemberCollectionShortcutResolution.Found(readLater),
+            resolveMemberCollectionShortcut(MemberCollectionKind.ReadLater, listOf(readLater), listsLoaded = false, listsFailed = false),
+        )
+        assertEquals(
+            MemberCollectionShortcutResolution.Missing,
+            resolveMemberCollectionShortcut(MemberCollectionKind.FavoriteStories, listOf(readLater), listsLoaded = true, listsFailed = false),
+        )
+    }
 }
