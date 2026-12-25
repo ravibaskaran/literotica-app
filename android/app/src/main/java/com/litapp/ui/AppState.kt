@@ -235,6 +235,30 @@ import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
+import com.litapp.listen.ListenActiveRange
+import com.litapp.listen.ListenAnchor
+import com.litapp.listen.ListenConsentChoice
+import com.litapp.listen.ListenConsentState
+import com.litapp.listen.ListenDocument
+import com.litapp.listen.ListenPauseReason
+import com.litapp.listen.ListenPlaybackController
+import com.litapp.listen.ListenPlaybackEvent
+import com.litapp.listen.ListenPlaybackRuntime
+import com.litapp.listen.ListenPlaybackState
+import com.litapp.listen.ListenPlaybackStatus
+import com.litapp.listen.ListenPreferenceEntry
+import com.litapp.listen.ListenPreferences
+import com.litapp.listen.ListenTimerOption
+import com.litapp.listen.ListenTimerState
+import com.litapp.listen.SpeechEngineInstall
+import com.litapp.listen.SpeechRoute
+import com.litapp.listen.applyConsentChoice
+import com.litapp.listen.approveEngine
+import com.litapp.listen.revokeEngine
+import com.litapp.listen.routeKey
+import com.litapp.listen.setLocalOnly
+import com.litapp.listen.setNetworkApproval
+import com.litapp.listen.stopTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -248,7 +272,7 @@ import kotlinx.coroutines.withContext
 enum class Route {
     Browse, Search, AdvancedFilters, Library, LiveAccount, CloudflareVerify,
     Details, Reader, Appearance, Contents, Find, History, Privacy,
-    ReaderSettings, SaveDestination, DeviceLists, Offline, Journal, ReadingInsights,
+    ReaderSettings, ListeningSettings, SaveDestination, DeviceLists, Offline, Journal, ReadingInsights,
     CategoryFeed, Series, Author,
     TagsHub, Contests, AuthorsHub, NewStories, StoryComments, HelpEditorial,
 }
@@ -357,6 +381,7 @@ class AppState(
     private val vaultOwner: MemberVaultOwner? = null,
     private val seenMarkerStore: SeenMarkerStore? = null,
     private val networkStatus: () -> DownloadConnection = { DownloadConnection.Wifi },
+    private val listenController: ListenPlaybackController? = null,
 ) {
     var ready by mutableStateOf(false)
         private set
@@ -669,12 +694,330 @@ class AppState(
         get() = offline.mapTo(mutableSetOf()) { it.id }
     fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
     private val preferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val listenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var listenState by mutableStateOf(listenController?.state?.value ?: ListenPlaybackState())
+        private set
+    var listenActiveRange by mutableStateOf<ListenActiveRange?>(null)
+        private set
+    var listenTimer by mutableStateOf(ListenTimerState())
+        private set
+    var listenTimerRemainingMs by mutableStateOf<Long?>(null)
+        private set
+    var listenEngines by mutableStateOf<List<SpeechEngineInstall>>(emptyList())
+        private set
+    var listenConsent by mutableStateOf(listenController?.consent?.value ?: ListenConsentState())
+        private set
+    var listenPreferences by mutableStateOf(listenController?.preferences?.value ?: ListenPreferences.Default)
+        private set
+    var listenDiscovering by mutableStateOf(false)
+        private set
+    var listenConsentPrompt by mutableStateOf(false)
+    var listenFollowSuspended by mutableStateOf(false)
+        private set
+    var listenPreviewMessage by mutableStateOf<String?>(null)
+    var listenDocumentWorkId by mutableStateOf<String?>(null)
+        private set
+    private var pendingListenAnchor: ListenAnchor? = null
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
     private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var readerFetchJob: Job? = null
     private var readerFetchGeneration = 0L
     private var pendingReaderOpen: PendingReaderOpen? = null
+
+    init {
+        listenController?.let(::bindListenController)
+    }
+
+    private fun bindListenController(controller: ListenPlaybackController) {
+        listenScope.launch {
+            controller.state.collect { listenState = it }
+        }
+        listenScope.launch { controller.activeRange.collect { listenActiveRange = it } }
+        listenScope.launch { controller.timer.collect { listenTimer = it } }
+        listenScope.launch { controller.timerRemainingMs.collect { listenTimerRemainingMs = it } }
+        listenScope.launch { controller.engines.collect { listenEngines = it } }
+        listenScope.launch { controller.consent.collect { listenConsent = it } }
+        listenScope.launch { controller.preferences.collect { listenPreferences = it } }
+        listenScope.launch { controller.discovering.collect { listenDiscovering = it } }
+        listenScope.launch {
+            controller.events.collect { event ->
+                when (event) {
+                    is ListenPlaybackEvent.Confirmed -> {
+                        applyListenAnchor(event.workId, event.revisionId, event.readerEpoch, event.anchor, follow = true)
+                    }
+                    is ListenPlaybackEvent.PositionChanged -> {
+                        applyListenAnchor(event.workId, event.revisionId, event.readerEpoch, event.anchor, follow = true)
+                    }
+                    is ListenPlaybackEvent.Stopped -> Unit
+                }
+            }
+        }
+    }
+
+    private suspend fun applyListenAnchor(
+        workId: String,
+        revisionId: Long,
+        readerEpoch: Long,
+        anchor: ListenAnchor,
+        follow: Boolean,
+    ) {
+        val current = reader ?: return
+        if (current.work.id != workId || current.manifest.revisionId != revisionId) return
+        if (readerEpoch != 0L && current.epoch != readerEpoch) return
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                val stored = repo.anchorForBlock(revisionId, anchor.ordinal, anchor.utf16Offset) ?: return@runCatching null
+                if (stored.revisionId != revisionId || stored.ordinal != anchor.ordinal) return@runCatching null
+                repo.savePosition(workId, stored)
+                stored
+            }.getOrNull()
+        } ?: return
+        runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
+            readingStates = readingStates + (workId to row)
+        }
+        val latest = reader ?: return
+        if (latest.work.id != workId || latest.manifest.revisionId != revisionId) return
+        if (readerEpoch != 0L && latest.epoch != readerEpoch) return
+        val offset = saved.utf16Offset.coerceAtLeast(0L)
+        val shouldFollow = follow && listenState.follow && !listenFollowSuspended
+        reader = if (shouldFollow) {
+            latest.copy(
+                selectedOrdinal = saved.ordinal,
+                selectedOffset = offset,
+                focusOrdinal = saved.ordinal,
+                passivePosition = ReaderPositionTarget(saved.ordinal, offset),
+                passiveSinceSelection = true,
+                restored = null,
+                restoredAnchor = null,
+                hasExplicitSelection = false,
+            )
+        } else {
+            latest
+        }
+        noteReaderActivity()
+    }
+
+    fun listenLanguageTag(): String = currentListenLanguageTag()
+
+    private fun currentListenLanguageTag(): String =
+        language.code.lowercase(java.util.Locale.ROOT)
+
+    private fun buildListenDocument(): ListenDocument? {
+        val current = reader ?: return null
+        val window = current.window
+        val loadedBlocks = if (window == null) current.blocks.associateBy { it.ordinal } else null
+        val loader: (suspend (Long) -> com.litapp.data.Block?)? = if (window != null) {
+            { ordinal -> loadReaderBlock(window, ordinal) }
+        } else null
+        return ListenDocument(
+            workId = current.work.id,
+            revisionId = current.manifest.revisionId,
+            blockCount = current.manifest.blockCount,
+            partial = current.manifest.partial,
+            pagesDone = current.manifest.pagesDone,
+            pagesTotal = current.manifest.pagesTotal,
+            loadedBlocks = loadedBlocks,
+            chapters = current.manifest.chapters,
+            languageTag = currentListenLanguageTag(),
+            readerEpoch = current.epoch,
+            loadBlock = loader,
+        )
+    }
+
+    private fun currentReaderListenAnchor(): ListenAnchor {
+        val current = reader ?: return ListenAnchor(0L, 0L)
+        current.passivePosition?.let { return ListenAnchor(it.ordinal, it.utf16Offset) }
+        current.selectedOrdinal?.let { return ListenAnchor(it, current.selectedOffset.coerceAtLeast(0L)) }
+        current.focusOrdinal?.let { return ListenAnchor(it, 0L) }
+        current.restored?.let { return ListenAnchor(it.ordinal, it.offset.coerceAtLeast(0L)) }
+        return ListenAnchor(0L, 0L)
+    }
+
+    fun requestListenAtCurrentPassage() {
+        val anchor = currentReaderListenAnchor()
+        requestListenAt(anchor.ordinal, anchor.utf16Offset.toInt())
+    }
+
+    fun requestListenAtParagraph(ordinal: Long, offset: Int = 0) {
+        requestListenAt(ordinal, offset)
+    }
+
+    private fun requestListenAt(ordinal: Long, offset: Int) {
+        val controller = listenController ?: run {
+            listenPreviewMessage = "Narration isn't available in this build."
+            return
+        }
+        if (reader == null) return
+        listenPreviewMessage = null
+        if (listenConsent.approvedEngines.isEmpty()) {
+            pendingListenAnchor = ListenAnchor(ordinal, offset.coerceAtLeast(0).toLong())
+            listenConsentPrompt = true
+            return
+        }
+        startListenAt(ordinal, offset)
+    }
+
+    fun answerListenConsent(choice: ListenConsentChoice) {
+        listenConsentPrompt = false
+        val controller = listenController
+        val pending = pendingListenAnchor
+        pendingListenAnchor = null
+        if (choice == ListenConsentChoice.Cancel || controller == null) return
+        controller.applyConsentChoice(choice)
+        listenConsent = controller.consent.value
+        if (pending != null) startListenAt(pending.ordinal, pending.utf16Offset.toInt())
+    }
+
+    fun dismissListenConsentPrompt() {
+        listenConsentPrompt = false
+        pendingListenAnchor = null
+    }
+
+    private fun startListenAt(ordinal: Long, offset: Int) {
+        val current = reader ?: return
+        val controller = listenController ?: return
+        val document = buildListenDocument() ?: return
+        listenFollowSuspended = false
+        listenDocumentWorkId = current.work.id
+        controller.start(document, ListenAnchor(ordinal, offset.coerceAtLeast(0).toLong()))
+    }
+
+    fun stopListening() {
+        listenController?.stop()
+        listenFollowSuspended = false
+        listenDocumentWorkId = null
+        listenPreviewMessage = null
+    }
+
+    fun pauseListening() = listenController?.pause()
+    fun resumeListening() = listenController?.resume()
+    fun retryListening() = listenController?.retry()
+    fun nextListenSentence() = listenController?.nextSentence()
+    fun previousListenSentence() = listenController?.previousSentence()
+    fun nextListenParagraph() = listenController?.nextParagraph()
+    fun previousListenParagraph() = listenController?.previousParagraph()
+
+    fun setListenRate(rate: Float) {
+        listenController?.setRate(rate)
+        listenPreferences = listenController?.preferences?.value ?: listenPreferences
+    }
+
+    fun setListenPitch(pitch: Float) {
+        listenController?.setPitch(pitch)
+        listenPreferences = listenController?.preferences?.value ?: listenPreferences
+    }
+
+    fun setListenFollow(follow: Boolean) {
+        listenController?.setFollow(follow)
+        listenPreferences = listenController?.preferences?.value ?: listenPreferences
+        if (follow) listenFollowSuspended = false
+    }
+
+    fun setListenHeadphonesOnly(enabled: Boolean) {
+        listenController?.setHeadphonesOnly(enabled)
+        listenPreferences = listenController?.preferences?.value ?: listenPreferences
+    }
+
+    fun setListenTimer(option: ListenTimerOption) {
+        listenController?.setTimer(option)
+    }
+
+    fun discoverListenEngines(force: Boolean = false) {
+        listenController?.discoverEngines(force, localeTag = listenLanguageTag())
+    }
+
+    fun approveListenEngine(enginePackage: String) {
+        val controller = listenController ?: return
+        controller.approveEngine(enginePackage)
+        listenConsent = controller.consent.value
+    }
+
+    fun revokeListenEngine(enginePackage: String) {
+        val controller = listenController ?: return
+        controller.revokeEngine(enginePackage)
+        listenConsent = controller.consent.value
+    }
+
+    fun setListenNetworkApproval(enginePackage: String, approved: Boolean) {
+        val controller = listenController ?: return
+        controller.setNetworkApproval(enginePackage, approved)
+        listenConsent = controller.consent.value
+    }
+
+    fun setListenLocalOnly(localOnly: Boolean) {
+        val controller = listenController ?: return
+        controller.setLocalOnly(localOnly)
+        listenConsent = controller.consent.value
+    }
+
+    fun updateListenRouteEntries(localeTag: String, entries: List<ListenPreferenceEntry>) {
+        val controller = listenController ?: return
+        controller.updateRouteEntries(localeTag, entries)
+        listenPreferences = controller.preferences.value
+    }
+
+    fun resetListenRoutePreferences(localeTag: String) {
+        val controller = listenController ?: return
+        controller.resetRoutePreferences(localeTag)
+        listenPreferences = controller.preferences.value
+    }
+
+    fun previewListenVoice(route: SpeechRoute) {
+        val controller = listenController ?: run {
+            listenPreviewMessage = "Narration isn't available in this build."
+            return
+        }
+        listenPreviewMessage = "Previewing ${route.engineLabel}."
+        controller.previewVoice(route) { ok, message ->
+            listenPreviewMessage = if (ok) "Preview finished." else message ?: "The voice preview failed."
+        }
+    }
+
+    fun cancelListenPreview() {
+        listenController?.cancelPreview()
+        listenPreviewMessage = null
+    }
+
+    fun suspendListenFollow() {
+        if (!listenState.isActive) return
+        listenFollowSuspended = true
+    }
+
+    fun resumeListenFollow() {
+        listenFollowSuspended = false
+        val current = reader ?: return
+        val range = listenActiveRange ?: listenState.segmentOrdinal?.let { ordinal ->
+            ListenActiveRange(ordinal, listenState.segmentOffset, listenState.segmentOffset)
+        } ?: return
+        reader = current.copy(
+            selectedOrdinal = range.ordinal,
+            selectedOffset = range.startOffset.toLong(),
+            focusOrdinal = range.ordinal,
+            passivePosition = ReaderPositionTarget(range.ordinal, range.startOffset.toLong()),
+            passiveSinceSelection = true,
+            restored = null,
+            restoredAnchor = null,
+            hasExplicitSelection = false,
+        )
+    }
+
+    fun clearListenPreviewMessage() {
+        listenPreviewMessage = null
+    }
+
+    private fun stopListeningForContentChange() {
+        listenController?.stop()
+        listenFollowSuspended = false
+        listenDocumentWorkId = null
+    }
+
+    fun loadNextPartialPageForListening() {
+        if (listenState.status != ListenPlaybackStatus.Gap) return
+        val current = reader ?: return
+        if (!isPartialPageRevision(current.manifest.partial, current.manifest.pagesDone, current.manifest.pagesTotal)) return
+        readerScope.launch { retryPartialReaderFetch() }
+    }
 
     var liveSeriesTitle by mutableStateOf("")
         private set
@@ -1994,6 +2337,7 @@ class AppState(
     }
 
     fun onNetworkChanged() {
+        listenController?.onNetworkChanged(networkStatus() != DownloadConnection.Offline)
         if (apiClient == null) return
         if (downloadNetworkBlockReason(networkStatus(), wifiOnlyDownloads) != null) return
         resumeEligibleDownloads()
@@ -2025,6 +2369,7 @@ class AppState(
 
     suspend fun chooseLanguage(lang: LitLanguage) {
         if (lang == language) return
+        stopListeningForContentChange()
         language = lang
         themeStore.language = lang
         apiClient?.discoveryCache?.clear()
@@ -5655,6 +6000,8 @@ class AppState(
 
     fun close() {
         cancelReaderPageFetch()
+        listenController?.let { ListenPlaybackRuntime.release(it) }
+        listenScope.cancel()
         readerScope.cancel()
         downloadScope.cancel()
         preferenceScope.cancel()
@@ -5718,7 +6065,7 @@ class AppState(
             Route.Reader -> readerFrom
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights -> Route.Library
             Route.Appearance -> Route.Library
-            Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
+            Route.Contents, Route.Find, Route.ReaderSettings, Route.ListeningSettings -> Route.Reader
             Route.SaveDestination -> when {
                 saveFrom == Route.Details && selected == null -> Route.Browse
                 else -> saveFrom
@@ -5910,6 +6257,7 @@ class AppState(
     ) {
         if (!preserveTiming) startOpenTiming("local_cache")
         cancelReaderPageFetch()
+        stopListeningForContentChange()
         val epoch = ++readerEpoch
         val origin = tab
         if (work.contentType.equals("audio", ignoreCase = true)) {
@@ -6020,6 +6368,12 @@ class AppState(
         if (current.work.id != workId || current.manifest.revisionId != revisionId ||
             current.epoch != epoch
         ) return
+        val listenHoldsSession = listenState.workId != null &&
+            listenState.status != ListenPlaybackStatus.Idle &&
+            listenState.status != ListenPlaybackStatus.Completed &&
+            listenState.status != ListenPlaybackStatus.Failed &&
+            listenState.status != ListenPlaybackStatus.Exhausted
+        if (listenHoldsSession) return
         val state = readerFetchState ?: return
         if (state.workId != workId || state.revisionId != revisionId) return
         if (!isPartialPageRevision(current.manifest.partial, current.manifest.pagesDone, current.manifest.pagesTotal)) {
@@ -6057,6 +6411,7 @@ class AppState(
     /** Jumps to a 1-based page; loads missing pages sequentially with inline state. */
     suspend fun openReaderPage(work: Work, page: Int) {
         if (page < 1) return
+        if (listenState.isActive) suspendListenFollow()
         val manifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(work.id) } }
             .getOrNull() ?: return
         if (!isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)) {
@@ -6182,6 +6537,14 @@ class AppState(
         offline: Boolean = false,
     ) {
         val current = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
+        val listenReason = when {
+            challengeUrl != null -> ListenPauseReason.AccessLost
+            offline -> ListenPauseReason.NetworkLost
+            else -> ListenPauseReason.AccessLost
+        }
+        listenController?.takeIf {
+            it.state.value.workId == workId && it.state.value.revisionId == revisionId
+        }?.pauseForReason(listenReason, message)
         readerFetchState = current.copy(
             loading = false,
             loadingPage = null,
@@ -6287,6 +6650,7 @@ class AppState(
                             )
                         }
                     }
+                    listenController?.updateDocumentBlocks(workId, revisionId, appended.manifest, appended.blocks)
                     refreshWorkAfterAppend(workId)
                     val afterRefresh = activeReaderFetchState(generation, workId, revisionId, epoch) ?: return
                     val completeNow = !isPartialPageRevision(
@@ -6376,6 +6740,7 @@ class AppState(
 
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return
+        if (listenState.isActive) suspendListenFollow()
         reader = current.copy(
             selectedOrdinal = ordinal,
             selectedOffset = offset,
@@ -6481,6 +6846,7 @@ class AppState(
 
     fun closeReader() {
         cancelReaderPageFetch()
+        stopListeningForContentChange()
         pendingReaderOpen = null
         finishReaderInsightSession()
         reader?.work?.id?.let { workId ->

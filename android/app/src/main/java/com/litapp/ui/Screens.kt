@@ -1,6 +1,11 @@
 package com.litapp.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -95,6 +100,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.litapp.applyWindowColors
 import com.litapp.core.DownloadFailureCategory
 import com.litapp.core.DownloadFailureInput
@@ -142,6 +148,8 @@ import com.litapp.data.isDeferredMedia
 import com.litapp.data.readingStatusDetail
 import com.litapp.data.readingStatusLabel
 import com.litapp.data.wordCountLabel
+import com.litapp.listen.ListenActiveRange
+import com.litapp.listen.ListenConsentChoice
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -156,6 +164,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -206,7 +215,7 @@ fun AppRoot(state: AppState) {
         enabled = state.tab in liveCatalogueRoutes ||
             (state.tab == Route.Search && state.searchFromBrowse) ||
             state.tab in setOf(
-                Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings,
+                Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings, Route.ListeningSettings,
                 Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
                 Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
                 Route.Journal, Route.ReadingInsights,
@@ -401,6 +410,7 @@ private fun ColumnScope.AppRootContent(
             state.tab == Route.History -> HistoryScreen(state, palette)
             state.tab == Route.Privacy -> PrivacyScreen(state, palette)
             state.tab == Route.ReaderSettings -> ReaderSettingsScreen(state, palette)
+            state.tab == Route.ListeningSettings -> ListenSettingsScreen(state, palette)
             state.tab == Route.SaveDestination -> SaveDestinationScreen(state, palette)
             state.tab == Route.DeviceLists -> DeviceListsScreen(state, palette)
             state.tab == Route.Offline -> OfflineScreen(state, palette)
@@ -2246,6 +2256,17 @@ private fun ReaderScreen(
     var highlightTarget by remember(reader.epoch) { mutableStateOf<Pair<Long, Int>?>(null) }
     var highlightNoteDraft by remember(reader.epoch) { mutableStateOf("") }
     val activity = LocalActivity.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    val requestListenNotificationPermission = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activity != null &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val baseReaderPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val readerPalette = remember(baseReaderPalette, settings.customBackgroundArgb, settings.customTextArgb) {
         baseReaderPalette.copy(
@@ -2254,6 +2275,10 @@ private fun ReaderScreen(
         )
     }
     val listState = rememberLazyListState()
+    val readerDragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(readerDragged, state.listenState.isActive) {
+        if (readerDragged && state.listenState.isActive) state.suspendListenFollow()
+    }
     val layoutByOrdinal = remember(reader.epoch) { mutableStateMapOf<Long, TextLayoutResult>() }
     var firstBlockReported by remember(reader.epoch) { mutableStateOf(false) }
     val restoreOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
@@ -2542,6 +2567,19 @@ private fun ReaderScreen(
                     }
                 }
                 IconButton(
+                    onClick = {
+                        requestListenNotificationPermission()
+                        state.requestListenAtCurrentPassage()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        LitIcons.Listen,
+                        contentDescription = "Listen to story",
+                        tint = if (state.listenState.isActive) readerPalette.accent else readerPalette.text,
+                    )
+                }
+                IconButton(
                     onClick = { showQuickSheet = true },
                     modifier = Modifier.size(48.dp),
                 ) {
@@ -2602,6 +2640,13 @@ private fun ReaderScreen(
                             onClick = {
                                 readerMenuExpanded = false
                                 showQuickSheet = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Listening settings", color = readerPalette.text) },
+                            onClick = {
+                                readerMenuExpanded = false
+                                state.tab = Route.ListeningSettings
                             },
                         )
                         if (readerActionStates.removeFromQueue.visible) {
@@ -2670,6 +2715,14 @@ private fun ReaderScreen(
             }
         }
 
+        ListenCompactBar(
+            state = state,
+            palette = palette,
+            readerPalette = readerPalette,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            onRequestNotificationPermission = requestListenNotificationPermission,
+        )
+
         val proseWidthModifier = if (proseMaxWidthDp != null) {
             Modifier
                 .widthIn(max = proseMaxWidthDp.dp)
@@ -2707,6 +2760,7 @@ private fun ReaderScreen(
                         segment = segment,
                         readerPalette = readerPalette,
                         settings = settings,
+                        listenRange = state.listenActiveRange?.takeIf { it.ordinal == segment.ordinal },
                         onTap = { localOffset ->
                             state.select(segment.ordinal, (segment.startOffset + localOffset).toLong())
                         },
@@ -2736,6 +2790,7 @@ private fun ReaderScreen(
                 ) {
                     TextButton(
                         onClick = {
+                            state.suspendListenFollow()
                             val next = (displayPageIndex - 1).coerceAtLeast(0)
                             if (next != displayPageIndex) {
                                 displayPageIndex = next
@@ -2761,6 +2816,7 @@ private fun ReaderScreen(
                     )
                     TextButton(
                         onClick = {
+                            state.suspendListenFollow()
                             val next = (displayPageIndex + 1).coerceAtMost((layout.displayPageCount - 1).coerceAtLeast(0))
                             if (next != displayPageIndex) {
                                 displayPageIndex = next
@@ -2883,6 +2939,7 @@ private fun ReaderScreen(
                         settings = settings,
                         selected = reader.selectedOrdinal == block.ordinal,
                         markerOffset = if (reader.selectedOrdinal == block.ordinal) reader.selectedOffset.toInt() else null,
+                        listenRange = state.listenActiveRange?.takeIf { it.ordinal == block.ordinal },
                         onTap = { offset -> state.select(block.ordinal, offset.toLong()) },
                         onLongPress = { offset ->
                             state.select(block.ordinal, offset.toLong())
@@ -3032,6 +3089,21 @@ private fun ReaderScreen(
                     state.addReaderHighlight(color = "amber", note = note)
                 }
             },
+            onListenFromHere = {
+                highlightTarget = null
+                requestListenNotificationPermission()
+                state.select(ordinal, offset.toLong())
+                state.requestListenAtParagraph(ordinal, offset)
+            },
+        )
+    }
+
+    if (state.listenConsentPrompt) {
+        ListenConsentDialog(
+            palette = palette,
+            onGoogleOnline = { state.answerListenConsent(ListenConsentChoice.GoogleOnline) },
+            onLocalOnly = { state.answerListenConsent(ListenConsentChoice.LocalOnly) },
+            onCancel = { state.dismissListenConsentPrompt() },
         )
     }
 
@@ -3141,6 +3213,7 @@ private fun BlockText(
     settings: ReaderSettings,
     selected: Boolean,
     markerOffset: Int?,
+    listenRange: ListenActiveRange? = null,
     onTap: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)? = null,
     layoutEpoch: Long = 0L,
@@ -3167,6 +3240,7 @@ private fun BlockText(
         block.text,
         selected,
         markerOffset,
+        listenRange,
         readerPalette.accent,
         settings.wordSpacing,
     ) {
@@ -3174,6 +3248,13 @@ private fun BlockText(
         if (settings.wordSpacing > 0f) {
             block.text.forEachIndexed { index, ch ->
                 if (ch == ' ') builder.addStyle(SpanStyle(letterSpacing = settings.wordSpacing.sp), index, index + 1)
+            }
+        }
+        if (listenRange != null) {
+            val start = listenRange.startOffset.coerceIn(0, block.text.length)
+            val end = listenRange.endOffset.coerceIn(start, block.text.length)
+            if (end > start) {
+                builder.addStyle(SpanStyle(background = readerPalette.accent.copy(alpha = 0.18f)), start, end)
             }
         }
         if (selected && markerOffset != null) {
@@ -3221,16 +3302,24 @@ private fun PaginatedSegmentText(
     segment: DisplaySegment,
     readerPalette: ReaderPalette,
     settings: ReaderSettings,
+    listenRange: ListenActiveRange? = null,
     onTap: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val size = ReaderSettings.BASE_TEXT_SP * settings.fontScale
-    val text = remember(segment.text, settings.wordSpacing) {
+    val text = remember(segment.text, settings.wordSpacing, listenRange, readerPalette.accent) {
         val builder = AnnotatedString.Builder(segment.text)
         if (settings.wordSpacing > 0f) {
             segment.text.forEachIndexed { index, ch ->
                 if (ch == ' ') builder.addStyle(SpanStyle(letterSpacing = settings.wordSpacing.sp), index, index + 1)
+            }
+        }
+        if (listenRange != null) {
+            val start = (listenRange.startOffset - segment.startOffset).coerceIn(0, segment.text.length)
+            val end = (listenRange.endOffset - segment.startOffset).coerceIn(start, segment.text.length)
+            if (end > start && listenRange.ordinal == segment.ordinal) {
+                builder.addStyle(SpanStyle(background = readerPalette.accent.copy(alpha = 0.18f)), start, end)
             }
         }
         builder.toAnnotatedString()

@@ -184,6 +184,82 @@ internal object LitIcons {
         }
     }
 
+    val Listen: ImageVector by lazy {
+        strokeIcon("LitListen") {
+            moveTo(4f, 14f)
+            curveTo(4f, 10.7f, 6.7f, 8f, 10f, 8f)
+            horizontalLineTo(14f)
+            curveTo(17.3f, 8f, 20f, 10.7f, 20f, 14f)
+            verticalLineTo(18f)
+            moveTo(4f, 14f)
+            verticalLineTo(18f)
+            moveTo(4f, 14f)
+            curveTo(2.9f, 14f, 2f, 14.9f, 2f, 16f)
+            verticalLineTo(18f)
+            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+            horizontalLineTo(6f)
+            verticalLineTo(14f)
+            close()
+            moveTo(20f, 14f)
+            curveTo(21.1f, 14f, 22f, 14.9f, 22f, 16f)
+            verticalLineTo(18f)
+            curveTo(22f, 19.1f, 21.1f, 20f, 20f, 20f)
+            horizontalLineTo(18f)
+            verticalLineTo(14f)
+            close()
+        }
+    }
+
+    val Play: ImageVector by lazy {
+        strokeIcon("LitPlay") {
+            moveTo(7f, 4f)
+            lineTo(20f, 12f)
+            lineTo(7f, 20f)
+            close()
+        }
+    }
+
+    val Pause: ImageVector by lazy {
+        strokeIcon("LitPause") {
+            moveTo(7f, 4f)
+            verticalLineTo(20f)
+            moveTo(17f, 4f)
+            verticalLineTo(20f)
+        }
+    }
+
+    val Stop: ImageVector by lazy {
+        strokeIcon("LitStop") {
+            moveTo(5f, 5f)
+            horizontalLineTo(19f)
+            verticalLineTo(19f)
+            horizontalLineTo(5f)
+            close()
+        }
+    }
+
+    val Next: ImageVector by lazy {
+        strokeIcon("LitNext") {
+            moveTo(5f, 5f)
+            lineTo(13f, 12f)
+            lineTo(5f, 19f)
+            close()
+            moveTo(16f, 5f)
+            verticalLineTo(19f)
+        }
+    }
+
+    val Previous: ImageVector by lazy {
+        strokeIcon("LitPrevious") {
+            moveTo(19f, 5f)
+            lineTo(11f, 12f)
+            lineTo(19f, 19f)
+            close()
+            moveTo(8f, 5f)
+            verticalLineTo(19f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         build: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
