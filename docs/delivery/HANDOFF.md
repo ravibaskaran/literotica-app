@@ -4,7 +4,7 @@ Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required fil
 
 ## Current state
 
-- Source snapshot: `4cea55fbfe1d91f24a745975afb43bd05a07894f` (`refactor(0.4.4): ...`) plus the 0.4.3 history; the 0.4.4 documentation commit follows.
+- Source snapshot: `4cea55fbfe1d91f24a745975afb43bd05a07894f` (`refactor(0.4.4): ...`) plus the 0.4.3 history; docs commit `7e90dddb70d874d13bd7635651cbe1da79cd3b4a`. GitHub `main` is synced as `1db5560e6bb20a241f9b2aafae6cd06d6cfb1b1d` (tree-identical to local `7e90ddd`; pre-sync local tip on `backup/pre-sync-0.4.4-7e90ddd`).
 - Signed testing candidate: `.cache/release/litapp-0.4.4-arm64-v8a-signed.apk` (copy `.cache/release/litapp-arm64-v8a-signed.apk`), `4,480,831` bytes, SHA-256 `17814C356E3517976597D220BDF9F64123CFE5055C3234D83B48EEDEE64A6D55`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, versionCode 14 / versionName 0.4.4, package `com.litapp`, arm64-v8a, non-debuggable, 16 KiB zipaligned, apksigner v2/v3 verified. Packaged `liblitapp_ffi.so` 2,347,160 bytes, SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`.
 - Host evidence: Rust 103 tests passed, Clippy 0 warnings, fmt exit 0; native library unchanged; offline Gradle full chain BUILD SUCCESSFUL `6m 41s`; JUnit 85 suites / 734 tests, 0 failures/errors/skipped; lint 0 errors / 21 warnings / 29 hints; unsigned release APK `4,462,420` bytes. R8 mapping and checksums at `.cache/release/litapp-0.4.4-*`.
 - Device/live: NOT run for 0.4.4. The Poco `KRTCNJXCR4JZ55OV` was not connected during this pass. Signed 0.4.2 / 12 remains the installed, partially exercised build; the last live B pass was on 0.3.2. All 0.4.4/0.4.3 device/live acceptance is OPEN; DL-01 remains Blocked; REL-01 remains open.
