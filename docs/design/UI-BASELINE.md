@@ -37,9 +37,9 @@ Use the [native member screen map](ACCOUNT-COVERAGE.md) and review renders [ligh
 
 For inspection at other sizes, use the [native guest source](mockups/native-guest.html), [gated Focus source](mockups/focused-live.html) or [gated native account/tools source](mockups/native-site.html) (`?tools` for tools, `dark` for the dark theme). The named PNG pair remains the fixed review reference.
 
-## 0.4.0 draft proposal (not binding, pending owner sign-off)
+## 0.4.2 approved baseline: "Tactile shelf, quiet page" (owner sign-off 2026-12-25)
 
-[UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) records a "Tactile shelf, quiet page" proposal with draft 392 x 816 dp light/dark sheets (ignored project-local evidence under `.cache/0.4.0-run/design/`). It is a draft only: it does **not** replace or promote any reference on this page. The 0.4.1-0.4.2 native implementation (including the `>=600dp` navigation rail) remains a candidate pending explicit owner sign-off, and rendered/device visual checks stay OPEN. Source-only audit findings and the technical fixes that did not change the visual direction are recorded in [UI-AUDIT-0.4.0.md](UI-AUDIT-0.4.0.md).
+[UI-PROPOSAL-0.4.0.md](UI-PROPOSAL-0.4.0.md) is **approved by the owner on 2026-12-25 as the 0.4.2 binding design direction** ("Tactile shelf, quiet page": `AppType` roles, unified `TagChip` family, shared primitives, colourful signed-in Account destination chicklets, restrained motion, adaptive navigation rail at `>=600dp`). The earlier paired PNG references on this page remain historical and are not replaced by new tracked renders. The owner explicitly waived rendered 392 x 816 dp light/dark comparison, expanded-width rail/landscape visual review, 200% font, TalkBack, rotation and reduced-motion device checks. Source-only audit findings and technical fixes remain recorded in [UI-AUDIT-0.4.0.md](UI-AUDIT-0.4.0.md).
 
 ## Layout density contract (owner-approved, 2026-12-21)
 

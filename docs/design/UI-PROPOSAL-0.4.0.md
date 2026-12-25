@@ -1,6 +1,6 @@
 # LitApp 0.4.0 visual proposal: Tactile shelf, quiet page
 
-**Status: implementation candidate for owner sign-off. The owner's 0.4.1 assignment directed this direction, and the native Compose implementation is in 0.4.1; `docs/design/UI-BASELINE.md` is not promoted and its paired references are unchanged until explicit owner sign-off.**
+**Status: owner-approved as the 0.4.2 design baseline on 2026-12-25. The native Compose implementation is in 0.4.1-0.4.2; `docs/design/UI-BASELINE.md` records the approval. The owner waived rendered visual comparison, expanded-width rail/landscape visual review, 200% font, TalkBack, rotation and reduced-motion device checks.**
 
 Evidence for review (392 x 816 dp, fictional sample content, generated HTML mockups, not device captures; files are in the ignored project-local `.cache/0.4.1-run/design/` directory and are review drafts, not tracked baseline assets):
 - Light: `.cache/0.4.1-run/design/proposal-light.png`
