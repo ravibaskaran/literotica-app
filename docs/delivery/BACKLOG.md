@@ -1,10 +1,14 @@
-# LitApp backlog: release assurance and nine reader epics
+# LitApp backlog: release assurance and ten reader epics
 
 [Execution order](IMPLEMENTATION-PLAN.md) · [Release evidence](PROGRESS.md) · [Acceptance matrix](READINESS.md) · [Product contract](../design/REQUIREMENTS-RESET.md)
 
-Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. Epic numbers rank product value, not dependencies. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Text-to-speech is excluded.
+Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Listen is the next P1 feature after P0 triage. Product epic numbers are stable identifiers; use the execution waves for scheduling.
 
 0.4.2 is the installed candidate; 0.4.4 is the current host-built testing candidate, not the target version of all future work. Completed UI, authentication and cleanup history is in Progress. Existing IDs below carry forward outstanding acceptance only. Reproduce audit risks before fixing; do not rewrite a working path.
+
+## Active checkpoint
+
+[0.4.4 tickets](TICKETS-0.4.4.md) supersede older status notes: T-01 to T-04 complete on host; T-05/DL-01 evidence blocked; T-06/SI-08 added test tooling awaits approval; T-07 to T-10 device/live open. Do not redo shipped work. REL-01 remains NO-GO.
 
 ## 0.4.3 host status (2026-12-25)
 
@@ -89,6 +93,25 @@ Host implemented and JVM/Cargo tested, device and live acceptance still OPEN: AC
 |---|---|---|
 | UX-07 | Tags behave consistently | Inventory TagChip, TagChicklet and FlowChip callers. Share typography, spacing and state semantics while retaining discovery emphasis and quiet Reader variants. Test navigation, selection, removal and static metadata across Browse, Tags, Search, Details and Reader. Remove only proven duplication. |
 | UX-08 | Less explanation, clearer ownership | Consolidate repeated guidance into one contextual message. Use source badges for Website, Local and Read-only. Keep eligibility, destructive confirmations, session limits and recovery actionable. No redesign of the approved baseline by implication. |
+
+## P1 · 10. Listen: Google online first, selectable fallback engines
+
+**0.4.5 / 15 candidate (partial device evidence; full LS-12 acceptance OPEN).** LS-01 to LS-11 are implemented and host-tested; independent review findings were fixed and the final targeted re-check returned PASS. On the exact 0.4.5 artifact, local-only Google voice playback, Pause/Resume/Stop, consent/local-only revocation and generic foreground notification/service were observed on a public New Stories story; external engines, online voice execution, routes/headphones, lock screen, timers, failure injection and provider exhaustion remain OPEN. No Listen behavior is attributed to 0.4.4. Build a spoken mode of Reader, not a new catalogue, subscription or audio export feature. LS-01 to LS-04 are mandatory safety and routing gates before sending story text. [Contract](../design/REQUIREMENTS-RESET.md) · [Architecture](../design/ARCHITECTURE.md) · [Proof matrix](READINESS.md).
+
+| ID | Outcome | Acceptance |
+|---|---|---|
+| LS-01 | Know who receives text | Explicit Listen action only. Before first use name the engine and online processing, explain story text may leave the device, data use and offline alternative. Decline, revoke or change engine without affecting reading. No submission until the selected engine and mode are authorised. |
+| LS-02 | Discover real voices | Enumerate installed Android speech services and usable voices per language on demand. Prefer Google's network-required voice for the story locale, then an approved same-language variant. Distinguish absent engine, unsupported language, missing data, offline and init failure. Preview only a neutral phrase. Never install or change system defaults automatically. |
+| LS-03 | Choose multiple fallbacks | Configurable ordered list of engine + voice + locale + mode per language. Default Google online, then Google local if approved and installed, then any explicitly enabled compatible external choices in user order. Add, reorder, disable, remove, preview, set preferred and reset. Support multiple voices per engine. Revalidate choices after app restart or engine changes. |
+| LS-04 | Recover without losing a sentence | After LS-01 to LS-03, try eligible choices sequentially with timeouts, one attempt per candidate per failure episode, no parallel disclosure. Never cross consent, language or local-only boundaries. Stop old queue, reject stale callbacks and restart at last confirmed sentence. Show selected fallback and reason. Exhaustion pauses with Retry/Choose voice; recovery does not switch mid-sentence or oscillate. |
+| LS-05 | Start and control narration | Reader toolbar Listen starts at current passage; paragraph action starts there. Provide Play/Pause/Resume/Stop, previous/next sentence and paragraph, adjustable rate and pitch where supported. Persist preferences, not spoken text. Use locale-aware bounded segmentation, including oversized sentences, abbreviations and Unicode. |
+| LS-06 | Move between reading and listening | Use RC-01 work, revision, paragraph and UTF-16 offset. Resume from confirmed speech, not queued progress. Reconcile scroll, Find, jump history, layout and pagination changes; never skip unheard text. Highlight supported ranges with sentence/paragraph fallback and optional follow. Manual scrolling suspends follow until explicitly resumed. |
+| LS-07 | Listen across available pages | Use existing Reader loading limits and verified coverage only. Pause on gaps, revision change, challenge or loss of access. Retry from correct anchor; no duplicate narration. Complete eligible offline copies work with a ready local voice. Never manufacture page evidence, save audio or turn partial content into a download. |
+| LS-08 | Listen with screen locked | User-started media playback service, media session, discreet notification, lock-screen and headset controls. Handle focus denial/loss, calls, task removal and cleanup. Stop on explicit stop or applicable content invalidation; no autoplay after process death, force-stop or reboot. No duplicate players. |
+| LS-09 | Control audible privacy | Headphones-only option checks active output before starting and on route changes. Pause on wired/Bluetooth loss or uncertain protected route, including during failover; never automatically resume on speaker or reconnect. Generic metadata only. Verify with neutral speech; disclose device routing limitations. |
+| LS-10 | Fall asleep safely | Offer off, 5/10/15/30/45/60 minutes, end of paragraph/page and known chapter. Show remaining timer, allow cancel/change. Stop queue and service, release focus and preserve anchor. No next-work autoplay. No restart of timer after engine switch. |
+| LS-11 | Lightweight, integrated controls | Reader, compact controls and Listening settings use approved typography, accessible labels and existing themes. Expose actual selected voice, mode, speed, pitch, follow, timer and fallback status. No new main tab, model, microphone, billing or heavy player dependency. Report measured release APK delta, startup latency, idle resource release and gaps; target under 300 KB extra compressed versus equivalent build without Listen. |
+| LS-12 | Prove it works | Independent production-path review and [Listen acceptance](READINESS.md) on the exact candidate. Record real Google network voice availability and separate external engine results. A simulated failure is not device proof. Missing network voice, external engines or phone leave relevant cases open, not passed. |
 
 ## P2 · 7. On-device discovery
 

@@ -85,6 +85,20 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
             style = AppType.supporting,
         )
 
+        SectionHeading("Listening", palette)
+        Text(
+            "Choose speech voices, consent, speed, pitch, follow, headphones-only and timer.",
+            color = palette.mut,
+            style = AppType.supporting,
+        )
+        AppButton(
+            label = "Listening settings",
+            onClick = { state.tab = Route.ListeningSettings },
+            palette = palette,
+            modifier = Modifier.fillMaxWidth(),
+            style = AppButtonStyle.Secondary,
+        )
+
         SectionHeading("Reading profile", palette)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

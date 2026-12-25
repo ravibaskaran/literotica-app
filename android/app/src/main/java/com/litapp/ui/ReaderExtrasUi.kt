@@ -58,6 +58,7 @@ internal fun HighlightNoteDialog(
     onDraft: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String?) -> Unit,
+    onListenFromHere: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -85,6 +86,14 @@ internal fun HighlightNoteDialog(
                         unfocusedLabelColor = palette.mut,
                     ),
                 )
+                if (onListenFromHere != null) {
+                    TextButton(
+                        onClick = onListenFromHere,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Listen from here", color = palette.act, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         },
         confirmButton = {

@@ -25,6 +25,7 @@ import com.litapp.core.LiteroticaApiClient
 import com.litapp.core.Repo
 import com.litapp.account.MemberVaultOwnerRegistry
 import com.litapp.core.TokenVault
+import com.litapp.listen.ListenPlaybackRuntime
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
                 vaultOwner = vaultOwner,
                 seenMarkerStore = seenMarkerStore,
                 networkStatus = { connectionRef.get() },
+                listenController = ListenPlaybackRuntime.controller(applicationContext),
             )
         }
         appState = state
