@@ -1,8 +1,20 @@
-# Handoff: LitApp 0.4.5 (Listen candidate)
+# Handoff: LitApp 0.4.6 (Listen release-hardening candidate)
+
+Latest candidate: 0.4.6 / versionCode 16 host-built signed APK, not installed; Poco was disconnected at install attempt. See PROGRESS.md for candidate evidence; previous 0.4.5 device evidence remains historical.
+
+## Original 0.4.5 handoff material (preserved)
 
 Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required files, [Progress](PROGRESS.md), [Readiness](READINESS.md), [Backlog](BACKLOG.md), [Tickets](TICKETS-0.4.4.md), [Implementation plan](IMPLEMENTATION-PLAN.md), [Native authentication evidence](NATIVE-INTEGRATION-EVIDENCE.md), [Toolchain](TOOLCHAIN.md), [UI-AUDIT-0.4.0.md](../design/UI-AUDIT-0.4.0.md), [UI-PROPOSAL-0.4.0.md](../design/UI-PROPOSAL-0.4.0.md), [ACCOUNT-COVERAGE.md](../design/ACCOUNT-COVERAGE.md) and [UI-BASELINE.md](../design/UI-BASELINE.md).
 
-## Current state
+## Current 0.4.6 state
+
+- Signed candidate: `.cache/release/litapp-0.4.6-arm64-v8a-signed.apk` (copy `litapp-arm64-v8a-signed.apk`), `4,546,367` bytes, SHA-256 `557793BE971AC24D06050180AE56977BFD25921A449E925B93B1F86BA517BB75`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 16 / versionName 0.4.6, arm64-v8a; aapt2, 16 KiB zipalign and apksigner OK; checksums `.cache/release/litapp-0.4.6-checksums.txt`; mapping `.cache/release/litapp-0.4.6-mapping.txt` / seeds.
+- Host: Rust unchanged 103 passed / Clippy 0 / fmt 0; full offline Gradle chain BUILD SUCCESSFUL 9m 9s; JUnit 91 suites / 872 tests (138 Listen), 0 failures/errors/skipped; lint 0 errors / 23 warnings / 29 hints; unsigned release 4,528,204 bytes.
+- Review: independent round 1 FAIL (provider binding API misuse; service destroy state loss) fixed; re-review PASS with no Blocker/Major; minor cleanups applied and re-tested.
+- Device/live: 0.4.6 NOT installed; Poco `KRTCNJXCR4JZ55OV` was disconnected at the approved install attempt. All 0.4.6 device/live and source-policy/provider-constraint checks remain OPEN. Latest partial device evidence is 0.4.5.
+- Product limitation recorded: Android public TextToSpeech API does not expose the actually bound engine; narrative is constrained to the system default engine request and non-default engines are neutral-preview-only. Default source policy allows local Google narration and limits online/external narrative pending source permission evidence. DL-01 Blocked; REL-01 NO-GO.
+
+## Historical 0.4.5 state (preserved)
 
 - 0.4.5 / versionCode 15 signed testing candidate: `.cache/release/litapp-0.4.5-arm64-v8a-signed.apk`, `4,546,367` bytes, SHA-256 `0D87A440627FDD0B50A76A3307105476D743DC0647062CE663A9627F81190EA1`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 15 / versionName 0.4.5, package `com.litapp`, arm64-v8a, 16 KiB zipaligned, apksigner v2/v3 verified; checksums `.cache/release/litapp-0.4.5-checksums.txt`; R8 mapping `.cache/release/litapp-0.4.5-mapping.txt` / `.prt`. Installed in place over 0.4.4 on Poco `KRTCNJXCR4JZ55OV` (installed digest matched; data preserved).
 - 0.4.5 host evidence: Rust unchanged 103 tests / Clippy 0 / fmt exit 0; offline full Gradle chain (`testDebugUnitTest`, `lintDebug`, `assembleDebug`, `lintVitalRelease`, `minifyReleaseWithR8`, `assembleRelease`) BUILD SUCCESSFUL `6m 53s`; JUnit **88 suites / 832 tests**, 0 failures/errors/skipped; lint **0 errors / 23 warnings / 29 hints**; unsigned release 4,528,204 bytes (`+65,784` bytes vs 0.4.4 unsigned; host size only).

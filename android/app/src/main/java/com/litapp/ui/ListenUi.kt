@@ -104,7 +104,8 @@ internal fun ListenConsentDialog(
                     style = AppType.supporting,
                 )
                 Text(
-                    "You can approve other installed speech engines, change voice order or revoke consent in Listening settings.",
+                    "Choosing an option saves your consent only; narration does not start until you tap Listen again. " +
+                        "You can approve other installed speech engines, change voice order or revoke consent in Listening settings.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
@@ -146,7 +147,8 @@ internal fun ListenCompactBar(
     val listen = state.listenState
     if (listen.status == ListenPlaybackStatus.Idle &&
         listen.message == null &&
-        listen.lastFallbackReason == null
+        listen.lastFallbackReason == null &&
+        state.listenPreviewMessage == null
     ) return
     val readerWorkId = state.reader?.work?.id ?: return
     if (listen.workId != null && listen.workId != readerWorkId) return
@@ -183,6 +185,14 @@ internal fun ListenCompactBar(
         }
         listen.lastFallbackReason?.takeIf { it.isNotBlank() && it != listen.message }?.let { reason ->
             Text(reason, color = readerPalette.muted, style = AppType.supporting)
+        }
+        state.listenPreviewMessage?.takeIf { it.isNotBlank() && it != listen.message }?.let { notice ->
+            Text(
+                notice,
+                color = readerPalette.muted,
+                style = AppType.supporting,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         if (state.listenFollowSuspended) {
             AppButton(
@@ -379,6 +389,8 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         Text(
             "Android speech synthesis reads the current story aloud. " +
                 "$GOOGLE_ENGINE_LABEL online voice is preferred when approved; local voices and approved external engines are ordered fallbacks. " +
+                "Some sources may not allow external or online speech engines; until source permission is confirmed those routes are limited to neutral voice preview. " +
+                "Android does not expose which TTS engine is actually bound, so story narration is constrained to the system default speech engine; other engines can be previewed with the neutral phrase only. " +
                 "No audio is saved and no cloud speech API key is used.",
             color = palette.mut,
             style = AppType.supporting,
@@ -421,13 +433,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 palette = palette,
                 onClick = {
                     val allow = !(GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly)
-                    if (allow) {
-                        state.approveListenEngine(GOOGLE_TTS_PACKAGE)
-                        state.setListenLocalOnly(false)
-                        state.setListenNetworkApproval(GOOGLE_TTS_PACKAGE, true)
-                    } else {
-                        state.setListenNetworkApproval(GOOGLE_TTS_PACKAGE, false)
-                    }
+                    state.setListenEngineOnline(GOOGLE_TTS_PACKAGE, allow)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
                 a11yLabel = "Allow Google online voice, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
@@ -495,12 +501,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                             selected = online,
                             palette = palette,
                             onClick = {
-                                if (online) {
-                                    state.setListenNetworkApproval(engine.enginePackage, false)
-                                } else {
-                                    state.setListenLocalOnly(false)
-                                    state.setListenNetworkApproval(engine.enginePackage, true)
-                                }
+                                state.setListenEngineOnline(engine.enginePackage, !online)
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
                             a11yLabel = "Allow ${engine.engineLabel} online voices, ${if (online) "on" else "off"}",
@@ -781,10 +782,12 @@ private fun listenRouteLabel(routeKey: String?, engines: List<SpeechEngineInstal
     val parts = routeKey.split('|')
     val packageName = parts.getOrNull(0).orEmpty()
     val voiceName = parts.getOrNull(1).orEmpty()
+    val locale = parts.getOrNull(2).orEmpty()
     val online = parts.getOrNull(3) == "network"
     val engineLabel = engines.firstOrNull { it.enginePackage == packageName }?.engineLabel ?: packageName
-    val voice = if (voiceName.isNotBlank()) " · $voiceName" else ""
-    return "$engineLabel$voice · ${if (online) "Online voice" else "Local voice"}"
+    return listOf(engineLabel, voiceName, locale, if (online) "Online voice" else "Local voice")
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
 }
 
 private fun listenStatusText(listen: ListenPlaybackState): String = when (listen.status) {

@@ -176,6 +176,9 @@ data class AudioOutputState(
 
 enum class HeadphonePolicyResult { Allowed, BlockedNoHeadset, BlockedUncertain, NotRequired }
 
+// A destroyed foreground service must stop active speech only; paused/Gap/Completed state keeps its anchor and recovery UI.
+fun serviceDestroyShouldStopPlayback(state: ListenPlaybackState): Boolean = state.isActive
+
 // Never auto-resumes on reconnect; this only decides whether playback may run on the current route.
 fun evaluateHeadphonesOnly(enabled: Boolean, output: AudioOutputState): HeadphonePolicyResult = when {
     !enabled -> HeadphonePolicyResult.NotRequired

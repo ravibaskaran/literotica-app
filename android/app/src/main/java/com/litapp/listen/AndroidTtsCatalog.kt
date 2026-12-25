@@ -86,14 +86,21 @@ class AndroidTtsCatalog(
         val created = runCatching {
             TextToSpeech(appContext, { status ->
                 mainHandler.post {
-                    if (status != TextToSpeech.SUCCESS || engine == null) {
+                    val activeEngine = engine
+                    if (status != TextToSpeech.SUCCESS || activeEngine == null) {
                         finish(SpeechEngineInstall(row.packageName, row.label, SpeechEngineState.InitFailure))
                         return@post
                     }
-                    val voices = runCatching { engine?.voices }.getOrNull().orEmpty().mapNotNull { voice ->
+                    val systemDefault = runCatching { activeEngine.getDefaultEngine() }.getOrNull()
+                    val isSystemDefault = systemDefault == row.packageName
+                    val voices = runCatching { activeEngine.voices }.getOrNull().orEmpty().mapNotNull { voice ->
                         val name = runCatching { voice.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                         val locale = runCatching { voice.locale?.toLanguageTag() }.getOrNull()
                             ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val features = runCatching { voice.features }.getOrNull()
+                        if (voiceMarkedNotInstalled(features, TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                            return@mapNotNull null
+                        }
                         SpeechVoice(
                             enginePackage = row.packageName,
                             engineLabel = row.label,
@@ -110,7 +117,15 @@ class AndroidTtsCatalog(
                             SpeechEngineState.UnsupportedLanguage
                         else -> SpeechEngineState.Ready
                     }
-                    finish(SpeechEngineInstall(row.packageName, row.label, state, voices))
+                    finish(
+                        SpeechEngineInstall(
+                            row.packageName,
+                            row.label,
+                            state,
+                            voices,
+                            isSystemDefault = isSystemDefault,
+                        ),
+                    )
                 }
             }, row.packageName)
         }.getOrNull()

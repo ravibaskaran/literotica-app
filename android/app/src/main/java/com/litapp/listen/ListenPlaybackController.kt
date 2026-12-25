@@ -1,17 +1,10 @@
 package com.litapp.listen
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import com.litapp.data.Block
 import com.litapp.data.Chapter
 import com.litapp.data.ReaderManifest
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 data class ListenDocument(
     val workId: String,
@@ -36,6 +28,7 @@ data class ListenDocument(
     val chapters: List<Chapter> = emptyList(),
     val languageTag: String = "en",
     val readerEpoch: Long = 0L,
+    val sourcePolicy: ListenSourcePolicy = DefaultListenSourcePolicy,
     val loadBlock: (suspend (Long) -> Block?)? = null,
 ) {
     val partialIncomplete: Boolean
@@ -104,7 +97,9 @@ object ListenPlaybackRuntime {
         instance?.let { return it }
         synchronized(this) {
             instance?.let { return it }
-            return ListenPlaybackController(context.applicationContext).also { instance = it }
+            return ListenPlaybackController(AndroidListenPlaybackPlatform(context.applicationContext)).also {
+                instance = it
+            }
         }
     }
 
@@ -119,20 +114,13 @@ object ListenPlaybackRuntime {
 }
 
 class ListenPlaybackController(
-    context: Context,
-    private val engineFactory: ListenSpeechEngineFactory = AndroidListenSpeechEngineFactory(context),
-    private val routeMonitor: AndroidAudioRouteMonitor = AndroidAudioRouteMonitor(context),
-    private val catalog: AndroidTtsCatalog = AndroidTtsCatalog(context),
-    private val store: ListenPreferencesStore = ListenPreferencesStore(context),
+    private val platform: ListenPlaybackPlatform,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val online: () -> Boolean = { listenDefaultOnline(context) },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val timeouts: ListenTimeouts = ListenTimeouts(),
 ) {
-    private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-
-    private val initialPreferences = store.loadPreferences()
-    val consent = MutableStateFlow(store.loadConsent())
+    private val initialPreferences = platform.loadPreferences()
+    val consent = MutableStateFlow(platform.loadConsent())
     val preferences = MutableStateFlow(initialPreferences)
     val engines = MutableStateFlow<List<SpeechEngineInstall>>(emptyList())
     val discovering = MutableStateFlow(false)
@@ -156,13 +144,20 @@ class ListenPlaybackController(
     private var currentEngine: ListenSpeechEngine? = null
     private var engineReady = false
     private var pendingUtteranceId: String? = null
+    private var pendingUtteranceIndex: Int? = null
+    private var utteranceSequence = 0L
     private var engineInitJob: Job? = null
     private var audioTimeoutJob: Job? = null
     private var segmentTimeoutJob: Job? = null
     private var timerJob: Job? = null
+    private var serviceTimeoutJob: Job? = null
+    private var routeWatchJob: Job? = null
     private var timerState = ListenTimerState()
     private var excludedRouteKeys: Set<String> = emptySet()
     private var attemptedRouteKeys: Set<String> = emptySet()
+    private var failureEpisodeStartedAt: Long? = null
+    private var failureEpisodeAttempts: Int = 0
+    private var failureEpisodeProviderAttempts: MutableMap<String, Int> = mutableMapOf()
     private var discoveryAttempted = false
     private var discoveredLocaleTag: String? = null
     private var pendingDiscoveryLocaleTag: String? = null
@@ -173,23 +168,15 @@ class ListenPlaybackController(
     private var previewTimeoutJob: Job? = null
     private var previewUtteranceId: String? = null
     private var previewCallback: ((Boolean, String?) -> Unit)? = null
+    private var previewRoute: SpeechRoute? = null
     private var routeMonitorListener: ((AudioOutputState) -> Unit)? = null
-
-    private val focusRequest: AudioFocusRequest =
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { change -> mainHandler.post { onFocusChange(change) } }
-            .build()
+    private var serviceReady = false
+    private var serviceStarting = false
+    private var pendingServiceStart: (() -> Unit)? = null
 
     init {
         routeMonitorListener = { output -> onRouteChanged(output) }
-        routeMonitorListener?.let { routeMonitor.start(it) }
+        routeMonitorListener?.let { platform.startRouteMonitor(it) }
     }
 
     fun discoverEngines(
@@ -206,8 +193,8 @@ class ListenPlaybackController(
         discovering.value = true
         discoveryAttempted = true
         pendingDiscoveryLocaleTag = localeTag ?: discoveredLocaleTag
-        catalog.discover(localeTag) { found ->
-            mainHandler.post {
+        platform.discoverEngines(localeTag) { found ->
+            platform.post {
                 engines.value = found
                 discoveredLocaleTag = pendingDiscoveryLocaleTag
                 discovering.value = false
@@ -228,41 +215,93 @@ class ListenPlaybackController(
         }
     }
 
-    fun applyConsentChoice(choice: ListenConsentChoice) {
+    fun applyConsentChoice(choice: ListenConsentChoice): Boolean =
         setConsent(applyConsentChoice(consent.value, choice))
-    }
 
-    fun setConsent(value: ListenConsentState) {
-        consent.value = value
-        store.saveConsent(value)
-        val active = currentRoute
-        if (state.value.isActive && active != null && !isRouteAuthorized(active, value)) {
-            stopForPrivacy(if (value.localOnly && active.networkRequired) ListenPauseReason.ConsentRevoked else ListenPauseReason.ConsentRevoked)
+    /**
+     * Consent changes are persisted synchronously. If a narrowing change invalidates the active
+     * route or preview, narration/preview stops before any save is attempted; a failed save leaves
+     * the previous in-memory grant unchanged and reports the failure instead of silently accepting it.
+     */
+    fun setConsent(value: ListenConsentState): Boolean {
+        val previous = consent.value
+        if (value == previous) return true
+        val activeRoute = currentRoute
+        val activeInvalidated = (state.value.isActive || state.value.status == ListenPlaybackStatus.Preparing) &&
+            activeRoute != null &&
+            !isRouteAuthorized(activeRoute, value)
+        val previewInvalidated = previewEngine != null && previewRoute?.let { !isRouteAuthorized(it, value) } == true
+        if (activeInvalidated) {
+            cancelPreview("Speech consent changed.")
+            pauseSession(ListenPauseReason.ConsentRevoked, privacyMessage(ListenPauseReason.ConsentRevoked), stopService = true)
+        } else if (previewInvalidated) {
+            cancelPreview("Speech consent changed.")
         }
+        if (!platform.saveConsent(value)) {
+            state.value = state.value.copy(message = "Consent couldn't be saved. Check storage and try again.")
+            return false
+        }
+        consent.value = value
+        if (state.value.message == "Consent couldn't be saved. Check storage and try again.") {
+            state.value = state.value.copy(message = null)
+        }
+        return true
     }
 
-    fun approveEngine(enginePackage: String) = setConsent(approveEngine(consent.value, enginePackage))
-    fun revokeEngine(enginePackage: String) = setConsent(revokeEngine(consent.value, enginePackage))
-    fun setNetworkApproval(enginePackage: String, approved: Boolean) =
+    fun approveEngine(enginePackage: String): Boolean = setConsent(approveEngine(consent.value, enginePackage))
+    fun revokeEngine(enginePackage: String): Boolean = setConsent(revokeEngine(consent.value, enginePackage))
+    fun setNetworkApproval(enginePackage: String, approved: Boolean): Boolean =
         setConsent(setNetworkApproval(consent.value, enginePackage, approved))
-    fun setLocalOnly(localOnly: Boolean) = setConsent(setLocalOnly(consent.value, localOnly))
+    fun setLocalOnly(localOnly: Boolean): Boolean = setConsent(setLocalOnly(consent.value, localOnly))
+
+    /** One synchronous consent write for an online approval chip, so a failure cannot leave a mixed grant. */
+    fun setEngineOnlineApproval(enginePackage: String, approved: Boolean): Boolean {
+        val engine = enginePackage.trim()
+        if (engine.isEmpty()) return false
+        val current = consent.value
+        val updated = if (approved) {
+            current.copy(
+                approvedEngines = current.approvedEngines + engine,
+                networkApprovedEngines = current.networkApprovedEngines + engine,
+                localOnly = false,
+            )
+        } else {
+            current.copy(networkApprovedEngines = current.networkApprovedEngines - engine)
+        }
+        return setConsent(updated)
+    }
 
     fun updateRouteEntries(localeTag: String, entries: List<ListenPreferenceEntry>) {
         val normalized = normalizeLocaleTag(localeTag)
         val updated = preferences.value.copy(
             routesByLanguage = preferences.value.routesByLanguage + (normalized to entries),
         )
+        if (!platform.savePreferences(updated)) {
+            state.value = state.value.copy(message = "Voice order couldn't be saved. Check storage and try again.")
+            return
+        }
         preferences.value = updated
-        store.savePreferences(updated)
+        clearSaveErrorMessage()
         pauseForSettingsChange()
     }
 
     fun resetRoutePreferences(localeTag: String) {
         val normalized = normalizeLocaleTag(localeTag)
         val updated = preferences.value.copy(routesByLanguage = preferences.value.routesByLanguage - normalized)
+        if (!platform.savePreferences(updated)) {
+            state.value = state.value.copy(message = "Voice order couldn't be reset. Check storage and try again.")
+            return
+        }
         preferences.value = updated
-        store.savePreferences(updated)
+        clearSaveErrorMessage()
         pauseForSettingsChange()
+    }
+
+    private fun clearSaveErrorMessage() {
+        val current = state.value.message ?: return
+        if (current.contains("couldn't be saved") || current.contains("couldn't be reset")) {
+            state.value = state.value.copy(message = null)
+        }
     }
 
     private fun pauseForSettingsChange() {
@@ -277,14 +316,12 @@ class ListenPlaybackController(
 
     fun setRate(rate: Float) {
         val updated = preferences.value.copy(rate = rate.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.5f) ?: 1f)
-        updatePreferences(updated)
-        restartActiveSegmentIfSpeaking()
+        if (updatePreferences(updated)) restartActiveSegmentIfSpeaking()
     }
 
     fun setPitch(pitch: Float) {
         val updated = preferences.value.copy(pitch = pitch.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1f)
-        updatePreferences(updated)
-        restartActiveSegmentIfSpeaking()
+        if (updatePreferences(updated)) restartActiveSegmentIfSpeaking()
     }
 
     fun setFollow(follow: Boolean) {
@@ -295,10 +332,11 @@ class ListenPlaybackController(
 
     fun setHeadphonesOnly(enabled: Boolean) {
         val updated = preferences.value.copy(headphonesOnly = enabled)
-        updatePreferences(updated)
+        if (!updatePreferences(updated)) return
         updateState { it.copy(headphonesOnly = enabled) }
+        if (enabled && state.value.isActive) startRouteWatch()
         if (enabled && (state.value.isActive || state.value.status == ListenPlaybackStatus.Preparing)) {
-            val result = evaluateHeadphonesOnly(true, routeMonitor.currentOutput())
+            val result = evaluateHeadphonesOnly(true, platform.currentOutput())
             if (result != HeadphonePolicyResult.Allowed) {
                 stopForPrivacy(
                     if (result == HeadphonePolicyResult.BlockedUncertain) {
@@ -307,6 +345,13 @@ class ListenPlaybackController(
                         ListenPauseReason.HeadphonesLost
                     },
                 )
+            }
+        }
+        if (enabled && previewEngine != null) {
+            when (evaluateHeadphonesOnly(true, platform.currentOutput())) {
+                HeadphonePolicyResult.BlockedUncertain -> cancelPreview("Preview stopped because the audio route could not be confirmed.")
+                HeadphonePolicyResult.BlockedNoHeadset -> cancelPreview("Preview stopped because headphones were disconnected.")
+                else -> Unit
             }
         }
     }
@@ -326,7 +371,7 @@ class ListenPlaybackController(
             timerJob = null
             return
         }
-        timerState = startTimer(option, SystemClock.elapsedRealtime())
+        timerState = startTimer(option, platform.elapsedRealtime())
         timer.value = timerState
         if (option == ListenTimerOption.Off || timerState.deadlineElapsedMs == null) {
             timerRemainingMs.value = null
@@ -337,9 +382,16 @@ class ListenPlaybackController(
         startTimerTicker()
     }
 
-    private fun updatePreferences(updated: ListenPreferences) {
+    private fun updatePreferences(updated: ListenPreferences): Boolean {
+        if (!platform.savePreferences(updated)) {
+            state.value = state.value.copy(message = "Listening settings couldn't be saved. Check storage and try again.")
+            return false
+        }
         preferences.value = updated
-        store.savePreferences(updated)
+        if (state.value.message?.contains("Listening settings couldn't be saved") == true) {
+            state.value = state.value.copy(message = null)
+        }
+        return true
     }
 
 
@@ -353,6 +405,11 @@ class ListenPlaybackController(
         confirmedSegmentIndex = null
         excludedRouteKeys = emptySet()
         attemptedRouteKeys = emptySet()
+        failureEpisodeStartedAt = null
+        failureEpisodeAttempts = 0
+        failureEpisodeProviderAttempts = mutableMapOf()
+        discoveryAttempted = false
+        discoveredLocaleTag = null
         currentRoute = null
         activeRange.value = null
         timerState = if (preservedTimer.option == ListenTimerOption.Off) {
@@ -360,7 +417,7 @@ class ListenPlaybackController(
         } else if (preservedTimer.running && preservedTimer.deadlineElapsedMs != null) {
             preservedTimer
         } else {
-            startTimer(preservedTimer.option, SystemClock.elapsedRealtime())
+            startTimer(preservedTimer.option, platform.elapsedRealtime())
         }
         timer.value = timerState
         timerRemainingMs.value = null
@@ -388,13 +445,14 @@ class ListenPlaybackController(
             headphonesOnly = preferences.value.headphonesOnly,
         )
         if (preferences.value.headphonesOnly) {
-            val policy = evaluateHeadphonesOnly(true, routeMonitor.currentOutput())
+            val policy = evaluateHeadphonesOnly(true, platform.currentOutput())
             if (policy != HeadphonePolicyResult.Allowed) {
-                pauseSession(
-                    if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
-                    else ListenPauseReason.HeadphonesLost,
-                    stopService = true,
-                )
+                val reason = if (policy == HeadphonePolicyResult.BlockedUncertain) {
+                    ListenPauseReason.RouteUncertain
+                } else {
+                    ListenPauseReason.HeadphonesLost
+                }
+                pauseSession(reason, privacyMessage(reason), stopService = true)
                 return
             }
         }
@@ -430,7 +488,7 @@ class ListenPlaybackController(
         var guard = 0
         while (ordinal in 0 until document.blockCount && guard < 16) {
             guard += 1
-            val block = withContext(Dispatchers.IO) { runCatching { document.blockAt(ordinal) }.getOrNull() }
+            val block = withContext(ioDispatcher) { runCatching { document.blockAt(ordinal) }.getOrNull() }
                 ?: return null
             val blockSegments = segmentBlock(block)
             if (blockSegments.isEmpty()) {
@@ -453,21 +511,7 @@ class ListenPlaybackController(
         val doc = document ?: return
         val index = segmentIndex ?: return
         if (index !in segments.indices) return
-        if (preferences.value.headphonesOnly) {
-            val policy = evaluateHeadphonesOnly(true, routeMonitor.currentOutput())
-            if (policy != HeadphonePolicyResult.Allowed) {
-                pauseSession(
-                    if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
-                    else ListenPauseReason.HeadphonesLost,
-                    stopService = true,
-                )
-                return
-            }
-        }
-        if (!requestAudioFocus()) {
-            pauseSession(ListenPauseReason.FocusDenied, stopService = true)
-            return
-        }
+        if (!checkHeadphonesForSpeech()) return
         if (!discoveryAttempted || discoveredLocaleTag != doc.languageTag) {
             state.value = state.value.copy(status = ListenPlaybackStatus.Preparing, message = "Checking installed voices.")
             if (!discovering.value) {
@@ -483,14 +527,25 @@ class ListenPlaybackController(
             engines = engines.value,
             consent = consent.value,
             preferences = preferences.value,
-            offline = !online(),
+            offline = !platform.online(),
         )
         val usable = usableRouteCandidates(candidates)
             .filter { routeKey(it.route) !in excludedRouteKeys }
+        val sourceAllowed = usable.filter { candidate ->
+            evaluateSourceNarrativePolicy(doc.sourcePolicy, candidate.route) == SourceNarrativeDecision.Allowed
+        }
         val preferredKey = preferred?.let(::routeKey)
-        val chosen = usable.firstOrNull { preferredKey != null && routeKey(it.route) == preferredKey }
-            ?: usable.firstOrNull()
+        val chosen = sourceAllowed.firstOrNull { preferredKey != null && routeKey(it.route) == preferredKey }
+            ?: sourceAllowed.firstOrNull()
         if (chosen == null) {
+            val firstUsable = usable.firstOrNull()
+            if (firstUsable != null) {
+                pauseForSourcePolicy(
+                    firstUsable.route,
+                    evaluateSourceNarrativePolicy(doc.sourcePolicy, firstUsable.route),
+                )
+                return
+            }
             val reason = exhaustedMessage(candidates)
             pauseSession(ListenPauseReason.EngineExhausted, reason, stopService = true)
             return
@@ -498,32 +553,60 @@ class ListenPlaybackController(
         startCandidate(chosen.route, doc, index)
     }
 
+    private fun checkHeadphonesForSpeech(): Boolean {
+        if (!preferences.value.headphonesOnly) return true
+        val policy = evaluateHeadphonesOnly(true, platform.currentOutput())
+        if (policy == HeadphonePolicyResult.Allowed) return true
+        val reason = if (policy == HeadphonePolicyResult.BlockedUncertain) {
+            ListenPauseReason.RouteUncertain
+        } else {
+            ListenPauseReason.HeadphonesLost
+        }
+        stopForPrivacy(reason)
+        return false
+    }
+
+    private fun narrativeSourceDecision(route: SpeechRoute): SourceNarrativeDecision {
+        val policy = document?.sourcePolicy ?: DefaultListenSourcePolicy
+        return evaluateSourceNarrativePolicy(policy, route)
+    }
+
+    private fun pauseForSourcePolicy(route: SpeechRoute, decision: SourceNarrativeDecision) {
+        val policy = document?.sourcePolicy ?: DefaultListenSourcePolicy
+        val message = when (decision) {
+            SourceNarrativeDecision.Prohibited ->
+                "This source doesn't allow narrative speech synthesis. Only neutral voice preview is available."
+            SourceNarrativeDecision.NeutralPreviewOnly ->
+                "Narration for ${route.engineLabel} isn't allowed for this source yet. ${policy.evidenceNeeded ?: "Source permission evidence is needed."} Only neutral voice preview is available."
+            SourceNarrativeDecision.Allowed -> return
+        }
+        pauseSession(ListenPauseReason.AccessLost, message, stopService = true)
+    }
+
     private fun startCandidate(route: SpeechRoute, doc: ListenDocument, index: Int) {
-        if (preferences.value.headphonesOnly) {
-            val policy = evaluateHeadphonesOnly(true, routeMonitor.currentOutput())
-            if (policy != HeadphonePolicyResult.Allowed) {
-                pauseSession(
-                    if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
-                    else ListenPauseReason.HeadphonesLost,
-                    privacyMessage(
-                        if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
-                        else ListenPauseReason.HeadphonesLost,
-                    ),
-                    stopService = true,
-                )
-                return
-            }
+        if (!checkHeadphonesForSpeech()) return
+        val sourceDecision = narrativeSourceDecision(route)
+        if (sourceDecision != SourceNarrativeDecision.Allowed) {
+            pauseForSourcePolicy(route, sourceDecision)
+            return
+        }
+        if (!platform.notificationsAllowed()) {
+            failSession("Notifications are off. Enable notifications to allow background narration, or keep the app open and retry.")
+            return
         }
         if (!requestAudioFocus()) {
             pauseSession(ListenPauseReason.FocusDenied, privacyMessage(ListenPauseReason.FocusDenied), stopService = true)
             return
         }
+        startRouteWatch()
         val token = ++generation
         cancelAttemptJobs()
         shutdownCurrentEngine()
+        pendingServiceStart = null
         currentRoute = route
         engineReady = false
         pendingUtteranceId = null
+        pendingUtteranceIndex = null
         attemptedRouteKeys = attemptedRouteKeys + routeKey(route)
         state.value = state.value.copy(
             status = ListenPlaybackStatus.Preparing,
@@ -539,16 +622,73 @@ class ListenPlaybackController(
             headphonesOnly = preferences.value.headphonesOnly,
         )
         activeRange.value = segments.getOrNull(index)?.let(::rangeForSegment)
-        ListenPlaybackService.ensureStarted(appContext)
-        val engine = engineFactory.create()
+        if (serviceReady) {
+            initializeEngine(route, doc, index, token)
+        } else {
+            pendingServiceStart = { if (token == generation) initializeEngine(route, doc, index, token) }
+            if (serviceStarting) return
+            serviceStarting = true
+            val accepted = platform.startForegroundService(
+                onReady = { handleServiceReady() },
+                onFailed = { failedMessage -> handleServiceFailed(failedMessage) },
+            )
+            if (!accepted) {
+                serviceStarting = false
+                pendingServiceStart = null
+                failSession("Background narration couldn't start. Keep the app open or retry.")
+                return
+            }
+            if (serviceStarting) {
+                serviceTimeoutJob?.cancel()
+                serviceTimeoutJob = scope.launch {
+                    delay(timeouts.serviceReadyMs)
+                    if (serviceStarting) handleServiceFailed("Background narration didn't start in time.")
+                }
+            }
+        }
+    }
+
+    private fun handleServiceReady() {
+        serviceStarting = false
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
+        serviceReady = true
+        val action = pendingServiceStart
+        pendingServiceStart = null
+        action?.invoke()
+    }
+
+    private fun handleServiceFailed(message: String?) {
+        serviceStarting = false
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
+        serviceReady = false
+        pendingServiceStart = null
+        failSession(message ?: "Background narration couldn't start. Keep the app open or retry.")
+    }
+
+    private fun initializeEngine(route: SpeechRoute, doc: ListenDocument, index: Int, token: Long) {
+        if (token != generation) return
+        val engine = platform.createEngine()
         currentEngine = engine
+        engineReady = false
+        pendingUtteranceId = null
         val listener = object : ListenSpeechEngine.Listener {
             override fun onInit(result: SpeechEngineInitResult) {
                 if (token != generation || currentEngine !== engine) return
                 engineInitJob?.cancel()
                 engineInitJob = null
                 if (result != SpeechEngineInitResult.Ready) {
-                    handleAttemptFailure(route, SpeechEngineError.InitFailed, token)
+                    val error = if (result == SpeechEngineInitResult.EngineMismatch) {
+                        SpeechEngineError.EngineMismatch
+                    } else {
+                        SpeechEngineError.InitFailed
+                    }
+                    handleAttemptFailure(route, error, token)
+                    return
+                }
+                if (!isRecipientConstrainedForNarrative(engine.recipientConstraint)) {
+                    handleAttemptFailure(route, SpeechEngineError.EngineMismatch, token)
                     return
                 }
                 engineReady = true
@@ -566,7 +706,8 @@ class ListenPlaybackController(
 
             override fun onDone(utteranceId: String) {
                 if (token != generation || currentEngine !== engine || utteranceId != pendingUtteranceId) return
-                handleSegmentDone(engine, route, index, token)
+                val completedIndex = pendingUtteranceIndex ?: index
+                handleSegmentDone(engine, route, completedIndex, token)
             }
 
             override fun onError(utteranceId: String, error: SpeechEngineError) {
@@ -579,7 +720,7 @@ class ListenPlaybackController(
             }
         }
         engineInitJob = scope.launch {
-            delay(ENGINE_INIT_TIMEOUT_MS)
+            delay(timeouts.engineInitMs)
             if (token == generation && currentEngine === engine && !engineReady) {
                 handleAttemptFailure(route, SpeechEngineError.InitFailed, token)
             }
@@ -588,9 +729,31 @@ class ListenPlaybackController(
     }
 
     private fun speakSegment(engine: ListenSpeechEngine, route: SpeechRoute, index: Int, token: Long) {
+        if (token != generation || currentEngine !== engine) return
         val segment = segments.getOrNull(index) ?: return
+        if (!checkHeadphonesForSpeech()) return
+        if (!isRouteAuthorized(route, consent.value)) {
+            pauseSession(ListenPauseReason.ConsentRevoked, privacyMessage(ListenPauseReason.ConsentRevoked), stopService = true)
+            return
+        }
+        val sourceDecision = narrativeSourceDecision(route)
+        if (sourceDecision != SourceNarrativeDecision.Allowed) {
+            pauseForSourcePolicy(route, sourceDecision)
+            return
+        }
+        if (route.networkRequired && !platform.online()) {
+            handleAttemptFailure(route, SpeechEngineError.Network, token, forceOffline = true)
+            return
+        }
+        if (!isRecipientConstrainedForNarrative(engine.recipientConstraint)) {
+            handleAttemptFailure(route, SpeechEngineError.EngineMismatch, token)
+            return
+        }
         cancelAudioTimeouts()
-        pendingUtteranceId = "lit-$token-${routeKey(route).hashCode()}-$index"
+        val sequence = ++utteranceSequence
+        val utteranceId = "lit-$token-$sequence-$index"
+        pendingUtteranceId = utteranceId
+        pendingUtteranceIndex = index
         activeRange.value = rangeForSegment(segment)
         state.value = state.value.copy(
             segmentIndex = index,
@@ -598,7 +761,6 @@ class ListenPlaybackController(
             segmentOffset = segment.startOffset,
             routeKey = routeKey(route),
         )
-        val utteranceId = pendingUtteranceId ?: return
         val request = SpeechRequest(
             text = segment.text,
             utteranceId = utteranceId,
@@ -606,28 +768,28 @@ class ListenPlaybackController(
             rate = preferences.value.rate,
             pitch = preferences.value.pitch,
         )
-        engine.speak(request)
         audioTimeoutJob = scope.launch {
-            delay(FIRST_AUDIO_TIMEOUT_MS)
-            if (token == generation && pendingUtteranceId == utteranceId &&
+            delay(timeouts.firstAudioMs)
+            if (token == generation && currentEngine === engine && pendingUtteranceId == utteranceId &&
                 state.value.status != ListenPlaybackStatus.Playing
             ) {
                 handleAttemptFailure(route, SpeechEngineError.SpeakFailed, token)
             }
         }
         segmentTimeoutJob = scope.launch {
-            val timeout = segmentTimeoutMs(segment.text.length, preferences.value.rate) ?: 30_000L
-            delay(timeout)
-            if (token == generation && pendingUtteranceId == utteranceId) {
+            delay(timeouts.segmentTimeoutCalculator(segment.text.length, preferences.value.rate))
+            if (token == generation && currentEngine === engine && pendingUtteranceId == utteranceId) {
                 handleAttemptFailure(route, SpeechEngineError.SpeakFailed, token)
             }
         }
+        engine.speak(request)
     }
 
     private fun handleSegmentDone(engine: ListenSpeechEngine, route: SpeechRoute, index: Int, token: Long) {
-        if (token != generation) return
+        if (token != generation || currentEngine !== engine) return
         cancelAttemptTimeouts()
         pendingUtteranceId = null
+        pendingUtteranceIndex = null
         confirmedSegmentIndex = index
         val segment = segments.getOrNull(index) ?: return
         val nextKnown = segments.getOrNull(index + 1)?.takeIf { next ->
@@ -661,6 +823,9 @@ class ListenPlaybackController(
             ),
         )
         attemptedRouteKeys = emptySet()
+        failureEpisodeStartedAt = null
+        failureEpisodeAttempts = 0
+        failureEpisodeProviderAttempts = mutableMapOf()
         val nextResumeIndex = if (nextKnown != null) index + 1 else null
         updateState {
             it.copy(
@@ -673,7 +838,7 @@ class ListenPlaybackController(
             )
         }
         if (timerStopBoundary(timerState.option, segment.isParagraphEnd, boundary.first, boundary.second) ||
-            timerExpired(timerState, SystemClock.elapsedRealtime())
+            timerExpired(timerState, platform.elapsedRealtime())
         ) {
             segmentIndex = nextResumeIndex
             pauseSession(ListenPauseReason.Timer, stopService = true)
@@ -684,50 +849,65 @@ class ListenPlaybackController(
             completeSession(anchor)
             return
         }
-        if (nextKnown == null) {
-            // The next segment may be on the next block; release this engine before loading.
-            shutdownEngineOnly()
-            val advanceToken = ++generation
-            activeRange.value = null
-            state.value = state.value.copy(status = ListenPlaybackStatus.Preparing, message = "Loading the next passage.")
-            scope.launch {
-                val nextIndex = advanceToNextIndex(index, advanceToken)
-                if (advanceToken != generation) return@launch
-                when (nextIndex) {
-                    null -> {
-                        segmentIndex = null
-                        if (doc.completeCoverage) {
-                            completeSession(anchor)
-                        } else {
-                            pauseSession(ListenPauseReason.Gap, "Paused while the next passage loads.", stopService = true)
-                        }
-                    }
-                    is NextIndex.Gap -> {
-                        segmentIndex = null
+        if (nextKnown != null) {
+            val nextIndex = index + 1
+            segmentIndex = nextIndex
+            state.value = state.value.copy(
+                segmentIndex = nextIndex,
+                confirmedSegmentIndex = index,
+                status = ListenPlaybackStatus.Playing,
+            )
+            activeRange.value = segments.getOrNull(nextIndex)?.let(::rangeForSegment)
+            // Reuse the healthy engine and audio focus; only utterance IDs and timeouts change.
+            speakSegment(engine, route, nextIndex, token)
+            return
+        }
+        // The next segment may be on the next block; keep the healthy engine alive while loading.
+        segmentIndex = null
+        activeRange.value = null
+        state.value = state.value.copy(
+            status = ListenPlaybackStatus.Preparing,
+            message = "Loading the next passage.",
+            segmentIndex = null,
+            confirmedSegmentIndex = index,
+        )
+        scope.launch {
+            val nextIndex = advanceToNextIndex(index, token)
+            if (token != generation) return@launch
+            when (nextIndex) {
+                null -> {
+                    segmentIndex = null
+                    if (doc.completeCoverage) {
+                        completeSession(anchor)
+                    } else {
                         pauseSession(ListenPauseReason.Gap, "Paused while the next passage loads.", stopService = true)
                     }
-                    is NextIndex.End -> {
-                        segmentIndex = null
-                        completeSession(anchor)
-                    }
-                    is NextIndex.Ready -> {
-                        segmentIndex = nextIndex.index
-                        confirmedSegmentIndex = index
-                        state.value = state.value.copy(segmentIndex = nextIndex.index, confirmedSegmentIndex = index)
-                        activeRange.value = segments.getOrNull(nextIndex.index)?.let(::rangeForSegment)
+                }
+                is NextIndex.Gap -> {
+                    segmentIndex = null
+                    pauseSession(ListenPauseReason.Gap, "Paused while the next passage loads.", stopService = true)
+                }
+                is NextIndex.End -> {
+                    segmentIndex = null
+                    completeSession(anchor)
+                }
+                is NextIndex.Ready -> {
+                    segmentIndex = nextIndex.index
+                    confirmedSegmentIndex = index
+                    state.value = state.value.copy(
+                        segmentIndex = nextIndex.index,
+                        confirmedSegmentIndex = index,
+                        status = ListenPlaybackStatus.Preparing,
+                        message = "Preparing narration.",
+                    )
+                    activeRange.value = segments.getOrNull(nextIndex.index)?.let(::rangeForSegment)
+                    if (currentEngine === engine && engineReady) {
+                        speakSegment(engine, route, nextIndex.index, token)
+                    } else {
                         beginAttempt(preferred = route)
                     }
                 }
             }
-        } else {
-            val nextIndex = index + 1
-            ++generation
-            cancelAttemptJobs()
-            shutdownEngineOnly()
-            segmentIndex = nextIndex
-            state.value = state.value.copy(segmentIndex = nextIndex, status = ListenPlaybackStatus.Playing)
-            activeRange.value = segments.getOrNull(nextIndex)?.let(::rangeForSegment)
-            beginAttempt(preferred = route)
         }
     }
 
@@ -749,7 +929,7 @@ class ListenPlaybackController(
             guard += 1
             val existingIndex = segments.indexOfFirst { it.ordinal == ordinal }
             if (existingIndex >= 0) return NextIndex.Ready(existingIndex)
-            val block = withContext(Dispatchers.IO) { runCatching { doc.blockAt(ordinal) }.getOrNull() }
+            val block = withContext(ioDispatcher) { runCatching { doc.blockAt(ordinal) }.getOrNull() }
                 ?: return NextIndex.Gap
             val newSegments = segmentBlock(block)
             if (newSegments.isEmpty()) {
@@ -764,35 +944,69 @@ class ListenPlaybackController(
         return if (doc.completeCoverage && ordinal >= doc.blockCount) NextIndex.End else NextIndex.Gap
     }
 
-    private fun handleAttemptFailure(route: SpeechRoute, error: SpeechEngineError, token: Long) {
+    private fun handleAttemptFailure(
+        route: SpeechRoute,
+        error: SpeechEngineError,
+        token: Long,
+        forceOffline: Boolean = false,
+    ) {
         if (token != generation) return
         val doc = document ?: return
         val failedKey = routeKey(route)
         cancelAttemptJobs()
         shutdownCurrentEngine()
+        pendingServiceStart = null
         pendingUtteranceId = null
+        pendingUtteranceIndex = null
         engineReady = false
         excludedRouteKeys = excludedRouteKeys + failedKey
         // A stale callback from the old engine can never reach here after the generation bump.
         ++generation
+        val now = platform.elapsedRealtime()
+        if (failureEpisodeStartedAt == null) failureEpisodeStartedAt = now
+        failureEpisodeAttempts += 1
+        val failedProvider = route.enginePackage
+        val providerAttempts = (failureEpisodeProviderAttempts[failedProvider] ?: 0) + 1
+        failureEpisodeProviderAttempts[failedProvider] = if (error == SpeechEngineError.EngineMismatch) {
+            timeouts.failoverMaxPerProvider.coerceAtLeast(providerAttempts)
+        } else {
+            providerAttempts
+        }
+        val failureLabel = failureReasonLabel(route, error)
+        val offline = forceOffline || !platform.online()
         val candidates = resolveRouteCandidates(
             doc.languageTag,
             engines.value,
             consent.value,
             preferences.value,
-            offline = !online(),
+            offline = offline,
         )
-        val orderedKeys = usableRouteCandidates(candidates).map { routeKey(it.route) }
-        val decision = planFailover(
-            orderedUsableRouteKeys = orderedKeys,
-            attemptedRouteKeys = attemptedRouteKeys,
-            excludedRouteKeys = excludedRouteKeys - failedKey,
-            failedRouteKey = failedKey,
-        )
-        val nextRoute = decision.nextRouteKey?.let { key ->
-            usableRouteCandidates(candidates).firstOrNull { routeKey(it.route) == key }?.route
+        val availableRoutes = usableRouteCandidates(candidates)
+        val usable = availableRoutes
+            .filter { (failureEpisodeProviderAttempts[it.route.enginePackage] ?: 0) < timeouts.failoverMaxPerProvider }
+            .filter { evaluateSourceNarrativePolicy(doc.sourcePolicy, it.route) == SourceNarrativeDecision.Allowed }
+        val orderedKeys = usable.map { routeKey(it.route) }
+        val elapsed = now - (failureEpisodeStartedAt ?: now)
+        val withinBudget = failureEpisodeAttempts < timeouts.failoverMaxAttempts &&
+            elapsed <= timeouts.failoverMaxElapsedMs
+        val decision = if (!withinBudget) {
+            FailoverDecision(
+                nextRouteKey = null,
+                exhausted = true,
+                shouldPause = true,
+                reason = "No approved voice remains available.",
+            )
+        } else {
+            planFailover(
+                orderedUsableRouteKeys = orderedKeys,
+                attemptedRouteKeys = attemptedRouteKeys,
+                excludedRouteKeys = excludedRouteKeys - failedKey,
+                failedRouteKey = failedKey,
+            )
         }
-        val failureLabel = failureReasonLabel(route, error)
+        val nextRoute = decision.nextRouteKey?.let { key ->
+            usable.firstOrNull { routeKey(it.route) == key }?.route
+        }
         if (decision.exhausted || nextRoute == null) {
             updateState {
                 it.copy(
@@ -800,11 +1014,22 @@ class ListenPlaybackController(
                     lastFallbackReason = failureLabel,
                 )
             }
-            pauseSession(
-                ListenPauseReason.EngineExhausted,
-                "No approved voice remains available. Retry or choose a voice.",
-                stopService = true,
-            )
+            val sourceBlocked = availableRoutes.firstOrNull { candidate ->
+                evaluateSourceNarrativePolicy(doc.sourcePolicy, candidate.route) != SourceNarrativeDecision.Allowed
+            }
+            if (sourceBlocked != null) {
+                pauseForSourcePolicy(
+                    sourceBlocked.route,
+                    evaluateSourceNarrativePolicy(doc.sourcePolicy, sourceBlocked.route),
+                )
+                return
+            }
+            val message = if (error == SpeechEngineError.Network || forceOffline) {
+                "Network lost and no approved local voice is available. Retry or choose a voice."
+            } else {
+                "No approved voice remains available. Retry or choose a voice."
+            }
+            pauseSession(ListenPauseReason.EngineExhausted, message, stopService = true)
             return
         }
         val index = segmentIndex
@@ -812,7 +1037,6 @@ class ListenPlaybackController(
             pauseSession(ListenPauseReason.EngineExhausted, "No approved voice remains available.", stopService = true)
             return
         }
-        // The token is incremented by startCandidate; record the reason for the selected fallback.
         attemptedRouteKeys = attemptedRouteKeys + routeKey(nextRoute)
         state.value = state.value.copy(
             excludedRouteKeys = excludedRouteKeys,
@@ -852,15 +1076,35 @@ class ListenPlaybackController(
 
     fun onNetworkChanged(online: Boolean) {
         if (online) return
-        if (currentRoute?.networkRequired == true && state.value.isActive) {
+        if (!state.value.isActive && state.value.status != ListenPlaybackStatus.Preparing) return
+        val route = currentRoute ?: return
+        if (!route.networkRequired) return
+        val index = segmentIndex
+        if (index == null) {
+            if (confirmedSegmentIndex != null && state.value.status == ListenPlaybackStatus.Preparing) {
+                // Between blocks with an online engine still alive: let the next loaded block pick an offline route.
+                shutdownCurrentEngine()
+                excludedRouteKeys = excludedRouteKeys + routeKey(route)
+                state.value = state.value.copy(
+                    excludedRouteKeys = excludedRouteKeys,
+                    lastFallbackReason = "${route.engineLabel} lost its network voice. Switched to a local voice for the next passage.",
+                )
+                return
+            }
             pauseSession(ListenPauseReason.NetworkLost, privacyMessage(ListenPauseReason.NetworkLost), stopService = true)
+            return
         }
+        if (index !in segments.indices) {
+            pauseSession(ListenPauseReason.NetworkLost, privacyMessage(ListenPauseReason.NetworkLost), stopService = true)
+            return
+        }
+        handleAttemptFailure(route, SpeechEngineError.Network, generation, forceOffline = true)
     }
 
     fun release() {
         stopInternal(notify = false)
         cancelPreview()
-        routeMonitorListener?.let { routeMonitor.stop(it) }
+        routeMonitorListener?.let { platform.stopRouteMonitor(it) }
         routeMonitorListener = null
         scope.cancel()
     }
@@ -915,6 +1159,7 @@ class ListenPlaybackController(
         val idx = segmentIndex
         excludedRouteKeys = resetFailoverForUserRetry()
         attemptedRouteKeys = resetFailoverForUserRetry()
+        resetFailureEpisode()
         updateState { it.copy(excludedRouteKeys = emptySet(), attemptedRouteKeys = emptySet(), lastFallbackReason = null) }
         if (idx == null) {
             val confirmed = confirmedSegmentIndex
@@ -942,7 +1187,7 @@ class ListenPlaybackController(
             // Initial gap before any segment was confirmed: re-prepare from the saved passage anchor.
             val anchor = ListenAnchor(
                 state.value.segmentOrdinal ?: 0L,
-                (state.value.segmentOffset ?: 0).toLong().coerceAtLeast(0L),
+                state.value.segmentOffset.toLong().coerceAtLeast(0L),
             )
             val token = ++generation
             state.value = state.value.copy(status = ListenPlaybackStatus.Preparing, message = "Preparing narration.", pauseReason = null)
@@ -983,7 +1228,13 @@ class ListenPlaybackController(
         generation += 1
         cancelAttemptJobs()
         shutdownCurrentEngine()
+        cancelRouteWatch()
         abandonAudioFocus()
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
+        pendingServiceStart = null
+        serviceStarting = false
+        serviceReady = false
         timerJob?.cancel()
         timerJob = null
         timerState = stopTimerState()
@@ -997,11 +1248,16 @@ class ListenPlaybackController(
         currentRoute = null
         excludedRouteKeys = emptySet()
         attemptedRouteKeys = emptySet()
+        failureEpisodeStartedAt = null
+        failureEpisodeAttempts = 0
+        failureEpisodeProviderAttempts = mutableMapOf()
+        discoveryAttempted = false
+        discoveredLocaleTag = null
         state.value = ListenPlaybackState(
             follow = preferences.value.follow,
             headphonesOnly = preferences.value.headphonesOnly,
         )
-        ListenPlaybackService.stopService(appContext)
+        platform.stopForegroundService()
         if (notify && workId != null) {
             events.tryEmit(ListenPlaybackEvent.Stopped(workId, revisionId, readerEpoch))
         }
@@ -1011,7 +1267,12 @@ class ListenPlaybackController(
         generation += 1
         cancelAttemptJobs()
         shutdownCurrentEngine()
+        cancelRouteWatch()
         abandonAudioFocus()
+        pendingServiceStart = null
+        serviceStarting = false
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
         activeRange.value = if (reason == ListenPauseReason.User || reason == ListenPauseReason.FocusLost ||
             reason == ListenPauseReason.FocusDenied
         ) {
@@ -1045,7 +1306,37 @@ class ListenPlaybackController(
             excludedRouteKeys = emptySet()
             attemptedRouteKeys = emptySet()
         }
-        if (stopService) ListenPlaybackService.stopService(appContext)
+        if (stopService || !serviceReady) {
+            serviceReady = false
+            platform.stopForegroundService()
+        }
+    }
+
+    private fun failSession(message: String) {
+        generation += 1
+        cancelAttemptJobs()
+        shutdownCurrentEngine()
+        cancelRouteWatch()
+        abandonAudioFocus()
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
+        pendingServiceStart = null
+        serviceStarting = false
+        serviceReady = false
+        timerJob?.cancel()
+        timerJob = null
+        timerState = stopTimerState()
+        timer.value = timerState
+        timerRemainingMs.value = null
+        activeRange.value = null
+        state.value = state.value.copy(
+            status = ListenPlaybackStatus.Failed,
+            pauseReason = ListenPauseReason.User,
+            message = message,
+            segmentIndex = segmentIndex,
+            confirmedSegmentIndex = confirmedSegmentIndex,
+        )
+        platform.stopForegroundService()
     }
 
     private fun stopForPrivacy(reason: ListenPauseReason) {
@@ -1053,11 +1344,16 @@ class ListenPlaybackController(
     }
 
     private fun completeSession(anchor: ListenAnchor) {
-        val doc = document
         generation += 1
         cancelAttemptJobs()
         shutdownCurrentEngine()
+        cancelRouteWatch()
         abandonAudioFocus()
+        serviceTimeoutJob?.cancel()
+        serviceTimeoutJob = null
+        pendingServiceStart = null
+        serviceStarting = false
+        serviceReady = false
         timerJob?.cancel()
         timerJob = null
         timerState = stopTimerState()
@@ -1073,7 +1369,7 @@ class ListenPlaybackController(
             segmentOffset = anchor.utf16Offset.coerceAtLeast(0L).toInt(),
             confirmedSegmentIndex = confirmedSegmentIndex,
         )
-        ListenPlaybackService.stopService(appContext)
+        platform.stopForegroundService()
     }
 
     fun nextSentence() = seekRelative(1, paragraph = false)
@@ -1172,8 +1468,15 @@ class ListenPlaybackController(
         applySeek(doc, target)
     }
 
+    private fun resetFailureEpisode() {
+        failureEpisodeStartedAt = null
+        failureEpisodeAttempts = 0
+        failureEpisodeProviderAttempts = mutableMapOf()
+    }
+
     private fun applySeek(doc: ListenDocument, target: Int) {
         val segment = segments.getOrNull(target) ?: return
+        resetFailureEpisode()
         val wasActive = state.value.isActive
         val token = ++generation
         cancelAttemptJobs()
@@ -1243,6 +1546,7 @@ class ListenPlaybackController(
     }
 
     fun previewVoice(route: SpeechRoute, callback: (Boolean, String?) -> Unit) {
+        if (previewEngine != null) cancelPreview("Preview cancelled.")
         val currentStatus = state.value.status
         if (state.value.workId != null && currentStatus != ListenPlaybackStatus.Idle &&
             currentStatus != ListenPlaybackStatus.Completed &&
@@ -1256,17 +1560,43 @@ class ListenPlaybackController(
             callback(false, "Approve this engine and voice mode before previewing.")
             return
         }
-        if (route.networkRequired && !online()) {
+        if (route.networkRequired && !platform.online()) {
             callback(false, "Online voice is unavailable while offline.")
             return
         }
-        previewTimeoutJob?.cancel()
-        runCatching { previewEngine?.shutdown() }
-        previewEngine = null
+        if (preferences.value.headphonesOnly) {
+            val policy = evaluateHeadphonesOnly(true, platform.currentOutput())
+            if (policy != HeadphonePolicyResult.Allowed) {
+                callback(
+                    false,
+                    privacyMessage(
+                        if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
+                        else ListenPauseReason.HeadphonesLost,
+                    ),
+                )
+                return
+            }
+        }
+        val discoveredEngine = engines.value.firstOrNull { it.enginePackage == route.enginePackage }
+        if (engines.value.isNotEmpty()) {
+            if (discoveredEngine == null || discoveredEngine.state != SpeechEngineState.Ready) {
+                callback(false, "This engine is not ready. Refresh engines and try again.")
+                return
+            }
+            val routePresent = discoveredEngine.voices.any { candidate ->
+                routeKey(candidate.toRoute()) == routeKey(route)
+            }
+            if (!routePresent) {
+                callback(false, "This voice is unavailable on the installed engine.")
+                return
+            }
+        }
         val token = ++previewGeneration
         previewCallback = callback
-        val engine = engineFactory.create()
+        previewRoute = route
+        val engine = platform.createEngine()
         previewEngine = engine
+        startRouteWatch()
         val utteranceId = "lit-preview-$token"
         previewUtteranceId = utteranceId
         var completed = false
@@ -1279,6 +1609,8 @@ class ListenPlaybackController(
             runCatching { previewEngine?.stop() }
             runCatching { previewEngine?.shutdown() }
             previewEngine = null
+            previewRoute = null
+            cancelPreviewWatchIfIdle()
             val cb = previewCallback
             previewCallback = null
             cb?.invoke(ok, message)
@@ -1290,6 +1622,19 @@ class ListenPlaybackController(
                     finish(false, "This engine could not start.")
                     return
                 }
+                if (preferences.value.headphonesOnly) {
+                    val policy = evaluateHeadphonesOnly(true, platform.currentOutput())
+                    if (policy != HeadphonePolicyResult.Allowed) {
+                        finish(
+                            false,
+                            privacyMessage(
+                                if (policy == HeadphonePolicyResult.BlockedUncertain) ListenPauseReason.RouteUncertain
+                                else ListenPauseReason.HeadphonesLost,
+                            ),
+                        )
+                        return
+                    }
+                }
                 engine.speak(
                     SpeechRequest(
                         text = NEUTRAL_PREVIEW_PHRASE,
@@ -1297,6 +1642,7 @@ class ListenPlaybackController(
                         route = route,
                         rate = preferences.value.rate,
                         pitch = preferences.value.pitch,
+                        allowUnverifiedProvider = true,
                     ),
                 )
             }
@@ -1311,21 +1657,26 @@ class ListenPlaybackController(
             override fun onStop(utteranceId: String?, interrupted: Boolean) = Unit
         }
         previewTimeoutJob = scope.launch {
-            delay(PREVIEW_TIMEOUT_MS)
+            delay(timeouts.previewMs)
             finish(false, "The voice preview timed out.")
         }
         engine.initialize(route.enginePackage, listener)
     }
 
-    fun cancelPreview() {
+    fun cancelPreview(message: String? = null) {
         previewGeneration += 1
+        val cb = previewCallback
         previewCallback = null
+        previewRoute = null
         previewTimeoutJob?.cancel()
         previewTimeoutJob = null
         previewUtteranceId = null
-        runCatching { previewEngine?.stop() }
-        runCatching { previewEngine?.shutdown() }
+        val engine = previewEngine
         previewEngine = null
+        runCatching { engine?.stop() }
+        runCatching { engine?.shutdown() }
+        cancelPreviewWatchIfIdle()
+        if (cb != null && message != null) cb(false, message)
     }
 
     private fun restartActiveSegmentIfSpeaking() {
@@ -1333,24 +1684,15 @@ class ListenPlaybackController(
         val doc = document ?: return
         val idx = segmentIndex ?: return
         val route = currentRoute ?: return
-        currentEngine?.stop()
-        shutdownEngineOnly()
-        val token = ++generation
+        shutdownCurrentEngine()
+        ++generation
         cancelAttemptJobs()
         pendingUtteranceId = null
         state.value = state.value.copy(status = ListenPlaybackStatus.Preparing, message = "Updating speech settings.")
         startCandidate(route, doc, idx)
     }
 
-    private fun onFocusChange(change: Int) {
-        val event = when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> FocusEvent.PermanentLoss
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-            -> FocusEvent.TransientLoss
-            AudioManager.AUDIOFOCUS_GAIN -> FocusEvent.Gain
-            else -> FocusEvent.None
-        }
+    private fun onFocusChange(event: FocusEvent) {
         val playing = state.value.isActive
         when (focusAction(event, playing)) {
             FocusAction.Pause -> {
@@ -1364,6 +1706,12 @@ class ListenPlaybackController(
 
     private fun onRouteChanged(output: AudioOutputState) {
         if (!preferences.value.headphonesOnly) return
+        if (previewEngine != null && routeLossRequiresPause(true, output)) {
+            cancelPreview(
+                if (output.uncertain) privacyMessage(ListenPauseReason.RouteUncertain)
+                else privacyMessage(ListenPauseReason.HeadphonesLost),
+            )
+        }
         if (!state.value.isActive) return
         if (routeLossRequiresPause(true, output)) {
             val reason = if (output.uncertain) ListenPauseReason.RouteUncertain else ListenPauseReason.HeadphonesLost
@@ -1371,23 +1719,57 @@ class ListenPlaybackController(
         }
     }
 
-    private fun requestAudioFocus(): Boolean {
-        val manager = audioManager ?: return true
-        if (focusHeld) return true
-        val result = runCatching { manager.requestAudioFocus(focusRequest) }
-            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            focusHeld = false
-            return false
+    private fun cancelPreviewWatchIfIdle() {
+        if (!state.value.isActive) cancelRouteWatch()
+    }
+
+    private fun startRouteWatch() {
+        if (!preferences.value.headphonesOnly) return
+        if (routeWatchJob?.isActive == true) return
+        routeWatchJob = scope.launch {
+            while (true) {
+                delay(timeouts.routeCheckMs)
+                if (!preferences.value.headphonesOnly) return@launch
+                if (previewEngine != null) {
+                    val previewOutput = platform.currentOutput()
+                    if (routeLossRequiresPause(true, previewOutput)) {
+                        cancelPreview(
+                            if (previewOutput.uncertain) privacyMessage(ListenPauseReason.RouteUncertain)
+                            else privacyMessage(ListenPauseReason.HeadphonesLost),
+                        )
+                        return@launch
+                    }
+                }
+                if (!state.value.isActive) {
+                    if (previewEngine == null) return@launch
+                    continue
+                }
+                val output = platform.currentOutput()
+                if (routeLossRequiresPause(true, output)) {
+                    val reason = if (output.uncertain) ListenPauseReason.RouteUncertain
+                    else ListenPauseReason.HeadphonesLost
+                    stopForPrivacy(reason)
+                    return@launch
+                }
+            }
         }
-        focusHeld = true
-        return true
+    }
+
+    private fun cancelRouteWatch() {
+        routeWatchJob?.cancel()
+        routeWatchJob = null
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        if (focusHeld) return true
+        val granted = platform.requestAudioFocus { event -> onFocusChange(event) }
+        focusHeld = granted
+        return granted
     }
 
     private fun abandonAudioFocus() {
-        val manager = audioManager ?: return
         if (!focusHeld) return
-        runCatching { manager.abandonAudioFocusRequest(focusRequest) }
+        platform.abandonAudioFocus()
         focusHeld = false
     }
 
@@ -1402,6 +1784,7 @@ class ListenPlaybackController(
     private fun shutdownCurrentEngine() {
         shutdownEngineOnly()
         pendingUtteranceId = null
+        pendingUtteranceIndex = null
     }
 
     private fun cancelAttemptTimeouts() {
@@ -1428,14 +1811,14 @@ class ListenPlaybackController(
         timerJob?.cancel()
         timerJob = scope.launch {
             while (timerState.running && timerState.deadlineElapsedMs != null) {
-                val now = SystemClock.elapsedRealtime()
+                val now = platform.elapsedRealtime()
                 if (timerExpired(timerState, now)) {
                     timerRemainingMs.value = 0L
                     pauseSession(ListenPauseReason.Timer, null, stopService = true)
                     return@launch
                 }
                 timerRemainingMs.value = remainingTimerMillis(timerState, now)
-                delay(500L)
+                delay(timeouts.timerTickMs)
             }
         }
     }
@@ -1459,6 +1842,14 @@ class ListenPlaybackController(
         val issues = candidates.mapNotNull { it.availability }.toSet()
         return when {
             candidates.isEmpty() -> "No speech voices were found for this language."
+            issues.contains(SpeechAvailabilityIssue.ProviderNotDefault) &&
+                issues.all {
+                    it == SpeechAvailabilityIssue.ProviderNotDefault ||
+                        it == SpeechAvailabilityIssue.NotApproved ||
+                        it == SpeechAvailabilityIssue.NetworkNotApproved ||
+                        it == SpeechAvailabilityIssue.LocalOnlyExcluded
+                } ->
+                "Android can only constrain story narration to the system default speech engine. Set the engine as the system default or use neutral voice preview."
             issues.all { it == SpeechAvailabilityIssue.NotApproved || it == SpeechAvailabilityIssue.NetworkNotApproved || it == SpeechAvailabilityIssue.LocalOnlyExcluded } ->
                 "No approved voice is available for this language. Choose a voice in Listening settings."
             issues.contains(SpeechAvailabilityIssue.Offline) && issues.contains(SpeechAvailabilityIssue.LocalOnlyExcluded) ->
@@ -1472,15 +1863,6 @@ class ListenPlaybackController(
     }
 
     private companion object {
-        const val PREVIEW_TIMEOUT_MS = 8_000L
         fun stopTimerState() = ListenTimerState()
     }
-}
-
-private fun listenDefaultOnline(context: Context): Boolean {
-    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-    val network = cm.activeNetwork ?: return false
-    val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }

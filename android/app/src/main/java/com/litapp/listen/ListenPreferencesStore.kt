@@ -23,13 +23,14 @@ class ListenPreferencesStore(context: Context) {
 
     // Consent and revocation affect privacy boundaries, so persist synchronously before speech resumes or stops.
     @SuppressLint("ApplySharedPref")
-    fun saveConsent(consent: ListenConsentState) {
-        prefs.edit()
-            .putStringSet(KEY_APPROVED, consent.approvedEngines)
-            .putStringSet(KEY_NETWORK, consent.networkApprovedEngines)
-            .putBoolean(KEY_LOCAL_ONLY, consent.localOnly)
-            .commit()
-    }
+    fun saveConsent(consent: ListenConsentState): Boolean =
+        runCatching {
+            prefs.edit()
+                .putStringSet(KEY_APPROVED, consent.approvedEngines)
+                .putStringSet(KEY_NETWORK, consent.networkApprovedEngines)
+                .putBoolean(KEY_LOCAL_ONLY, consent.localOnly)
+                .commit()
+        }.getOrDefault(false)
 
     fun loadPreferences(): ListenPreferences {
         val languages = prefs.getStringSet(KEY_LANGUAGES, emptySet()).orEmpty()
@@ -48,18 +49,20 @@ class ListenPreferencesStore(context: Context) {
         )
     }
 
-    fun savePreferences(preferences: ListenPreferences) {
-        val editor = prefs.edit()
-            .putFloat(KEY_RATE, preferences.rate.coerceIn(0.5f, 2.5f))
-            .putFloat(KEY_PITCH, preferences.pitch.coerceIn(0.5f, 2.0f))
-            .putBoolean(KEY_FOLLOW, preferences.follow)
-            .putBoolean(KEY_HEADPHONES_ONLY, preferences.headphonesOnly)
-            .putStringSet(KEY_LANGUAGES, preferences.routesByLanguage.keys.toSet())
-        preferences.routesByLanguage.forEach { (tag, entries) ->
-            editor.putString(routesKey(tag), encodeEntries(entries))
-        }
-        editor.apply()
-    }
+    @SuppressLint("ApplySharedPref")
+    fun savePreferences(preferences: ListenPreferences): Boolean =
+        runCatching {
+            val editor = prefs.edit()
+                .putFloat(KEY_RATE, preferences.rate.coerceIn(0.5f, 2.5f))
+                .putFloat(KEY_PITCH, preferences.pitch.coerceIn(0.5f, 2.0f))
+                .putBoolean(KEY_FOLLOW, preferences.follow)
+                .putBoolean(KEY_HEADPHONES_ONLY, preferences.headphonesOnly)
+                .putStringSet(KEY_LANGUAGES, preferences.routesByLanguage.keys.toSet())
+            preferences.routesByLanguage.forEach { (tag, entries) ->
+                editor.putString(routesKey(tag), encodeEntries(entries))
+            }
+            editor.commit()
+        }.getOrDefault(false)
 
     private fun routesKey(tag: String): String = "routes_${encodeField(tag)}"
 

@@ -32,6 +32,7 @@ class ListenPlaybackService : Service() {
     private lateinit var controller: ListenPlaybackController
     private var mediaSession: MediaSession? = null
     private var foregroundStarted = false
+    private var foregroundPromotedOnce = false
     private var destroyed = false
 
     override fun onCreate() {
@@ -86,9 +87,7 @@ class ListenPlaybackService : Service() {
 
     override fun onDestroy() {
         destroyed = true
-        if (::controller.isInitialized &&
-            (controller.state.value.isActive || controller.state.value.workId != null)
-        ) {
+        if (::controller.isInitialized && serviceDestroyShouldStopPlayback(controller.state.value)) {
             controller.stop()
         }
         serviceScope.cancel()
@@ -99,6 +98,8 @@ class ListenPlaybackService : Service() {
         if (foregroundStarted) {
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             foregroundStarted = false
+        } else if (!foregroundPromotedOnce) {
+            ListenServiceSignals.failed("Background narration couldn't start.")
         }
         super.onDestroy()
     }
@@ -127,7 +128,7 @@ class ListenPlaybackService : Service() {
             return
         }
         val notification = buildNotification(state)
-        runCatching {
+        val promoted = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -137,8 +138,16 @@ class ListenPlaybackService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-            foregroundStarted = true
+            true
+        }.getOrDefault(false)
+        if (!promoted) {
+            ListenServiceSignals.failed("Background narration couldn't start. Keep the app open or retry.")
+            stopSelf()
+            return
         }
+        foregroundStarted = true
+        foregroundPromotedOnce = true
+        ListenServiceSignals.ready()
         val session = mediaSession ?: return
         val playing = state.status == ListenPlaybackStatus.Playing || state.status == ListenPlaybackStatus.Preparing
         val playbackState = when (state.status) {
@@ -241,9 +250,9 @@ class ListenPlaybackService : Service() {
         const val ACTION_NEXT = "com.litapp.listen.action.NEXT"
         const val ACTION_PREVIOUS = "com.litapp.listen.action.PREVIOUS"
 
-        fun ensureStarted(context: Context) {
+        fun ensureStarted(context: Context): Boolean {
             val intent = Intent(context, ListenPlaybackService::class.java)
-            runCatching { context.startForegroundService(intent) }
+            return runCatching { context.startForegroundService(intent) != null }.getOrDefault(false)
         }
 
         fun stopService(context: Context) {
