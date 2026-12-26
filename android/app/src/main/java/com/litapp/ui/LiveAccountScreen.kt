@@ -119,8 +119,6 @@ import com.litapp.account.shouldOfferReEntry
 import com.litapp.account.shouldOfferRememberOption
 import com.litapp.account.shouldOfferSavedLoginRemoval
 import com.litapp.account.shouldOfferSessionRetry
-import com.litapp.account.signedInSignOutNote
-import com.litapp.account.signedInSourceNote
 import com.litapp.account.signedInStatusLabel
 import com.litapp.core.seriesWorkId
 import com.litapp.account.ListPrivacy
@@ -252,12 +250,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                Text(
-                    "Reading and your local Library stay available while this finishes.",
-                    color = palette.mut,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
             }
             browserError?.let { message -> item { BrowserErrorText(message, palette) } }
         }
@@ -315,44 +307,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         ) {
             item {
                 Text("Account", color = palette.ink, style = AppType.screenTitle)
-                Row(
-                    modifier = Modifier.padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (loginPolicy.mode == NativeAuthMode.SessionOnly) {
-                        SourceBadge("App session only", SourceKind.Local, palette)
-                    }
-                    Text(
-                        "Sign in to see Activity and website Lists.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                    )
-                }
-                if (loginPolicy.mode == NativeAuthMode.SessionOnly) {
-                    Text(
-                        "Not saved on this device. You'll need to sign in again after the app closes.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Text(
-                    "Passwords are never saved. Site sign-in and app sign-in stay separate.",
-                    color = palette.mut,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
             }
             memberAccountFeedback(state, palette, scope)
-            item {
-                TextButton(
-                    onClick = { state.requestMemberRoute(AccountSection.Collections) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Open website Lists after sign-in", color = palette.act, fontSize = 14.sp)
-                }
-            }
             item {
                 FieldLabel("Username or email", palette, modifier = Modifier.padding(bottom = 5.dp))
                 TonalField(
@@ -617,7 +573,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             ) {
                 item {
                     Text(
-                        "Remove the saved login from this device, then sign in again to continue.",
+                        "Remove it, then sign in again.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
@@ -741,7 +697,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 item {
                     val pendingLabel = accountSectionLabel(pendingRoute.section)
                     Text(
-                        "Requested destination: $pendingLabel. It resumes only after the member session is confirmed by a member read.",
+                        "$pendingLabel will open after sign-in.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                     )
@@ -973,11 +929,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     ) {
                         Box(Modifier.size(8.dp).background(palette.act, RoundedCornerShape(4.dp)))
                         Text(signedInStatusLabel(), color = palette.act, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        if (loginPolicy.mode == NativeAuthMode.SessionOnly) {
-                            SourceBadge("Session only", SourceKind.Local, palette)
-                        } else if (state.memberSessionSavedForCurrentAccount) {
-                            SourceBadge("Saved login", SourceKind.Local, palette)
-                        }
                     }
                 }
                 if (state.memberSignOutBusy) {
@@ -992,18 +943,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
             }
-            Text(
-                signedInSourceNote(loginPolicy.mode, state.memberSessionSavedForCurrentAccount),
-                color = palette.mut,
-                fontSize = 12.5.sp,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                signedInSignOutNote(),
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.padding(top = 2.dp),
-            )
         }
         memberAccountFeedback(state, palette, scope)
         item {
@@ -1029,7 +968,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         Row(horizontalArrangement = Arrangement.spacedBy(density.gridGap)) {
                             HubChickletCard(
                                 title = "Favorites",
-                                subtitle = collectionCardSubtitle(favoriteCount, state.memberListsLoading, state.memberListsAreLoaded(), listsFailed, "Website · read-only"),
+                                subtitle = collectionCardSubtitle(favoriteCount, state.memberListsLoading, state.memberListsAreLoaded(), listsFailed),
                                 icon = Icons.Filled.FavoriteBorder,
                                 tone = ChickletPalettes.favorites(dark),
                                 compact = true,
@@ -1039,7 +978,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             )
                             HubChickletCard(
                                 title = "Read Later",
-                                subtitle = collectionCardSubtitle(readLaterCount, state.memberListsLoading, state.memberListsAreLoaded(), listsFailed, "Website · read-only"),
+                                subtitle = collectionCardSubtitle(readLaterCount, state.memberListsLoading, state.memberListsAreLoaded(), listsFailed),
                                 icon = LitIcons.Clock,
                                 tone = ChickletPalettes.readLater(dark),
                                 compact = true,
@@ -1051,7 +990,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         Row(horizontalArrangement = Arrangement.spacedBy(density.gridGap)) {
                             HubChickletCard(
                                 title = "Activity",
-                                subtitle = "Published stories · Website",
+                                subtitle = "Published stories",
                                 icon = LitIcons.BookOpen,
                                 tone = ChickletPalettes.activity(dark),
                                 compact = true,
@@ -1060,7 +999,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             )
                             HubChickletCard(
                                 title = "My Lists",
-                                subtitle = "Custom story lists · Website",
+                                subtitle = "Custom lists",
                                 icon = Icons.AutoMirrored.Filled.List,
                                 tone = ChickletPalettes.lists(dark),
                                 compact = true,
@@ -1073,31 +1012,18 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 val continueEntry = state.continueReadingEntries.firstOrNull()
                 if (continueEntry != null) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                SectionHeading(HOME_CONTINUE_HEADING, palette)
-                                SourceBadge(LOCAL_DEVICE_SOURCE_LABEL, SourceKind.Local, palette)
-                            }
-                            GroupedCard(palette) {
-                                GroupedRow(
-                                    title = continueEntry.title.ifBlank { "Continue your story" },
-                                    subtitle = listOfNotNull(
-                                        continueEntry.author.takeIf { it.isNotBlank() },
-                                        readingStatusLabel(continueEntry.status),
-                                    ).joinToString(" · "),
-                                    icon = LitIcons.BookOpen,
-                                    palette = palette,
-                                    showDivider = false,
-                                    onClick = { scope.launch { state.openContinueEntry(continueEntry) } },
-                                )
-                            }
-                            Text(
-                                "Resumes local reading history on this device, not website history.",
-                                color = palette.mut,
-                                fontSize = 12.sp,
+                        SectionHeading(HOME_CONTINUE_HEADING, palette)
+                        GroupedCard(palette, Modifier.padding(top = 6.dp)) {
+                            GroupedRow(
+                                title = continueEntry.title.ifBlank { "Continue your story" },
+                                subtitle = listOfNotNull(
+                                    continueEntry.author.takeIf { it.isNotBlank() },
+                                    readingStatusLabel(continueEntry.status),
+                                ).joinToString(" · "),
+                                icon = LitIcons.BookOpen,
+                                palette = palette,
+                                showDivider = false,
+                                onClick = { scope.launch { state.openContinueEntry(continueEntry) } },
                             )
                         }
                     }
@@ -1110,7 +1036,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             SectionHeading(HOME_PREVIEW_HEADING, palette)
-                            SourceBadge("Website · read-only", SourceKind.Website, palette, Modifier.padding(top = 4.dp))
                         }
                         TextButton(
                             onClick = { selectSection(AccountSection.Activity) },
@@ -1175,26 +1100,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             onClick = { selectSection(AccountSection.Tools) },
                         )
                     }
-                    Text(
-                        "Local Library, history, notes, queue and downloads stay on this device.",
-                        color = palette.mut,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
                 }
             }
 
             AccountSection.Activity -> {
                 item {
                     SectionHeading("Published stories", palette)
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SourceBadge("Website · read-only", SourceKind.Website, palette)
-                        Text("Current and Archive", color = palette.mut, style = AppType.supporting)
-                    }
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -1261,16 +1172,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 items(state.memberActivity, key = { it.id }) { row ->
                     MemberActivityItem(state, row, palette, scope)
                 }
-                if (state.memberActivityNewIds.isNotEmpty()) {
-                    item {
-                        Text(
-                            "New indicators are device-only and cleared on sign-out. They are not synced to Literotica or included in backups.",
-                            color = palette.mut,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
                 if (state.memberActivityHasMore) {
                     item {
                         OutlinedButton(
@@ -1281,14 +1182,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             Text(if (state.memberActivityLoading) "Loading." else "Load more", color = palette.act)
                         }
                     }
-                }
-                item {
-                    Text(
-                        "All Activity, Authors Activity and Following are website-only tools under Website tools on Home.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
                 }
             }
 
@@ -1335,7 +1228,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SourceBadge("Website · read-only", SourceKind.Website, palette)
-                                Text("Local queue, downloads and saves stay separate.", color = palette.mut, fontSize = 12.sp)
                             }
                         }
                         AppButton(
@@ -1567,7 +1459,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                     id = "collection-${list.id}",
                                     title = list.title.orEmpty().ifBlank { info.displayLabel },
                                     subtitle = info.explanation,
-                                    sourceLabel = "Website · read-only handoff",
+                                    sourceLabel = "Website · read-only",
                                     browserDestination = fallback,
                                     requiresSiteSignIn = browserDestinationRequiresSiteSignIn(fallback),
                                     actionLabel = fallback.action,
@@ -1579,17 +1471,17 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    SectionKicker("Manage on the website", palette, modifier = Modifier.padding(top = 8.dp))
+                    SectionKicker("Website", palette, modifier = Modifier.padding(top = 8.dp))
                     val manageDestination = BrowserDestination.Lists
                     val manageLabel = websiteHandoffLabel(
                         sourceLabel = "Website",
                         title = "Reading Lists",
-                        subtitle = "Create, edit, privacy and membership changes stay on literotica.com.",
+                        subtitle = "Manage lists on the website.",
                         destination = manageDestination,
                     )
                     WebsiteRow(
                         title = "Reading Lists",
-                        subtitle = "Create, edit, privacy and membership changes stay on literotica.com.",
+                        subtitle = "Manage lists on the website.",
                         sourceLabel = manageLabel.visibleSourceLabel,
                         palette = palette,
                         onClick = { openBrowser(manageDestination) },
@@ -1601,12 +1493,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             AccountSection.Following, AccountSection.Tools -> {
                 item {
                     SectionHeading(WEBSITE_TOOLS_SECTION_TITLE, palette)
-                    Text(
-                        "Website-only destinations open on literotica.com. Website sign-in is separate from this app session. Editing and account changes stay on literotica.com.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
                 memberToolGroups().forEach { group ->
                     item(key = "tools-head:${group.id}") {
@@ -2035,7 +1921,7 @@ private fun MemberListContentsView(
                 }
             }
             Text(
-                "Sorting is page-local: ${memberListSortLabel(effectiveSort)}. Search and paging use website order.",
+                "Search and paging use website order.",
                 color = palette.mut,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -2081,7 +1967,7 @@ private fun MemberListContentsView(
             MemberCollectionLoadState.Interrupted -> item {
                 Column(modifier = Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Loading this list was interrupted. Your previous view is not shown as an empty list.",
+                        "Loading this list was interrupted.",
                         color = palette.mut,
                         style = AppType.supporting,
                     )
@@ -2095,7 +1981,7 @@ private fun MemberListContentsView(
             }
             MemberCollectionLoadState.Failed -> item {
                 Text(
-                    "This list did not finish loading, so no empty result is shown. Use Retry above.",
+                    "Couldn't load this list. Use Retry above.",
                     color = palette.mut,
                     style = AppType.supporting,
                     modifier = Modifier.padding(vertical = 12.dp),
@@ -2241,12 +2127,11 @@ private fun collectionCardSubtitle(
     loading: Boolean,
     loaded: Boolean,
     failed: Boolean,
-    fallback: String,
 ): String = when {
-    loading && !loaded -> "Loading website list."
-    failed -> "Couldn't load website list. Open Collections to retry."
-    loaded && count != null -> "$count ${if (count == 1) "story" else "stories"} · Website"
-    else -> fallback
+    loading && !loaded -> "Loading"
+    failed -> "Couldn't load"
+    loaded && count != null -> ""
+    else -> ""
 }
 
 @Composable
@@ -2611,12 +2496,6 @@ private fun SigningOutSurface(palette: Palette) {
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            Text(
-                "Hiding member data now. Local Library, history and downloads stay on this device.",
-                color = palette.mut,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 4.dp),
             )
         }
     }

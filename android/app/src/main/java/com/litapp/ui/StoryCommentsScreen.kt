@@ -99,7 +99,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                 onSelect = { idx -> CommentSort.entries.getOrNull(idx)?.let(state::setCommentSort) },
             )
             Text(
-                "Sort applies to comments loaded here. The server ignores sort order, so Show more pages arrive unsorted.",
+                "Sort applies to loaded comments.",
                 color = palette.mut,
                 style = AppType.supporting,
                 modifier = Modifier.padding(top = 6.dp, bottom = density.sectionGap),
@@ -182,7 +182,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
             ) {
                 SourceBadge("Opens website", SourceKind.Website, palette)
                 Text(
-                    "LitApp is read-only. Post or report comments on Literotica in the browser.",
+                    "Post or report comments on Literotica.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )

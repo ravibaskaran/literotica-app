@@ -426,12 +426,6 @@ internal fun LiveCategoryFeedScreen(
                     onSelect = { idx -> onPeriodChange(periods[idx]) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
-                Text(
-                    "Sorted by ${order.sortCaption()} within loaded ${period.label.lowercase()} results.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
             }
             if (category.id > 0 && onSpinStory != null) {
                 OutlinedButton(

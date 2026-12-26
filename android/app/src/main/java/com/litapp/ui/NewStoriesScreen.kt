@@ -64,12 +64,7 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                 style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            Text(
-                "Latest site-wide submissions",
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+
             if (state.newStoriesTotal > 0) {
                 Text(
                     "${String.format(Locale.US, "%,d", state.newStoriesTotal)} stories",

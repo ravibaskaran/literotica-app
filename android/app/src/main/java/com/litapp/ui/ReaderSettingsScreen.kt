@@ -80,17 +80,12 @@ fun ReaderSettingsScreen(state: AppState, palette: Palette, modifier: Modifier =
         Preview(settings = settings, reader = reader, palette = palette)
 
         Text(
-            "Applies to every paragraph. Your stored position is restored after the text reflows.",
+            "Your reading position is preserved.",
             color = palette.mut,
             style = AppType.supporting,
         )
 
         SectionHeading("Listening", palette)
-        Text(
-            "Choose speech voices, consent, speed, pitch, follow, headphones-only and timer.",
-            color = palette.mut,
-            style = AppType.supporting,
-        )
         AppButton(
             label = "Listening settings",
             onClick = { state.tab = Route.ListeningSettings },

@@ -153,12 +153,6 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
             Hairline(palette)
             PublicRow("Read Later or custom list", "Website reading lists", palette, openListsInBrowser)
             Hairline(palette)
-            Text(
-                "Opens the named page on literotica.com in your default browser. LitApp never writes to site lists.",
-                color = palette.mut,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
             browserNotice?.let {
                 Text(
                     it,
@@ -183,7 +177,7 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
 @Composable
 private fun SavedWorksRow(palette: Palette, saved: Boolean, onToggle: () -> Unit) {
     val detail = if (saved) {
-        "Saved on this device. This flag is private and never written to the website."
+        "Saved on this device."
     } else {
         "Save a local flag. This does not download story text."
     }

@@ -148,14 +148,7 @@ internal fun AuthorsHubScreen(
                     }
                 }
                 AuthorsHubTab.New -> Unit
-                AuthorsHubTab.Random -> {
-                    Text(
-                        "Random author profiles. Tap More Random Authors for another batch.",
-                        color = palette.mut,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
+                AuthorsHubTab.Random -> Unit
             }
             LiveStatusBanner(
                 error = state.authorsHubError,

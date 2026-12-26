@@ -787,8 +787,8 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             ) {
                 Text(engine.engineLabel, color = palette.ink, style = AppType.control, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${engine.enginePackage} · ${engineStateLabel(engine)} · ${engine.voices.size} voices · " +
-                        if (engine.isSystemDefault) "System default" else "Not system default (neutral preview only)",
+                    "${engineStateLabel(engine)} · ${engine.voices.size} voices · " +
+                        if (engine.isSystemDefault) "System default" else "Not system default",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
@@ -830,9 +830,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
 
         SectionHeading("Voice order for ${normalizeLocaleTag(locale)}", palette)
         Text(
-            "Ordered fallback list. Preferred and on/off controls appear only for voices that can narrate stories. " +
-                "Preview-only voices keep the neutral preview and removal controls. " +
-                "Changing voice settings pauses active narration; restart from Reader to apply.",
+            "Changing voice settings pauses active narration; restart from Reader to apply.",
             color = palette.mut,
             style = AppType.supporting,
         )

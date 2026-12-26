@@ -52,7 +52,7 @@ class MemberLoginGuardTest {
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
         assertEquals(memberStatusLabel(MemberSessionStatus.IdentityLocked), gate.headline)
-        assertTrue(gate.explanation.contains(NO_APPROVED_IDENTITY_CONTRACT_REASON))
+        assertTrue(gate.explanation.contains("isn't available"))
         assertTrue(gate.preservesGuestAccess)
     }
 
@@ -64,7 +64,7 @@ class MemberLoginGuardTest {
         assertFalse(gate.canCallLoginNetwork)
         assertFalse(gate.canSaveToken)
         assertFalse(gate.canRestoreToVerified)
-        assertTrue(gate.explanation.contains("no usable verifier is installed"))
+        assertTrue(gate.explanation.contains("isn't available"))
     }
 
     @Test
@@ -87,9 +87,7 @@ class MemberLoginGuardTest {
         assertFalse(gate.canRestoreToVerified)
         assertFalse(gate.persistenceOptInRequired)
         assertTrue(gate.preservesGuestAccess)
-        assertTrue(gate.explanation.contains("session-only"))
-        assertTrue(gate.explanation.contains("No persistence"))
-        assertTrue(gate.explanation.contains("not saved"))
+        assertTrue(gate.explanation.contains("app session"))
     }
 
     @Test
@@ -112,9 +110,7 @@ class MemberLoginGuardTest {
         assertTrue(gate.canRestoreToVerified)
         assertTrue(gate.persistenceOptInRequired)
         assertTrue(gate.preservesGuestAccess)
-        assertTrue(gate.explanation.contains("restart proof"))
-        assertTrue(gate.explanation.contains("explicit opt-in"))
-        assertTrue(gate.explanation.contains("Without opt-in nothing is saved"))
+        assertTrue(gate.explanation.contains("save this login"))
     }
 
     @Test
@@ -185,7 +181,7 @@ class MemberLoginGuardTest {
         val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
         assertFalse(sessionOnly.canRestoreToVerified)
         assertEquals("Native sign-in available", sessionOnly.headline)
-        assertTrue(sessionOnly.explanation.contains("member Activity read"))
+        assertTrue(sessionOnly.explanation.contains("app session"))
         assertFalse(sessionOnly.headline == "Session confirmed")
     }
 }

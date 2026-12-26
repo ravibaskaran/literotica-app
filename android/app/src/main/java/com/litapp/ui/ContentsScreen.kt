@@ -125,12 +125,6 @@ fun ContentsScreen(state: AppState, palette: Palette, modifier: Modifier = Modif
         )
 
         if (tab == 1) {
-            Text(
-                "Bookmarks and notes stay on this device.",
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-            )
             if (state.currentHighlights.isNotEmpty()) {
                 Column(
                     modifier = Modifier

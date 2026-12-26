@@ -943,7 +943,7 @@ private fun DetailsScreen(
                     }
                     if (state.selectedIsDownloaded) {
                         Text(
-                            "Offline copy saved. Tap Saved to remove while keeping progress, history, bookmarks and lists.",
+                            "Offline copy saved.",
                             color = palette.mut,
                             style = AppType.supporting,
                             modifier = Modifier.padding(top = 6.dp),
@@ -1256,12 +1256,6 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         },
                     a11yLabel = "Wi-Fi only downloads, ${if (state.wifiOnlyDownloads) "on" else "off"}",
                 )
-                Text(
-                    "Reading online is never restricted.",
-                    color = palette.mut,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
             }
         }
         if (state.activeDownloadJobs.isNotEmpty()) {
@@ -1301,7 +1295,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             EmptyStateIllustration(
                 icon = LitIcons.Download,
                 title = "No offline downloads yet",
-                body = "Save eligible stories from Details to read anytime without a connection.",
+                body = "",
                 palette = palette,
                 ctaLabel = "Browse stories",
                 onCta = { state.tab = Route.Browse },
@@ -1388,13 +1382,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
         item(key = "reading-queue-header") {
             Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SectionHeading("Reading queue", palette)
-                    SourceBadge("On this device", SourceKind.Local, palette)
-                }
+                SectionHeading("Reading queue", palette)
                 if (queue.isNotEmpty()) {
                     Text(
                         "${queue.size} queued · $queueUnread unread · $queueOffline offline",
@@ -1463,21 +1451,13 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         a11yLabel = "Reading suggestions, ${if (state.showReadingHubSuggestions) "on" else "off"}",
                     )
                 }
-                if (state.showReadingHubCounts) {
-                    Text(
-                        "Local counts are computed on this device only.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
             }
         }
         item(key = "reading-shelf-sections-header") {
             Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 SectionHeading("Reading shelves", palette)
                 Text(
-                    "Additional shelves from local metadata; downloads and website lists stay separate.",
+                    "Additional shelves from your library.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
@@ -1545,7 +1525,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             if (suggestions.isEmpty()) {
                 item(key = "reading-suggestions-empty") {
                     Text(
-                        "No local suggestions yet. Exclusions, hide-read and empty history are respected.",
+                        "No suggestions yet.",
                         color = palette.mut,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(bottom = 6.dp),
@@ -1562,7 +1542,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                     SectionHeading("Shelves", palette)
                     Text(
-                        "Local shelves from your device library. Estimates use ${state.readingInsightsPaceLabel().lowercase()}.",
+                        "Estimates use ${state.readingInsightsPaceLabel().lowercase()}.",
                         color = palette.mut,
                         style = AppType.supporting,
                     )
@@ -1614,11 +1594,6 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         }
                     }
                 }
-                Text(
-                    "Opt-in and local only. Uses authors, tags, series and completed works from this device; never private lists or remote profiles.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                )
                 when {
                     discoveryResult.disabled -> Unit
                     discoveryResult.empty -> Text(
@@ -3429,12 +3404,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
                 style = AppType.screenTitle,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Text(
-                "Theme and spacing apply across Browse, Search, Lists, and Library.",
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
-            )
+            Spacer(Modifier.height(8.dp))
 
             FieldLabel("Color theme", palette, modifier = Modifier.padding(bottom = 8.dp))
             SegmentedPeriodBar(
@@ -3476,7 +3446,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
 
             Spacer(Modifier.height(14.dp))
             Text(
-                "Reader typography (font size, line spacing and margins) stays independent inside Reader → Aa.",
+                "Reader typography: Reader → Aa.",
                 color = palette.mut,
                 style = AppType.supporting,
             )

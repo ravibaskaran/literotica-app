@@ -39,9 +39,9 @@ class MemberToolsDirectoryTest {
             assertTrue(tool.requiresSiteSignIn)
             assertTrue(tool.title.isNotBlank())
             assertTrue(tool.actionLabel.isNotBlank())
-            assertTrue(tool.subtitle.contains("Opens website"))
+            assertTrue(tool.subtitle.isNotBlank())
         }
-        assertTrue(row("series_manage").subtitle.contains("not Reader series progression"))
+        assertEquals("Creator management.", row("series_manage").subtitle)
     }
 
     @Test
@@ -65,8 +65,7 @@ class MemberToolsDirectoryTest {
         hiddenIds.forEach { id ->
             assertTrue("Expected $id to be hidden", rows.none { it.id == id })
         }
-        assertTrue(row("works_published").subtitle.contains("No native summary"))
-        assertTrue(row("works_published").subtitle.contains("authorized published data"))
+        assertEquals("View or manage published works.", row("works_published").subtitle)
     }
 
     @Test
@@ -74,10 +73,10 @@ class MemberToolsDirectoryTest {
         val settings = groups.first { it.id == "settings" }
         assertEquals(setOf("profile"), settings.rows.map { it.id }.toSet())
         assertEquals(BrowserDestination.Profile, row("profile").browserDestination)
-        assertTrue(row("profile").subtitle.contains("not copied into the app"))
+        assertEquals("View or edit My Profile.", row("profile").subtitle)
         settings.rows.forEach { tool ->
             assertTrue(tool.requiresSiteSignIn)
-            assertTrue(tool.subtitle.contains("Opens website"))
+            assertTrue(tool.subtitle.isNotBlank())
         }
     }
 
@@ -91,10 +90,9 @@ class MemberToolsDirectoryTest {
         assertEquals(expected.keys, support.rows.map { it.id }.toSet())
         expected.forEach { (id, destination) ->
             assertEquals(destination, row(id).browserDestination)
-            assertTrue(row(id).subtitle.contains("Opens website"))
-            assertTrue(row(id).subtitle.contains("pinned browser"))
+            assertTrue(row(id).subtitle.isNotBlank())
         }
-        assertTrue(row("editors_program").subtitle.contains("pinned browser"))
+        assertEquals("View the Editors Program.", row("editors_program").subtitle)
         val faqRows = rows.filter { it.browserDestination == BrowserDestination.Faq }
         assertEquals(1, faqRows.size)
         assertEquals("Help & FAQ", faqRows.single().title)
@@ -115,7 +113,7 @@ class MemberToolsDirectoryTest {
             assertEquals(destination, tool.browserDestination)
             assertEquals("Website", tool.sourceLabel)
             assertTrue(tool.requiresSiteSignIn)
-            assertTrue(tool.subtitle.contains("Opens website"))
+            assertTrue(tool.subtitle.isNotBlank())
         }
     }
 
@@ -127,10 +125,9 @@ class MemberToolsDirectoryTest {
 
     @Test
     fun activityLabelsExplainNativeSubsetAndWebsiteFirstFollowing() {
-        assertTrue(row("activity_all").subtitle.contains("native subset"))
-        assertTrue(row("activity_all").subtitle.contains("Published Current/Archive"))
-        assertTrue(row("following").subtitle.contains("no follow or unfollow action"))
-        assertTrue(row("authors_activity_latest_works").subtitle.contains("not enabled without verified scope"))
+        assertTrue(row("activity_all").subtitle.contains("Includes activity"))
+        assertTrue(row("following").subtitle.contains("Follow or unfollow"))
+        assertTrue(row("authors_activity_latest_works").subtitle.contains("Latest works"))
     }
 
     @Test
@@ -140,7 +137,7 @@ class MemberToolsDirectoryTest {
             val tool = row(id)
             assertFalse(tool.requiresSiteSignIn)
             assertEquals(BrowserDestination.Faq, tool.browserDestination)
-            assertTrue(tool.subtitle.contains("no site sign-in required"))
+            assertTrue(tool.subtitle.isNotBlank())
         }
         rows.filterNot { it.id in publicIds }.forEach { tool ->
             assertTrue("Expected site sign-in for ${tool.id}", tool.requiresSiteSignIn)
@@ -221,8 +218,7 @@ class MemberToolsDirectoryTest {
         }
         assertTrue(row("following").title.contains("Following"))
         assertTrue(row("authors_activity_latest_works").title.contains("Authors Activity"))
-        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Following"))
-        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Website sign-in is separate"))
+        assertEquals("Open on literotica.com.", WEBSITE_TOOLS_ENTRY_SUBTITLE)
         assertEquals("Website tools", WEBSITE_TOOLS_SECTION_TITLE)
     }
 

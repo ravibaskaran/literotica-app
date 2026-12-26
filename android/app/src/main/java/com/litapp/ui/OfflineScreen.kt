@@ -106,31 +106,12 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             SourceBadge("On this device", SourceKind.Local, palette)
         }
 
-        Text(
-            "Works downloaded to this device are stored offline and ready to read.",
-            color = palette.act,
-            style = AppType.body,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp)
-                .background(palette.soft, RoundedCornerShape(12.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        )
-
         OfflineSearchField(
             query = query,
             onQueryChange = { state.globalQuery = it },
             onClear = { state.globalQuery = "" },
             palette = palette,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-
-        Text(
-            "Search covers text stored on this device only.",
-            color = palette.mut,
-            style = AppType.supporting,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 16.dp),
         )
 
         when {

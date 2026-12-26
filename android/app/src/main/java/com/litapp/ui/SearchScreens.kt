@@ -271,11 +271,6 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         )
                     }
                 }
-                Text(
-                    "Filters the loaded results using local reading estimates; filters and Back are preserved.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                )
             }
         }
         if (availableTimeOption != null && availableTimeResult != null) {
@@ -723,12 +718,6 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                         )
                     }
                 }
-                Text(
-                    "Drafts apply when you tap Search.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
                         onClick = {

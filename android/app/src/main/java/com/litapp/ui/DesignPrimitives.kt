@@ -965,7 +965,9 @@ internal fun EmptyStateIllustration(
             Icon(icon, contentDescription = null, tint = palette.act, modifier = Modifier.size(26.dp))
         }
         Text(title, color = palette.ink, fontSize = 20.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
-        Text(body, color = palette.mut, fontSize = 13.5.sp)
+        if (body.isNotBlank()) {
+            Text(body, color = palette.mut, fontSize = 13.5.sp)
+        }
         if (ctaLabel != null && onCta != null) {
             AppButton(
                 label = ctaLabel,
