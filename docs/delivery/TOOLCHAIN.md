@@ -40,7 +40,8 @@ $env:CARGO_TARGET_DIR = Join-Path (Get-Location) ".cache\release-preflight\nativ
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 .\gradlew.bat :app:assembleRelease --offline "-Dkotlin.compiler.execution.strategy=in-process" "-Pkotlin.incremental=false"
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -Force -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
-# sign_release.ps1 copies and hash-verifies actual R8 mapping.txt/mapping.prt/seeds.txt into .cache/release
+# sign_release.ps1 copies and hash-verifies actual R8 mapping.txt/mapping.prt/seeds.txt into .cache/release,
+# verifies mapping.txt pg_map_id against packaged DEX, records sidecar hashes in checksums.txt, and refuses unsafe reuse.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <code> -ExpectedVersionName <version>
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
 ```
