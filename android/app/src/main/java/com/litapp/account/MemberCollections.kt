@@ -359,6 +359,53 @@ private fun compareDateDescThenKey(
     return tieBreakKey(a).compareTo(tieBreakKey(b))
 }
 
+/**
+ * Merges verified detail metadata without blanking existing fields. A detail response for a
+ * filtered/paged query may carry a query-scoped count, so the parent index count is updated
+ * only for an unfiltered read and only when the server supplied an explicit valid count.
+ */
+internal fun mergeMemberListMetadata(
+    existing: LiveUserList,
+    returned: LiveUserList,
+    query: String,
+): LiveUserList {
+    val countFromResponse = query.isBlank()
+    val count = if (countFromResponse && returned.storiesCountKnown) {
+        returned.storiesCount
+    } else {
+        existing.storiesCount
+    }
+    val countKnown = if (countFromResponse) {
+        returned.storiesCountKnown || existing.storiesCountKnown
+    } else {
+        existing.storiesCountKnown
+    }
+    return existing.copy(
+        id = returned.id.takeIf { it > 0 } ?: existing.id,
+        title = returned.title.ifBlank { existing.title },
+        urlName = returned.urlName.ifBlank { existing.urlName },
+        description = returned.description.ifBlank { existing.description },
+        storiesCount = count,
+        storiesCountKnown = countKnown,
+        isPrivate = returned.privacyRaw?.let { returned.isPrivate } ?: existing.isPrivate,
+        submissionType = returned.submissionType.ifBlank { existing.submissionType },
+        privacyRaw = returned.privacyRaw ?: existing.privacyRaw,
+    )
+}
+
+internal fun memberListEmptyMessage(
+    query: String,
+    unsupportedCount: Int,
+    invalidCount: Int,
+): String = when {
+    invalidCount > 0 -> "Some entries couldn't be read."
+    unsupportedCount > 0 -> "No supported stories on this page."
+    query.isNotBlank() -> "No matching stories in this list. Try a different filter."
+    else -> "This list has no stories on this page."
+}
+
+internal fun memberListEmptyNeedsRetry(invalidCount: Int): Boolean = invalidCount > 0
+
 internal fun sortMemberListPage(
     items: List<SortableMemberItem>,
     sort: MemberListSort,

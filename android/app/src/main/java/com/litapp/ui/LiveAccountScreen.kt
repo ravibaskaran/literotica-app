@@ -109,6 +109,8 @@ import com.litapp.account.lockedSavedLoginBody
 import com.litapp.account.lockedSavedLoginHeadline
 import com.litapp.account.memberAuthRecovery
 import com.litapp.account.memberListAllowedSorts
+import com.litapp.account.memberListEmptyMessage
+import com.litapp.account.memberListEmptyNeedsRetry
 import com.litapp.account.memberSignInValidation
 import com.litapp.account.memberSignInValidationMessage
 import com.litapp.account.normalizeAccountSection
@@ -2031,23 +2033,25 @@ private fun MemberListContentsView(
                 }
             }
             MemberCollectionLoadState.Empty -> item {
-                Column(modifier = Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val unsupported = state.memberListUnsupportedCount
+                val invalid = state.memberListInvalidCount
+                Column(modifier = Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        if (state.memberListQuery.isNotBlank()) {
-                            "No matching stories in this list. Try a different filter."
-                        } else {
-                            "This list has no stories on this page."
-                        },
+                        memberListEmptyMessage(
+                            state.memberListQuery,
+                            unsupported,
+                            invalid,
+                        ),
                         color = palette.mut,
                         style = AppType.supporting,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    val hidden = state.memberListUnsupportedCount + state.memberListInvalidCount
-                    if (hidden > 0) {
-                        Text(
-                            "$hidden items on this page aren't shown in LitApp.",
-                            color = palette.mut,
-                            style = AppType.supporting,
+                    if (memberListEmptyNeedsRetry(invalid)) {
+                        AppButton(
+                            label = "Retry list",
+                            onClick = { scope.launch { state.retryMemberListItems() } },
+                            palette = palette,
+                            style = AppButtonStyle.Secondary,
                         )
                     }
                 }

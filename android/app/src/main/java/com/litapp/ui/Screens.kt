@@ -946,11 +946,7 @@ private fun DetailsScreen(
                             verifyUrl = detailsChallengeUrl,
                             onVerify = { url ->
                                 state.openCloudflareVerify(url) {
-                                    if (activeJob?.state == "failed") {
-                                        state.retryDownloadJob(work.id)
-                                    } else {
-                                        state.downloadSelectedWork()
-                                    }
+                                    state.retryDetailsRecovery(work.id)
                                 }
                             },
                         )

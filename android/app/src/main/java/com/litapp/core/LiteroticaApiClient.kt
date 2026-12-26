@@ -1046,24 +1046,7 @@ class LiteroticaApiClient(
     fun fetchUserLists(jwt: String, userId: Long): LiveResult<List<LiveUserList>> {
         val url = "${config.apiV3BaseUrl}users/$userId/lists"
         return when (val res = executeGet(publicClient, url, jwt)) {
-            is LiveResult.Ok -> runCatching {
-                val arr = JSONArray(res.value)
-                val out = (0 until arr.length()).mapNotNull { idx ->
-                    val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
-                    val rawPrivacy = obj.opt("is_private")?.toString()?.takeIf { it != "null" }
-                    LiveUserList(
-                        id = parseFlexibleInt(obj.opt("id")),
-                        title = obj.optString("title"),
-                        urlName = obj.optString("urlname"),
-                        description = obj.optString("description"),
-                        storiesCount = parseFlexibleInt(obj.opt("stories_count")),
-                        isPrivate = parseFlexibleInt(obj.opt("is_private")) == 1,
-                        submissionType = obj.optString("submission_type").takeIf { obj.has("submission_type") && !obj.isNull("submission_type") }.orEmpty(),
-                        privacyRaw = rawPrivacy,
-                    )
-                }
-                LiveResult.Ok(out)
-            }.getOrElse { LiveResult.Unavailable("Could not read website lists.") }
+            is LiveResult.Ok -> decodeUserListsBody(res.value)
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
             is LiveResult.Unauthorized -> res
@@ -1091,78 +1074,7 @@ class LiteroticaApiClient(
         }
         val url = "${config.apiV3BaseUrl}users/$userId/lists/$safeListUrl?params=${encodeParam(params.toString())}"
         return when (val res = executeGet(publicClient, url, jwt)) {
-            is LiveResult.Ok -> runCatching {
-                val json = JSONObject(res.value)
-                val listObj = json.optJSONObject("list")
-                    ?: return LiveResult.Unavailable("Could not read list identity.")
-                val worksObj = json.optJSONObject("works")
-                    ?: return LiveResult.Unavailable("Could not read list entries.")
-                if (!worksObj.has("data") || worksObj.optJSONArray("data") == null) {
-                    return LiveResult.Unavailable("Could not read list entries.")
-                }
-                val dataArr = worksObj.optJSONArray("data") ?: JSONArray()
-                val metaObj = worksObj.optJSONObject("meta") ?: JSONObject()
-                val returnedId = parseFlexibleInt(listObj.opt("id"))
-                val returnedSlugRaw = listObj.opt("urlname")?.toString()
-                if (!listIdentityMatches(expectedListId, safeListUrl, returnedId, returnedSlugRaw)) {
-                    return LiveResult.Unavailable("List details did not match the selected list.")
-                }
-                val items = ArrayList<LiveSubmission>()
-                var unsupported = 0
-                var invalid = 0
-                for (idx in 0 until dataArr.length()) {
-                    val obj = dataArr.optJSONObject(idx)
-                    if (obj == null) {
-                        invalid += 1
-                        continue
-                    }
-                    val rawType = when {
-                        obj.has("type") && !obj.isNull("type") -> obj.opt("type")
-                        obj.has("submission_type") && !obj.isNull("submission_type") -> obj.opt("submission_type")
-                        else -> null
-                    }
-                    val rawUrl = obj.optString("url")
-                    val title = obj.optString("name").takeIf { it.isNotBlank() } ?: obj.optString("title")
-                    val id = parseFlexibleInt(obj.opt("id"))
-                    val kind = classifyListItem(rawType, id, rawUrl, title)
-                    when (kind) {
-                        LiveListEntryKind.UnsupportedMedia -> unsupported += 1
-                        LiveListEntryKind.Invalid -> invalid += 1
-                        LiveListEntryKind.Story -> {
-                            val slug = safeListItemSlug(normalizeLiveSlug(rawUrl))
-                            val parsed = runCatching { LiveSubmission.from(obj) }.getOrNull()
-                            if (parsed == null || slug.isEmpty() || parsed.id <= 0 || parsed.title.isBlank()) {
-                                invalid += 1
-                            } else {
-                                items.add(parsed.copy(type = "story", slug = slug))
-                            }
-                        }
-                    }
-                }
-                val returnedList = LiveUserList(
-                    id = returnedId,
-                    title = listObj.optString("title"),
-                    urlName = returnedSlugRaw?.takeIf { it.isNotBlank() && it != "null" } ?: safeListUrl,
-                    description = listObj.optString("description"),
-                    storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
-                    isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
-                    submissionType = listObj.optString("submission_type").takeIf { listObj.has("submission_type") && !listObj.isNull("submission_type") }.orEmpty(),
-                    privacyRaw = listObj.opt("is_private")?.toString()?.takeIf { it != "null" },
-                )
-                val total = metaObj.optInt("total", dataArr.length()).coerceAtLeast(0)
-                val lastPage = metaObj.optInt("last_page", 1).coerceAtLeast(1)
-                LiveResult.Ok(
-                    LiveUserListContents(
-                        list = returnedList,
-                        items = items,
-                        currentPage = metaObj.optInt("current_page", page).coerceAtLeast(1),
-                        lastPage = lastPage,
-                        total = total,
-                        unsupportedEntryCount = unsupported,
-                        invalidEntryCount = invalid,
-                    ),
-                )
-            }.getOrElse { LiveResult.Unavailable("Could not read list entries.") }
+            is LiveResult.Ok -> decodeUserListItemsBody(res.value, expectedListId, safeListUrl, page)
             is LiveResult.ChallengeRequired -> res
             is LiveResult.Offline -> res
             is LiveResult.Unauthorized -> res
@@ -1505,3 +1417,85 @@ class LiteroticaApiClient(
         }
     }
 }
+
+private fun jsonValueToPlain(value: Any?): Any? = when (value) {
+    null, JSONObject.NULL -> null
+    is JSONObject -> LinkedHashMap<String, Any?>().also { out ->
+        val keys = value.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            out[key] = jsonValueToPlain(value.opt(key))
+        }
+    }
+    is JSONArray -> (0 until value.length()).map { idx -> jsonValueToPlain(value.opt(idx)) }
+    is Map<*, *> -> LinkedHashMap<String, Any?>().also { out ->
+        for ((key, entry) in value) {
+            if (key is String) out[key] = jsonValueToPlain(entry)
+        }
+    }
+    is List<*> -> value.map { jsonValueToPlain(it) }
+    else -> value
+}
+
+private fun plainToJsonObject(map: Map<String, Any?>): JSONObject {
+    val obj = JSONObject()
+    for ((key, value) in map) obj.put(key, plainToJsonValue(value))
+    return obj
+}
+
+private fun plainToJsonValue(value: Any?): Any? = when (value) {
+    null -> JSONObject.NULL
+    is Map<*, *> -> JSONObject().also { obj ->
+        for ((key, entry) in value) {
+            if (key is String) obj.put(key, plainToJsonValue(entry))
+        }
+    }
+    is List<*> -> JSONArray().also { arr -> value.forEach { arr.put(plainToJsonValue(it)) } }
+    else -> value
+}
+
+/** Production decoder for the user-lists index JSON; shared with credential-free host tests. */
+internal fun decodeUserListsBody(raw: String): LiveResult<List<LiveUserList>> = runCatching {
+    val arr = JSONArray(raw)
+    val out = (0 until arr.length()).mapNotNull { idx ->
+        val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+        val plain = jsonValueToPlain(obj) as? Map<*, *> ?: return@mapNotNull null
+        val map = plain.entries.associate { (k, v) -> k.toString() to v }
+        decodeUserListIndexEntry(map)
+    }
+    LiveResult.Ok(out)
+}.getOrElse { LiveResult.Unavailable("Could not read website lists.") }
+
+/** Production decoder for the user-list detail JSON; shared with credential-free host tests. */
+internal fun decodeUserListItemsBody(
+    raw: String,
+    expectedListId: Int,
+    requestedSlug: String,
+    requestedPage: Int,
+): LiveResult<LiveUserListContents> = runCatching {
+    val json = JSONObject(raw)
+    val plain = jsonValueToPlain(json) as? Map<*, *>
+        ?: return@runCatching LiveResult.Unavailable("Could not read list entries.")
+    val map = plain.entries.associate { (k, v) -> k.toString() to v }
+    when (val decoded = decodeUserListContents(
+        payload = map,
+        requestedListId = expectedListId,
+        requestedSlug = requestedSlug,
+        requestedPage = requestedPage,
+        storyDecoder = { itemMap ->
+            runCatching { LiveSubmission.from(plainToJsonObject(itemMap)) }.getOrNull()
+        },
+    )) {
+        is UserListDecodeResult.Ok -> LiveResult.Ok(decoded.contents)
+        is UserListDecodeResult.Failure -> LiveResult.Unavailable(
+            when (decoded.reason) {
+                UserListDecodeFailure.MissingList -> "Could not read list identity."
+                UserListDecodeFailure.IdentityMismatch -> "List details did not match the selected list."
+                UserListDecodeFailure.MissingWorks,
+                UserListDecodeFailure.MissingWorksData,
+                UserListDecodeFailure.MalformedMetadata,
+                -> "Could not read list entries."
+            },
+        )
+    }
+}.getOrElse { LiveResult.Unavailable("Could not read list entries.") }

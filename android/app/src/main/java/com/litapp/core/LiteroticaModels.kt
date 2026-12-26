@@ -702,6 +702,8 @@ data class LiveUserList(
     val submissionType: String = "",
     /** Raw privacy value; null/unknown stays unknown instead of being guessed public. */
     val privacyRaw: String? = null,
+    /** True only when the server supplied a valid non-negative stories_count. */
+    val storiesCountKnown: Boolean = false,
 )
 
 data class LiveUserListContents(
@@ -714,6 +716,8 @@ data class LiveUserListContents(
     val unsupportedEntryCount: Int = 0,
     /** Items with missing/unsafe identity or missing/unrecognised media type; fail closed. */
     val invalidEntryCount: Int = 0,
+    /** Number of entries actually present in works.data before filtering. */
+    val returnedEntryCount: Int = 0,
 )
 
 /** Pure list-entry evidence validation before any story action is enabled. */
@@ -791,6 +795,288 @@ internal fun normalizeLiveSlug(raw: String): String = raw
     .removePrefix("https://literotica.com/s/")
     .removePrefix("https://literotica.com/i/")
     .trim('/')
+
+internal sealed interface StrictIntValue {
+    data object Absent : StrictIntValue
+    data class Valid(val value: Int) : StrictIntValue
+    data object Invalid : StrictIntValue
+}
+
+private fun strictWholeNumber(value: Number): Long? = when (value) {
+    is Int -> value.toLong()
+    is Long -> value
+    is Short -> value.toLong()
+    is Byte -> value.toLong()
+    is Double -> if (value.isFinite() && value == Math.rint(value) &&
+        value >= Int.MIN_VALUE.toDouble() && value <= Int.MAX_VALUE.toDouble()
+    ) value.toLong() else null
+    is Float -> if (value.isFinite() && value == Math.rint(value.toDouble()) &&
+        value >= Int.MIN_VALUE.toFloat() && value <= Int.MAX_VALUE.toFloat()
+    ) value.toLong() else null
+    else -> null
+}
+
+/** Strict integer parsing: only real whole numbers or signed decimal strings, never truncation. */
+internal fun parseStrictIntValue(value: Any?): StrictIntValue = when (value) {
+    null, JSONObject.NULL -> StrictIntValue.Absent
+    is Number -> {
+        val whole = strictWholeNumber(value)
+        if (whole == null || whole < Int.MIN_VALUE || whole > Int.MAX_VALUE) {
+            StrictIntValue.Invalid
+        } else {
+            StrictIntValue.Valid(whole.toInt())
+        }
+    }
+    is String -> {
+        val text = value.trim()
+        if (text.isEmpty() || !Regex("^-?[0-9]+$").matches(text)) {
+            StrictIntValue.Invalid
+        } else {
+            val whole = text.toLongOrNull()
+            if (whole == null || whole < Int.MIN_VALUE || whole > Int.MAX_VALUE) {
+                StrictIntValue.Invalid
+            } else {
+                StrictIntValue.Valid(whole.toInt())
+            }
+        }
+    }
+    else -> StrictIntValue.Invalid
+}
+
+internal fun parseStrictPositiveInt(value: Any?): StrictIntValue = when (val parsed = parseStrictIntValue(value)) {
+    is StrictIntValue.Valid -> if (parsed.value > 0) parsed else StrictIntValue.Invalid
+    else -> parsed
+}
+
+internal fun parseStrictNonNegativeInt(value: Any?): StrictIntValue = when (val parsed = parseStrictIntValue(value)) {
+    is StrictIntValue.Valid -> if (parsed.value >= 0) parsed else StrictIntValue.Invalid
+    else -> parsed
+}
+
+internal sealed interface StrictTextValue {
+    data object Absent : StrictTextValue
+    data class Valid(val text: String) : StrictTextValue
+    data object Invalid : StrictTextValue
+}
+
+/** Strict optional string fields; null-like or blank strings are absent, wrong JSON types are invalid. */
+internal fun parseStrictText(value: Any?, blankIsAbsent: Boolean = true): StrictTextValue = when (value) {
+    null, JSONObject.NULL -> StrictTextValue.Absent
+    is String -> {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true) || trimmed.equals("undefined", ignoreCase = true)) {
+            if (blankIsAbsent) StrictTextValue.Absent else StrictTextValue.Invalid
+        } else {
+            StrictTextValue.Valid(value)
+        }
+    }
+    else -> StrictTextValue.Invalid
+}
+
+internal fun strictTextOrNull(value: StrictTextValue): String? =
+    (value as? StrictTextValue.Valid)?.text
+
+internal enum class UserListDecodeFailure {
+    MissingList,
+    MissingWorks,
+    MissingWorksData,
+    IdentityMismatch,
+    MalformedMetadata,
+}
+
+internal sealed interface UserListDecodeResult {
+    data class Ok(val contents: LiveUserListContents) : UserListDecodeResult
+    data class Failure(val reason: UserListDecodeFailure) : UserListDecodeResult
+}
+
+private fun asStringMap(value: Any?): Map<String, Any?>? {
+    if (value !is Map<*, *>) return null
+    val out = LinkedHashMap<String, Any?>()
+    for ((key, entry) in value) {
+        if (key !is String) return null
+        out[key] = entry
+    }
+    return out
+}
+
+private fun strictMediaTypeSignal(
+    typeValue: StrictTextValue,
+    subtypeValue: StrictTextValue,
+): Pair<String?, Boolean> {
+    // returns selected type and whether a conflict or malformed signal was found
+    if (typeValue is StrictTextValue.Invalid || subtypeValue is StrictTextValue.Invalid) return null to true
+    val a = strictTextOrNull(typeValue)?.trim()?.lowercase()
+    val b = strictTextOrNull(subtypeValue)?.trim()?.lowercase()
+    if (a != null && b != null && a != b) return null to true
+    return (a ?: b) to false
+}
+
+private fun privacyRawString(value: Any?): String? = when (value) {
+    null, JSONObject.NULL -> null
+    is String -> value.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+    is Number, is Boolean -> value.toString()
+    else -> null
+}
+
+/** Pure list-index entry decoder shared with production; malformed IDs become non-positive, never a guessed valid ID. */
+internal fun decodeUserListIndexEntry(raw: Map<String, Any?>): LiveUserList {
+    val id = (parseStrictPositiveInt(raw["id"]) as? StrictIntValue.Valid)?.value ?: 0
+    val title = strictTextOrNull(parseStrictText(raw["title"], blankIsAbsent = true)).orEmpty()
+    val urlName = strictTextOrNull(parseStrictText(raw["urlname"], blankIsAbsent = true)).orEmpty()
+    val description = strictTextOrNull(parseStrictText(raw["description"], blankIsAbsent = true)).orEmpty()
+    val count = parseStrictNonNegativeInt(raw["stories_count"])
+    val typeSignal = strictMediaTypeSignal(
+        parseStrictText(raw["type"], blankIsAbsent = true),
+        parseStrictText(raw["submission_type"], blankIsAbsent = true),
+    )
+    val privacyRaw = privacyRawString(raw["is_private"])
+    val isPrivate = privacyRaw == "1" || privacyRaw.equals("true", ignoreCase = true)
+    return LiveUserList(
+        id = id,
+        title = title,
+        urlName = urlName,
+        description = description,
+        storiesCount = (count as? StrictIntValue.Valid)?.value ?: 0,
+        isPrivate = isPrivate,
+        submissionType = if (typeSignal.second) "" else typeSignal.first.orEmpty(),
+        privacyRaw = privacyRaw,
+        storiesCountKnown = count is StrictIntValue.Valid,
+    )
+}
+
+/** Pure works.data decoder shared with production; every identity/media decision fails closed. */
+internal fun decodeUserListContents(
+    payload: Map<String, Any?>,
+    requestedListId: Int,
+    requestedSlug: String,
+    requestedPage: Int,
+    storyDecoder: (Map<String, Any?>) -> LiveSubmission?,
+): UserListDecodeResult {
+    val listMap = asStringMap(payload["list"]) ?: return UserListDecodeResult.Failure(UserListDecodeFailure.MissingList)
+    val worksMap = asStringMap(payload["works"]) ?: return UserListDecodeResult.Failure(UserListDecodeFailure.MissingWorks)
+    if (!worksMap.containsKey("data")) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.MissingWorksData)
+    }
+    val dataList = worksMap["data"] as? List<*> ?: return UserListDecodeResult.Failure(UserListDecodeFailure.MissingWorksData)
+    val metaMap: Map<String, Any?> = when (val metaValue = worksMap["meta"]) {
+        null, JSONObject.NULL -> emptyMap()
+        is Map<*, *> -> asStringMap(metaValue) ?: return UserListDecodeResult.Failure(UserListDecodeFailure.MalformedMetadata)
+        else -> return UserListDecodeResult.Failure(UserListDecodeFailure.MalformedMetadata)
+    }
+
+    val parsedReturnedId = parseStrictPositiveInt(listMap["id"])
+    if (parsedReturnedId is StrictIntValue.Invalid) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.IdentityMismatch)
+    }
+    val returnedId = (parsedReturnedId as? StrictIntValue.Valid)?.value ?: 0
+    val parsedSlug = parseStrictText(listMap["urlname"], blankIsAbsent = false)
+    if (parsedSlug is StrictTextValue.Invalid) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.IdentityMismatch)
+    }
+    val returnedSlugRaw = strictTextOrNull(parsedSlug)
+    if (!listIdentityMatches(requestedListId, requestedSlug, returnedId, returnedSlugRaw)) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.IdentityMismatch)
+    }
+
+    val parsedTitle = parseStrictText(listMap["title"], blankIsAbsent = true)
+    val parsedDescription = parseStrictText(listMap["description"], blankIsAbsent = true)
+    if (parsedTitle is StrictTextValue.Invalid || parsedDescription is StrictTextValue.Invalid) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.MalformedMetadata)
+    }
+    val listTypeSignal = strictMediaTypeSignal(
+        parseStrictText(listMap["type"], blankIsAbsent = true),
+        parseStrictText(listMap["submission_type"], blankIsAbsent = true),
+    )
+    if (listTypeSignal.second && (
+            parseStrictText(listMap["type"], blankIsAbsent = true) is StrictTextValue.Invalid ||
+                parseStrictText(listMap["submission_type"], blankIsAbsent = true) is StrictTextValue.Invalid
+            )
+    ) {
+        return UserListDecodeResult.Failure(UserListDecodeFailure.MalformedMetadata)
+    }
+    val storiesCount = parseStrictNonNegativeInt(listMap["stories_count"])
+    val privacyRaw = privacyRawString(listMap["is_private"])
+    val isPrivate = privacyRaw == "1" || privacyRaw.equals("true", ignoreCase = true)
+    val normalizedRequestedSlug = normalizeMemberListSlugForList(requestedSlug)
+    val effectiveSlug = strictTextOrNull(parsedSlug)?.let(::normalizeMemberListSlugForList)
+        ?.takeIf { it.isNotEmpty() } ?: normalizedRequestedSlug
+    val returnedList = LiveUserList(
+        id = returnedId.takeIf { it > 0 } ?: requestedListId,
+        title = strictTextOrNull(parsedTitle).orEmpty(),
+        urlName = effectiveSlug,
+        description = strictTextOrNull(parsedDescription).orEmpty(),
+        storiesCount = (storiesCount as? StrictIntValue.Valid)?.value ?: 0,
+        isPrivate = isPrivate,
+        submissionType = if (listTypeSignal.second) "" else listTypeSignal.first.orEmpty(),
+        privacyRaw = privacyRaw,
+        storiesCountKnown = storiesCount is StrictIntValue.Valid,
+    )
+
+    val items = ArrayList<LiveSubmission>()
+    val seenWorkIds = HashSet<String>()
+    var unsupported = 0
+    var invalid = 0
+    for (entry in dataList) {
+        val itemMap = asStringMap(entry)
+        if (itemMap == null) {
+            invalid += 1
+            continue
+        }
+        val itemTypeSignal = strictMediaTypeSignal(
+            parseStrictText(itemMap["type"], blankIsAbsent = true),
+            parseStrictText(itemMap["submission_type"], blankIsAbsent = true),
+        )
+        val rawType = itemTypeSignal.first
+        val typeInvalid = itemTypeSignal.second
+        val parsedId = parseStrictPositiveInt(itemMap["id"])
+        val id = (parsedId as? StrictIntValue.Valid)?.value ?: 0
+        val rawUrl = strictTextOrNull(parseStrictText(itemMap["url"], blankIsAbsent = true)).orEmpty()
+        val nameValue = parseStrictText(itemMap["name"], blankIsAbsent = true)
+        val titleValue = parseStrictText(itemMap["title"], blankIsAbsent = true)
+        val title = strictTextOrNull(nameValue) ?: strictTextOrNull(titleValue).orEmpty()
+        val titleMalformed = nameValue is StrictTextValue.Invalid || titleValue is StrictTextValue.Invalid
+        val kind = if (typeInvalid) {
+            LiveListEntryKind.Invalid
+        } else {
+            classifyListItem(rawType, id, rawUrl, title)
+        }
+        when (kind) {
+            LiveListEntryKind.UnsupportedMedia -> unsupported += 1
+            LiveListEntryKind.Invalid -> invalid += 1
+            LiveListEntryKind.Story -> {
+                val slug = safeListItemSlug(normalizeLiveSlug(rawUrl))
+                val parsed = if (titleMalformed) null else storyDecoder(itemMap)
+                if (parsed == null || parsed.id <= 0 || parsed.id != id || slug.isEmpty() || parsed.title.isBlank()) {
+                    invalid += 1
+                } else {
+                    val story = parsed.copy(type = "story", slug = slug)
+                    if (!seenWorkIds.add(story.workId)) {
+                        invalid += 1
+                    } else {
+                        items.add(story)
+                    }
+                }
+            }
+        }
+    }
+
+    val currentPage = (parseStrictPositiveInt(metaMap["current_page"]) as? StrictIntValue.Valid)?.value
+        ?: requestedPage.coerceAtLeast(1)
+    val lastPage = (parseStrictPositiveInt(metaMap["last_page"]) as? StrictIntValue.Valid)?.value ?: 1
+    val total = (parseStrictNonNegativeInt(metaMap["total"]) as? StrictIntValue.Valid)?.value ?: dataList.size
+    return UserListDecodeResult.Ok(
+        LiveUserListContents(
+            list = returnedList,
+            items = items,
+            currentPage = currentPage,
+            lastPage = lastPage,
+            total = total,
+            unsupportedEntryCount = unsupported,
+            invalidEntryCount = invalid,
+            returnedEntryCount = dataList.size,
+        ),
+    )
+}
 
 internal fun parseFlexibleInt(value: Any?): Int = when (value) {
     is Number -> value.toInt()

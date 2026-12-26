@@ -20,6 +20,7 @@ import com.litapp.account.classifyMemberList
 import com.litapp.account.findMemberCollection
 import com.litapp.account.resolveMemberCollectionShortcut
 import com.litapp.account.memberListIntentStillOwned
+import com.litapp.account.mergeMemberListMetadata
 import com.litapp.account.memberListMayRenderRestrictedState
 import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
@@ -91,6 +92,8 @@ import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
 import com.litapp.core.DownloadEligibility
 import com.litapp.core.DownloadPermission
+import com.litapp.core.DetailsRecoveryAction
+import com.litapp.core.chooseDetailsRecoveryAction
 import com.litapp.core.availabilityCheckMessage
 import com.litapp.core.availabilityOutcomeForPage
 import com.litapp.core.downloadEligibilityFor
@@ -350,7 +353,6 @@ private data class PendingReaderOpen(
     val loadedNanos: Long? = null,
 )
 
-enum class DetailsRecoveryAction { CheckAvailability, Download }
 
 private data class ProgressiveOpenResult(
     val opened: Boolean,
@@ -692,6 +694,7 @@ class AppState(
         private set
     var detailsAvailabilityChecking by mutableStateOf(false)
         private set
+    private var detailsRecoveryWorkId: String? = null
     var detailsAvailabilityBlockedReason by mutableStateOf<String?>(null)
         private set
     var detailsRetryAction by mutableStateOf(DetailsRecoveryAction.Download)
@@ -1899,6 +1902,8 @@ class AppState(
         private set
     var memberListInvalidCount by mutableStateOf(0)
         private set
+    var memberListReturnedCount by mutableStateOf(0)
+        private set
     var memberListQuery by mutableStateOf("")
         private set
     /** In-memory draft for recreation within the active session; cleared on logout or close. */
@@ -2526,6 +2531,7 @@ class AppState(
         detailsAvailabilityChecking = false
         detailsAvailabilityBlockedReason = null
         detailsRetryAction = DetailsRecoveryAction.Download
+        detailsRecoveryWorkId = null
         detailsAvailabilityRequestId += 1
         selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
         tab = Route.Details
@@ -2676,6 +2682,7 @@ class AppState(
         val work = selected ?: return
         if (apiClient == null) return
         detailsRetryAction = DetailsRecoveryAction.Download
+        detailsRecoveryWorkId = work.id
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
             return
@@ -2733,6 +2740,7 @@ class AppState(
         val client = apiClient ?: return
         if (detailsAvailabilityChecking || detailsDownloadBusy) return
         detailsRetryAction = DetailsRecoveryAction.CheckAvailability
+        detailsRecoveryWorkId = work.id
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
             return
@@ -2788,10 +2796,18 @@ class AppState(
     suspend fun retryDetailsRecovery(workId: String) {
         if (selected?.id != workId) return
         val job = downloadJobs.firstOrNull { it.workId == workId && isDownloadStateActive(it.state) }
-        when {
-            job?.state == "failed" -> retryDownloadJob(workId)
-            detailsRetryAction == DetailsRecoveryAction.CheckAvailability -> checkDownloadAvailability()
-            else -> downloadSelectedWork()
+        when (chooseDetailsRecoveryAction(
+            rememberedAction = detailsRetryAction,
+            rememberedWorkId = detailsRecoveryWorkId,
+            currentWorkId = workId,
+            hasFailedJob = job?.state == "failed",
+        )) {
+            DetailsRecoveryAction.CheckAvailability -> checkDownloadAvailability()
+            DetailsRecoveryAction.Download -> {
+                detailsRetryAction = DetailsRecoveryAction.Download
+                detailsRecoveryWorkId = workId
+                if (job?.state == "failed") retryDownloadJob(workId) else downloadSelectedWork()
+            }
         }
     }
 
@@ -3059,6 +3075,7 @@ class AppState(
             detailsDownloadError = null
             detailsDownloadChallengeUrl = null
             detailsDownloadMessage = null
+            detailsAvailabilityBlockedReason = null
             detailsDownloadBusy = true
         }
         refreshDownloadJobs()
@@ -3081,6 +3098,7 @@ class AppState(
             detailsDownloadMessage = null
             detailsDownloadError = null
             detailsDownloadChallengeUrl = null
+            detailsAvailabilityBlockedReason = null
         }
     }
 
@@ -3099,6 +3117,7 @@ class AppState(
             reloadReadingStates()
             downloadChallengeUrls = downloadChallengeUrls - work.id
             detailsDownloadChallengeUrl = null
+            detailsAvailabilityBlockedReason = null
             selected = works.firstOrNull { it.id == work.id } ?: work.copy(blockCount = 0L, wordCount = 0L)
             selectedIsDownloaded = false
             detailsDownloadMessage = "Removed offline copy. Reading position and bookmarks kept."
@@ -3732,6 +3751,7 @@ class AppState(
         memberListItems = emptyList()
         memberListUnsupportedCount = 0
         memberListInvalidCount = 0
+        memberListReturnedCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListPage = 1
@@ -4959,6 +4979,9 @@ class AppState(
                 memberListScrollIndex = 0
                 memberListScrollOffset = 0
                 memberListItems = emptyList()
+                memberListUnsupportedCount = 0
+                memberListInvalidCount = 0
+                memberListReturnedCount = 0
                 memberListLastPage = 1
                 memberListPage = safePage
             }
@@ -4983,6 +5006,7 @@ class AppState(
             memberListItems = emptyList()
             memberListUnsupportedCount = 0
             memberListInvalidCount = 0
+            memberListReturnedCount = 0
             memberListLastPage = 1
             memberListPage = safePage
         }
@@ -5020,20 +5044,11 @@ class AppState(
                     memberListItems = res.value.items
                     memberListUnsupportedCount = res.value.unsupportedEntryCount
                     memberListInvalidCount = res.value.invalidEntryCount
+                    memberListReturnedCount = res.value.returnedEntryCount
                     memberListPage = res.value.currentPage
                     memberListLastPage = res.value.lastPage
                     memberListItemsLoaded = true
-                    val returned = res.value.list
-                    val merged = list.copy(
-                        id = returned.id.takeIf { it > 0 } ?: list.id,
-                        title = returned.title.ifBlank { list.title },
-                        urlName = returned.urlName.ifBlank { list.urlName },
-                        description = returned.description.ifBlank { list.description },
-                        storiesCount = if (returned.storiesCount > 0) returned.storiesCount else list.storiesCount,
-                        isPrivate = returned.isPrivate,
-                        submissionType = returned.submissionType.ifBlank { list.submissionType },
-                        privacyRaw = returned.privacyRaw ?: list.privacyRaw,
-                    )
+                    val merged = mergeMemberListMetadata(list, res.value.list, memberListQuery)
                     memberSelectedList = merged
                     memberLists = memberLists.map { if (it.id == merged.id) merged else it }
                 }
@@ -5050,6 +5065,9 @@ class AppState(
                 is LiveResult.RateLimited -> memberListItemsError = res.message
                 is LiveResult.NotFound -> {
                     memberListItems = emptyList()
+                    memberListUnsupportedCount = 0
+                    memberListInvalidCount = 0
+                    memberListReturnedCount = 0
                     memberListPage = 1
                     memberListLastPage = 1
                     memberListItemsError = res.message
@@ -5087,6 +5105,7 @@ class AppState(
         memberListItems = emptyList()
         memberListUnsupportedCount = 0
         memberListInvalidCount = 0
+        memberListReturnedCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListRequestedPage = 1
@@ -6218,6 +6237,7 @@ class AppState(
                     detailsAvailabilityChecking = false
                     detailsAvailabilityBlockedReason = null
                     detailsRetryAction = DetailsRecoveryAction.Download
+                    detailsRecoveryWorkId = null
                     detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
@@ -6245,6 +6265,7 @@ class AppState(
                     detailsAvailabilityChecking = false
                     detailsAvailabilityBlockedReason = null
                     detailsRetryAction = DetailsRecoveryAction.Download
+                    detailsRecoveryWorkId = null
                     detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
                 }
