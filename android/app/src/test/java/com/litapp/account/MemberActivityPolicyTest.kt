@@ -275,6 +275,39 @@ class MemberActivityPolicyTest {
     }
 
     @Test
+    fun archiveNeverProducesNewBadgesFromCurrentBaseline() {
+        val current = SeenMarkerSnapshot(accountUserId = 7L, seenIds = setOf("cur-1"), hasBaseline = true)
+        val archiveEvents = listOf(event("old-1"), event("old-2"))
+        assertEquals(
+            emptySet<String>(),
+            memberActivityNewIdsForPage(
+                archived = true,
+                currentHasBaseline = true,
+                mergedEvents = archiveEvents,
+                current = current,
+            ),
+        )
+        assertEquals(
+            setOf("old-1", "old-2"),
+            memberActivityNewIdsForPage(
+                archived = false,
+                currentHasBaseline = true,
+                mergedEvents = archiveEvents,
+                current = current,
+            ),
+        )
+        assertEquals(
+            emptySet<String>(),
+            memberActivityNewIdsForPage(
+                archived = false,
+                currentHasBaseline = false,
+                mergedEvents = archiveEvents,
+                current = current.copy(hasBaseline = false),
+            ),
+        )
+    }
+
+    @Test
     fun isolateOnSwitchDropsOtherAccountMarkers() {
         val markers = SeenMarkerSnapshot(42L, setOf("e1", "e2"), hasBaseline = true)
         assertSame(markers, isolateOnSwitch(markers, 42L))

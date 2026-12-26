@@ -72,9 +72,14 @@ class MemberCollectionsTest {
         assertTrue(info.explanation.contains("website", ignoreCase = true))
 
         val unknownType = classifyMemberList(4, "another-custom-slug", null, 0)
-        assertEquals(MemberCollectionKind.CustomStoryList, unknownType.kind)
-        assertTrue(unknownType.supportedForNativeRead)
+        assertEquals(MemberCollectionKind.UnsupportedMedia, unknownType.kind)
+        assertFalse(unknownType.supportedForNativeRead)
         assertEquals(BrowserDestination.Lists, unknownType.browserFallback)
+
+        val malformedSlug = classifyMemberList(5, "bad slug?x=1", "story", 0)
+        assertFalse(malformedSlug.supportedForNativeRead)
+        assertEquals("", normalizeMemberListSlug("bad slug?x=1"))
+        assertEquals("my-cool-list", normalizeMemberListSlug("  My-Cool-List/ "))
     }
 
     @Test

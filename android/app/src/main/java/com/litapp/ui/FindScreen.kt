@@ -125,10 +125,12 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
         }
     }
 
-    LaunchedEffect(query, state.findWork?.id, state.findRevisionId) {
-        // Reentry for the same work revision keeps its committed query, matches,
-        // selected match and list position instead of searching again.
-        if (state.findSearchedQuery == query) return@LaunchedEffect
+    LaunchedEffect(query, state.findWork?.id, state.findRevisionId, state.findCoverageKey) {
+        // Reentry for the same work revision and loaded coverage keeps its committed
+        // query, matches, selected match and list position instead of searching again.
+        if (state.findSearchedQuery == query && state.findStateCoverageKey == state.findCoverageKey) {
+            return@LaunchedEffect
+        }
         delay(250)
         state.searchInWork(query)
     }

@@ -19,6 +19,8 @@ data class ReaderFindState(
     val searchFailed: Boolean = false,
     /** Retains the failed query while the user edits away and back before another search. */
     val failedQuery: String = "",
+    /** Loaded coverage when the search last settled; growth invalidates the result. */
+    val coverageKey: String = "",
 ) {
     val selectedHit: SearchHit? get() = hits.getOrNull(selectedIndex)
 
@@ -84,9 +86,32 @@ data class ReaderFindState(
 }
 
 /** Keeps the Find session only for the same work revision; any change invalidates it. */
-internal fun findStateFor(existing: ReaderFindState?, workId: String, revisionId: Long): ReaderFindState =
-    if (existing != null && existing.workId == workId && existing.revisionId == revisionId) existing
-    else ReaderFindState(workId = workId, revisionId = revisionId)
+internal fun findStateFor(
+    existing: ReaderFindState?,
+    workId: String,
+    revisionId: Long,
+    coverageKey: String = existing?.coverageKey.orEmpty(),
+): ReaderFindState = when {
+    existing == null || existing.workId != workId || existing.revisionId != revisionId ->
+        ReaderFindState(workId = workId, revisionId = revisionId, coverageKey = coverageKey)
+    existing.coverageKey == coverageKey -> existing
+    else -> existing.copy(
+        coverageKey = coverageKey,
+        searchedQuery = "",
+        hits = emptyList(),
+        selectedIndex = -1,
+        searchFailed = false,
+        failedQuery = "",
+        listIndex = 0,
+        listOffset = 0,
+    )
+}
+
+internal fun findCoverageKey(
+    pagesDone: Int,
+    pagesTotal: Int,
+    blockCount: Long,
+): String = "$pagesDone/$pagesTotal/$blockCount"
 
 /**
  * True when an unchanged query already has a settled answer (matches or a
@@ -111,10 +136,12 @@ internal fun findResultIsCurrent(
     findWorkId: String?,
     state: ReaderFindState,
     liveRevisionId: Long,
+    liveCoverageKey: String = state.coverageKey,
 ): Boolean = findWorkId == requestWorkId &&
     state.workId == requestWorkId &&
     state.revisionId == requestRevisionId &&
     liveRevisionId == requestRevisionId &&
+    state.coverageKey == liveCoverageKey &&
     state.query == requestQuery
 
 /** Wraps at both ends so repeated navigation always progresses through every match. */

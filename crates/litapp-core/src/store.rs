@@ -243,8 +243,8 @@ pub struct SearchRow {
 
 /// Reader payload for the current revision. `partial` and `pages_total` come
 /// from the revision row; `pages_done` is the number of stored page/chapter
-/// bodies for that revision. Seeded and downloaded revisions have
-/// `partial=false`, `pages_total=0` and `pages_done=chapter count`.
+/// bodies for that revision. Seeded and incomplete revisions have `pages_total=0`;
+/// published single-page downloads persist `pages_total=1` and `pages_done=1`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReaderManifest {
     #[serde(rename = "workId")]
@@ -1130,10 +1130,16 @@ impl Store {
                 params![work.work_id],
             )
             .map_err(|_| "could not restore local backup".to_string())?;
+            let restored_pages_total = if work.chapters.len() == 1 { 1i64 } else { 0i64 };
             tx.execute(
-                "INSERT INTO revision(work_id, ordinal, created_at, is_current)
-                 VALUES (?1, ?2, ?3, 1)",
-                params![work.work_id, work.revision_ordinal, work.created_at_seconds],
+                "INSERT INTO revision(work_id, ordinal, created_at, is_current, partial, pages_total)
+                 VALUES (?1, ?2, ?3, 1, 0, ?4)",
+                params![
+                    work.work_id,
+                    work.revision_ordinal,
+                    work.created_at_seconds,
+                    restored_pages_total
+                ],
             )
             .map_err(|_| "could not restore local backup".to_string())?;
             let revision_id = tx.last_insert_rowid();
@@ -1749,10 +1755,16 @@ impl Store {
         )
         .map_err(|e| format!("clear current live revision: {e}"))?;
 
+        let published_pages_total = if payload.mark_downloaded { 1i64 } else { 0i64 };
         tx.execute(
-            "INSERT INTO revision(work_id, ordinal, created_at, is_current)
-             VALUES (?1, ?2, ?3, 1)",
-            params![payload.work_id, next_ordinal, now_seconds()],
+            "INSERT INTO revision(work_id, ordinal, created_at, is_current, partial, pages_total)
+             VALUES (?1, ?2, ?3, 1, 0, ?4)",
+            params![
+                payload.work_id,
+                next_ordinal,
+                now_seconds(),
+                published_pages_total
+            ],
         )
         .map_err(|e| format!("insert live revision: {e}"))?;
         let revision_id = tx.last_insert_rowid();

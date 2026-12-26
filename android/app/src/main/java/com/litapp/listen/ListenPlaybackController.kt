@@ -142,6 +142,7 @@ class ListenPlaybackController(
     private var engineReady = false
     private var pendingUtteranceId: String? = null
     private var pendingUtteranceIndex: Int? = null
+    private var pendingUtteranceStarted = false
     private var utteranceSequence = 0L
     private var engineInitJob: Job? = null
     private var audioTimeoutJob: Job? = null
@@ -360,7 +361,7 @@ class ListenPlaybackController(
         val updated = preferences.value.copy(headphonesOnly = enabled)
         if (!updatePreferences(updated)) return
         updateState { it.copy(headphonesOnly = enabled) }
-        if (enabled && state.value.isActive) startRouteWatch()
+        if (enabled && (state.value.isActive || previewEngine != null)) startRouteWatch()
         if (enabled && (state.value.isActive || state.value.status == ListenPlaybackStatus.Preparing)) {
             val result = evaluateHeadphonesOnly(true, platform.currentOutput())
             if (result != HeadphonePolicyResult.Allowed) {
@@ -751,6 +752,7 @@ class ListenPlaybackController(
 
             override fun onStart(utteranceId: String) {
                 if (token != generation || currentEngine !== engine || utteranceId != pendingUtteranceId) return
+                pendingUtteranceStarted = true
                 audioTimeoutJob?.cancel()
                 audioTimeoutJob = null
                 if (state.value.status == ListenPlaybackStatus.Preparing) {
@@ -814,6 +816,7 @@ class ListenPlaybackController(
         val utteranceId = "lit-$token-$sequence-$index"
         pendingUtteranceId = utteranceId
         pendingUtteranceIndex = index
+        pendingUtteranceStarted = false
         activeRange.value = rangeForSegment(segment)
         state.value = state.value.copy(
             segmentIndex = index,
@@ -831,7 +834,7 @@ class ListenPlaybackController(
         audioTimeoutJob = scope.launch {
             delay(timeouts.firstAudioMs)
             if (token == generation && currentEngine === engine && pendingUtteranceId == utteranceId &&
-                state.value.status != ListenPlaybackStatus.Playing
+                !pendingUtteranceStarted
             ) {
                 handleAttemptFailure(route, SpeechEngineError.SpeakFailed, token)
             }
@@ -850,6 +853,7 @@ class ListenPlaybackController(
         cancelAttemptTimeouts()
         pendingUtteranceId = null
         pendingUtteranceIndex = null
+        pendingUtteranceStarted = false
         confirmedSegmentIndex = index
         val segment = segments.getOrNull(index) ?: return
         val nextKnown = segments.getOrNull(index + 1)?.takeIf { next ->
@@ -1147,7 +1151,10 @@ class ListenPlaybackController(
         if (index == null) {
             if (confirmedSegmentIndex != null && state.value.status == ListenPlaybackStatus.Preparing) {
                 // Between blocks with an online engine still alive: let the next loaded block pick an offline route.
-                shutdownCurrentEngine()
+                if (shutdownCurrentEngine() == SpeechStopOutcome.Uncertain) {
+                    failSession(previousStopUncertainMessage())
+                    return
+                }
                 excludedRouteKeys = excludedRouteKeys + routeKey(route)
                 state.value = state.value.copy(
                     excludedRouteKeys = excludedRouteKeys,
@@ -1292,7 +1299,7 @@ class ListenPlaybackController(
         val readerEpoch = document?.readerEpoch ?: 0L
         generation += 1
         cancelAttemptJobs()
-        shutdownCurrentEngine()
+        val stopOutcome = shutdownCurrentEngine()
         cancelRouteWatch()
         abandonAudioFocus()
         serviceTimeoutJob?.cancel()
@@ -1322,7 +1329,9 @@ class ListenPlaybackController(
         state.value = ListenPlaybackState(
             follow = preferences.value.follow,
             headphonesOnly = preferences.value.headphonesOnly,
-        )
+        ).let { reset ->
+            if (stopOutcome == SpeechStopOutcome.Uncertain) reset.copy(message = previousStopUncertainMessage()) else reset
+        }
         platform.stopForegroundService()
         if (notify && workId != null) {
             events.tryEmit(ListenPlaybackEvent.Stopped(workId, revisionId, readerEpoch))
@@ -1332,7 +1341,12 @@ class ListenPlaybackController(
     private fun pauseSession(reason: ListenPauseReason, message: String? = null, stopService: Boolean) {
         generation += 1
         cancelAttemptJobs()
-        shutdownCurrentEngine()
+        val stopOutcome = shutdownCurrentEngine()
+        val effectiveMessage = if (stopOutcome == SpeechStopOutcome.Uncertain) {
+            previousStopUncertainMessage()
+        } else {
+            message
+        }
         cancelRouteWatch()
         abandonAudioFocus()
         pendingServiceStart = null
@@ -1363,7 +1377,7 @@ class ListenPlaybackController(
             segmentOrdinal = segmentIndex?.let { segments.getOrNull(it)?.ordinal } ?: state.value.segmentOrdinal,
             segmentOffset = segmentIndex?.let { segments.getOrNull(it)?.startOffset } ?: state.value.segmentOffset,
         )
-        state.value = stateAfterStop(base, reason, message)
+        state.value = stateAfterStop(base, reason, effectiveMessage)
         if (reason == ListenPauseReason.ContentInvalidated || reason == ListenPauseReason.ConsentRevoked) {
             document = null
             segments = emptyList()
@@ -1382,7 +1396,8 @@ class ListenPlaybackController(
     private fun failSession(message: String) {
         generation += 1
         cancelAttemptJobs()
-        shutdownCurrentEngine()
+        val stopOutcome = shutdownCurrentEngine()
+        val effectiveMessage = if (stopOutcome == SpeechStopOutcome.Uncertain) previousStopUncertainMessage() else message
         cancelRouteWatch()
         abandonAudioFocus()
         serviceTimeoutJob?.cancel()
@@ -1400,7 +1415,7 @@ class ListenPlaybackController(
         state.value = state.value.copy(
             status = ListenPlaybackStatus.Failed,
             pauseReason = ListenPauseReason.User,
-            message = message,
+            message = effectiveMessage,
             segmentIndex = segmentIndex,
             confirmedSegmentIndex = confirmedSegmentIndex,
         )
@@ -1414,7 +1429,7 @@ class ListenPlaybackController(
     private fun completeSession(anchor: ListenAnchor) {
         generation += 1
         cancelAttemptJobs()
-        shutdownCurrentEngine()
+        val stopOutcome = shutdownCurrentEngine()
         cancelRouteWatch()
         abandonAudioFocus()
         serviceTimeoutJob?.cancel()
@@ -1433,7 +1448,7 @@ class ListenPlaybackController(
         state.value = state.value.copy(
             status = ListenPlaybackStatus.Completed,
             pauseReason = null,
-            message = "Narration complete.",
+            message = if (stopOutcome == SpeechStopOutcome.Uncertain) previousStopUncertainMessage() else "Narration complete.",
             segmentOrdinal = anchor.ordinal,
             segmentOffset = anchor.utf16Offset.coerceAtLeast(0L).toInt(),
             confirmedSegmentIndex = confirmedSegmentIndex,
@@ -1683,13 +1698,14 @@ class ListenPlaybackController(
             previewTimeoutJob?.cancel()
             previewTimeoutJob = null
             previewUtteranceId = null
-            stopEngineAndRecord(previewEngine)
+            val stopOutcome = stopEngineAndRecord(previewEngine)
             previewEngine = null
             previewRoute = null
             cancelPreviewWatchIfIdle()
             val cb = previewCallback
             previewCallback = null
-            cb?.invoke(ok, message)
+            val finalMessage = if (stopOutcome == SpeechStopOutcome.Uncertain) previousStopUncertainMessage() else message
+            cb?.invoke(if (stopOutcome == SpeechStopOutcome.Uncertain) false else ok, finalMessage)
         }
         val listener = object : ListenSpeechEngine.Listener {
             override fun onInit(result: SpeechEngineInitResult) {

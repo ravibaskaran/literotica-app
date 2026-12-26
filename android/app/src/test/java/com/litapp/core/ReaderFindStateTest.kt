@@ -49,6 +49,26 @@ class ReaderFindStateTest {
     }
 
     @Test
+    fun loadedCoverageGrowthInvalidatesSettledSearchAndKeepsQuery() {
+        val saved = findStateFor(null, "work:a", 7, coverageKey = findCoverageKey(1, 3, 10))
+            .withQuery("sea")
+            .withResults("sea", listOf(hits.first()))
+            .select(0)
+            .saveListPosition(2, 12)
+        assertEquals("sea", saved.searchedQuery)
+        assertEquals(1, saved.hits.size)
+
+        val grown = findStateFor(saved, "work:a", 7, coverageKey = findCoverageKey(2, 3, 20))
+        assertEquals("sea", grown.query)
+        assertEquals("", grown.searchedQuery)
+        assertTrue(grown.hits.isEmpty())
+        assertEquals(-1, grown.selectedIndex)
+        assertEquals(0, grown.listIndex)
+        assertEquals(0, grown.listOffset)
+        assertFalse(findSearchSkippable(grown.searchedQuery, "sea", grown.searchFailed))
+    }
+
+    @Test
     fun repeatedSameResultsPreserveSelectionAndScroll() {
         val saved = findStateFor(null, "work:a", 7)
             .withResults("sea", hits)

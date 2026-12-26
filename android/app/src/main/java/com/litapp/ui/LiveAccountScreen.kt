@@ -769,7 +769,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberLists.isEmpty() && !state.memberListsLoading && !state.memberListsAreLoaded() &&
             state.memberListsError == null && state.memberListsChallengeUrl == null
         ) {
-            state.loadMemberLists()
+            scope.launch { state.loadMemberLists() }
         }
     }
     LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section) {
@@ -778,7 +778,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberHomeActivity.isEmpty() && !state.memberHomeActivityLoading && !state.memberHomeActivityLoaded &&
             state.memberHomeActivityError == null && state.memberHomeActivityChallengeUrl == null
         ) {
-            state.loadMemberHomeActivity()
+            scope.launch { state.loadMemberHomeActivity() }
         }
     }
     LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section, state.memberActivityArchived) {
@@ -787,7 +787,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded &&
             state.memberActivityError == null && state.memberActivityChallengeUrl == null
         ) {
-            state.loadMemberActivity(state.memberActivityArchived, loadMore = false)
+            scope.launch { state.loadMemberActivity(state.memberActivityArchived, loadMore = false) }
         }
     }
     LaunchedEffect(
@@ -800,7 +800,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         state.memberListsAreLoaded(),
     ) {
         if (state.memberPendingCollectionKind != null) {
-            state.resolvePendingMemberCollectionShortcut()
+            // Resolve and open in the composition scope so clearing the pending intent
+            // does not cancel the in-flight list-detail load (AC-03).
+            scope.launch { state.resolvePendingMemberCollectionShortcut() }
         }
     }
     var pendingListId by remember(verifiedSession.userId, state.memberSessionGeneration) { mutableStateOf<Int?>(null) }
@@ -2200,10 +2202,23 @@ private fun MemberListContentsView(
                     enabled = !state.memberListItemsLoading,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Refresh list", color = palette.act) }
+                val editListsLabel = websiteHandoffLabel(
+                    sourceLabel = "Website · read-only",
+                    title = "Edit lists on website",
+                    subtitle = "Manage website lists and privacy on literotica.com.",
+                    destination = BrowserDestination.Lists,
+                )
                 TextButton(
                     onClick = { openBrowser(BrowserDestination.Lists) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Edit lists on website", color = palette.act) }
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = editListsLabel.spokenLabel },
+                ) {
+                    Text(
+                        editListsLabel.visibleSourceLabel,
+                        color = palette.act,
+                    )
+                }
                 TextButton(
                     onClick = signOut,
                     enabled = !state.memberSignOutBusy && !state.memberRemovalBusy,

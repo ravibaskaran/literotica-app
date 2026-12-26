@@ -1,13 +1,20 @@
-# Handoff: LitApp 0.4.7 (Listen hardening, native-first Account and lean QA candidate)
+# Handoff: LitApp 0.4.8 (release-gate fixes candidate)
 
-Latest candidate: 0.4.7 / versionCode 17 signed APK, installed in place on Poco KRTCNJXCR4JZ55OV on 2026-12-26 (digest matched, Library preserved, partial neutral/guest device checks). See PROGRESS.md; 0.4.6 and 0.4.5 evidence remains preserved below.
+Latest candidate: 0.4.8 / versionCode 18 signed APK (host-built; Poco disconnected at install check). See PROGRESS.md and READINESS.md 0.4.8 digest table; 0.4.7 and older evidence preserved below.
 
-## Current 0.4.7 state
+## Current 0.4.8 state
+
+- Signed candidate: `.cache/release/litapp-0.4.8-arm64-v8a-signed.apk` (copy `litapp-arm64-v8a-signed.apk`), `4,562,751` bytes, SHA-256 `20EA90547B2125197F027E6DB652C1A0ACC49CC0FC9EB9C4BBB800120277384F`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 18 / versionName 0.4.8, arm64-v8a; aapt2, 16 KiB zipalign and apksigner verified; checksums `.cache/release/litapp-0.4.8-checksums.txt`; R8 mapping `.cache/release/litapp-0.4.8-mapping.txt` / `.prt`. Prior 0.4.7 APK preserved untouched.
+- Host: Rust 104 passed / Clippy 0 / fmt 0; full offline Gradle chain BUILD SUCCESSFUL 11m 39s; JUnit 97 suites / 937 tests, 0 failures/errors/skipped; lint 0 errors / 25 warnings / 28 hints; unsigned release 4,544,588 bytes.
+- Scope fixes: AC-03 shortcut/section cancellation, Archive New-badge suppression, unknown/blank media classification and slug validation, list-detail handoff label, Date-published sort removal, Listen follow-up first-audio timeout and uncertain-stop surface, preview route watchdog/stale-callback token, bookmark selection-generation race, Find coverage invalidation, non-string pageText rejection, backup v2 validation, single-page pages_total=1; focused regressions added. Owner scope remains single-page offline + local Google narration; online/external/multi-page DL deferred; backup/restore and Reader timing declined for this check (WAIVED); T-06 blocked.
+- Device/live: 0.4.8 NOT installed (Poco disconnected). Historical 0.4.7 partial device evidence: owner SessionOnly sign-in, Activity Current/Archive rows, Favorites 5 / Read Later 18, shortcut interruption defect reproduced and fixed in 0.4.8, Retry, page-local sort, local filter no-match, Back to Collections, audible local Google en-AU narration confirmed by owner, Pause/Resume/Stop, sign-out preserved Library In progress 9, cold guest. 0.4.8 applicable device/live checks remain OPEN; REL-01 NO-GO.
+
+## Historical 0.4.7 state
 
 - Signed candidate: `.cache/release/litapp-0.4.7-arm64-v8a-signed.apk` (copy `litapp-arm64-v8a-signed.apk`), `4,562,751` bytes, SHA-256 `8198214EB4703107CA26738340BE1A8B4D48B56D1018F3F7FADC9ACA41F72245`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 17 / versionName 0.4.7, arm64-v8a; aapt2, 16 KiB zipalign and apksigner OK; checksums `.cache/release/litapp-0.4.7-checksums.txt`; mapping `.cache/release/litapp-0.4.7-mapping.txt` / `.prt`.
 - Host: Rust unchanged 103 passed / Clippy 0 / fmt 0; full offline Gradle chain BUILD SUCCESSFUL 4m 39s; JUnit 96 suites / 930 tests, 0 failures/errors/skipped; lint 0 errors / 25 warnings / 27 hints; unsigned release 4,544,584 bytes. FAST-01 narrow 169/930 tests (81.8% fewer) median wall 43.25s vs full 43.18s (no wall improvement; Gradle overhead).
 - Review: independent QA round 1 PASS WITH FIXES; major/minor fixes applied; re-check PASS WITH FIXES with one minor retry-state issue fixed afterwards. LEAN-02 residual dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await deletion approval/wiring; MX-05 four reads blocked on missing first-party evidence.
-- Device/live: 0.4.7 installed in place on Poco `KRTCNJXCR4JZ55OV` 2026-12-26 (digest matched, firstInstallTime preserved): Library In progress 9 preserved, Reader opened, Listening settings local-only On/online preview off/what-will-play local Google en-AU-language, neutral local preview tapped (not audibly verified), guest Account app-session-only, cold launch guest. Signed-in MX/Activity/Lists and full Listen/MX/T-07..T-10/RD/timing/backup/offline checks remain OPEN. Online/external narrative remains blocked by owner source-policy decision; neutral device material only. DL-01 Blocked; REL-01 NO-GO.
+- Device/live: 0.4.7 installed in place on Poco `KRTCNJXCR4JZ55OV` 2026-12-26 (digest matched, firstInstallTime preserved): Library In progress 9 preserved, Reader opened, Listening settings local-only On/online preview off/what-will-play local Google en-AU-language, neutral local preview tapped (not audibly verified), guest Account app-session-only, cold launch guest. Signed-in MX/Activity/Lists and full Listen/MX/T-07..T-10/RD/timing/backup/offline checks remain OPEN. Online/external narration and DL-01 deferred by owner; use neutral material unless separately approved for local testing. REL-01 NO-GO.
 
 ## Historical 0.4.6 state (preserved)
 
@@ -63,11 +70,11 @@ Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required fil
 
 - Preserve H-02 v2 SessionOnly (B): no password storage or replay, no Remember option in B, no arbitrary JWT/claim verification, no browser cookie import, no invented endpoints, no scraping, no automated anti-bot solving, no fake login or test bypass in release.
 - Do not weaken download page-position integrity, backup export permissions, vault durability, account isolation or data preservation to make tests pass.
-- Multi-page downloads (DL-01) remain fail-closed until authoritative returned-position evidence exists. Backup story-text export remains metadata-only until an approved independent permission mechanism exists.
+- Multi-page downloads (DL-01) are deferred by owner and remain fail-closed until authoritative returned-position evidence exists. Backup story-text export remains metadata-only until an approved independent permission mechanism exists.
 - Zero new Gradle or Cargo dependencies without owner approval. Never modify `AGENTS.md`, signing credentials/keystore, `.codex-attachments/` or prior signed APKs. Do not publish a GitHub Release or upload APKs.
 - Keep project scratch/evidence under `.cache/0.4.3-run/` (or the next ignored run directory); never capture private account data, credentials, cookies, tokens, reading history or private XML.
 - Device serial `KRTCNJXCR4JZ55OV` only, one writer; owner enters credentials on the phone; ask before installs, setting changes, clearing data or destructive restores; never use destructive broad git commands or force-push.
 
 ## Next work
 
-Start with the exact signed **0.4.5 / 15** on the Poco, not 0.4.4. Finish [T-07 to T-10](TICKETS-0.4.4.md) and [LS-12 Listen acceptance](READINESS.md) with [execution waves](IMPLEMENTATION-PLAN.md). Keep owner-only actions separate; do not request login in chat. Google Android online first, ordered approved external fallbacks, no Cloud TTS API. Record outcomes per artifact in [Progress](PROGRESS.md) and [Readiness](READINESS.md).
+Start with signed **0.4.7 / 17**. Verify installed digest before testing. Follow [current scope and evidence](READINESS.md) and [execution order](IMPLEMENTATION-PLAN.md). Owner deferred multi-page offline and online/external speech, including dependent fallback. Do not ask again or weaken safeguards. Finish T-07 through T-10, local LS-12, reader and release checks. REL-01 needs separate owner authorization.
