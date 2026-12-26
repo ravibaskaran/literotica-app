@@ -10,6 +10,8 @@ import android.speech.tts.TextToSpeech
  * Discovers installed Android speech services and their usable voices on
  * demand. Visibility is limited to TTS_SERVICE queries in the manifest; this
  * never enumerates arbitrary packages or installs/changes a system engine.
+ * getDefaultEngine() reports the system default, not the bound engine, so the
+ * system-default flag is explicit and false when unknown or non-default.
  */
 class AndroidTtsCatalog(
     context: Context,
@@ -92,31 +94,29 @@ class AndroidTtsCatalog(
                         return@post
                     }
                     val systemDefault = runCatching { activeEngine.getDefaultEngine() }.getOrNull()
-                    val isSystemDefault = systemDefault == row.packageName
+                    val isSystemDefault = engineIsSystemDefault(row.packageName, systemDefault)
                     val voices = runCatching { activeEngine.voices }.getOrNull().orEmpty().mapNotNull { voice ->
-                        val name = runCatching { voice.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val name = runCatching { voice.name }.getOrNull()
                         val locale = runCatching { voice.locale?.toLanguageTag() }.getOrNull()
-                            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                         val features = runCatching { voice.features }.getOrNull()
-                        if (voiceMarkedNotInstalled(features, TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
-                            return@mapNotNull null
-                        }
-                        SpeechVoice(
+                        val networkRequired = runCatching { voice.isNetworkConnectionRequired }.getOrNull()
+                        catalogVoice(
                             enginePackage = row.packageName,
                             engineLabel = row.label,
-                            voiceName = name,
-                            localeTag = locale,
-                            networkRequired = runCatching { voice.isNetworkConnectionRequired }.getOrDefault(true),
-                            quality = runCatching { voice.quality }.getOrDefault(0),
-                            latency = runCatching { voice.latency }.getOrDefault(0),
+                            snapshot = CatalogVoiceSnapshot(
+                                name = name,
+                                localeTag = locale,
+                                networkRequired = networkRequired,
+                                notInstalled = voiceMarkedNotInstalled(
+                                    features,
+                                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED,
+                                ),
+                                quality = runCatching { voice.quality }.getOrDefault(0),
+                                latency = runCatching { voice.latency }.getOrDefault(0),
+                            ),
                         )
                     }
-                    val state = when {
-                        voices.isEmpty() -> SpeechEngineState.MissingData
-                        localeTag != null && voices.none { speechLanguageMatches(it.localeTag, localeTag) } ->
-                            SpeechEngineState.UnsupportedLanguage
-                        else -> SpeechEngineState.Ready
-                    }
+                    val state = catalogEngineState(voices, localeTag)
                     finish(
                         SpeechEngineInstall(
                             row.packageName,

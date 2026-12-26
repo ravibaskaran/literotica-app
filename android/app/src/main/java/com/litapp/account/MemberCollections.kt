@@ -1,5 +1,6 @@
 package com.litapp.account
 
+import com.litapp.core.LiveUserList
 import java.util.Locale
 
 /** Website list visibility as reported; unknown values stay unknown. */
@@ -34,6 +35,19 @@ internal data class RawMemberList(
     val submissionType: String? = null,
     val privacyRaw: Any? = null,
     val title: String? = null,
+)
+
+/**
+ * LEAN-01: single LiveUserList -> RawMemberList mapping shared by AppState and UI.
+ * The raw media type is preserved; an unknown privacy value stays unknown unless the
+ * legacy isPrivate flag explicitly confirms private.
+ */
+internal fun LiveUserList.toRawMemberList(): RawMemberList = RawMemberList(
+    id = id,
+    urlName = urlName,
+    submissionType = submissionType,
+    privacyRaw = privacyRaw ?: if (isPrivate) "1" else null,
+    title = title,
 )
 
 private const val FAVORITE_STORIES_URL_NAME = "favorite-stories"
@@ -168,6 +182,93 @@ internal fun findMemberCollection(
     MemberCollectionKind.FavoriteStories -> findFavoriteStories(lists)
     MemberCollectionKind.ReadLater -> findReadLater(lists)
     else -> lists.firstOrNull { classifyMemberList(it).kind == kind }
+}
+
+internal fun memberCollectionKindLabel(kind: MemberCollectionKind): String = displayLabelFor(kind)
+
+/** Keep first occurrence of each stable positive list id; non-positive ids are never collapsed. */
+internal fun dedupeMemberListsById(lists: List<RawMemberList>): List<RawMemberList> {
+    val seen = mutableSetOf<Int>()
+    return lists.filter { list -> list.id <= 0 || seen.add(list.id) }
+}
+
+/** Local list-index filter: matches title or type labels, case-insensitively. */
+internal fun memberListQueryMatches(
+    query: String,
+    title: String,
+    typeLabels: List<String>,
+): Boolean {
+    val needle = query.trim().lowercase(Locale.US)
+    if (needle.isEmpty()) return true
+    if (title.trim().lowercase(Locale.US).contains(needle)) return true
+    return typeLabels.any { label -> label.trim().lowercase(Locale.US).contains(needle) }
+}
+
+private fun rawMemberListTypeLabels(list: RawMemberList): List<String> {
+    val info = classifyMemberList(list)
+    return buildList {
+        add(info.displayLabel)
+        list.submissionType?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    }
+}
+
+internal fun collectionShortcutMatchesQuery(
+    query: String,
+    title: String,
+    kind: MemberCollectionKind,
+): Boolean = memberListQueryMatches(
+    query = query,
+    title = title,
+    typeLabels = listOf(memberCollectionKindLabel(kind), "story"),
+)
+
+/**
+ * Filter the loaded list index locally by title/type. Shortcut lists are excluded by
+ * their stable id so they are never rendered twice; duplicate ids are collapsed first.
+ */
+internal fun filterMemberListIndex(
+    lists: List<RawMemberList>,
+    query: String,
+    excludeIds: Set<Int> = emptySet(),
+): List<RawMemberList> = dedupeMemberListsById(lists).filter { list ->
+    list.id !in excludeIds && memberListQueryMatches(query, list.title.orEmpty(), rawMemberListTypeLabels(list))
+}
+
+internal enum class MemberListIndexState {
+    Loading,
+    LoadedResults,
+    Empty,
+    NoMatch,
+    Interrupted,
+    Restricted,
+    ChallengeRequired,
+    RetryRequired,
+    NotLoaded,
+}
+
+/** Distinct list-index states so loading, failure, denial and no-match never look empty. */
+internal fun memberListIndexState(
+    totalListCount: Int,
+    visibleListCount: Int,
+    hasMatchingShortcut: Boolean,
+    query: String,
+    loading: Boolean,
+    loaded: Boolean,
+    error: String?,
+    challengeUrl: String?,
+    interrupted: Boolean = false,
+    restricted: Boolean = false,
+): MemberListIndexState = when {
+    loading -> MemberListIndexState.Loading
+    challengeUrl != null -> MemberListIndexState.ChallengeRequired
+    restricted -> MemberListIndexState.Restricted
+    interrupted -> MemberListIndexState.Interrupted
+    error != null -> MemberListIndexState.RetryRequired
+    !loaded -> MemberListIndexState.NotLoaded
+    totalListCount == 0 -> MemberListIndexState.Empty
+    visibleListCount == 0 && !hasMatchingShortcut ->
+        if (query.isNotBlank()) MemberListIndexState.NoMatch else MemberListIndexState.Empty
+    else -> MemberListIndexState.LoadedResults
 }
 
 /** AC-03: resolve a pending Home shortcut only after a successful list index read. */

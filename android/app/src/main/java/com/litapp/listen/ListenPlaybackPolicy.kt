@@ -179,6 +179,122 @@ enum class HeadphonePolicyResult { Allowed, BlockedNoHeadset, BlockedUncertain, 
 // A destroyed foreground service must stop active speech only; paused/Gap/Completed state keeps its anchor and recovery UI.
 fun serviceDestroyShouldStopPlayback(state: ListenPlaybackState): Boolean = state.isActive
 
+// Pure token gate for the foreground-service start handshake. No Android imports.
+// Each platform start issues a new token; ready/failure/destroy/actions for any older token are ignored.
+class ListenServiceSignalGate {
+    enum class Phase { Idle, Starting, Ready, Failed }
+
+    private val lock = Any()
+    private var issued = 0L
+    private var current = 0L
+    private var phase = Phase.Idle
+    private var onReady: (() -> Unit)? = null
+    private var onFailed: ((String?) -> Unit)? = null
+    private var onGone: (() -> Unit)? = null
+
+    val currentToken: Long
+        get() = synchronized(lock) { current }
+
+    val currentPhase: Phase
+        get() = synchronized(lock) { phase }
+
+    fun beginStart(ready: () -> Unit, failed: (String?) -> Unit): Long = synchronized(lock) {
+        issued += 1
+        current = issued
+        phase = Phase.Starting
+        onReady = ready
+        onFailed = failed
+        current
+    }
+
+    fun isCurrent(token: Long): Boolean = synchronized(lock) {
+        token != 0L && token == current
+    }
+
+    fun acceptsAction(token: Long): Boolean = synchronized(lock) {
+        token != 0L && token == current && (phase == Phase.Starting || phase == Phase.Ready)
+    }
+
+    fun ready(token: Long): Boolean {
+        val callback = synchronized(lock) {
+            if (token != current || phase != Phase.Starting) return false
+            phase = Phase.Ready
+            val cb = onReady
+            onReady = null
+            cb
+        }
+        callback?.invoke()
+        return true
+    }
+
+    // Failure stays active after ready so a later foreground-promotion failure still reaches the controller.
+    fun failed(token: Long, message: String?): Boolean = fail(token, message, allowReady = true)
+
+    // A timeout only fails a start that has not reached foreground promotion; late ready/failure is ignored.
+    fun timedOut(token: Long, message: String?): Boolean = fail(token, message, allowReady = false)
+
+    fun setGoneListener(listener: (() -> Unit)?) {
+        synchronized(lock) { onGone = listener }
+    }
+
+    // Destroy fails an unpromoted start; a ready token is invalidated and reports service-gone so paused resume restarts the service.
+    fun destroyed(token: Long, message: String?): Boolean {
+        var failure: ((String?) -> Unit)? = null
+        var gone: (() -> Unit)? = null
+        val accepted = synchronized(lock) {
+            if (token != current) return false
+            when (phase) {
+                Phase.Starting -> {
+                    phase = Phase.Failed
+                    current = 0L
+                    onReady = null
+                    failure = onFailed
+                    onFailed = null
+                    true
+                }
+                Phase.Ready -> {
+                    phase = Phase.Idle
+                    current = 0L
+                    onReady = null
+                    onFailed = null
+                    gone = onGone
+                    true
+                }
+                Phase.Idle, Phase.Failed -> false
+            }
+        }
+        val callback = failure
+        if (accepted && callback != null) callback.invoke(message)
+        if (accepted && gone != null) gone.invoke()
+        return accepted
+    }
+
+    // A stale token never cancels a newer start; null cancels whatever is current.
+    fun cancel(token: Long? = null): Boolean = synchronized(lock) {
+        if (token != null && (token == 0L || token != current)) return false
+        current = 0L
+        phase = Phase.Idle
+        onReady = null
+        onFailed = null
+        true
+    }
+
+    private fun fail(token: Long, message: String?, allowReady: Boolean): Boolean {
+        val callback = synchronized(lock) {
+            if (token != current) return false
+            if (phase != Phase.Starting && !(allowReady && phase == Phase.Ready)) return false
+            phase = Phase.Failed
+            current = 0L
+            onReady = null
+            val cb = onFailed
+            onFailed = null
+            cb
+        }
+        callback?.invoke(message)
+        return true
+    }
+}
+
 // Never auto-resumes on reconnect; this only decides whether playback may run on the current route.
 fun evaluateHeadphonesOnly(enabled: Boolean, output: AudioOutputState): HeadphonePolicyResult = when {
     !enabled -> HeadphonePolicyResult.NotRequired

@@ -42,6 +42,7 @@ interface ListenPlaybackPlatform {
     fun savePreferences(preferences: ListenPreferences): Boolean
     fun loadConsent(): ListenConsentState
     fun saveConsent(consent: ListenConsentState): Boolean
+    fun hasPendingConsentRevocation(): Boolean = false
     fun currentOutput(): AudioOutputState
     fun startRouteMonitor(listener: (AudioOutputState) -> Unit)
     fun stopRouteMonitor(listener: (AudioOutputState) -> Unit)
@@ -50,47 +51,30 @@ interface ListenPlaybackPlatform {
     fun notificationsAllowed(): Boolean
     fun startForegroundService(onReady: () -> Unit, onFailed: (String?) -> Unit): Boolean
     fun stopForegroundService()
+    fun setServiceGoneListener(listener: (() -> Unit)?) {}
 }
 
-/** Signals from the foreground service back to the controller that requested promotion. */
+/** Process-wide token-keyed signals between the foreground service and the controller that started it. */
 internal object ListenServiceSignals {
-    private val lock = Any()
-    private var onReady: (() -> Unit)? = null
-    private var onFailed: ((String?) -> Unit)? = null
+    private val gate = ListenServiceSignalGate()
 
-    fun install(ready: () -> Unit, failed: (String?) -> Unit) {
-        synchronized(lock) {
-            onReady = ready
-            onFailed = failed
-        }
-    }
+    fun beginStart(ready: () -> Unit, failed: (String?) -> Unit): Long = gate.beginStart(ready, failed)
 
-    fun clear() {
-        synchronized(lock) {
-            onReady = null
-            onFailed = null
-        }
-    }
+    fun ready(token: Long): Boolean = gate.ready(token)
 
-    fun ready() {
-        val callback = synchronized(lock) {
-            val current = onReady
-            onReady = null
-            onFailed = null
-            current
-        }
-        callback?.invoke()
-    }
+    fun failed(token: Long, message: String?): Boolean = gate.failed(token, message)
 
-    fun failed(message: String?) {
-        val callback = synchronized(lock) {
-            val current = onFailed
-            onReady = null
-            onFailed = null
-            current
-        }
-        callback?.invoke(message)
-    }
+    fun timedOut(token: Long, message: String?): Boolean = gate.timedOut(token, message)
+
+    fun destroyed(token: Long, message: String?): Boolean = gate.destroyed(token, message)
+
+    fun cancel(token: Long? = null): Boolean = gate.cancel(token)
+
+    fun isCurrent(token: Long): Boolean = gate.isCurrent(token)
+
+    fun acceptsAction(token: Long): Boolean = gate.acceptsAction(token)
+
+    fun setGoneListener(listener: (() -> Unit)?) = gate.setGoneListener(listener)
 }
 
 class AndroidListenPlaybackPlatform(context: Context) : ListenPlaybackPlatform {
@@ -146,6 +130,8 @@ class AndroidListenPlaybackPlatform(context: Context) : ListenPlaybackPlatform {
 
     override fun saveConsent(consent: ListenConsentState): Boolean = store.saveConsent(consent)
 
+    override fun hasPendingConsentRevocation(): Boolean = store.hasPendingRevocation()
+
     override fun currentOutput(): AudioOutputState = routeMonitor.currentOutput()
 
     override fun startRouteMonitor(listener: (AudioOutputState) -> Unit) = routeMonitor.start(listener)
@@ -153,7 +139,7 @@ class AndroidListenPlaybackPlatform(context: Context) : ListenPlaybackPlatform {
     override fun stopRouteMonitor(listener: (AudioOutputState) -> Unit) = routeMonitor.stop(listener)
 
     override fun requestAudioFocus(onFocusChange: (FocusEvent) -> Unit): Boolean {
-        val manager = audioManager ?: return true
+        val manager = audioManager ?: return false
         focusListener = onFocusChange
         val result = runCatching { manager.requestAudioFocus(focusRequest) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
@@ -177,15 +163,26 @@ class AndroidListenPlaybackPlatform(context: Context) : ListenPlaybackPlatform {
     }
 
     override fun startForegroundService(onReady: () -> Unit, onFailed: (String?) -> Unit): Boolean {
-        ListenServiceSignals.install(onReady, onFailed)
-        val started = ListenPlaybackService.ensureStarted(appContext)
-        if (!started) ListenServiceSignals.clear()
-        return started
+        val token = ListenServiceSignals.beginStart(onReady, onFailed)
+        val started = ListenPlaybackService.ensureStarted(appContext, token)
+        if (!started) {
+            ListenServiceSignals.cancel(token)
+            return false
+        }
+        mainHandler.postDelayed(
+            { ListenServiceSignals.timedOut(token, "Background narration didn't start in time.") },
+            ListenTimeouts().serviceReadyMs,
+        )
+        return true
     }
 
     override fun stopForegroundService() {
-        ListenServiceSignals.clear()
+        ListenServiceSignals.cancel()
         ListenPlaybackService.stopService(appContext)
+    }
+
+    override fun setServiceGoneListener(listener: (() -> Unit)?) {
+        ListenServiceSignals.setGoneListener(listener)
     }
 
     private fun mapFocusChange(change: Int): FocusEvent = when (change) {

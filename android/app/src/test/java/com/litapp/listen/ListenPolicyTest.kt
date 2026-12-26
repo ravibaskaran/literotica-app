@@ -162,7 +162,7 @@ class ListenPolicyTest {
     }
 
     @Test
-    fun networkApprovalIsSeparateFromEngineApproval() {
+    fun engineAndNetworkApprovalAreSeparateForGoogleAndExternal() {
         val approvedOnly = approveEngine(ListenConsentState(localOnly = false), GOOGLE_TTS_PACKAGE)
         assertEquals(
             SpeechAvailabilityIssue.NetworkNotApproved,
@@ -170,36 +170,32 @@ class ListenPolicyTest {
         )
         assertNull(routeAuthorizationIssue(googleLocalVoice.toRoute(), approvedOnly))
 
-        val networkApproved = setNetworkApproval(approvedOnly, GOOGLE_TTS_PACKAGE, true)
-        assertTrue(isRouteAuthorized(googleOnlineVoice.toRoute(), networkApproved))
+        val googleNetworkApproved = setNetworkApproval(approvedOnly, GOOGLE_TTS_PACKAGE, true)
+        assertTrue(isRouteAuthorized(googleOnlineVoice.toRoute(), googleNetworkApproved))
 
-        val networkRemoved = setNetworkApproval(networkApproved, GOOGLE_TTS_PACKAGE, false)
+        val networkRemoved = setNetworkApproval(googleNetworkApproved, GOOGLE_TTS_PACKAGE, false)
         assertEquals(
             SpeechAvailabilityIssue.NetworkNotApproved,
             routeAuthorizationIssue(googleOnlineVoice.toRoute(), networkRemoved),
         )
         assertTrue(GOOGLE_TTS_PACKAGE in networkRemoved.approvedEngines)
         assertFalse(GOOGLE_TTS_PACKAGE in networkRemoved.networkApprovedEngines)
-    }
 
-    @Test
-    fun networkApprovalDoesNotImplicitlyApproveEngine() {
         val externalPackage = "com.example.tts"
-        val consent = setNetworkApproval(ListenConsentState(localOnly = false), externalPackage, true)
-        assertTrue(externalPackage in consent.networkApprovedEngines)
-        assertFalse(externalPackage in consent.approvedEngines)
+        val networkOnlyConsent = setNetworkApproval(ListenConsentState(localOnly = false), externalPackage, true)
+        assertTrue(externalPackage in networkOnlyConsent.networkApprovedEngines)
+        assertFalse(externalPackage in networkOnlyConsent.approvedEngines)
         val externalRoute = route(
             "external-online",
             network = true,
             enginePackage = externalPackage,
             engineLabel = "Example TTS",
         )
-        assertEquals(SpeechAvailabilityIssue.NotApproved, routeAuthorizationIssue(externalRoute, consent))
-    }
+        assertEquals(
+            SpeechAvailabilityIssue.NotApproved,
+            routeAuthorizationIssue(externalRoute, networkOnlyConsent),
+        )
 
-    @Test
-    fun externalEngineRequiresExplicitApprovalAndNetworkPermission() {
-        val externalPackage = "com.example.tts"
         val externalLocal = route(
             "external-local",
             enginePackage = externalPackage,
@@ -219,8 +215,8 @@ class ListenPolicyTest {
         assertTrue(isRouteAuthorized(externalLocal, approved))
         assertEquals(SpeechAvailabilityIssue.NetworkNotApproved, routeAuthorizationIssue(externalOnline, approved))
 
-        val networkApproved = setNetworkApproval(approved, externalPackage, true)
-        assertTrue(isRouteAuthorized(externalOnline, networkApproved))
+        val externalNetworkApproved = setNetworkApproval(approved, externalPackage, true)
+        assertTrue(isRouteAuthorized(externalOnline, externalNetworkApproved))
     }
 
     @Test
@@ -332,21 +328,28 @@ class ListenPolicyTest {
     }
 
     @Test
-    fun defaultEntriesExcludeExternalVoicesEvenWhenOnlyExternalInstalled() {
+    fun defaultEntriesExcludeExternalAndNonReadyVoices() {
         val externalPackage = "com.example.tts"
         val external = install(
             externalPackage,
             "Example TTS",
             listOf(voice("ext-local", enginePackage = externalPackage, engineLabel = "Example TTS")),
         )
-        val engines = listOf(googleInstall(googleLocalVoice), external)
-        assertEquals(listOf(googleLocalVoice.voiceName), defaultPreferenceEntries("en-US", engines, googleOnlineConsent()).map { it.route.voiceName })
+        val externalEngines = listOf(googleInstall(googleLocalVoice), external)
+        assertEquals(
+            listOf(googleLocalVoice.voiceName),
+            defaultPreferenceEntries("en-US", externalEngines, googleOnlineConsent()).map { it.route.voiceName },
+        )
         assertTrue(defaultPreferenceEntries("en-US", listOf(external), googleOnlineConsent()).isEmpty())
-        assertTrue(resolveRouteCandidates("en-US", listOf(external), googleOnlineConsent(), ListenPreferences.Default).isEmpty())
-    }
+        assertTrue(
+            resolveRouteCandidates(
+                "en-US",
+                listOf(external),
+                googleOnlineConsent(),
+                ListenPreferences.Default,
+            ).isEmpty(),
+        )
 
-    @Test
-    fun defaultEntriesIncludeOnlyReadySameLanguageVoicesWithoutDuplicates() {
         val ready = googleInstall(
             voice("online-en", locale = "en-US", network = true),
             voice("online-en", locale = "en_us", network = true),
@@ -354,7 +357,7 @@ class ListenPolicyTest {
             voice("local-gb", locale = "en-GB", network = false),
             voice("local-fr", locale = "fr-FR", network = false),
         )
-        val engines = listOf(
+        val readyEngines = listOf(
             ready,
             install(
                 "com.failing.tts",
@@ -381,13 +384,13 @@ class ListenPolicyTest {
                 SpeechEngineState.MissingData,
             ),
         )
-        val entries = defaultPreferenceEntries("en-US", engines, googleOnlineConsent())
+        val entries = defaultPreferenceEntries("en-US", readyEngines, googleOnlineConsent())
         assertEquals(listOf("online-en", "local-en", "local-gb"), entries.map { it.route.voiceName })
         assertEquals(entries.size, entries.map { routeKey(it.route) }.distinct().size)
         assertTrue(entries.none { it.route.localeTag.startsWith("fr", ignoreCase = true) })
         assertTrue(entries.all { it.enabled })
-        assertTrue(defaultPreferenceEntries("ja-JP", engines, googleOnlineConsent()).isEmpty())
-        assertTrue(defaultPreferenceEntries("  ", engines, googleOnlineConsent()).isEmpty())
+        assertTrue(defaultPreferenceEntries("ja-JP", readyEngines, googleOnlineConsent()).isEmpty())
+        assertTrue(defaultPreferenceEntries("  ", readyEngines, googleOnlineConsent()).isEmpty())
         assertTrue(defaultPreferenceEntries("en-US", emptyList(), googleOnlineConsent()).isEmpty())
     }
 

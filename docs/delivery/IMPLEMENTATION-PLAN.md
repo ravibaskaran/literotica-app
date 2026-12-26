@@ -1,4 +1,15 @@
-# Implementation order: 0.4.4 acceptance and Listen
+# Implementation order: 0.4.6 follow-up
+
+## Current priority (supersedes older scheduling below)
+
+1. Freeze the signed host baseline, record FAST-01 measurements and reproduce MX-01 plus Listen privacy/service risks. No current device acceptance. Owner-only approvals remain separate.
+2. In parallel, work on Listen hardening, MX-02 navigation and MX-03/MX-04 native surfaces. One integrator owns AppState and LiveAccountScreen. Apply LEAN-01 with these changes, not as a second rewrite. Check the Account registry light/dark references first and seek approval before any redesign.
+3. Run FAST-02 and LEAN-02 in small reviewed batches after replacement coverage exists. Investigate MX-05 only where new authoritative evidence is available. A blocked read is not permission to scrape.
+4. Independently audit the integrated diff. Rebench FAST-01, run full host gates and eligible LS-12, T-07..T-10, RD-01/02 on the exact approved build. Separate host, device and live results. DL-01 remains blocked and REL-01 NO-GO. See [acceptance](BACKLOG.md#follow-up-native-member-experience-and-lean-qa).
+
+**0.4.7 checkpoint (2026-12-26):** steps 1-4 completed for the eligible host scope. Listen hardening, MX-01..04, LEAN-01, FAST-01 measurement, FAST-02 consolidation and LEAN-02 safe deletions are integrated; independent QA round 1 and re-check fixes applied. MX-05 is blocked on missing first-party evidence; residual LEAN-02 dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await approval/wiring. Signed 0.4.7 / 17 candidate built; Poco disconnected so device/live gates remain OPEN. DL-01 Blocked; REL-01 NO-GO.
+
+## Historical 0.4.4 and Listen sequence
 
 [Backlog](BACKLOG.md) owns acceptance. [Tickets](TICKETS-0.4.4.md) track the prior candidate. [Readiness](READINESS.md) gates release. No version, signing, distribution or Git publication approval is implied.
 

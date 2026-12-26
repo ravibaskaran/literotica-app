@@ -3,6 +3,7 @@ package com.litapp.core
 import com.litapp.data.SearchHit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -199,5 +200,20 @@ class ReaderFindStateTest {
         assertEquals(3L, findMatchOffset("xx A+B [C] yy", "\"a+b [c]\""))
         assertEquals(0L, findMatchOffset("no match", "a+b [c]"))
         assertEquals(0L, findMatchOffset("anything", "   "))
+
+        val empty = ReaderFindState(workId = "work:a", revisionId = 1)
+            .withQuery("a+b [c]")
+            .withResults("a+b [c]", emptyList())
+        assertTrue(empty.hits.isEmpty())
+        assertEquals(-1, empty.nextMatchIndex())
+        assertEquals(-1, empty.previousMatchIndex())
+        assertNull(empty.selectedHit)
+        assertEquals("a+b [c]", findHighlightNeedle("\"a+b [c]\""))
+
+        val text = "The lantern room held a [quiet] sea-glass light."
+        val query = "\"[quiet] sea-glass\""
+        assertEquals("[quiet] sea-glass", findHighlightNeedle(query))
+        assertEquals(text.indexOf("[quiet] sea-glass").toLong(), findMatchOffset(text, query))
+        assertEquals(0L, findMatchOffset(text, "missing"))
     }
 }

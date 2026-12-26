@@ -32,7 +32,21 @@ class MemberSessionCoordinatorTest {
     }
 
     @Test
-    fun restoreAndSignInRequireAuthorizedVerificationBeforeData() {
+    fun verificationRejectsStaleGenerationAndCoalescesInFlightRequests() {
+        val coordinator = MemberSessionCoordinator()
+        val generation = coordinator.beginRestore(session)!!
+        assertTrue(coordinator.beginVerification(generation))
+        assertFalse(coordinator.beginVerification(generation))
+        coordinator.finishVerification(generation)
+        val nextGeneration = coordinator.beginSignIn()
+        assertFalse(coordinator.beginVerification(generation))
+        assertTrue(coordinator.beginVerification(nextGeneration))
+        coordinator.finishVerification(nextGeneration)
+        assertFalse(coordinator.beginVerification(generation))
+    }
+
+    @Test
+    fun restoreAndSignInRequireVerificationBeforeData() {
         val coordinator = MemberSessionCoordinator()
         val generation = coordinator.beginRestore(session)!!
         assertEquals(MemberSessionStatus.Verifying, coordinator.status)

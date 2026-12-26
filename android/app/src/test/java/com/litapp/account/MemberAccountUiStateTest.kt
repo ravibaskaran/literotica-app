@@ -741,4 +741,138 @@ class MemberAccountUiStateTest {
             assertEquals(listOf(MemberListSort.DateAdded), memberListAllowedSorts(kind))
         }
     }
+
+    @Test
+    fun mx03FollowingAndToolsShareOneWebsiteToolsSectionAndPrimaryTabsStayNative() {
+        assertEquals(AccountSection.Tools, normalizeAccountSection(AccountSection.Following))
+        assertEquals(
+            AccountSection.Tools,
+            accountSectionForRoute(PendingMemberRoute(AccountSection.Following)),
+        )
+        assertEquals("Website tools", accountSectionLabel(AccountSection.Following))
+        assertEquals("Website tools", accountSectionLabel(AccountSection.Tools))
+        assertEquals("Collections", accountSectionLabel(AccountSection.Collections))
+        assertEquals("Collections", accountSectionLabel(AccountSection.Lists))
+
+        val tabs = primaryAccountTabs()
+        assertEquals(
+            listOf(AccountSection.Home, AccountSection.Activity, AccountSection.Collections),
+            tabs.map { it.section },
+        )
+        assertEquals(listOf("Home", "Activity", "Collections"), tabs.map { it.label })
+        assertFalse(tabs.any { it.section == AccountSection.Following || it.section == AccountSection.Tools })
+
+        assertEquals("Latest published stories", HOME_PREVIEW_HEADING)
+        assertTrue(HOME_PREVIEW_HEADING.contains("published stories"))
+        assertEquals("Continue reading", HOME_CONTINUE_HEADING)
+        assertEquals("On this device", LOCAL_DEVICE_SOURCE_LABEL)
+        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Following"))
+        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("literotica.com"))
+        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Website sign-in is separate"))
+    }
+
+    @Test
+    fun mx03CollectionShortcutLaunchPolicyIsOneTapNativeAndFallsBackToBrowser() {
+        val favoriteInfo = classifyMemberList(1, "favorite-stories", "story", 0)
+        val unsupportedInfo = classifyMemberList(2, "favorite-stories", "audio", 0)
+        val native = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = favoriteInfo,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.NativeList,
+            collectionShortcutOpenMode(native, favoriteInfo, listsLoading = false, listsLoaded = true, listsFailed = false),
+        )
+        val loading = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = true,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.PendingNativeShortcut,
+            collectionShortcutOpenMode(loading, null, listsLoading = true, listsLoaded = false, listsFailed = false),
+        )
+        val notLoaded = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(notLoaded, null, listsLoading = false, listsLoaded = false, listsFailed = false),
+        )
+        val restricted = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+            listsRestricted = true,
+        )
+        assertFalse(restricted.useNativeRead)
+        assertTrue(restricted.subtitle.contains("can't be loaded"))
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(
+                restricted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
+                listsRestricted = true,
+            ),
+        )
+        val interrupted = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+            listsInterrupted = true,
+        )
+        assertTrue(interrupted.subtitle.contains("interrupted"))
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(
+                interrupted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
+                listsInterrupted = true,
+            ),
+        )
+        val failed = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = true,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(failed, null, listsLoading = false, listsLoaded = true, listsFailed = true),
+        )
+        val missing = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(missing, null, listsLoading = false, listsLoaded = true, listsFailed = false),
+        )
+        val unsupported = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = unsupportedInfo,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(unsupported, unsupportedInfo, listsLoading = false, listsLoaded = true, listsFailed = false),
+        )
+    }
 }

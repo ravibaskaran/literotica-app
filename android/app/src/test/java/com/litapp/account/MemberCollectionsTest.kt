@@ -395,4 +395,168 @@ class MemberCollectionsTest {
             resolveMemberCollectionShortcut(MemberCollectionKind.FavoriteStories, listOf(readLater), listsLoaded = true, listsFailed = false),
         )
     }
+
+    @Test
+    fun lean01LiveUserListMappingPreservesUnknownPrivacyAndRawMedia() {
+        val unknownPrivacy = com.litapp.core.LiveUserList(
+            id = 1,
+            title = "Lists",
+            urlName = "custom-slug",
+            description = "",
+            storiesCount = 0,
+            isPrivate = false,
+            submissionType = "story",
+            privacyRaw = null,
+        ).toRawMemberList()
+        assertNull(unknownPrivacy.privacyRaw)
+        assertEquals(ListPrivacy.Unknown, classifyMemberList(unknownPrivacy).privacy)
+        assertEquals("story", unknownPrivacy.submissionType)
+
+        val rawUnknown = com.litapp.core.LiveUserList(
+            id = 2,
+            title = "Unknown privacy",
+            urlName = "custom-slug",
+            description = "",
+            storiesCount = 0,
+            isPrivate = false,
+            submissionType = "story",
+            privacyRaw = "maybe",
+        ).toRawMemberList()
+        assertEquals("maybe", rawUnknown.privacyRaw)
+        assertEquals(ListPrivacy.Unknown, classifyMemberList(rawUnknown).privacy)
+
+        val legacyPrivate = com.litapp.core.LiveUserList(
+            id = 3,
+            title = "Private",
+            urlName = "custom-slug",
+            description = "",
+            storiesCount = 0,
+            isPrivate = true,
+            submissionType = "story",
+            privacyRaw = null,
+        ).toRawMemberList()
+        assertEquals("1", legacyPrivate.privacyRaw)
+        assertEquals(ListPrivacy.Private, classifyMemberList(legacyPrivate).privacy)
+
+        val explicitRawWins = com.litapp.core.LiveUserList(
+            id = 4,
+            title = "Public raw",
+            urlName = "custom-slug",
+            description = "",
+            storiesCount = 0,
+            isPrivate = true,
+            submissionType = "story",
+            privacyRaw = "0",
+        ).toRawMemberList()
+        assertEquals("0", explicitRawWins.privacyRaw)
+        assertEquals(ListPrivacy.Public, classifyMemberList(explicitRawWins).privacy)
+
+        val poem = com.litapp.core.LiveUserList(
+            id = 5,
+            title = "Poems",
+            urlName = "favorite-stories",
+            description = "",
+            storiesCount = 0,
+            isPrivate = false,
+            submissionType = "poem",
+            privacyRaw = "0",
+        ).toRawMemberList()
+        assertEquals("poem", poem.submissionType)
+        val info = classifyMemberList(poem)
+        assertEquals(MemberCollectionKind.UnsupportedMedia, info.kind)
+        assertFalse(info.supportedForNativeRead)
+    }
+
+    @Test
+    fun mx04DedupeAndLocalFilterMatchTitleOrTypeByStableId() {
+        val lists = listOf(
+            RawMemberList(1, "favorite-stories", "story", 0, "Favorite Stories"),
+            RawMemberList(2, "read-later", "story", 0, "Read Later"),
+            RawMemberList(3, "sci-fi", "story", 0, "Sci-fi shelf"),
+            RawMemberList(3, "sci-fi", "story", 0, "Duplicate id entry"),
+            RawMemberList(4, "poems", "poem", 0, "Poems"),
+            RawMemberList(5, null, null, null, "Mystery"),
+            RawMemberList(0, null, null, null, "No stable id A"),
+            RawMemberList(0, null, null, null, "No stable id B"),
+        )
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 0, 0),
+            dedupeMemberListsById(lists).map { it.id },
+        )
+
+        val shortcutIds = setOf(1, 2)
+        assertEquals(
+            listOf(3),
+            filterMemberListIndex(lists, "sci", excludeIds = shortcutIds).map { it.id },
+        )
+        assertEquals(
+            listOf(4),
+            filterMemberListIndex(lists, "media", excludeIds = shortcutIds).map { it.id },
+        )
+        assertEquals(
+            listOf(4),
+            filterMemberListIndex(lists, "POEM", excludeIds = shortcutIds).map { it.id },
+        )
+        assertEquals(
+            listOf(2),
+            filterMemberListIndex(lists, "read later", excludeIds = emptySet()).map { it.id },
+        )
+        assertEquals(
+            listOf(3, 4, 5, 0, 0),
+            filterMemberListIndex(lists, "  ", excludeIds = shortcutIds).map { it.id },
+        )
+        assertEquals(
+            emptyList<Int>(),
+            filterMemberListIndex(lists, "no-such-list", excludeIds = shortcutIds).map { it.id },
+        )
+    }
+
+    @Test
+    fun mx04ListIndexStatesStayDistinct() {
+        fun state(
+            total: Int = 2,
+            visible: Int = 2,
+            shortcut: Boolean = true,
+            query: String = "",
+            loading: Boolean = false,
+            loaded: Boolean = true,
+            error: String? = null,
+            challengeUrl: String? = null,
+            interrupted: Boolean = false,
+            restricted: Boolean = false,
+        ) = memberListIndexState(
+            totalListCount = total,
+            visibleListCount = visible,
+            hasMatchingShortcut = shortcut,
+            query = query,
+            loading = loading,
+            loaded = loaded,
+            error = error,
+            challengeUrl = challengeUrl,
+            interrupted = interrupted,
+            restricted = restricted,
+        )
+
+        assertEquals(MemberListIndexState.Loading, state(loading = true, loaded = false))
+        assertEquals(MemberListIndexState.ChallengeRequired, state(challengeUrl = "https://www.literotica.com/verify", error = "verify"))
+        assertEquals(MemberListIndexState.Restricted, state(restricted = true, error = "denied"))
+        assertEquals(MemberListIndexState.Interrupted, state(interrupted = true, loaded = false))
+        assertEquals(MemberListIndexState.RetryRequired, state(error = "Couldn't load website lists."))
+        assertEquals(MemberListIndexState.NotLoaded, state(loaded = false, total = 0, visible = 0, shortcut = false))
+        assertEquals(MemberListIndexState.Empty, state(total = 0, visible = 0, shortcut = false))
+        assertEquals(
+            MemberListIndexState.NoMatch,
+            state(visible = 0, shortcut = false, query = "missing"),
+        )
+        assertEquals(
+            MemberListIndexState.LoadedResults,
+            state(visible = 0, shortcut = true, query = "favorite"),
+        )
+        assertEquals(MemberListIndexState.LoadedResults, state())
+
+        assertTrue(collectionShortcutMatchesQuery("favorite", "Favorite Stories", MemberCollectionKind.FavoriteStories))
+        assertTrue(collectionShortcutMatchesQuery("story", "Read Later", MemberCollectionKind.ReadLater))
+        assertFalse(collectionShortcutMatchesQuery("poem", "Favorite Stories", MemberCollectionKind.FavoriteStories))
+        assertTrue(collectionShortcutMatchesQuery("  ", "Anything", MemberCollectionKind.CustomStoryList))
+    }
 }

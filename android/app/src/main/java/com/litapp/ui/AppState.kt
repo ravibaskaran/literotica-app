@@ -8,7 +8,10 @@ import com.litapp.account.ActivityFeedPage
 import com.litapp.account.ActivityFeedState
 import com.litapp.account.LatestOperation
 import com.litapp.account.MemberActivityRequestContext
+import com.litapp.account.MemberActivityScrollAnchors
 import com.litapp.account.MemberCheckOutcome
+import com.litapp.account.MemberScrollAnchor
+import com.litapp.account.toRawMemberList
 import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberCollectionLoadState
 import com.litapp.account.MemberCollectionKind
@@ -250,15 +253,9 @@ import com.litapp.listen.ListenPreferenceEntry
 import com.litapp.listen.ListenPreferences
 import com.litapp.listen.ListenTimerOption
 import com.litapp.listen.ListenTimerState
+import com.litapp.listen.productionListenDocument
 import com.litapp.listen.SpeechEngineInstall
 import com.litapp.listen.SpeechRoute
-import com.litapp.listen.applyConsentChoice
-import com.litapp.listen.approveEngine
-import com.litapp.listen.revokeEngine
-import com.litapp.listen.routeKey
-import com.litapp.listen.setLocalOnly
-import com.litapp.listen.setNetworkApproval
-import com.litapp.listen.stopTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -807,7 +804,7 @@ class AppState(
         val loader: (suspend (Long) -> com.litapp.data.Block?)? = if (window != null) {
             { ordinal -> loadReaderBlock(window, ordinal) }
         } else null
-        return ListenDocument(
+        return productionListenDocument(
             workId = current.work.id,
             revisionId = current.manifest.revisionId,
             blockCount = current.manifest.blockCount,
@@ -818,7 +815,6 @@ class AppState(
             chapters = current.manifest.chapters,
             languageTag = currentListenLanguageTag(),
             readerEpoch = current.epoch,
-            sourcePolicy = com.litapp.listen.DefaultListenSourcePolicy,
             loadBlock = loader,
         )
     }
@@ -938,18 +934,18 @@ class AppState(
         if (!saved) listenPreviewMessage = controller.state.value.message
     }
 
-    fun setListenNetworkApproval(enginePackage: String, approved: Boolean) {
-        val controller = listenController ?: return
-        val saved = controller.setNetworkApproval(enginePackage, approved)
-        listenConsent = controller.consent.value
-        if (!saved) listenPreviewMessage = controller.state.value.message
-    }
-
     fun setListenLocalOnly(localOnly: Boolean) {
         val controller = listenController ?: return
         val saved = controller.setLocalOnly(localOnly)
         listenConsent = controller.consent.value
         if (!saved) listenPreviewMessage = controller.state.value.message
+    }
+
+    fun retryPendingListenConsentSave() {
+        val controller = listenController ?: return
+        val saved = controller.retryPendingConsentSave()
+        listenConsent = controller.consent.value
+        listenPreviewMessage = if (saved) null else controller.state.value.message
     }
 
     fun setListenEngineOnline(enginePackage: String, approved: Boolean) {
@@ -1020,10 +1016,6 @@ class AppState(
             restoredAnchor = null,
             hasExplicitSelection = false,
         )
-    }
-
-    fun clearListenPreviewMessage() {
-        listenPreviewMessage = null
     }
 
     private fun stopListeningForContentChange() {
@@ -1916,9 +1908,13 @@ class AppState(
         private set
     var memberListScrollOffset by mutableStateOf(0)
         private set
-    var memberActivityScrollIndex by mutableStateOf(0)
+    internal var memberActivityScrollAnchors by mutableStateOf(MemberActivityScrollAnchors())
         private set
-    var memberActivityScrollOffset by mutableStateOf(0)
+    internal var memberCollectionsScrollAnchor by mutableStateOf(MemberScrollAnchor())
+        private set
+    var memberListsInterrupted by mutableStateOf(false)
+        private set
+    var memberListsRestricted by mutableStateOf(false)
         private set
     var memberActivityChallengeUrl by mutableStateOf<String?>(null)
         private set
@@ -3650,8 +3646,10 @@ class AppState(
         memberListSort = MemberListSort.DateAdded
         memberListScrollIndex = 0
         memberListScrollOffset = 0
-        memberActivityScrollIndex = 0
-        memberActivityScrollOffset = 0
+        memberActivityScrollAnchors = memberActivityScrollAnchors.reset()
+        memberCollectionsScrollAnchor = MemberScrollAnchor()
+        memberListsInterrupted = false
+        memberListsRestricted = false
     }
 
     private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
@@ -3964,6 +3962,12 @@ class AppState(
             is NativeMemberRecheckOutcome.Verified -> {
                 memberCoordinator.finishVerification(generation)
                 memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok)
+                memberCoordinator.invalidateLists()
+                memberLists = emptyList()
+                memberListsError = null
+                memberListsChallengeUrl = null
+                memberListsRestricted = false
+                memberListsInterrupted = false
                 memberSession = recheck.session
                 memberQuarantined = memberCoordinator.quarantined
                 memberSessionStatus = memberCoordinator.status
@@ -4203,15 +4207,7 @@ class AppState(
     suspend fun resolvePendingMemberCollectionShortcut() {
         val kind = memberPendingCollectionKind ?: return
         val boundGeneration = memberCoordinator.generation
-        val rawLists = memberLists.map { list ->
-            com.litapp.account.RawMemberList(
-                id = list.id,
-                urlName = list.urlName,
-                submissionType = list.submissionType,
-                privacyRaw = list.privacyRaw ?: if (list.isPrivate) "1" else null,
-                title = list.title,
-            )
-        }
+        val rawLists = memberLists.map { list -> list.toRawMemberList() }
         val listsLoaded = memberListsAreLoaded()
         val listsFailed = memberListsError != null || memberListsChallengeUrl != null
         when (val resolution = resolveMemberCollectionShortcut(kind, rawLists, listsLoaded, listsFailed)) {
@@ -4246,9 +4242,12 @@ class AppState(
         memberListScrollOffset = offset.coerceAtLeast(0)
     }
 
-    fun saveMemberActivityScroll(index: Int, offset: Int) {
-        memberActivityScrollIndex = index.coerceAtLeast(0)
-        memberActivityScrollOffset = offset.coerceAtLeast(0)
+    fun saveMemberActivityScroll(archived: Boolean, index: Int, offset: Int) {
+        memberActivityScrollAnchors = memberActivityScrollAnchors.saved(archived, index, offset)
+    }
+
+    fun saveMemberCollectionsScroll(index: Int, offset: Int) {
+        memberCollectionsScrollAnchor = MemberScrollAnchor(index, offset).normalized
     }
 
     fun clearResumedMemberRoute() {
@@ -4298,6 +4297,7 @@ class AppState(
         memberSessionState.onAccountSwitch()
         val authOp = memberAuthOps.begin()
         val generation = memberCoordinator.beginSignIn()
+        clearMemberContentOnly()
         val priorPresence = memberCredentialPresence
         memberAuthBusy = true
         memberAuthError = null
@@ -4344,17 +4344,22 @@ class AppState(
                     memberChallengeUrl = outcome.verifyUrl
                     memberAuthError = outcome.message
                 }
-                is NativeAuthOutcome.Failure -> memberAuthError = outcome.message
+                is NativeAuthOutcome.Failure -> {
+                    discardPendingMemberRoute()
+                    memberAuthError = outcome.message
+                }
                 is NativeAuthOutcome.Unconfirmed -> {
                     memberSession = null
                     memberSessionStatus = MemberSessionStatus.SignedOut
                     memberQuarantined = false
+                    discardPendingMemberRoute()
                     memberAuthError = outcome.decision.explanation ?: "Could not confirm this account. Sign in again."
                 }
                 is NativeAuthOutcome.Rejected -> {
                     memberSession = null
                     memberSessionStatus = MemberSessionStatus.ExpiredOrRevoked
                     memberQuarantined = false
+                    discardPendingMemberRoute()
                     memberAuthError = outcome.decision.explanation ?: "Could not confirm this account. Sign in again."
                 }
                 NativeAuthOutcome.Stale -> Unit
@@ -4752,6 +4757,8 @@ class AppState(
         if (!force && memberCoordinator.listsAreLoaded(generation)) return
         val op = memberListsOps.begin()
         memberListsLoading = true
+        memberListsInterrupted = false
+        memberListsRestricted = false
         memberListsError = null
         memberListsChallengeUrl = null
         try {
@@ -4759,11 +4766,15 @@ class AppState(
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListsOps.isCurrent(op))) return
             when (res) {
                 is LiveResult.Ok -> {
-                    if (memberQuarantined) return
+                    if (memberQuarantined) {
+                        memberListsRestricted = true
+                        return
+                    }
                     memberLists = res.value
                     memberCoordinator.markListsLoaded(generation)
                 }
                 is LiveResult.Unauthorized -> {
+                    memberListsRestricted = true
                     handleMemberUnauthorized(generation, session)
                     return
                 }
@@ -4780,6 +4791,10 @@ class AppState(
                 is LiveResult.Unavailable -> memberListsError = res.message
             }
         } catch (cancelled: CancellationException) {
+            if (memberListsOps.isCurrent(op) && memberCoordinator.isCurrent(generation)) {
+                memberListsLoading = false
+                memberListsInterrupted = true
+            }
             throw cancelled
         } catch (_: Exception) {
             if (shouldPublishSectionResult(generation, memberCoordinator.generation, memberListsOps.isCurrent(op))) {

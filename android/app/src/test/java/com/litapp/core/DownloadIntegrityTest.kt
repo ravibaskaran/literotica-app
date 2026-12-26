@@ -47,6 +47,17 @@ class DownloadIntegrityTest {
                 paragraphs = listOf("One.", "Two."),
             ),
         )
+        assertNull(
+            validatePageIdentity(
+                requestedSlug = "story-slug",
+                requestedPage = 1,
+                expectedPagesCount = 2,
+                returnedSlug = "story-slug",
+                returnedPagesCount = 2,
+                returnedPosition = 1,
+                paragraphs = listOf("Repeated line.", "Repeated line."),
+            ),
+        )
     }
 
     @Test
@@ -204,29 +215,6 @@ class DownloadIntegrityTest {
         assertEquals(
             PageIntegrityProblem.UnsupportedCase,
             (result as SequenceIntegrity.Unverifiable).reason,
-        )
-    }
-
-    @Test
-    fun sequenceAllowsEqualParagraphContentWhenPositionsAreAuthoritative() {
-        val sameParagraphs = listOf("Repeated line.", "Repeated line.")
-        val pages = listOf(
-            page(1, returnedPosition = 1, pagesCount = 2, paragraphs = sameParagraphs),
-            page(2, returnedPosition = 2, pagesCount = 2, paragraphs = sameParagraphs),
-        )
-        val result = validatePageSequence(pages, "story-slug")
-        assertTrue(result is SequenceIntegrity.Complete)
-        assertTrue((result as SequenceIntegrity.Complete).positionVerified)
-        assertNull(
-            validatePageIdentity(
-                requestedSlug = "story-slug",
-                requestedPage = 1,
-                expectedPagesCount = 2,
-                returnedSlug = "story-slug",
-                returnedPagesCount = 2,
-                returnedPosition = 1,
-                paragraphs = sameParagraphs,
-            ),
         )
     }
 
@@ -548,7 +536,7 @@ class DownloadIntegrityTest {
     }
 
     @Test
-    fun sequenceSeamRejectsDuplicateAndOutOfOrderReturnedPositions() {
+    fun sequenceSeamRejectsWrongRepeatedAndOutOfRangeReturnedPositions() {
         val duplicate = StoryDownloadSequence("story-slug")
         assertNull(duplicate.accept(page(1, returnedPosition = 1, pagesCount = 2)))
         assertEquals(
@@ -571,6 +559,18 @@ class DownloadIntegrityTest {
             outOfOrderLater.accept(page(2, returnedPosition = 3, pagesCount = 3)),
         )
         assertEquals(1, outOfOrderLater.pages.size)
+
+        val outOfRange = StoryDownloadSequence("story-slug")
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            outOfRange.accept(page(1, returnedPosition = 0, pagesCount = 2)),
+        )
+
+        val requestedOutOfRange = StoryDownloadSequence("story-slug")
+        assertEquals(
+            PageIntegrityProblem.WrongPosition,
+            requestedOutOfRange.accept(page(201, returnedPosition = 1, pagesCount = 2)),
+        )
     }
 
     @Test
@@ -587,7 +587,7 @@ class DownloadIntegrityTest {
     }
 
     @Test
-    fun sequenceSeamRejectsWrongNextAndDuplicateRequestedPage() {
+    fun sequenceSeamRejectsWrongOrderAndDuplicateRequestedPage() {
         val sequence = StoryDownloadSequence("story-slug")
         assertNull(sequence.accept(page(1, returnedPosition = 1, pagesCount = 3)))
         assertEquals(
@@ -602,17 +602,14 @@ class DownloadIntegrityTest {
         assertEquals(listOf(1), sequence.pages.map { it.requestedPage })
         assertNull(sequence.accept(page(2, returnedPosition = 2, pagesCount = 3)))
         assertFalse(sequence.isComplete())
-    }
 
-    @Test
-    fun sequenceSeamRejectsWrongFirstRequestedPage() {
-        val sequence = StoryDownloadSequence("story-slug")
+        val wrongFirst = StoryDownloadSequence("story-slug")
         assertEquals(
             PageIntegrityProblem.WrongOrder,
-            sequence.accept(page(2, returnedPosition = 2, pagesCount = 3)),
+            wrongFirst.accept(page(2, returnedPosition = 2, pagesCount = 3)),
         )
-        assertNull(sequence.totalPages)
-        assertTrue(sequence.pages.isEmpty())
+        assertNull(wrongFirst.totalPages)
+        assertTrue(wrongFirst.pages.isEmpty())
     }
 
     @Test
@@ -639,7 +636,7 @@ class DownloadIntegrityTest {
     }
 
     @Test
-    fun sequenceSeamRejectsMissingOutOfRangeAndChangedPageCounts() {
+    fun sequenceSeamRejectsBadCountsAndSinglePageWrongPosition() {
         val missing = StoryDownloadSequence("story-slug")
         assertEquals(
             PageIntegrityProblem.MissingPageCount,
@@ -663,10 +660,7 @@ class DownloadIntegrityTest {
         )
         assertEquals(2, changed.totalPages)
         assertEquals(listOf(1), changed.pages.map { it.requestedPage })
-    }
 
-    @Test
-    fun sequenceSeamRejectsShrinkingPageCountAndSinglePageWrongPosition() {
         val shrinking = StoryDownloadSequence("story-slug")
         assertNull(shrinking.accept(page(1, returnedPosition = 1, pagesCount = 3)))
         assertEquals(
@@ -683,34 +677,6 @@ class DownloadIntegrityTest {
         )
         assertNull(singleWrong.totalPages)
         assertTrue(singleWrong.pages.isEmpty())
-    }
-
-    @Test
-    fun sequenceSeamRejectsWrongReturnedPosition() {
-        val wrongRequested = StoryDownloadSequence("story-slug")
-        assertEquals(
-            PageIntegrityProblem.WrongPosition,
-            wrongRequested.accept(page(1, returnedPosition = 2, pagesCount = 2)),
-        )
-
-        val wrongSecond = StoryDownloadSequence("story-slug")
-        assertNull(wrongSecond.accept(page(1, returnedPosition = 1, pagesCount = 2)))
-        assertEquals(
-            PageIntegrityProblem.WrongPosition,
-            wrongSecond.accept(page(2, returnedPosition = 1, pagesCount = 2)),
-        )
-
-        val outOfRange = StoryDownloadSequence("story-slug")
-        assertEquals(
-            PageIntegrityProblem.WrongPosition,
-            outOfRange.accept(page(1, returnedPosition = 0, pagesCount = 2)),
-        )
-
-        val requestedOutOfRange = StoryDownloadSequence("story-slug")
-        assertEquals(
-            PageIntegrityProblem.WrongPosition,
-            requestedOutOfRange.accept(page(201, returnedPosition = 1, pagesCount = 2)),
-        )
     }
 
     @Test

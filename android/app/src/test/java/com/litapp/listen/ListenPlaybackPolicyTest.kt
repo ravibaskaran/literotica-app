@@ -180,7 +180,7 @@ class ListenPlaybackPolicyTest {
     }
 
     @Test
-    fun planFailoverExhaustedWithNoCandidatesAndEmptyList() {
+    fun planFailoverExhaustsAfterOneAttemptPerCandidate() {
         val noneLeft = planFailover(
             orderedUsableRouteKeys = listOf("a", "b"),
             attemptedRouteKeys = setOf("a", "b"),
@@ -195,10 +195,7 @@ class ListenPlaybackPolicyTest {
         assertNull(empty.nextRouteKey)
         assertTrue(empty.exhausted)
         assertTrue(empty.shouldPause)
-    }
 
-    @Test
-    fun planFailoverSequenceOneAttemptPerCandidateNoLoop() {
         val routes = listOf("a", "b", "c")
         val first = planFailover(routes, emptySet(), emptySet(), "a")
         assertEquals("b", first.nextRouteKey)

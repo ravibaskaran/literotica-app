@@ -12,6 +12,17 @@ import java.util.Locale
 
 enum class SpeechEngineInitResult { Ready, Failed, EngineMismatch }
 
+enum class SpeechStopOutcome { Stopped, Uncertain }
+
+internal fun mapSpeechStopResult(stopResult: Int, successResult: Int): SpeechStopOutcome =
+    if (stopResult == successResult) SpeechStopOutcome.Stopped else SpeechStopOutcome.Uncertain
+
+internal fun mapSpeechStopCall(stopCall: (() -> Int)?, successResult: Int): SpeechStopOutcome {
+    val call = stopCall ?: return SpeechStopOutcome.Uncertain
+    return runCatching { mapSpeechStopResult(call(), successResult) }
+        .getOrDefault(SpeechStopOutcome.Uncertain)
+}
+
 enum class SpeechEngineError {
     InitFailed,
     VoiceUnavailable,
@@ -44,7 +55,9 @@ interface ListenSpeechEngine {
 
     fun initialize(enginePackage: String, listener: Listener)
     fun speak(request: SpeechRequest)
-    fun stop()
+
+    /** Stopped only when the platform confirms the queue was cleared; otherwise Uncertain. */
+    fun stop(): SpeechStopOutcome
     fun shutdown()
     val activeVoiceName: String?
     val recipientConstraint: ProviderRecipientConstraint
@@ -72,6 +85,7 @@ class AndroidListenSpeechEngine(
     private var initialized = false
     private var session = 0
     private var requestedPackage: String? = null
+    private var systemDefaultAtInit: String? = null
 
     override val recipientConstraint: ProviderRecipientConstraint
         get() {
@@ -89,6 +103,7 @@ class AndroidListenSpeechEngine(
         this.listener = listener
         requestedPackage = requested.takeIf { it.isNotEmpty() }
         initialized = false
+        systemDefaultAtInit = null
         val previous = tts
         tts = null
         runCatching { previous?.stop() }
@@ -106,9 +121,11 @@ class AndroidListenSpeechEngine(
                     val current = tts
                     if (status != TextToSpeech.SUCCESS || current == null) {
                         initialized = false
+                        systemDefaultAtInit = null
                         listener.onInit(SpeechEngineInitResult.Failed)
                         return@post
                     }
+                    systemDefaultAtInit = runCatching { current.getDefaultEngine() }.getOrNull()
                     initialized = true
                     listener.onInit(SpeechEngineInitResult.Ready)
                 }
@@ -167,9 +184,10 @@ class AndroidListenSpeechEngine(
         val engine = tts
         if (engine == null ||
             !initialized ||
-            requestedPackage != request.route.enginePackage ||
-            (!request.allowUnverifiedProvider &&
-                !isRecipientConstrainedForNarrative(recipientConstraint))
+            isProviderRequestBlocked(
+                currentSpeakRejection(request.route.enginePackage),
+                request.allowUnverifiedProvider,
+            )
         ) {
             mainHandler.post { listener?.onError(request.utteranceId, SpeechEngineError.EngineMismatch) }
             return
@@ -197,7 +215,11 @@ class AndroidListenSpeechEngine(
         val selected = runCatching { engine.voice }.getOrNull()
         if (selected == null ||
             !voiceMatches(selected, request.route) ||
-            requestedPackage != request.route.enginePackage
+            tts !== engine ||
+            isProviderRequestBlocked(
+                currentSpeakRejection(request.route.enginePackage),
+                request.allowUnverifiedProvider,
+            )
         ) {
             mainHandler.post { listener?.onError(request.utteranceId, SpeechEngineError.EngineMismatch) }
             return
@@ -212,6 +234,16 @@ class AndroidListenSpeechEngine(
             mainHandler.post { listener?.onError(request.utteranceId, SpeechEngineError.SpeakFailed) }
             return
         }
+        // Re-check the current system default immediately before narrative text is submitted.
+        if (tts !== engine ||
+            isProviderRequestBlocked(
+                currentSpeakRejection(request.route.enginePackage),
+                request.allowUnverifiedProvider,
+            )
+        ) {
+            mainHandler.post { listener?.onError(request.utteranceId, SpeechEngineError.EngineMismatch) }
+            return
+        }
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         }
@@ -223,14 +255,17 @@ class AndroidListenSpeechEngine(
         }
     }
 
-    override fun stop() {
-        runCatching { tts?.stop() }
+    override fun stop(): SpeechStopOutcome {
+        // No created TextToSpeech instance means no queue can be speaking.
+        val engine = tts ?: return SpeechStopOutcome.Stopped
+        return mapSpeechStopCall({ engine.stop() }, TextToSpeech.SUCCESS)
     }
 
     override fun shutdown() {
         session += 1
         initialized = false
         requestedPackage = null
+        systemDefaultAtInit = null
         val engine = tts
         tts = null
         runCatching { engine?.stop() }
@@ -238,13 +273,33 @@ class AndroidListenSpeechEngine(
         listener = null
     }
 
+    private fun currentSpeakRejection(routePackage: String): ProviderSpeakRejection {
+        val engine = tts
+        val currentDefault = if (initialized && engine != null) {
+            runCatching { engine.getDefaultEngine() }.getOrNull()
+        } else {
+            null
+        }
+        return providerSpeakRejection(
+            initialized = initialized && engine != null,
+            requestedPackage = requestedPackage,
+            routePackage = routePackage,
+            systemDefaultAtInit = systemDefaultAtInit,
+            currentSystemDefault = currentDefault,
+        )
+    }
+
     private fun voiceMatches(candidate: Voice, route: SpeechRoute): Boolean = runCatching {
-        val localeTag = candidate.locale?.toLanguageTag().orEmpty()
-        val features = runCatching { candidate.features }.getOrNull()
-        candidate.name == route.voiceName &&
-            speechLanguageMatches(localeTag, route.localeTag) &&
-            candidate.isNetworkConnectionRequired == route.networkRequired &&
-            !voiceMarkedNotInstalled(features, TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        voiceMatchesRoute(
+            candidate = SpeechVoiceMatchCandidate(
+                name = candidate.name,
+                localeTag = candidate.locale?.toLanguageTag(),
+                networkRequired = candidate.isNetworkConnectionRequired,
+                features = candidate.features,
+            ),
+            route = route,
+            notInstalledFeature = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED,
+        )
     }.getOrDefault(false)
 
     private fun mapError(code: Int): SpeechEngineError = when (code) {
@@ -263,11 +318,3 @@ class AndroidListenSpeechEngineFactory(private val context: Context) : ListenSpe
     override fun create(): ListenSpeechEngine = AndroidListenSpeechEngine(context)
 }
 
-internal fun speechLocaleMatches(voiceLocaleTag: String, requestedLocaleTag: String): Boolean {
-    val voice = normalizeLocaleTag(voiceLocaleTag)
-    val requested = normalizeLocaleTag(requestedLocaleTag)
-    if (voice.isEmpty() || requested.isEmpty()) return false
-    val voiceLanguage = voice.substringBefore('-')
-    val requestedLanguage = requested.substringBefore('-')
-    return voiceLanguage == requestedLanguage
-}

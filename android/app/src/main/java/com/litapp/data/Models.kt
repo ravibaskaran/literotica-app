@@ -401,7 +401,6 @@ data class ReadingStateRow(
     }
 }
 
-typealias ReadingState = ReadingStateRow
 
 /** One persistent local reading-queue entry. */
 data class ReadingQueueItem(

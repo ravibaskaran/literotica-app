@@ -375,9 +375,34 @@ internal fun savedLoginRemovalConfirmation(
     )
 }
 
-/** Lists and Collections are the same website-lists index; normalise so tabs and detail agree. */
-internal fun normalizeAccountSection(section: AccountSection): AccountSection =
-    if (section == AccountSection.Lists) AccountSection.Collections else section
+internal const val LOCAL_DEVICE_SOURCE_LABEL = "On this device"
+internal const val HOME_PREVIEW_HEADING = "Latest published stories"
+internal const val HOME_CONTINUE_HEADING = "Continue reading"
+
+/**
+ * Lists/Collections are the same website-lists index. Following is website-only and
+ * grouped under the single secondary Website tools section.
+ */
+internal fun normalizeAccountSection(section: AccountSection): AccountSection = when (section) {
+    AccountSection.Lists -> AccountSection.Collections
+    AccountSection.Following -> AccountSection.Tools
+    else -> section
+}
+
+internal fun accountSectionLabel(section: AccountSection): String = when (section) {
+    AccountSection.Home -> "Home"
+    AccountSection.Activity -> "Activity"
+    AccountSection.Collections, AccountSection.Lists -> "Collections"
+    AccountSection.Following, AccountSection.Tools -> WEBSITE_TOOLS_SECTION_TITLE
+}
+
+internal data class AccountPrimaryTab(val section: AccountSection, val label: String)
+
+internal fun primaryAccountTabs(): List<AccountPrimaryTab> = listOf(
+    AccountPrimaryTab(AccountSection.Home, accountSectionLabel(AccountSection.Home)),
+    AccountPrimaryTab(AccountSection.Activity, accountSectionLabel(AccountSection.Activity)),
+    AccountPrimaryTab(AccountSection.Collections, accountSectionLabel(AccountSection.Collections)),
+)
 
 internal fun accountSectionForRoute(route: PendingMemberRoute): AccountSection =
     normalizeAccountSection(route.section)
@@ -419,17 +444,22 @@ internal fun collectionShortcutPresentation(
     listsLoaded: Boolean,
     listsLoading: Boolean,
     listsFailed: Boolean,
+    listsRestricted: Boolean = false,
+    listsInterrupted: Boolean = false,
 ): CollectionShortcutPresentation {
-    val native = info?.supportedForNativeRead == true
+    val native = info?.supportedForNativeRead == true && !listsRestricted && !listsInterrupted
     val subtitle = when {
+        listsRestricted -> "Website lists can't be loaded for the current account right now. Sign in again from Account to retry, or open Reading Lists on the website."
+        listsInterrupted -> "Loading website lists was interrupted. Refresh or open Reading Lists on the website."
         info != null -> info.explanation
         listsFailed -> "Website lists couldn't load. Refresh the lists or open Reading Lists on the website."
-        listsLoading -> "Loading website lists…"
+        listsLoading -> "Loading website lists."
         !listsLoaded -> "Website lists aren't loaded yet. Reading Lists is available on the website."
         else -> "$title was not returned by the app's website lists read. Refresh the lists or open Reading Lists on the website."
     }
     val source = when {
         native -> "Native read-only · website list"
+        listsRestricted || listsInterrupted -> "Website · list load failed"
         info != null -> "Website"
         listsFailed -> "Website · list load failed"
         listsLoading || !listsLoaded -> "Website · loading"
@@ -440,4 +470,26 @@ internal fun collectionShortcutPresentation(
         sourceLabel = source,
         useNativeRead = native,
     )
+}
+internal enum class CollectionShortcutOpenMode {
+    NativeList,
+    PendingNativeShortcut,
+    WebsiteFallback,
+}
+
+/** One launch policy for Favorites/Read Later shortcuts: native when proven, never a dead tap. */
+internal fun collectionShortcutOpenMode(
+    presentation: CollectionShortcutPresentation,
+    info: MemberCollectionInfo?,
+    listsLoading: Boolean,
+    listsLoaded: Boolean,
+    listsFailed: Boolean,
+    listsRestricted: Boolean = false,
+    listsInterrupted: Boolean = false,
+): CollectionShortcutOpenMode = when {
+    presentation.useNativeRead && !listsRestricted && !listsInterrupted -> CollectionShortcutOpenMode.NativeList
+    listsFailed || listsRestricted || listsInterrupted -> CollectionShortcutOpenMode.WebsiteFallback
+    info != null -> CollectionShortcutOpenMode.WebsiteFallback
+    listsLoading -> CollectionShortcutOpenMode.PendingNativeShortcut
+    else -> CollectionShortcutOpenMode.WebsiteFallback
 }

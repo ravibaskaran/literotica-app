@@ -33,6 +33,12 @@ class JwtSessionParseTest {
         assertNotNull(session)
         assertEquals(42L, session?.userId)
         assertEquals("display", session?.username)
+
+        val blankUsername = jwt("""{"sub":42,"username":"   ","name":"display","exp":2000}""")
+        val fromBlankUsername = LiteroticaApiClient.parseJwtSession(blankUsername, nowEpochSeconds = 1000L)
+        assertNotNull(fromBlankUsername)
+        assertEquals(42L, fromBlankUsername?.userId)
+        assertEquals("display", fromBlankUsername?.username)
     }
 
     @Test
@@ -54,6 +60,11 @@ class JwtSessionParseTest {
         assertNull(LiteroticaApiClient.parseJwtSession("a.b", 1000L))
         assertNull(LiteroticaApiClient.parseJwtSession("a..c", 1000L))
         assertNull(LiteroticaApiClient.parseJwtSession("a.!!!.c", 1000L))
+        val valid = jwt("""{"sub":42,"exp":2000}""")
+        val parts = valid.split('.')
+        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}+.${parts[1]}.${parts[2]}", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}.${parts[1]}/.${parts[2]}", 1000L))
+        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}.${parts[1]}=.${parts[2]}", 1000L))
     }
 
     @Test

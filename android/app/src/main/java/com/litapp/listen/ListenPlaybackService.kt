@@ -32,8 +32,9 @@ class ListenPlaybackService : Service() {
     private lateinit var controller: ListenPlaybackController
     private var mediaSession: MediaSession? = null
     private var foregroundStarted = false
-    private var foregroundPromotedOnce = false
     private var destroyed = false
+    private var startToken = 0L
+    private var lastStartId = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -47,11 +48,11 @@ class ListenPlaybackService : Service() {
                     .build(),
             )
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() = this@ListenPlaybackService.controller.resume()
-                override fun onPause() = this@ListenPlaybackService.controller.pause()
-                override fun onStop() = this@ListenPlaybackService.controller.stop()
-                override fun onSkipToNext() = this@ListenPlaybackService.controller.nextSentence()
-                override fun onSkipToPrevious() = this@ListenPlaybackService.controller.previousSentence()
+                override fun onPlay() = forwardAction { this@ListenPlaybackService.controller.resume() }
+                override fun onPause() = forwardAction { this@ListenPlaybackService.controller.pause() }
+                override fun onStop() = forwardAction { this@ListenPlaybackService.controller.stop() }
+                override fun onSkipToNext() = forwardAction { this@ListenPlaybackService.controller.nextSentence() }
+                override fun onSkipToPrevious() = forwardAction { this@ListenPlaybackService.controller.previousSentence() }
             })
             isActive = true
         }
@@ -64,8 +65,21 @@ class ListenPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != null) {
-            when (intent.action) {
+        val token = intent?.getLongExtra(EXTRA_START_TOKEN, 0L) ?: 0L
+        val action = intent?.action
+        val accepted = if (action != null) {
+            ListenServiceSignals.acceptsAction(token)
+        } else {
+            ListenServiceSignals.isCurrent(token)
+        }
+        if (!accepted) {
+            if (startToken == 0L) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        startToken = token
+        lastStartId = startId
+        if (action != null) {
+            when (action) {
                 ACTION_PLAY -> controller.resume()
                 ACTION_PAUSE -> controller.pause()
                 ACTION_STOP -> controller.stop()
@@ -87,7 +101,11 @@ class ListenPlaybackService : Service() {
 
     override fun onDestroy() {
         destroyed = true
-        if (::controller.isInitialized && serviceDestroyShouldStopPlayback(controller.state.value)) {
+        val token = startToken
+        startToken = 0L
+        if (ListenServiceSignals.isCurrent(token) && ::controller.isInitialized &&
+            serviceDestroyShouldStopPlayback(controller.state.value)
+        ) {
             controller.stop()
         }
         serviceScope.cancel()
@@ -98,10 +116,14 @@ class ListenPlaybackService : Service() {
         if (foregroundStarted) {
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             foregroundStarted = false
-        } else if (!foregroundPromotedOnce) {
-            ListenServiceSignals.failed("Background narration couldn't start.")
         }
+        ListenServiceSignals.destroyed(token, "Background narration couldn't start.")
         super.onDestroy()
+    }
+
+    private fun forwardAction(action: () -> Unit) {
+        val token = startToken
+        if (!destroyed && ListenServiceSignals.acceptsAction(token)) action()
     }
 
     private fun createChannel() {
@@ -118,16 +140,17 @@ class ListenPlaybackService : Service() {
     }
 
     private fun updateNotification(state: ListenPlaybackState) {
-        if (destroyed) return
+        val token = startToken
+        if (destroyed || token == 0L || !ListenServiceSignals.isCurrent(token)) return
         if (state.status == ListenPlaybackStatus.Idle && !state.isActive) {
             if (foregroundStarted) {
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 foregroundStarted = false
             }
-            stopSelf()
+            stopSelf(lastStartId)
             return
         }
-        val notification = buildNotification(state)
+        val notification = buildNotification(state, token)
         val promoted = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -141,13 +164,12 @@ class ListenPlaybackService : Service() {
             true
         }.getOrDefault(false)
         if (!promoted) {
-            ListenServiceSignals.failed("Background narration couldn't start. Keep the app open or retry.")
-            stopSelf()
+            ListenServiceSignals.failed(token, "Background narration couldn't start. Keep the app open or retry.")
+            stopSelf(lastStartId)
             return
         }
         foregroundStarted = true
-        foregroundPromotedOnce = true
-        ListenServiceSignals.ready()
+        ListenServiceSignals.ready(token)
         val session = mediaSession ?: return
         val playing = state.status == ListenPlaybackStatus.Playing || state.status == ListenPlaybackStatus.Preparing
         val playbackState = when (state.status) {
@@ -168,7 +190,7 @@ class ListenPlaybackService : Service() {
         )
     }
 
-    private fun buildNotification(state: ListenPlaybackState): Notification {
+    private fun buildNotification(state: ListenPlaybackState, token: Long): Notification {
         val playing = state.status == ListenPlaybackStatus.Playing || state.status == ListenPlaybackStatus.Preparing
         val statusText = when (state.status) {
             ListenPlaybackStatus.Preparing -> "Preparing narration"
@@ -205,7 +227,7 @@ class ListenPlaybackService : Service() {
                 Notification.Action.Builder(
                     Icon.createWithResource(this, android.R.drawable.ic_media_pause),
                     "Pause",
-                    servicePendingIntent(ACTION_PAUSE, 1),
+                    servicePendingIntent(ACTION_PAUSE, 1, token),
                 ).build(),
             )
         } else {
@@ -213,7 +235,7 @@ class ListenPlaybackService : Service() {
                 Notification.Action.Builder(
                     Icon.createWithResource(this, android.R.drawable.ic_media_play),
                     "Play",
-                    servicePendingIntent(ACTION_PLAY, 2),
+                    servicePendingIntent(ACTION_PLAY, 2, token),
                 ).build(),
             )
         }
@@ -221,7 +243,7 @@ class ListenPlaybackService : Service() {
             Notification.Action.Builder(
                 Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
                 "Stop",
-                servicePendingIntent(ACTION_STOP, 3),
+                servicePendingIntent(ACTION_STOP, 3, token),
             ).build(),
         )
         val style = Notification.MediaStyle()
@@ -231,8 +253,10 @@ class ListenPlaybackService : Service() {
         return builder.build()
     }
 
-    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(this, ListenPlaybackService::class.java).setAction(action)
+    private fun servicePendingIntent(action: String, requestCode: Int, token: Long): PendingIntent {
+        val intent = Intent(this, ListenPlaybackService::class.java)
+            .setAction(action)
+            .putExtra(EXTRA_START_TOKEN, token)
         return PendingIntent.getService(
             this,
             requestCode,
@@ -244,14 +268,17 @@ class ListenPlaybackService : Service() {
     companion object {
         const val CHANNEL_ID = "litapp_narration"
         const val NOTIFICATION_ID = 4101
+        const val EXTRA_START_TOKEN = "com.litapp.listen.extra.START_TOKEN"
         const val ACTION_PLAY = "com.litapp.listen.action.PLAY"
         const val ACTION_PAUSE = "com.litapp.listen.action.PAUSE"
         const val ACTION_STOP = "com.litapp.listen.action.STOP"
         const val ACTION_NEXT = "com.litapp.listen.action.NEXT"
         const val ACTION_PREVIOUS = "com.litapp.listen.action.PREVIOUS"
 
-        fun ensureStarted(context: Context): Boolean {
+        fun ensureStarted(context: Context, token: Long): Boolean {
+            if (token <= 0L) return false
             val intent = Intent(context, ListenPlaybackService::class.java)
+                .putExtra(EXTRA_START_TOKEN, token)
             return runCatching { context.startForegroundService(intent) != null }.getOrDefault(false)
         }
 

@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -73,15 +74,34 @@ import com.litapp.account.CredentialFormState
 import com.litapp.account.MemberAuthRecovery
 import com.litapp.account.MemberAuthRecoveryKind
 import com.litapp.account.MemberSignInFieldError
+import com.litapp.account.HOME_CONTINUE_HEADING
+import com.litapp.account.HOME_PREVIEW_HEADING
+import com.litapp.account.LOCAL_DEVICE_SOURCE_LABEL
 import com.litapp.account.SIGN_IN_UNAVAILABLE_HEADLINE
 import com.litapp.account.SeriesUpdateLink
+import com.litapp.account.WEBSITE_TOOLS_ENTRY_SUBTITLE
+import com.litapp.account.WEBSITE_TOOLS_SECTION_TITLE
 import com.litapp.account.accountRetryAction
 import com.litapp.account.accountScreenSurface
 import com.litapp.account.accountSectionForRoute
+import com.litapp.account.accountSectionLabel
 import com.litapp.account.activitySeriesLink
+import com.litapp.account.browserDestinationRequiresSiteSignIn
 import com.litapp.account.challengeCompletionAction
+import com.litapp.account.collectionShortcutMatchesQuery
+import com.litapp.account.collectionShortcutOpenMode
 import com.litapp.account.collectionShortcutPresentation
+import com.litapp.account.CollectionShortcutOpenMode
 import com.litapp.account.credentialPresenceLabel
+import com.litapp.account.dedupeMemberListsById
+import com.litapp.account.filterMemberListIndex
+import com.litapp.account.memberListIndexState
+import com.litapp.account.MemberListIndexState
+import com.litapp.account.memberActivityAnchorToRestore
+import com.litapp.account.primaryAccountTabs
+import com.litapp.account.toRawMemberList
+import com.litapp.account.memberToolHandoffLabel
+import com.litapp.account.websiteHandoffLabel
 import com.litapp.account.expiredSignedOutBody
 import com.litapp.account.guestNoCredentialBody
 import com.litapp.account.isMemberListDetail
@@ -116,10 +136,9 @@ import com.litapp.account.MemberListSort
 import com.litapp.account.MemberSessionStatus
 import com.litapp.account.NativeAuthMode
 import com.litapp.account.shouldOfferVaultClearRetry
+import com.litapp.account.MemberScrollAnchor
 import com.litapp.account.MemberToolRow
-import com.litapp.account.RawMemberList
 import com.litapp.account.SortableMemberItem
-import com.litapp.account.activityHandoffGroup
 import com.litapp.account.classifyMemberList
 import com.litapp.account.findFavoriteStories
 import com.litapp.account.findReadLater
@@ -189,7 +208,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         ) {
             null
         } else {
-            "That website destination isn't available, or no browser could open Literotica."
+            BROWSER_UNAVAILABLE_MESSAGE
         }
     }
     val surface = accountScreenSurface(
@@ -720,13 +739,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             }
             if (pendingRoute != null) {
                 item {
-                    val pendingLabel = when (pendingRoute.section) {
-                        AccountSection.Home -> "Home"
-                        AccountSection.Activity -> "Activity"
-                        AccountSection.Collections, AccountSection.Lists -> "Lists"
-                        AccountSection.Following -> "Following"
-                        AccountSection.Tools -> "Tools"
-                    }
+                    val pendingLabel = accountSectionLabel(pendingRoute.section)
                     Text(
                         "Requested destination: $pendingLabel. It resumes only after the member session is confirmed by a member read.",
                         color = palette.mut,
@@ -790,8 +803,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.resolvePendingMemberCollectionShortcut()
         }
     }
-    var pendingListId by remember(verifiedSession.userId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(state.memberResumedRoute, verifiedSession.userId) {
+    var pendingListId by remember(verifiedSession.userId, state.memberSessionGeneration) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(state.memberResumedRoute, verifiedSession.userId, state.memberSessionGeneration) {
         val route = state.memberResumedRoute ?: return@LaunchedEffect
         state.selectMemberSection(accountSectionForRoute(route))
         pendingListId = resumedRouteListId(route)
@@ -827,46 +840,97 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             selectSection(AccountSection.Home)
         }
     }
-    if (selectedList != null && isMemberListDetail(section, hasSelectedList = true)) {
-        MemberListContentsView(state, selectedList, palette, openBrowser, browserError, signOut)
-        return
-    }
 
-    val rawLists = remember(state.memberLists) { state.memberLists.map { it.toRawMemberList() } }
-    val collectionInfos = remember(rawLists) { rawLists.associate { it.id to classifyMemberList(it) } }
-    val favoriteList = remember(rawLists) { findFavoriteStories(rawLists) }
-    val readLaterList = remember(rawLists) { findReadLater(rawLists) }
-    val savedActivityIndex = state.memberActivityScrollIndex
-    val savedActivityOffset = state.memberActivityScrollOffset
-    val currentActivityScroll = rememberLazyListState(
-        initialFirstVisibleItemIndex = if (state.memberActivityArchived) 0 else savedActivityIndex,
-        initialFirstVisibleItemScrollOffset = if (state.memberActivityArchived) 0 else savedActivityOffset,
-    )
-    val archiveActivityScroll = rememberLazyListState(
-        initialFirstVisibleItemIndex = if (state.memberActivityArchived) savedActivityIndex else 0,
-        initialFirstVisibleItemScrollOffset = if (state.memberActivityArchived) savedActivityOffset else 0,
-    )
-    val activityScroll = if (state.memberActivityArchived) archiveActivityScroll else currentActivityScroll
-    val homeScroll = rememberLazyListState()
-    val collectionsScroll = rememberLazyListState()
-    val followingScroll = rememberLazyListState()
-    val toolsScroll = rememberLazyListState()
+    // MX-02: session-scoped, in-memory anchors. Plain remember (never saveable disk state)
+    // keeps parent list/activity scroll while a detail, Reader or Details screen is open.
+    val sessionScrollKey = verifiedSession.userId to state.memberSessionGeneration
+    val activityAnchors = state.memberActivityScrollAnchors
+    val currentActivityScroll = remember(sessionScrollKey) {
+        LazyListState(activityAnchors.current.index, activityAnchors.current.offset)
+    }
+    val archiveActivityScroll = remember(sessionScrollKey) {
+        LazyListState(activityAnchors.archive.index, activityAnchors.archive.offset)
+    }
+    val activityArchived = state.memberActivityArchived
+    val activityScroll = if (activityArchived) archiveActivityScroll else currentActivityScroll
+    val homeScroll = remember(sessionScrollKey) { LazyListState() }
+    val collectionsAnchor = state.memberCollectionsScrollAnchor
+    val collectionsScroll = remember(sessionScrollKey) {
+        LazyListState(collectionsAnchor.index, collectionsAnchor.offset)
+    }
+    val toolsScroll = remember(sessionScrollKey) { LazyListState() }
     val sectionScroll = when (section) {
         AccountSection.Home -> homeScroll
         AccountSection.Collections, AccountSection.Lists -> collectionsScroll
-        AccountSection.Following -> followingScroll
-        AccountSection.Tools -> toolsScroll
+        AccountSection.Following, AccountSection.Tools -> toolsScroll
         AccountSection.Activity -> activityScroll
     }
-    DisposableEffect(section, state.memberActivityArchived) {
+    DisposableEffect(section, activityArchived, sessionScrollKey.second) {
+        val archivedKey = activityArchived
+        val scroll = activityScroll
+        val generation = state.memberSessionGeneration
         onDispose {
-            if (section == AccountSection.Activity) {
+            if (section == AccountSection.Activity && state.memberSessionGeneration == generation) {
                 state.saveMemberActivityScroll(
-                    activityScroll.firstVisibleItemIndex,
-                    activityScroll.firstVisibleItemScrollOffset,
+                    archived = archivedKey,
+                    index = scroll.firstVisibleItemIndex,
+                    offset = scroll.firstVisibleItemScrollOffset,
                 )
             }
         }
+    }
+    DisposableEffect(section, sessionScrollKey.second) {
+        val scroll = collectionsScroll
+        val generation = state.memberSessionGeneration
+        onDispose {
+            if (section == AccountSection.Collections && state.memberSessionGeneration == generation) {
+                state.saveMemberCollectionsScroll(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+    var activityRestoreTarget by remember(sessionScrollKey) { mutableStateOf<MemberScrollAnchor?>(null) }
+    LaunchedEffect(section, activityArchived, state.memberSessionGeneration) {
+        if (section != AccountSection.Activity) {
+            activityRestoreTarget = null
+            return@LaunchedEffect
+        }
+        val anchor = state.memberActivityScrollAnchors.forArchive(activityArchived)
+        activityRestoreTarget = anchor.takeIf { it.index > 0 || it.offset > 0 }
+    }
+    LaunchedEffect(
+        section,
+        activityArchived,
+        state.memberActivityLoading,
+        state.memberActivityLoaded,
+        state.memberActivity.size,
+        state.memberSessionGeneration,
+    ) {
+        if (section != AccountSection.Activity) return@LaunchedEffect
+        val target = activityRestoreTarget ?: return@LaunchedEffect
+        if (state.memberActivityLoading || !state.memberActivityLoaded || state.memberActivity.isEmpty()) {
+            return@LaunchedEffect
+        }
+        val restored = memberActivityAnchorToRestore(
+            anchor = target,
+            rowCount = state.memberActivity.size,
+            loaded = state.memberActivityLoaded,
+            loading = state.memberActivityLoading,
+        ) ?: MemberScrollAnchor()
+        activityScroll.scrollToItem(restored.index, restored.offset)
+        activityRestoreTarget = null
+    }
+
+    var listIndexFilter by remember(sessionScrollKey) { mutableStateOf("") }
+    val rawLists = remember(state.memberLists) {
+        dedupeMemberListsById(state.memberLists.map { it.toRawMemberList() })
+    }
+    val collectionInfos = remember(rawLists) { rawLists.associate { it.id to classifyMemberList(it) } }
+    val favoriteList = remember(rawLists) { findFavoriteStories(rawLists) }
+    val readLaterList = remember(rawLists) { findReadLater(rawLists) }
+
+    if (selectedList != null && isMemberListDetail(section, hasSelectedList = true)) {
+        MemberListContentsView(state, selectedList, palette, openBrowser, browserError, signOut)
+        return
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -941,19 +1005,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         }
         memberAccountFeedback(state, palette, scope)
         item {
-            val labels = listOf("Home", "Activity", "Lists", "Following", "Tools")
-            val sections = listOf(
-                AccountSection.Home,
-                AccountSection.Activity,
-                AccountSection.Collections,
-                AccountSection.Following,
-                AccountSection.Tools,
-            )
+            val tabs = primaryAccountTabs()
             EditorialTabRow(
-                labels = labels,
-                selectedIndex = sections.indexOf(section).coerceAtLeast(0),
+                labels = tabs.map { it.label },
+                selectedIndex = tabs.indexOfFirst { it.section == section },
                 palette = palette,
-                onSelect = { idx -> selectSection(sections[idx]) },
+                onSelect = { idx -> selectSection(tabs[idx].section) },
             )
         }
 
@@ -1015,7 +1072,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 if (continueEntry != null) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SectionHeading("Continue reading", palette)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SectionHeading(HOME_CONTINUE_HEADING, palette)
+                                SourceBadge(LOCAL_DEVICE_SOURCE_LABEL, SourceKind.Local, palette)
+                            }
                             GroupedCard(palette) {
                                 GroupedRow(
                                     title = continueEntry.title.ifBlank { "Continue your story" },
@@ -1029,6 +1092,11 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                     onClick = { scope.launch { state.openContinueEntry(continueEntry) } },
                                 )
                             }
+                            Text(
+                                "Resumes local reading history on this device, not website history.",
+                                color = palette.mut,
+                                fontSize = 12.sp,
+                            )
                         }
                     }
                 }
@@ -1038,7 +1106,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        SectionHeading("Latest activity", palette)
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionHeading(HOME_PREVIEW_HEADING, palette)
+                            SourceBadge("Website · read-only", SourceKind.Website, palette, Modifier.padding(top = 4.dp))
+                        }
                         TextButton(
                             onClick = { selectSection(AccountSection.Activity) },
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -1063,7 +1134,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 } else if (state.memberHomeActivityLoading && state.memberHomeActivity.isEmpty()) {
                     item {
                         Text(
-                            "Loading activity…",
+                            "Loading published stories…",
                             color = palette.mut,
                             style = AppType.supporting,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -1073,13 +1144,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     item {
                         if (state.memberHomeActivityLoaded) {
                             Text(
-                                "No current published-story activity yet.",
+                                "No current published stories yet.",
                                 color = palette.mut,
                                 style = AppType.supporting,
                             )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Activity has not loaded yet.", color = palette.mut, style = AppType.supporting)
+                                Text("Published stories have not loaded yet.", color = palette.mut, style = AppType.supporting)
                                 TextButton(onClick = { scope.launch { state.retryMemberHomeActivity() } }) {
                                     Text("Retry", color = palette.act)
                                 }
@@ -1094,8 +1165,8 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 item {
                     GroupedCard(palette) {
                         GroupedRow(
-                            title = "Website tools",
-                            subtitle = "Creator, profile, help and support open on literotica.com",
+                            title = WEBSITE_TOOLS_SECTION_TITLE,
+                            subtitle = WEBSITE_TOOLS_ENTRY_SUBTITLE,
                             icon = LitIcons.Globe,
                             palette = palette,
                             showDivider = false,
@@ -1210,24 +1281,44 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    SectionKicker("More on the website", palette, modifier = Modifier.padding(top = 10.dp))
                     Text(
-                        "All Activity and Authors Activity latest works open on literotica.com.",
+                        "All Activity, Authors Activity and Following are website-only tools under Website tools on Home.",
                         color = palette.mut,
                         style = AppType.supporting,
+                        modifier = Modifier.padding(top = 10.dp),
                     )
-                }
-                items(
-                    activityHandoffGroup().rows.filter { row ->
-                        row.id in setOf("activity_all", "authors_activity_latest_works")
-                    },
-                    key = { "activity-tool:${it.id}" },
-                ) { row ->
-                    MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
                 }
             }
 
             AccountSection.Collections, AccountSection.Lists -> {
+                val favoriteInfo = favoriteList?.let { classifyMemberList(it) }
+                val readLaterInfo = readLaterList?.let { classifyMemberList(it) }
+                val listsLoaded = state.memberListsAreLoaded()
+                val listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null
+                val shortcutIds = listOfNotNull(favoriteList?.id, readLaterList?.id).toSet()
+                val filteredLists = filterMemberListIndex(rawLists, listIndexFilter, excludeIds = shortcutIds)
+                val showFavoriteShortcut = collectionShortcutMatchesQuery(
+                    listIndexFilter,
+                    "Favorite Stories",
+                    MemberCollectionKind.FavoriteStories,
+                )
+                val showReadLaterShortcut = collectionShortcutMatchesQuery(
+                    listIndexFilter,
+                    "Read Later",
+                    MemberCollectionKind.ReadLater,
+                )
+                val indexState = memberListIndexState(
+                    totalListCount = rawLists.size,
+                    visibleListCount = filteredLists.size,
+                    hasMatchingShortcut = showFavoriteShortcut || showReadLaterShortcut,
+                    query = listIndexFilter,
+                    loading = state.memberListsLoading,
+                    loaded = listsLoaded,
+                    error = state.memberListsError,
+                    challengeUrl = state.memberListsChallengeUrl,
+                    interrupted = state.memberListsInterrupted,
+                    restricted = state.memberListsRestricted,
+                )
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1235,7 +1326,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            SectionHeading("Your Lists", palette)
+                            SectionHeading("Collections", palette)
                             Row(
                                 modifier = Modifier.padding(top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1283,112 +1374,239 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    CollectionShortcut(
-                        title = "Favorite Stories",
-                        info = favoriteList?.let { classifyMemberList(it) },
-                        listsLoading = state.memberListsLoading,
-                        listsLoaded = state.memberListsAreLoaded(),
-                        listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null,
-                        palette = palette,
-                        onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.FavoriteStories) },
-                        onOpenBrowser = { openBrowser(BrowserDestination.FavoriteStories) },
-                    )
-                }
-                item {
-                    CollectionShortcut(
-                        title = "Read Later",
-                        info = readLaterList?.let { classifyMemberList(it) },
-                        listsLoading = state.memberListsLoading,
-                        listsLoaded = state.memberListsAreLoaded(),
-                        listsFailed = state.memberListsError != null || state.memberListsChallengeUrl != null,
-                        palette = palette,
-                        onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.ReadLater) },
-                        onOpenBrowser = { openBrowser(BrowserDestination.Lists) },
-                    )
-                }
-                if (state.memberListsLoading && state.memberLists.isEmpty()) {
-                    item { Text("Loading website lists.", color = palette.mut, modifier = Modifier.padding(vertical = 12.dp)) }
-                } else if (state.memberLists.isEmpty() && state.memberListsError == null && state.memberListsChallengeUrl == null) {
-                    item {
+                    val clearFilterTrailing: (@Composable () -> Unit)? = if (listIndexFilter.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { listIndexFilter = "" },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Clear list filter",
+                                    tint = palette.act,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TonalField(
+                            value = listIndexFilter,
+                            onValueChange = { listIndexFilter = it },
+                            placeholder = "Filter lists by title or type",
+                            palette = palette,
+                            leadingIcon = Icons.Filled.Search,
+                            trailing = clearFilterTrailing,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            a11yLabel = "Filter website lists by title or type",
+                            minHeight = 48.dp,
+                        )
                         Text(
-                            if (!state.memberListsAreLoaded()) {
-                                "Website lists have not loaded yet."
-                            } else {
-                                "No website lists returned. You can open Reading Lists on the website."
-                            },
+                            "Filters this loaded list index locally. Nothing is sent while you type.",
                             color = palette.mut,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            fontSize = 12.sp,
                         )
                     }
                 }
-                items(state.memberLists, key = { "list:${it.id}" }) { list ->
-                    val info = collectionInfos[list.id] ?: classifyMemberList(list.toRawMemberList())
-                    if (info.supportedForNativeRead) {
-                        MemberListRow(list, info, palette) {
-                            scope.launch { state.openMemberList(list) }
-                        }
-                    } else {
-                        val fallback = info.browserFallback.takeIf { it != BrowserDestination.Account }
-                            ?: BrowserDestination.Lists
-                        MemberToolRowItem(
-                            row = MemberToolRow(
-                                id = "collection-${list.id}",
-                                title = list.title.ifBlank { info.displayLabel },
-                                subtitle = info.explanation,
-                                sourceLabel = "Website · read-only handoff",
-                                browserDestination = fallback,
-                                requiresSiteSignIn = true,
-                                actionLabel = fallback.action,
-                            ),
+                if (showFavoriteShortcut) {
+                    item {
+                        CollectionShortcut(
+                            title = "Favorite Stories",
+                            info = favoriteInfo,
+                            listsLoading = state.memberListsLoading,
+                            listsLoaded = listsLoaded,
+                            listsFailed = listsFailed,
+                            listsRestricted = state.memberListsRestricted,
+                            listsInterrupted = state.memberListsInterrupted,
                             palette = palette,
-                            onClick = { openBrowser(fallback) },
+                            defaultBrowserDestination = BrowserDestination.FavoriteStories,
+                            onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.FavoriteStories) },
+                            onOpenBrowser = openBrowser,
                         )
+                    }
+                }
+                if (showReadLaterShortcut) {
+                    item {
+                        CollectionShortcut(
+                            title = "Read Later",
+                            info = readLaterInfo,
+                            listsLoading = state.memberListsLoading,
+                            listsLoaded = listsLoaded,
+                            listsFailed = listsFailed,
+                            listsRestricted = state.memberListsRestricted,
+                            listsInterrupted = state.memberListsInterrupted,
+                            palette = palette,
+                            defaultBrowserDestination = BrowserDestination.Lists,
+                            onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.ReadLater) },
+                            onOpenBrowser = openBrowser,
+                        )
+                    }
+                }
+                when (indexState) {
+                    MemberListIndexState.Loading -> if (rawLists.isEmpty()) {
+                        item {
+                            Text(
+                                "Loading website lists.",
+                                color = palette.mut,
+                                modifier = Modifier
+                                    .padding(vertical = 12.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
+                    MemberListIndexState.ChallengeRequired -> Unit
+                    MemberListIndexState.Restricted -> item {
+                        Text(
+                            "Website lists can't be loaded for the current account right now. Sign in again from Account to retry.",
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier
+                                .padding(vertical = 12.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    MemberListIndexState.Interrupted -> item {
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                "Loading website lists was interrupted. No empty list is shown.",
+                                color = palette.mut,
+                                style = AppType.supporting,
+                            )
+                            AppButton(
+                                label = "Retry lists",
+                                onClick = { scope.launch { state.retryMemberLists() } },
+                                palette = palette,
+                                style = AppButtonStyle.Secondary,
+                            )
+                        }
+                    }
+                    MemberListIndexState.RetryRequired -> if (rawLists.isEmpty()) {
+                        item {
+                            Text(
+                                "Website lists couldn't load. Use Retry above.",
+                                color = palette.mut,
+                                style = AppType.supporting,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                    MemberListIndexState.NotLoaded -> if (rawLists.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "Website lists have not loaded yet.",
+                                    color = palette.mut,
+                                    style = AppType.supporting,
+                                )
+                                AppButton(
+                                    label = "Load lists",
+                                    onClick = { scope.launch { state.retryMemberLists() } },
+                                    palette = palette,
+                                    style = AppButtonStyle.Secondary,
+                                )
+                            }
+                        }
+                    }
+                    MemberListIndexState.Empty -> item {
+                        Text(
+                            "No website lists returned. You can open Reading Lists on the website.",
+                            color = palette.mut,
+                            modifier = Modifier
+                                .padding(vertical = 12.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    MemberListIndexState.NoMatch -> item {
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                "No website lists match \"$listIndexFilter\".",
+                                color = palette.mut,
+                                style = AppType.supporting,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                            AppButton(
+                                label = "Clear filter",
+                                onClick = { listIndexFilter = "" },
+                                palette = palette,
+                                style = AppButtonStyle.Secondary,
+                            )
+                        }
+                    }
+                    MemberListIndexState.LoadedResults -> Unit
+                }
+                if (filteredLists.isNotEmpty() &&
+                    indexState != MemberListIndexState.Restricted &&
+                    indexState != MemberListIndexState.Interrupted &&
+                    indexState != MemberListIndexState.ChallengeRequired
+                ) {
+                    itemsIndexed(filteredLists, key = { index, list -> "list:${list.id}:$index" }) { _, list ->
+                        val info = collectionInfos[list.id] ?: classifyMemberList(list)
+                        val original = state.memberLists.firstOrNull { it.id == list.id }
+                        if (info.supportedForNativeRead && original != null) {
+                            MemberListRow(original, info, palette) {
+                                scope.launch { state.openMemberList(original) }
+                            }
+                        } else {
+                            val fallback = info.browserFallback.takeIf { it != BrowserDestination.Account }
+                                ?: BrowserDestination.Lists
+                            MemberToolRowItem(
+                                row = MemberToolRow(
+                                    id = "collection-${list.id}",
+                                    title = list.title.orEmpty().ifBlank { info.displayLabel },
+                                    subtitle = info.explanation,
+                                    sourceLabel = "Website · read-only handoff",
+                                    browserDestination = fallback,
+                                    requiresSiteSignIn = browserDestinationRequiresSiteSignIn(fallback),
+                                    actionLabel = fallback.action,
+                                ),
+                                palette = palette,
+                                onClick = { openBrowser(fallback) },
+                            )
+                        }
                     }
                 }
                 item {
                     SectionKicker("Manage on the website", palette, modifier = Modifier.padding(top = 8.dp))
+                    val manageDestination = BrowserDestination.Lists
+                    val manageLabel = websiteHandoffLabel(
+                        sourceLabel = "Website",
+                        title = "Reading Lists",
+                        subtitle = "Create, edit, privacy and membership changes stay on literotica.com.",
+                        destination = manageDestination,
+                    )
                     WebsiteRow(
                         title = "Reading Lists",
                         subtitle = "Create, edit, privacy and membership changes stay on literotica.com.",
-                        sourceLabel = "Website",
+                        sourceLabel = manageLabel.visibleSourceLabel,
                         palette = palette,
-                        onClick = { openBrowser(BrowserDestination.Lists) },
+                        onClick = { openBrowser(manageDestination) },
+                        spokenLabel = manageLabel.spokenLabel,
                     )
                 }
             }
 
-            AccountSection.Following -> {
+            AccountSection.Following, AccountSection.Tools -> {
                 item {
-                    SectionHeading("Following & authors", palette)
+                    SectionHeading(WEBSITE_TOOLS_SECTION_TITLE, palette)
                     Text(
-                        "Following and Authors Activity open on literotica.com.",
+                        "Website-only destinations open on literotica.com. Website sign-in is separate from this app session. Editing and account changes stay on literotica.com.",
                         color = palette.mut,
                         style = AppType.supporting,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                items(
-                    activityHandoffGroup().rows.filter { row ->
-                        row.id in setOf("following", "authors_activity_latest_works")
-                    },
-                    key = { "following-tool:${it.id}" },
-                ) { row ->
-                    MemberToolRowItem(row, palette, onClick = { openBrowser(row.browserDestination) })
-                }
-            }
-
-            AccountSection.Tools -> {
-                item {
-                    SectionHeading("Website tools", palette)
-                    Text(
-                        "Named website destinations only. Editing and account changes stay on literotica.com.",
-                        color = palette.mut,
-                        style = AppType.supporting,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                val groups = memberToolGroups().filter { it.id in setOf("creator", "settings", "support") }
-                groups.forEach { group ->
+                memberToolGroups().forEach { group ->
                     item(key = "tools-head:${group.id}") {
                         SectionKicker(group.title, palette, modifier = Modifier.padding(top = 8.dp))
                     }
@@ -1420,9 +1638,12 @@ private fun CollectionShortcut(
     listsLoaded: Boolean,
     listsLoading: Boolean,
     listsFailed: Boolean,
+    listsRestricted: Boolean = false,
+    listsInterrupted: Boolean = false,
     palette: Palette,
+    defaultBrowserDestination: BrowserDestination,
     onOpenNative: () -> Unit,
-    onOpenBrowser: () -> Unit,
+    onOpenBrowser: (BrowserDestination) -> Unit,
 ) {
     val presentation = collectionShortcutPresentation(
         title = title,
@@ -1430,13 +1651,45 @@ private fun CollectionShortcut(
         listsLoaded = listsLoaded,
         listsLoading = listsLoading,
         listsFailed = listsFailed,
+        listsRestricted = listsRestricted,
+        listsInterrupted = listsInterrupted,
     )
+    val openMode = collectionShortcutOpenMode(
+        presentation = presentation,
+        info = info,
+        listsLoading = listsLoading,
+        listsLoaded = listsLoaded,
+        listsFailed = listsFailed,
+        listsRestricted = listsRestricted,
+        listsInterrupted = listsInterrupted,
+    )
+    val browserDestination = info?.browserFallback?.takeIf { it != BrowserDestination.Account }
+        ?: defaultBrowserDestination.takeIf { it != BrowserDestination.Account }
+        ?: BrowserDestination.Lists
+    val handoff = if (openMode == CollectionShortcutOpenMode.WebsiteFallback) {
+        websiteHandoffLabel(
+            sourceLabel = presentation.sourceLabel,
+            title = title,
+            subtitle = presentation.subtitle,
+            destination = browserDestination,
+        )
+    } else {
+        null
+    }
     WebsiteRow(
         title = title,
         subtitle = presentation.subtitle,
-        sourceLabel = presentation.sourceLabel,
+        sourceLabel = handoff?.visibleSourceLabel ?: presentation.sourceLabel,
         palette = palette,
-        onClick = onOpenNative,
+        onClick = {
+            when (openMode) {
+                CollectionShortcutOpenMode.NativeList,
+                CollectionShortcutOpenMode.PendingNativeShortcut,
+                -> onOpenNative()
+                CollectionShortcutOpenMode.WebsiteFallback -> onOpenBrowser(browserDestination)
+            }
+        },
+        spokenLabel = handoff?.spokenLabel,
     )
 }
 
@@ -1578,13 +1831,16 @@ private fun WebsiteRow(
     sourceLabel: String,
     palette: Palette,
     onClick: () -> Unit,
+    spokenLabel: String? = null,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$title. $sourceLabel. $subtitle" }
+            .semantics(mergeDescendants = true) {
+                contentDescription = spokenLabel ?: "$title. $sourceLabel. $subtitle"
+            }
             .padding(vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1601,12 +1857,14 @@ private fun WebsiteRow(
 
 @Composable
 private fun MemberToolRowItem(row: MemberToolRow, palette: Palette, onClick: () -> Unit) {
+    val label = memberToolHandoffLabel(row)
     WebsiteRow(
         title = row.title,
         subtitle = row.subtitle,
-        sourceLabel = row.sourceLabel,
+        sourceLabel = label.visibleSourceLabel,
         palette = palette,
         onClick = onClick,
+        spokenLabel = label.spokenLabel,
     )
 }
 
@@ -1641,8 +1899,10 @@ private fun MemberListContentsView(
         val contextId = list.id
         val contextQuery = state.memberListQuery
         val contextPage = state.memberListPage
+        val contextGeneration = state.memberSessionGeneration
         onDispose {
-            if (state.memberSelectedList?.id == contextId &&
+            if (state.memberSessionGeneration == contextGeneration &&
+                state.memberSelectedList?.id == contextId &&
                 state.memberListQuery == contextQuery &&
                 state.memberListPage == contextPage
             ) {
@@ -1969,7 +2229,7 @@ private fun collectionCardSubtitle(
     fallback: String,
 ): String = when {
     loading && !loaded -> "Loading website list."
-    failed -> "Couldn't load website list. Open Lists to retry."
+    failed -> "Couldn't load website list. Open Collections to retry."
     loaded && count != null -> "$count ${if (count == 1) "story" else "stories"} · Website"
     else -> fallback
 }
@@ -2030,7 +2290,7 @@ private fun MemberStoryActionRow(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            "On this device: ${readingStatusLabel(matchedReadingStatus(submission.workId, state::readingStatusFor))}",
+            "$LOCAL_DEVICE_SOURCE_LABEL: ${readingStatusLabel(matchedReadingStatus(submission.workId, state::readingStatusFor))}",
             color = palette.mut,
             fontSize = 11.5.sp,
             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
@@ -2048,13 +2308,13 @@ private fun MemberStoryActionRow(
                 onClick = { scope.launch { state.removeFromReadingQueue(work.id) } },
                 enabled = states.removeFromQueue.enabled,
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Remove from queue", color = palette.mut, fontSize = 13.sp) }
+            ) { Text("Remove from device queue", color = palette.mut, fontSize = 13.sp) }
         } else if (states.addToQueue.visible) {
             TextButton(
                 onClick = { scope.launch { state.addToReadingQueue(work) } },
                 enabled = states.addToQueue.enabled,
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Add to queue", color = palette.act, fontSize = 13.sp) }
+            ) { Text("Add to device queue", color = palette.act, fontSize = 13.sp) }
         }
         if (states.addToDeviceList.visible) {
             TextButton(
@@ -2346,11 +2606,3 @@ private fun SigningOutSurface(palette: Palette) {
         }
     }
 }
-
-private fun LiveUserList.toRawMemberList(): RawMemberList = RawMemberList(
-    id = id,
-    urlName = urlName,
-    submissionType = submissionType,
-    privacyRaw = privacyRaw ?: if (isPrivate) "1" else null,
-    title = title,
-)
