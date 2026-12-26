@@ -48,7 +48,7 @@ $zipalign = Join-Path $buildTools "zipalign.exe"
 $apksigner = Join-Path $buildTools "apksigner.bat"
 $aapt2 = Join-Path $buildTools "aapt2.exe"
 
-foreach ($tool in @($keytool, $zipalign, $apksigner)) {
+foreach ($tool in @($keytool, $zipalign, $apksigner, $aapt2)) {
     if (-not (Test-Path -LiteralPath $tool)) {
         throw "Required tool not found: $tool"
     }
@@ -97,8 +97,6 @@ function Verify-Apk([string]$path) {
 
 function Write-ChecksumManifest([string]$path) {
     # Always read identity, native library and signer from the final signed APK.
-    $aapt2 = Join-Path $buildTools "aapt2.exe"
-    if (-not (Test-Path -LiteralPath $aapt2)) { throw "Required tool not found: $aapt2" }
     $badging = (& $aapt2 dump badging $path) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "aapt2 badging failed for $path" }
     if ($badging -notmatch "package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'") {
@@ -215,13 +213,60 @@ function Verify-ExistingReleaseSet([string]$path) {
     Assert-MappingMatchesApk $path $mappingTxt
     if (-not (Test-Path -LiteralPath $manifest)) { throw "Existing release set missing checksum manifest: $manifest" }
     $entries = @{}
+    $knownFields = @("signer", "package", "versionCode", "versionName", "abi")
     foreach ($line in @(Get-Content -LiteralPath $manifest | Where-Object { $_.Trim() -ne "" })) {
         if ($line -match '^(?<name>\S+)\s+(?<hash>[0-9A-Fa-f]{64})\s+(?<size>\d+)\s+bytes\s*$') {
-            $entries[$Matches['name']] = [pscustomobject]@{ Hash = $Matches['hash'].ToUpperInvariant(); Size = [long]::Parse($Matches['size']) }
+            $name = $Matches['name']
+            if ($entries.ContainsKey($name)) { throw "Existing checksum manifest has duplicate entry '$name' (reuse refused): $manifest" }
+            $entries[$name] = [pscustomobject]@{ Hash = $Matches['hash'].ToUpperInvariant(); Size = [long]::Parse($Matches['size']) }
+        } elseif ($line -match '^(?<key>signer|package|versionCode|versionName|abi)\s+(?<value>\S+)\s*$') {
+            $key = $Matches['key']
+            if ($entries.ContainsKey($key)) { throw "Existing checksum manifest has duplicate '$key' (reuse refused): $manifest" }
+            $entries[$key] = $Matches['value']
+        } else {
+            throw "Existing checksum manifest has unrecognized line (reuse refused): $manifest :: $line"
         }
     }
+    $apkItem = Get-Item -LiteralPath $path
+    $apkHash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    $expectedKeys = @($apkItem.Name, "liblitapp_ffi.so", "mapping.txt", "mapping.prt", "seeds.txt", "idsig") + $knownFields
+    foreach ($key in $expectedKeys) {
+        if (-not $entries.ContainsKey($key)) { throw "Existing checksum manifest is missing '$key' (reuse refused): $manifest" }
+    }
+    if ($entries[$apkItem.Name].Hash -cne $apkHash -or $entries[$apkItem.Name].Size -ne $apkItem.Length) {
+        throw "Existing checksum manifest APK entry does not match $path (reuse refused)"
+    }
+    $badging = (& $aapt2 dump badging $path) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $badging -notmatch "package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'") {
+        throw "Could not read identity from $path for reuse verification"
+    }
+    $actualPackage = $Matches[1]; $actualCode = $Matches[2]; $actualName = $Matches[3]
+    $signerOutput = (& $apksigner verify --print-certs $path) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $signerOutput -notmatch 'certificate SHA-256 digest: ([0-9a-fA-F]+)') {
+        throw "Could not read signer from $path for reuse verification"
+    }
+    $actualSigner = $Matches[1].ToLowerInvariant()
+    if ($entries["package"] -cne $actualPackage -or $entries["versionCode"] -cne $actualCode -or
+        $entries["versionName"] -cne $actualName -or $entries["signer"].ToLowerInvariant() -cne $actualSigner) {
+        throw "Existing checksum manifest identity entries do not match $path (reuse refused)"
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($path)
+    try {
+        $entry = $zip.Entries | Where-Object { $_.FullName -like "lib/*/liblitapp_ffi.so" } | Select-Object -First 1
+        if ($null -eq $entry) { throw "Missing liblitapp_ffi.so in $path for reuse verification" }
+        $ms = New-Object IO.MemoryStream
+        $stream = $entry.Open()
+        try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
+        $libBytes = $ms.ToArray()
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $libHash = ([BitConverter]::ToString($sha.ComputeHash($libBytes))).Replace("-", "") } finally { $sha.Dispose() }
+        $libLength = [long]$libBytes.Length
+    } finally { $zip.Dispose() }
+    if ($entries["liblitapp_ffi.so"].Hash -cne $libHash -or $entries["liblitapp_ffi.so"].Size -ne $libLength) {
+        throw "Existing checksum manifest liblitapp_ffi.so entry does not match packaged library (reuse refused)"
+    }
     foreach ($name in $sidecars.Keys) {
-        if (-not $entries.ContainsKey($name)) { throw "Existing checksum manifest missing sidecar entry '$name' (reuse refused): $manifest" }
         $file = $sidecars[$name]
         $actualHash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
         $actualSize = (Get-Item -LiteralPath $file).Length
@@ -229,7 +274,7 @@ function Verify-ExistingReleaseSet([string]$path) {
             throw "Existing checksum manifest sidecar entry '$name' does not match $file (reuse refused)"
         }
     }
-    Write-Output "Existing release sidecar hashes and R8 map ID verified for $path"
+    Write-Output "Existing release sidecar hashes, R8 map ID and APK identity verified for $path"
 }
 
 function Publish-ReleaseMappings([string]$path) {

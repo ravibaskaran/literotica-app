@@ -433,20 +433,17 @@ internal fun collectionShortcutPresentation(
     listsRestricted: Boolean = false,
     listsInterrupted: Boolean = false,
 ): CollectionShortcutPresentation {
-    val native = info?.supportedForNativeRead == true && !listsRestricted && !listsInterrupted
+    val native = info?.canOpenNativeList == true && !listsRestricted && !listsInterrupted
     val subtitle = when {
-        listsRestricted -> "Website lists aren't available for this account. Sign in again or open Reading Lists on the website."
-        listsInterrupted -> "Loading website lists was interrupted."
-        info != null -> info.explanation
-        listsFailed -> "Couldn't load website lists."
+        listsRestricted -> "Lists aren't available for this account. Sign in again."
+        listsInterrupted -> "Loading lists was interrupted."
+        info != null -> if (native) "" else info.explanation
+        listsFailed -> "Couldn't load lists."
         listsLoading -> "Loading"
         !listsLoaded -> "Not loaded yet."
-        else -> "$title wasn't found. Refresh or open Reading Lists on the website."
+        else -> "$title wasn't found. Refresh to try again."
     }
-    val source = when {
-        native -> "Website · read-only"
-        else -> "Website"
-    }
+    val source = if (native) "" else "Website"
     return CollectionShortcutPresentation(
         subtitle = subtitle,
         sourceLabel = source,
@@ -456,10 +453,11 @@ internal fun collectionShortcutPresentation(
 internal enum class CollectionShortcutOpenMode {
     NativeList,
     PendingNativeShortcut,
+    Unavailable,
     WebsiteFallback,
 }
 
-/** One launch policy for Favorites/Read Later shortcuts: native when proven, never a dead tap. */
+/** One launch policy for Favorites/Read Later shortcuts: native when proven, never an automatic browser jump. */
 internal fun collectionShortcutOpenMode(
     presentation: CollectionShortcutPresentation,
     info: MemberCollectionInfo?,
@@ -470,8 +468,8 @@ internal fun collectionShortcutOpenMode(
     listsInterrupted: Boolean = false,
 ): CollectionShortcutOpenMode = when {
     presentation.useNativeRead && !listsRestricted && !listsInterrupted -> CollectionShortcutOpenMode.NativeList
-    listsFailed || listsRestricted || listsInterrupted -> CollectionShortcutOpenMode.WebsiteFallback
-    info != null -> CollectionShortcutOpenMode.WebsiteFallback
+    listsFailed || listsRestricted || listsInterrupted -> CollectionShortcutOpenMode.Unavailable
+    info != null -> if (info.canOpenNativeList) CollectionShortcutOpenMode.NativeList else CollectionShortcutOpenMode.WebsiteFallback
     listsLoading -> CollectionShortcutOpenMode.PendingNativeShortcut
-    else -> CollectionShortcutOpenMode.WebsiteFallback
+    else -> CollectionShortcutOpenMode.Unavailable
 }

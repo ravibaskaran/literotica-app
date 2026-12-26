@@ -557,6 +557,7 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
             FullName = $meta.FullName
             Kind = $meta.Kind
             Length = $meta.Length
+            Sha256 = (Get-Sha256 $meta.FullName)
         }
     }
 
@@ -567,6 +568,7 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
             FullName = $record.FullName
             Kind = $record.Kind
             Length = $record.Length
+            Sha256 = $record.Identity.Sha256
         }
     }
 
@@ -586,6 +588,7 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
             FullName = $alias.FullName
             Kind = $alias.Kind
             Length = $alias.Length
+            Sha256 = $aliasIdentity.Sha256
         }
     }
 
@@ -695,7 +698,8 @@ function Assert-RemoveSetMatch($expected, $actual, [string]$phase) {
     for ($i = 0; $i -lt $expected.Remove.Count; $i++) {
         $left = $expected.Remove[$i]
         $right = $actual.Remove[$i]
-        if ($left.Name -cne $right.Name -or $left.Length -ne $right.Length) {
+        if ($left.Name -cne $right.Name -or $left.Length -ne $right.Length -or
+            ([string]::IsNullOrWhiteSpace($left.Sha256) -eq $false -and $left.Sha256 -cne $right.Sha256)) {
             throw "$phase failed: removal-set file changed at $($left.Name) -> $($right.Name)"
         }
     }
@@ -779,6 +783,10 @@ try {
                 }
                 $item = Get-Item -LiteralPath $targetPath -Force
                 if ($item.Length -ne $entry.Length) { throw "size changed before removal" }
+                if (-not [string]::IsNullOrWhiteSpace($entry.Sha256)) {
+                    $currentHash = Get-Sha256 $targetPath
+                    if ($currentHash -cne $entry.Sha256) { throw "hash changed before removal (possible same-size substitution)" }
+                }
                 Remove-Item -LiteralPath $targetPath -Force
                 $removed += $entry
                 $bytesReclaimed += $entry.Length

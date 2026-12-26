@@ -1222,13 +1222,6 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             SectionHeading("Collections", palette)
-                            Row(
-                                modifier = Modifier.padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                SourceBadge("Website · read-only", SourceKind.Website, palette)
-                            }
                         }
                         AppButton(
                             label = "Refresh",
@@ -1289,18 +1282,13 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         TonalField(
                             value = listIndexFilter,
                             onValueChange = { listIndexFilter = it },
-                            placeholder = "Filter lists by title or type",
+                            placeholder = "Filter lists",
                             palette = palette,
                             leadingIcon = Icons.Filled.Search,
                             trailing = clearFilterTrailing,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            a11yLabel = "Filter website lists by title or type",
+                            a11yLabel = "Filter lists",
                             minHeight = 48.dp,
-                        )
-                        Text(
-                            "Filters this loaded list index locally. Nothing is sent while you type.",
-                            color = palette.mut,
-                            fontSize = 12.sp,
                         )
                     }
                 }
@@ -1317,6 +1305,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             palette = palette,
                             defaultBrowserDestination = BrowserDestination.FavoriteStories,
                             onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.FavoriteStories) },
+                            onOpenUnavailable = { scope.launch { state.retryMemberLists() } },
                             onOpenBrowser = openBrowser,
                         )
                     }
@@ -1334,6 +1323,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             palette = palette,
                             defaultBrowserDestination = BrowserDestination.Lists,
                             onOpenNative = { state.openMemberCollectionShortcut(MemberCollectionKind.ReadLater) },
+                            onOpenUnavailable = { scope.launch { state.retryMemberLists() } },
                             onOpenBrowser = openBrowser,
                         )
                     }
@@ -1353,7 +1343,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     MemberListIndexState.ChallengeRequired -> Unit
                     MemberListIndexState.Restricted -> item {
                         Text(
-                            "Website lists can't be loaded for the current account right now. Sign in again from Account to retry.",
+                            "Lists can't be loaded for the current account right now. Sign in again from Account to retry.",
                             color = palette.mut,
                             style = AppType.supporting,
                             modifier = Modifier
@@ -1382,7 +1372,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     MemberListIndexState.RetryRequired -> if (rawLists.isEmpty()) {
                         item {
                             Text(
-                                "Website lists couldn't load. Use Retry above.",
+                                "Lists couldn't load. Use Retry above.",
                                 color = palette.mut,
                                 style = AppType.supporting,
                                 modifier = Modifier.padding(vertical = 12.dp),
@@ -1396,7 +1386,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    "Website lists have not loaded yet.",
+                                    "Lists have not loaded yet.",
                                     color = palette.mut,
                                     style = AppType.supporting,
                                 )
@@ -1444,14 +1434,26 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     indexState != MemberListIndexState.Interrupted &&
                     indexState != MemberListIndexState.ChallengeRequired
                 ) {
-                    itemsIndexed(filteredLists, key = { index, list -> "list:${list.id}:$index" }) { _, list ->
+                    val nativeLists = filteredLists.filter { list ->
+                        val info = collectionInfos[list.id] ?: classifyMemberList(list)
+                        info.canOpenNativeList && state.memberLists.firstOrNull { it.id == list.id } != null
+                    }
+                    val webOnlyLists = filteredLists.filterNot { list -> list in nativeLists }
+                    itemsIndexed(nativeLists, key = { index, list -> "list:${list.id}:$index" }) { _, list ->
                         val info = collectionInfos[list.id] ?: classifyMemberList(list)
                         val original = state.memberLists.firstOrNull { it.id == list.id }
-                        if (info.supportedForNativeRead && original != null) {
+                        if (original != null) {
                             MemberListRow(original, info, palette) {
                                 scope.launch { state.openMemberList(original) }
                             }
-                        } else {
+                        }
+                    }
+                    if (webOnlyLists.isNotEmpty()) {
+                        item {
+                            SectionKicker("On Literotica", palette, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        itemsIndexed(webOnlyLists, key = { index, list -> "web-list:${list.id}:$index" }) { _, list ->
+                            val info = collectionInfos[list.id] ?: classifyMemberList(list)
                             val fallback = info.browserFallback.takeIf { it != BrowserDestination.Account }
                                 ?: BrowserDestination.Lists
                             MemberToolRowItem(
@@ -1459,7 +1461,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                     id = "collection-${list.id}",
                                     title = list.title.orEmpty().ifBlank { info.displayLabel },
                                     subtitle = info.explanation,
-                                    sourceLabel = "Website · read-only",
+                                    sourceLabel = "Website",
                                     browserDestination = fallback,
                                     requiresSiteSignIn = browserDestinationRequiresSiteSignIn(fallback),
                                     actionLabel = fallback.action,
@@ -1471,17 +1473,17 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    SectionKicker("Website", palette, modifier = Modifier.padding(top = 8.dp))
+                    SectionKicker("On Literotica", palette, modifier = Modifier.padding(top = 8.dp))
                     val manageDestination = BrowserDestination.Lists
                     val manageLabel = websiteHandoffLabel(
                         sourceLabel = "Website",
                         title = "Reading Lists",
-                        subtitle = "Manage lists on the website.",
+                        subtitle = "Manage lists on literotica.com.",
                         destination = manageDestination,
                     )
                     WebsiteRow(
                         title = "Reading Lists",
-                        subtitle = "Manage lists on the website.",
+                        subtitle = "Manage lists on literotica.com.",
                         sourceLabel = manageLabel.visibleSourceLabel,
                         palette = palette,
                         onClick = { openBrowser(manageDestination) },
@@ -1531,6 +1533,7 @@ private fun CollectionShortcut(
     palette: Palette,
     defaultBrowserDestination: BrowserDestination,
     onOpenNative: () -> Unit,
+    onOpenUnavailable: () -> Unit,
     onOpenBrowser: (BrowserDestination) -> Unit,
 ) {
     val presentation = collectionShortcutPresentation(
@@ -1574,6 +1577,7 @@ private fun CollectionShortcut(
                 CollectionShortcutOpenMode.NativeList,
                 CollectionShortcutOpenMode.PendingNativeShortcut,
                 -> onOpenNative()
+                CollectionShortcutOpenMode.Unavailable -> onOpenUnavailable()
                 CollectionShortcutOpenMode.WebsiteFallback -> onOpenBrowser(browserDestination)
             }
         },
@@ -1734,8 +1738,12 @@ private fun WebsiteRow(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
                 Text(title, color = palette.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(sourceLabel, color = palette.acc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = palette.mut, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                if (sourceLabel.isNotBlank()) {
+                    Text(sourceLabel, color = palette.acc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, color = palette.mut, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
         }
@@ -1861,21 +1869,17 @@ private fun MemberListContentsView(
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(list.title, color = palette.ink, style = AppType.sectionTitle)
-                    Row(
+                    Text(
+                        buildString {
+                            append(privacyText)
+                            if (list.storiesCount > 0) append(" · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                        },
+                        color = palette.mut,
+                        fontSize = 12.5.sp,
                         modifier = Modifier.padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SourceBadge("Website · read-only", SourceKind.Website, palette)
-                        Text(
-                            "$privacyText · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}",
-                            color = palette.mut,
-                            fontSize = 12.5.sp,
-                        )
-                    }
+                    )
                 }
             }
-            Text(info.explanation, color = palette.mut, style = AppType.supporting, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2015,26 +2019,49 @@ private fun MemberListContentsView(
                 }
             }
             MemberCollectionLoadState.Empty -> item {
-                Text(
-                    if (state.memberListQuery.isNotBlank()) {
-                        "No matching stories in this list. Try a different filter."
-                    } else {
-                        "This list has no stories on this page."
-                    },
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            MemberCollectionLoadState.Loaded -> items(sortedItems, key = { it.workId }) { item ->
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    LiveSubmissionRow(
-                        item,
-                        palette,
-                        isSaved = item.workId in state.downloadedIds,
-                        onOpen = { scope.launch { state.openStoryFromSubmission(item) } },
+                Column(modifier = Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (state.memberListQuery.isNotBlank()) {
+                            "No matching stories in this list. Try a different filter."
+                        } else {
+                            "This list has no stories on this page."
+                        },
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    MemberStoryActionRow(state, item, palette, scope)
+                    val hidden = state.memberListUnsupportedCount + state.memberListInvalidCount
+                    if (hidden > 0) {
+                        Text(
+                            "$hidden items in this list aren't shown in LitApp.",
+                            color = palette.mut,
+                            style = AppType.supporting,
+                        )
+                    }
+                }
+            }
+            MemberCollectionLoadState.Loaded -> {
+                val hidden = state.memberListUnsupportedCount + state.memberListInvalidCount
+                if (hidden > 0) {
+                    item {
+                        Text(
+                            "$hidden items in this list aren't shown in LitApp.",
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+                items(sortedItems, key = { it.workId }) { item ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LiveSubmissionRow(
+                            item,
+                            palette,
+                            isSaved = item.workId in state.downloadedIds,
+                            onOpen = { scope.launch { state.openStoryFromSubmission(item) } },
+                        )
+                        MemberStoryActionRow(state, item, palette, scope)
+                    }
                 }
             }
             MemberCollectionLoadState.NotRequested -> item {
@@ -2089,9 +2116,9 @@ private fun MemberListContentsView(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Refresh list", color = palette.act) }
                 val editListsLabel = websiteHandoffLabel(
-                    sourceLabel = "Website · read-only",
-                    title = "Edit lists on website",
-                    subtitle = "Manage website lists and privacy on literotica.com.",
+                    sourceLabel = "Website",
+                    title = "Manage lists on Literotica",
+                    subtitle = "Manage lists and privacy on literotica.com.",
                     destination = BrowserDestination.Lists,
                 )
                 TextButton(
@@ -2101,7 +2128,7 @@ private fun MemberListContentsView(
                         .semantics { contentDescription = editListsLabel.spokenLabel },
                 ) {
                     Text(
-                        editListsLabel.visibleSourceLabel,
+                        "Manage lists on Literotica",
                         color = palette.act,
                     )
                 }
@@ -2339,7 +2366,11 @@ private fun MemberListRow(
                 .heightIn(min = 56.dp)
                 .clickable(onClick = onOpen)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "${list.title}. ${info.displayLabel}, $privacy, ${list.storiesCount} stories. Open read-only list."
+                    contentDescription = buildString {
+                        append("${list.title}. $privacy")
+                        if (list.storiesCount > 0) append(", ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                        append(". Open list.")
+                    }
                 }
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2365,7 +2396,10 @@ private fun MemberListRow(
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(list.title, color = palette.ink, style = AppType.storyTitle.copy(fontSize = 17.sp))
                 Text(
-                    "${info.displayLabel} · $privacy · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}",
+                    buildString {
+                        append(privacy)
+                        if (list.storiesCount > 0) append(" · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                    },
                     color = palette.mut,
                     style = AppType.supporting,
                 )

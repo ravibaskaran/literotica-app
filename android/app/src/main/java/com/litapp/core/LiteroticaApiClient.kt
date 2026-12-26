@@ -1079,45 +1079,89 @@ class LiteroticaApiClient(
         listUrl: String,
         query: String = "",
         page: Int = 1,
+        expectedListId: Int = 0,
     ): LiveResult<LiveUserListContents> {
         val params = JSONObject()
             .put("s", query.trim())
             .put("page", page.coerceAtLeast(1).toString())
             .put("sort", "dateadd")
-        val safeListUrl = listUrl.trim().trim('/').lowercase(java.util.Locale.US)
-        if (safeListUrl == "." || safeListUrl == ".." ||
-            safeListUrl.isEmpty() ||
-            !Regex("^[a-z0-9._-]+$").matches(safeListUrl)
-        ) {
+        val safeListUrl = normalizeMemberListSlugForList(listUrl)
+        if (safeListUrl.isEmpty()) {
             return LiveResult.Unavailable("Could not read list entries.")
         }
         val url = "${config.apiV3BaseUrl}users/$userId/lists/$safeListUrl?params=${encodeParam(params.toString())}"
         return when (val res = executeGet(publicClient, url, jwt)) {
             is LiveResult.Ok -> runCatching {
                 val json = JSONObject(res.value)
-                val listObj = json.optJSONObject("list") ?: JSONObject()
-                val worksObj = json.optJSONObject("works") ?: JSONObject()
-                val metaObj = worksObj.optJSONObject("meta") ?: JSONObject()
+                val listObj = json.optJSONObject("list")
+                    ?: return LiveResult.Unavailable("Could not read list identity.")
+                val worksObj = json.optJSONObject("works")
+                    ?: return LiveResult.Unavailable("Could not read list entries.")
+                if (!worksObj.has("data") || worksObj.optJSONArray("data") == null) {
+                    return LiveResult.Unavailable("Could not read list entries.")
+                }
                 val dataArr = worksObj.optJSONArray("data") ?: JSONArray()
-                val items = (0 until dataArr.length()).mapNotNull { idx ->
-                    dataArr.optJSONObject(idx)?.let(LiveSubmission::from)
-                }.filter { !it.type.equals("audio", ignoreCase = true) }
+                val metaObj = worksObj.optJSONObject("meta") ?: JSONObject()
+                val returnedId = parseFlexibleInt(listObj.opt("id"))
+                val returnedSlugRaw = listObj.opt("urlname")?.toString()
+                if (expectedListId > 0 &&
+                    !listIdentityMatches(expectedListId, safeListUrl, returnedId, returnedSlugRaw)
+                ) {
+                    return LiveResult.Unavailable("List details did not match the selected list.")
+                }
+                val items = ArrayList<LiveSubmission>()
+                var unsupported = 0
+                var invalid = 0
+                for (idx in 0 until dataArr.length()) {
+                    val obj = dataArr.optJSONObject(idx)
+                    if (obj == null) {
+                        invalid += 1
+                        continue
+                    }
+                    val rawType = when {
+                        obj.has("type") && !obj.isNull("type") -> obj.opt("type")
+                        obj.has("submission_type") && !obj.isNull("submission_type") -> obj.opt("submission_type")
+                        else -> null
+                    }
+                    val rawUrl = obj.optString("url")
+                    val title = obj.optString("name").takeIf { it.isNotBlank() } ?: obj.optString("title")
+                    val id = parseFlexibleInt(obj.opt("id"))
+                    val kind = classifyListItem(rawType, id, rawUrl, title)
+                    when (kind) {
+                        LiveListEntryKind.UnsupportedMedia -> unsupported += 1
+                        LiveListEntryKind.Invalid -> invalid += 1
+                        LiveListEntryKind.Story -> {
+                            val slug = safeListItemSlug(normalizeLiveSlug(rawUrl))
+                            val parsed = runCatching { LiveSubmission.from(obj) }.getOrNull()
+                            if (parsed == null || slug.isEmpty() || parsed.id <= 0 || parsed.title.isBlank()) {
+                                invalid += 1
+                            } else {
+                                items.add(parsed.copy(type = "story", slug = slug))
+                            }
+                        }
+                    }
+                }
+                val returnedList = LiveUserList(
+                    id = returnedId,
+                    title = listObj.optString("title"),
+                    urlName = returnedSlugRaw?.takeIf { it.isNotBlank() && it != "null" } ?: safeListUrl,
+                    description = listObj.optString("description"),
+                    storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
+                    isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
+                    submissionType = listObj.optString("submission_type").takeIf { listObj.has("submission_type") && !listObj.isNull("submission_type") }.orEmpty(),
+                    privacyRaw = listObj.opt("is_private")?.toString()?.takeIf { it != "null" },
+                )
+                val total = metaObj.optInt("total", dataArr.length()).coerceAtLeast(0)
+                val lastPage = metaObj.optInt("last_page", 1).coerceAtLeast(1)
                 LiveResult.Ok(
                     LiveUserListContents(
-                        list = LiveUserList(
-                            id = parseFlexibleInt(listObj.opt("id")),
-                            title = listObj.optString("title"),
-                            urlName = listObj.optString("urlname", listUrl),
-                            description = listObj.optString("description"),
-                            storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
-                            isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
-                            submissionType = listObj.optString("submission_type").takeIf { listObj.has("submission_type") && !listObj.isNull("submission_type") }.orEmpty(),
-                            privacyRaw = listObj.opt("is_private")?.toString()?.takeIf { it != "null" },
-                        ),
+                        list = returnedList,
                         items = items,
-                        currentPage = metaObj.optInt("current_page", page),
-                        lastPage = metaObj.optInt("last_page", 1).coerceAtLeast(1),
-                        total = metaObj.optInt("total", items.size),
+                        currentPage = metaObj.optInt("current_page", page).coerceAtLeast(1),
+                        lastPage = lastPage,
+                        total = total,
+                        unsupportedEntryCount = unsupported,
+                        invalidEntryCount = invalid,
                     ),
                 )
             }.getOrElse { LiveResult.Unavailable("Could not read list entries.") }

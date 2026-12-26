@@ -789,7 +789,8 @@ private fun DetailsScreen(
         item {
             val canReadLocal = work.blockCount > 0 && actionStates.read.enabled
             val canReadLive = !canReadLocal && liveSub != null && actionStates.read.enabled && !work.isDeferredMedia()
-            val downloadAllowed = actionStates.download.enabled || state.selectedIsDownloaded
+            val downloadAllowed = state.selectedIsDownloaded ||
+                (actionStates.download.enabled && state.detailsAvailabilityBlockedReason == null)
             val showSaveAction = actionStates.download.visible || actionStates.removeDownload.visible
             if (actionStates.read.visible || showSaveAction) {
                 Row(
@@ -829,7 +830,7 @@ private fun DetailsScreen(
                             state.selectedIsDownloaded -> actionStates.removeDownload.enabled
                             // Running/paused/error jobs are controlled by DownloadJobActions only.
                             activeJob != null -> false
-                            else -> actionStates.download.enabled
+                            else -> actionStates.download.enabled && state.detailsAvailabilityBlockedReason == null
                         }
                         val saveLabel = when {
                             state.detailsDownloadBusy && state.selectedIsDownloaded -> "Removing…"
@@ -843,6 +844,7 @@ private fun DetailsScreen(
                             }
                             actionStates.download.reason == ActionReason.DownloadDenied -> "Locked"
                             actionStates.download.reason == ActionReason.Offline -> "Offline"
+                            state.detailsAvailabilityBlockedReason != null -> "Unavailable"
                             actionStates.download.enabled -> "Save"
                             else -> "Unavailable"
                         }
@@ -960,8 +962,8 @@ private fun DetailsScreen(
                             style = AppType.supporting,
                             modifier = Modifier.padding(top = 6.dp),
                         )
-                    } else if (!downloadAllowed) {
-                        val downloadReason = when (actionStates.download.reason) {
+                    } else if (!downloadAllowed && state.detailsDownloadMessage == null) {
+                        val downloadReason = state.detailsAvailabilityBlockedReason ?: when (actionStates.download.reason) {
                             ActionReason.DownloadDenied -> "Downloads are off for this story."
                             ActionReason.Offline -> "Offline. Connect to download this story."
                             ActionReason.UnknownEligibility -> "Download availability is unknown."
@@ -998,23 +1000,14 @@ private fun DetailsScreen(
                                     (it.category == DownloadFailureCategory.Challenge && detailsChallengeUrl == null)
                             }?.let {
                                 {
-                                    scope.launch {
-                                        if (activeJob?.state == "failed") {
-                                            state.retryDownloadJob(work.id)
-                                        } else {
-                                            state.downloadSelectedWork()
-                                        }
-                                    }
+                                    scope.launch { state.retryDetailsRecovery(work.id) }
                                 }
                             }
                         },
                         onVerifyInApp = { url ->
+                            val workId = work.id
                             state.openCloudflareVerify(url) {
-                                if (activeJob?.state == "failed") {
-                                    state.retryDownloadJob(work.id)
-                                } else {
-                                    state.downloadSelectedWork()
-                                }
+                                scope.launch { state.retryDetailsRecovery(workId) }
                             }
                         },
                         modifier = Modifier.padding(top = 6.dp),

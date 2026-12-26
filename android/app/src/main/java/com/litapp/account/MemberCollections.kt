@@ -26,7 +26,12 @@ internal data class MemberCollectionInfo(
     val browserFallback: BrowserDestination,
     val displayLabel: String,
     val explanation: String,
-)
+    /** Custom list with valid slug but missing/unknown media type: resolve once through list detail. */
+    val requiresDetailResolution: Boolean = false,
+) {
+    /** A valid custom list may be opened natively to resolve its contents; unsupported media stays external. */
+    val canOpenNativeList: Boolean get() = supportedForNativeRead || requiresDetailResolution
+}
 
 /** Raw list index entry without any private payload beyond what existing reads already expose. */
 internal data class RawMemberList(
@@ -60,6 +65,11 @@ private val NATIVE_READABLE_COLLECTION_KINDS: Set<MemberCollectionKind> = setOf(
 )
 
 private val STORY_SUBMISSION_TYPES: Set<String> = setOf("story", "stories")
+private val NON_STORY_SUBMISSION_TYPES: Set<String> = setOf(
+    "poem", "poems", "audio", "original_audio", "illustra", "illustration", "illustrations",
+    "artwork", "art", "image", "images", "picture", "pictures", "sg", "story_game", "story_games",
+    "game", "games", "comic", "comics",
+)
 
 internal fun parseListPrivacy(privacyRaw: Any?): ListPrivacy = when (privacyRaw) {
     null -> ListPrivacy.Unknown
@@ -77,12 +87,16 @@ internal fun parseListPrivacy(privacyRaw: Any?): ListPrivacy = when (privacyRaw)
     else -> ListPrivacy.Unknown
 }
 
-private enum class SubmissionMedia { Story, NonStory, Unknown }
+internal enum class SubmissionMedia { Story, NonStory, Unknown }
 
-private fun classifySubmissionMedia(submissionType: String?): SubmissionMedia {
+internal fun classifySubmissionMedia(submissionType: String?): SubmissionMedia {
     val normalized = submissionType?.trim()?.lowercase(Locale.US).orEmpty()
     if (normalized.isEmpty() || normalized == "null") return SubmissionMedia.Unknown
-    return if (normalized in STORY_SUBMISSION_TYPES) SubmissionMedia.Story else SubmissionMedia.NonStory
+    return when (normalized) {
+        in STORY_SUBMISSION_TYPES -> SubmissionMedia.Story
+        in NON_STORY_SUBMISSION_TYPES -> SubmissionMedia.NonStory
+        else -> SubmissionMedia.Unknown
+    }
 }
 
 private val MEMBER_LIST_SLUG = Regex("^[a-z0-9._-]+$")
@@ -111,17 +125,13 @@ private fun privacyWord(privacy: ListPrivacy): String = when (privacy) {
     ListPrivacy.Unknown -> "visibility unknown"
 }
 
-private fun explanationFor(kind: MemberCollectionKind, privacy: ListPrivacy): String = when (kind) {
-    MemberCollectionKind.FavoriteStories ->
-        "Website Favorite Stories (${privacyWord(privacy)}), separate from local saves."
-    MemberCollectionKind.ReadLater ->
-        "Website Read Later (${privacyWord(privacy)}), separate from local queue and downloads."
+private fun explanationFor(kind: MemberCollectionKind, privacy: ListPrivacy, unresolved: Boolean): String = when (kind) {
+    MemberCollectionKind.FavoriteStories -> "Favorite Stories (${privacyWord(privacy)})"
+    MemberCollectionKind.ReadLater -> "Read Later (${privacyWord(privacy)})"
     MemberCollectionKind.CustomStoryList ->
-        "Website story list (${privacyWord(privacy)}), read-only here."
-    MemberCollectionKind.UnsupportedMedia ->
-        "Website non-story collection (${privacyWord(privacy)}). Opens on the website."
-    MemberCollectionKind.Unknown ->
-        "Unrecognized website list (${privacyWord(privacy)}). Opens on the website."
+        if (unresolved) "Check this list's contents." else "Story list (${privacyWord(privacy)})"
+    MemberCollectionKind.UnsupportedMedia -> "Other media · opens on literotica.com"
+    MemberCollectionKind.Unknown -> "Can't open in LitApp · open Reading Lists on literotica.com"
 }
 
 /**
@@ -140,19 +150,21 @@ internal fun classifyMemberList(
     val normalizedUrl = normalizeUrlName(urlName)
     val media = classifySubmissionMedia(submissionType)
     val privacy = parseListPrivacy(privacyRaw)
+    val validId = id > 0
     val knownStableCollection = normalizedUrl == FAVORITE_STORIES_URL_NAME ||
         normalizedUrl == READ_LATER_URL_NAME
     val kind = when {
         media == SubmissionMedia.NonStory -> MemberCollectionKind.UnsupportedMedia
-        normalizedUrl == FAVORITE_STORIES_URL_NAME -> MemberCollectionKind.FavoriteStories
-        normalizedUrl == READ_LATER_URL_NAME -> MemberCollectionKind.ReadLater
-        media == SubmissionMedia.Unknown && normalizedUrl.isNotEmpty() -> MemberCollectionKind.UnsupportedMedia
-        normalizedUrl.isNotEmpty() -> MemberCollectionKind.CustomStoryList
-        media == SubmissionMedia.Story -> MemberCollectionKind.CustomStoryList
+        normalizedUrl == FAVORITE_STORIES_URL_NAME && validId -> MemberCollectionKind.FavoriteStories
+        normalizedUrl == READ_LATER_URL_NAME && validId -> MemberCollectionKind.ReadLater
+        media == SubmissionMedia.Story && normalizedUrl.isNotEmpty() && validId -> MemberCollectionKind.CustomStoryList
+        media == SubmissionMedia.Unknown && normalizedUrl.isNotEmpty() && validId -> MemberCollectionKind.CustomStoryList
         else -> MemberCollectionKind.Unknown
     }
+    val unresolved = kind == MemberCollectionKind.CustomStoryList && media == SubmissionMedia.Unknown
     val mediaKnownStory = media == SubmissionMedia.Story || knownStableCollection
-    val supported = kind in NATIVE_READABLE_COLLECTION_KINDS && normalizedUrl.isNotEmpty() && mediaKnownStory
+    val supported = kind in NATIVE_READABLE_COLLECTION_KINDS &&
+        normalizedUrl.isNotEmpty() && validId && mediaKnownStory
     val fallback = when (kind) {
         MemberCollectionKind.FavoriteStories -> BrowserDestination.FavoriteStories
         MemberCollectionKind.CustomStoryList,
@@ -167,7 +179,8 @@ internal fun classifyMemberList(
         supportedForNativeRead = supported,
         browserFallback = fallback,
         displayLabel = displayLabelFor(kind),
-        explanation = explanationFor(kind, privacy),
+        explanation = explanationFor(kind, privacy, unresolved),
+        requiresDetailResolution = unresolved,
     )
 }
 

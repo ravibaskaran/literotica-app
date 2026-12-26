@@ -422,6 +422,23 @@ internal fun availabilityCheckMessage(permission: DownloadPermission): String = 
     DownloadPermission.Unknown -> "Download availability is still unknown."
 }
 
+internal data class AvailabilityCheckOutcome(val message: String, val canDownload: Boolean)
+
+internal fun availabilityOutcomeForPage(permission: DownloadPermission, pagesCount: Int): AvailabilityCheckOutcome = when {
+    permission == DownloadPermission.Denied ->
+        AvailabilityCheckOutcome("Downloads are off for this story.", false)
+    permission == DownloadPermission.Unknown ->
+        AvailabilityCheckOutcome("Download availability is still unknown.", false)
+    pagesCount > 1 ->
+        AvailabilityCheckOutcome(
+            "Multi-page stories can't be saved offline in this release. You can still read this story online.",
+            false,
+        )
+    pagesCount == 1 ->
+        AvailabilityCheckOutcome("Downloads are available.", true)
+    else -> AvailabilityCheckOutcome("Download availability is unknown. Try again.", false)
+}
+
 data class LiveSubmission(
     val id: Int,
     val title: String,
@@ -681,8 +698,8 @@ data class LiveUserList(
     val description: String,
     val storiesCount: Int,
     val isPrivate: Boolean,
-    /** Raw stable media type reported by the list index; used for classification, never title. */
-    val submissionType: String = "story",
+    /** Raw stable media type reported by the list index; empty/unknown is never treated as story. */
+    val submissionType: String = "",
     /** Raw privacy value; null/unknown stays unknown instead of being guessed public. */
     val privacyRaw: String? = null,
 )
@@ -693,12 +710,81 @@ data class LiveUserListContents(
     val currentPage: Int,
     val lastPage: Int,
     val total: Int,
+    /** Items explicitly reported as non-story media; counted honestly, never opened as stories. */
+    val unsupportedEntryCount: Int = 0,
+    /** Items with missing/unsafe identity or missing/unrecognised media type; fail closed. */
+    val invalidEntryCount: Int = 0,
 )
+
+/** Pure list-entry evidence validation before any story action is enabled. */
+internal enum class LiveListEntryKind { Story, UnsupportedMedia, Invalid }
+
+private val LIST_ENTRY_STORY_TYPES = setOf("story", "stories")
+private val LIST_ENTRY_NON_STORY_TYPES = setOf(
+    "poem", "poems", "audio", "original_audio", "illustra", "illustration", "illustrations",
+    "artwork", "art", "image", "images", "picture", "pictures", "sg", "story_game", "story_games",
+    "game", "games", "comic", "comics",
+)
+private val SAFE_LIST_ENTRY_SLUG = Regex("^[A-Za-z0-9._-]+$")
+
+internal fun safeListItemSlug(raw: String?): String {
+    val slug = raw?.trim()?.trim('/').orEmpty()
+    if (slug.isEmpty() || slug == "." || slug == ".." || slug.contains("..") ||
+        !SAFE_LIST_ENTRY_SLUG.matches(slug)
+    ) return ""
+    return slug
+}
+
+internal fun classifyListItem(
+    rawType: Any?,
+    id: Int,
+    rawUrl: String?,
+    title: String?,
+): LiveListEntryKind {
+    val type = when (rawType) {
+        is String -> rawType.trim().lowercase()
+        else -> ""
+    }
+    if (type.isEmpty() || type == "null") return LiveListEntryKind.Invalid
+    if (type in LIST_ENTRY_NON_STORY_TYPES) return LiveListEntryKind.UnsupportedMedia
+    if (type !in LIST_ENTRY_STORY_TYPES) return LiveListEntryKind.Invalid
+    val slug = safeListItemSlug(normalizeLiveSlug(rawUrl.orEmpty()))
+    if (id <= 0 || slug.isEmpty() || title.isNullOrBlank()) return LiveListEntryKind.Invalid
+    return LiveListEntryKind.Story
+}
+
+internal fun listIdentityMatches(
+    requestedListId: Int,
+    requestedSlug: String,
+    returnedId: Int,
+    returnedSlug: String?,
+): Boolean {
+    if (requestedListId <= 0) return false
+    if (returnedId > 0 && returnedId != requestedListId) return false
+    val requested = normalizeMemberListSlugForList(requestedSlug)
+    if (requested.isEmpty()) return false
+    val rawReturned = returnedSlug?.trim().orEmpty()
+    if (rawReturned.isNotEmpty() && !rawReturned.equals("null", ignoreCase = true)) {
+        val returned = normalizeMemberListSlugForList(rawReturned)
+        if (returned.isEmpty() || returned != requested) return false
+    }
+    return true
+}
+
+private val SAFE_LIST_SLUG = Regex("^[a-z0-9._-]+$")
+
+internal fun normalizeMemberListSlugForList(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return ""
+    val slug = trimmed.trim('/').lowercase()
+    if (slug == "." || slug == ".." || slug.contains("..")) return ""
+    return if (SAFE_LIST_SLUG.matches(slug)) slug else ""
+}
 
 internal fun canonicalStoryUrl(slug: String): String =
     "https://www.literotica.com/s/" + slug.trim().trim('/')
 
-private fun normalizeLiveSlug(raw: String): String = raw
+internal fun normalizeLiveSlug(raw: String): String = raw
     .removePrefix("https://www.literotica.com/s/")
     .removePrefix("https://www.literotica.com/i/")
     .removePrefix("https://literotica.com/s/")

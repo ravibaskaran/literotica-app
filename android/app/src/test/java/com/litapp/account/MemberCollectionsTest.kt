@@ -25,8 +25,7 @@ class MemberCollectionsTest {
         assertEquals("Favorite Stories", info.displayLabel)
         assertTrue(info.explanation.contains("Favorite Stories"))
         assertTrue(info.explanation.contains("public"))
-        assertTrue(info.explanation.contains("local saves"))
-        assertFalse(info.explanation.contains("nothing is copied"))
+        assertFalse(info.explanation.contains("local saves"))
 
         val privateInfo = classifyMemberList(2, "favorite-stories", "story", 1)
         assertEquals(ListPrivacy.Private, privateInfo.privacy)
@@ -50,8 +49,7 @@ class MemberCollectionsTest {
         assertEquals("Read Later", info.displayLabel)
         assertTrue(info.explanation.contains("Read Later"))
         assertTrue(info.explanation.contains("private"))
-        assertTrue(info.explanation.contains("local queue and downloads"))
-        assertFalse(info.explanation.contains("nothing is copied"))
+        assertFalse(info.explanation.contains("local queue and downloads"))
     }
 
     @Test
@@ -69,11 +67,15 @@ class MemberCollectionsTest {
         assertTrue(info.supportedForNativeRead)
         assertEquals(BrowserDestination.Lists, info.browserFallback)
         assertEquals("Story list", info.displayLabel)
-        assertTrue(info.explanation.contains("website", ignoreCase = true))
+        assertTrue(info.explanation.contains("Story list"))
+        assertFalse(info.explanation.contains("website", ignoreCase = true))
 
         val unknownType = classifyMemberList(4, "another-custom-slug", null, 0)
-        assertEquals(MemberCollectionKind.UnsupportedMedia, unknownType.kind)
+        assertEquals(MemberCollectionKind.CustomStoryList, unknownType.kind)
         assertFalse(unknownType.supportedForNativeRead)
+        assertTrue(unknownType.requiresDetailResolution)
+        assertTrue(unknownType.canOpenNativeList)
+        assertFalse(unknownType.explanation.contains("website", ignoreCase = true))
         assertEquals(BrowserDestination.Lists, unknownType.browserFallback)
 
         val malformedSlug = classifyMemberList(5, "bad slug?x=1", "story", 0)
@@ -139,7 +141,7 @@ class MemberCollectionsTest {
 
     @Test
     fun unsupportedMediaCollectionsAreNotNativelyReadableAndUseBrowserLists() {
-        listOf("poem", "audio", "illustra", "sg", "artwork", "story game", "video", "AUDIO").forEach { media ->
+        listOf("poem", "audio", "illustra", "sg", "artwork", "AUDIO", "poems").forEach { media ->
             val info = classifyMemberList(
                 id = 7,
                 urlName = "media-collection",
@@ -156,6 +158,13 @@ class MemberCollectionsTest {
         val collidingUrlName = classifyMemberList(8, "favorite-stories", "audio", 0)
         assertEquals(MemberCollectionKind.UnsupportedMedia, collidingUrlName.kind)
         assertFalse(collidingUrlName.supportedForNativeRead)
+        listOf("video", "story game", "unexpected-media").forEach { media ->
+            val unresolved = classifyMemberList(9, "custom-slug", media, 0)
+            assertEquals("media=$media", MemberCollectionKind.CustomStoryList, unresolved.kind)
+            assertFalse("media=$media", unresolved.supportedForNativeRead)
+            assertTrue("media=$media", unresolved.requiresDetailResolution)
+            assertTrue("media=$media", unresolved.canOpenNativeList)
+        }
     }
 
     @Test
@@ -193,8 +202,9 @@ class MemberCollectionsTest {
             privacyRaw = 0,
         )
 
-        assertEquals(MemberCollectionKind.CustomStoryList, info.kind)
+        assertEquals(MemberCollectionKind.Unknown, info.kind)
         assertFalse(info.supportedForNativeRead)
+        assertFalse(info.requiresDetailResolution)
         assertEquals(BrowserDestination.Lists, info.browserFallback)
     }
 
@@ -253,7 +263,7 @@ class MemberCollectionsTest {
         val unknown = classifyMemberList(2, null, null, null)
         listOf(media, unknown).forEach { info ->
             assertFalse(info.supportedForNativeRead)
-            assertTrue(info.explanation.contains("website", ignoreCase = true))
+            assertTrue(info.explanation.contains("literotica.com", ignoreCase = true))
             assertFalse(info.explanation.contains("local saves"))
         }
     }

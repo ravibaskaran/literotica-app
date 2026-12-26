@@ -410,7 +410,7 @@ internal fun ListenConsentDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppButton(
-                    label = "Allow Google online sample only",
+                    label = "Allow Google online samples",
                     onClick = onGoogleOnline,
                     palette = palette,
                     modifier = Modifier.fillMaxWidth(),
@@ -699,7 +699,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         SectionHeading("Consent and privacy", palette)
         Text(
             "Local voices only: ${if (consent.localOnly) "On" else "Off"}. " +
-                "Consent is saved separately from Play. Online voices send text off this device for a sample only; online and external voices are never used for story text.",
+                "Consent is saved separately from Play. Online voices send sample text off this device; online and external voices are never used for story text.",
             color = palette.mut,
             style = AppType.supporting,
         )

@@ -433,12 +433,12 @@ class MemberAccountUiStateTest {
             listsFailed = false,
         )
         assertTrue(native.useNativeRead)
-        assertEquals(favorite.explanation, native.subtitle)
-        assertEquals("Website · read-only", native.sourceLabel)
+        assertEquals("", native.subtitle)
+        assertEquals("", native.sourceLabel)
 
         val unsupported = collectionShortcutPresentation(
             title = "Other media",
-            info = classifyMemberList(2, "gallery", "image", 0),
+            info = classifyMemberList(2, "gallery", "audio", 0),
             listsLoaded = true,
             listsLoading = false,
             listsFailed = false,
@@ -781,7 +781,7 @@ class MemberAccountUiStateTest {
             listsFailed = false,
         )
         assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
+            CollectionShortcutOpenMode.Unavailable,
             collectionShortcutOpenMode(notLoaded, null, listsLoading = false, listsLoaded = false, listsFailed = false),
         )
         val restricted = collectionShortcutPresentation(
@@ -795,7 +795,7 @@ class MemberAccountUiStateTest {
         assertFalse(restricted.useNativeRead)
         assertTrue(restricted.subtitle.contains("aren't available"))
         assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
+            CollectionShortcutOpenMode.Unavailable,
             collectionShortcutOpenMode(
                 restricted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
                 listsRestricted = true,
@@ -811,7 +811,7 @@ class MemberAccountUiStateTest {
         )
         assertTrue(interrupted.subtitle.contains("interrupted"))
         assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
+            CollectionShortcutOpenMode.Unavailable,
             collectionShortcutOpenMode(
                 interrupted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
                 listsInterrupted = true,
@@ -825,7 +825,7 @@ class MemberAccountUiStateTest {
             listsFailed = true,
         )
         assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
+            CollectionShortcutOpenMode.Unavailable,
             collectionShortcutOpenMode(failed, null, listsLoading = false, listsLoaded = true, listsFailed = true),
         )
         val missing = collectionShortcutPresentation(
@@ -836,7 +836,7 @@ class MemberAccountUiStateTest {
             listsFailed = false,
         )
         assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
+            CollectionShortcutOpenMode.Unavailable,
             collectionShortcutOpenMode(missing, null, listsLoading = false, listsLoaded = true, listsFailed = false),
         )
         val unsupported = collectionShortcutPresentation(

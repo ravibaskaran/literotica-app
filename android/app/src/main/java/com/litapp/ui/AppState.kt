@@ -91,6 +91,7 @@ import com.litapp.core.DownloadConnection
 import com.litapp.core.DownloadEligibility
 import com.litapp.core.DownloadPermission
 import com.litapp.core.availabilityCheckMessage
+import com.litapp.core.availabilityOutcomeForPage
 import com.litapp.core.downloadEligibilityFor
 import com.litapp.core.downloadEnqueueBlockMessage
 import com.litapp.core.downloadPermissionRefusalMessage
@@ -347,6 +348,8 @@ private data class PendingReaderOpen(
     val pagesFetched: Int,
     val loadedNanos: Long? = null,
 )
+
+enum class DetailsRecoveryAction { CheckAvailability, Download }
 
 private data class ProgressiveOpenResult(
     val opened: Boolean,
@@ -687,6 +690,10 @@ class AppState(
     var detailsDownloadChallengeUrl by mutableStateOf<String?>(null)
         private set
     var detailsAvailabilityChecking by mutableStateOf(false)
+        private set
+    var detailsAvailabilityBlockedReason by mutableStateOf<String?>(null)
+        private set
+    var detailsRetryAction by mutableStateOf(DetailsRecoveryAction.Download)
         private set
     private var detailsAvailabilityRequestId = 0L
 
@@ -1887,6 +1894,10 @@ class AppState(
         private set
     var memberListItems by mutableStateOf<List<LiveSubmission>>(emptyList())
         private set
+    var memberListUnsupportedCount by mutableStateOf(0)
+        private set
+    var memberListInvalidCount by mutableStateOf(0)
+        private set
     var memberListQuery by mutableStateOf("")
         private set
     /** In-memory draft for recreation within the active session; cleared on logout or close. */
@@ -2512,6 +2523,8 @@ class AppState(
         detailsDownloadChallengeUrl = null
         detailsDownloadBusy = false
         detailsAvailabilityChecking = false
+        detailsAvailabilityBlockedReason = null
+        detailsRetryAction = DetailsRecoveryAction.Download
         detailsAvailabilityRequestId += 1
         selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
         tab = Route.Details
@@ -2661,6 +2674,7 @@ class AppState(
     suspend fun downloadSelectedWork() {
         val work = selected ?: return
         if (apiClient == null) return
+        detailsRetryAction = DetailsRecoveryAction.Download
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
             return
@@ -2670,10 +2684,15 @@ class AppState(
             detailsDownloadMessage = "Already saved for offline reading."
             return
         }
+        detailsAvailabilityBlockedReason?.let { reason ->
+            detailsDownloadError = reason
+            return
+        }
         val submission = liveSubmissions[work.id]
         val slug = submission?.slug ?: work.id.removePrefix("lit:")
         val permission = submission?.downloadPermission ?: DownloadPermission.Unknown
         downloadEnqueueBlockMessage(permission)?.let { message ->
+            detailsRetryAction = DetailsRecoveryAction.Download
             detailsDownloadError = message
             return
         }
@@ -2712,6 +2731,7 @@ class AppState(
         val work = selected ?: return
         val client = apiClient ?: return
         if (detailsAvailabilityChecking || detailsDownloadBusy) return
+        detailsRetryAction = DetailsRecoveryAction.CheckAvailability
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
             return
@@ -2724,6 +2744,7 @@ class AppState(
         val slug = submission?.slug ?: work.id.removePrefix("lit:")
         val requestId = ++detailsAvailabilityRequestId
         detailsAvailabilityChecking = true
+        detailsAvailabilityBlockedReason = null
         detailsDownloadError = null
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
@@ -2734,7 +2755,9 @@ class AppState(
                 is LiveResult.Ok -> {
                     val refreshed = detail.value.submission
                     cacheLiveSubmissions(listOf(refreshed))
-                    detailsDownloadMessage = availabilityCheckMessage(refreshed.downloadPermission)
+                    val outcome = availabilityOutcomeForPage(refreshed.downloadPermission, detail.value.pagesCount)
+                    detailsAvailabilityBlockedReason = outcome.message.takeIf { !outcome.canDownload }
+                    detailsDownloadMessage = outcome.message
                 }
                 is LiveResult.ChallengeRequired -> {
                     detailsDownloadChallengeUrl = detail.verifyUrl
@@ -2757,6 +2780,17 @@ class AppState(
             if (requestId == detailsAvailabilityRequestId && selected?.id == work.id) {
                 detailsAvailabilityChecking = false
             }
+        }
+    }
+
+    /** Preserves the original operation for Details recovery: check remains a check, never a download. */
+    suspend fun retryDetailsRecovery(workId: String) {
+        if (selected?.id != workId) return
+        val job = downloadJobs.firstOrNull { it.workId == workId && isDownloadStateActive(it.state) }
+        when {
+            job?.state == "failed" -> retryDownloadJob(workId)
+            detailsRetryAction == DetailsRecoveryAction.CheckAvailability -> checkDownloadAvailability()
+            else -> downloadSelectedWork()
         }
     }
 
@@ -3695,6 +3729,8 @@ class AppState(
         memberListsOps.cancel()
         memberSelectedList = null
         memberListItems = emptyList()
+        memberListUnsupportedCount = 0
+        memberListInvalidCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListPage = 1
@@ -4943,6 +4979,8 @@ class AppState(
             memberListScrollIndex = 0
             memberListScrollOffset = 0
             memberListItems = emptyList()
+            memberListUnsupportedCount = 0
+            memberListInvalidCount = 0
             memberListLastPage = 1
             memberListPage = safePage
         }
@@ -4958,7 +4996,14 @@ class AppState(
         memberListItemsChallengeUrl = null
         try {
             val res = withContext(Dispatchers.IO) {
-                client.fetchUserListItems(session.jwt, session.userId, normalizedSlug, query, safePage)
+                client.fetchUserListItems(
+                    session.jwt,
+                    session.userId,
+                    normalizedSlug,
+                    query,
+                    safePage,
+                    expectedListId = list.id,
+                )
             }
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) return
             when (res) {
@@ -4971,9 +5016,16 @@ class AppState(
                     }
                     cacheLiveSubmissions(res.value.items)
                     memberListItems = res.value.items
+                    memberListUnsupportedCount = res.value.unsupportedEntryCount
+                    memberListInvalidCount = res.value.invalidEntryCount
                     memberListPage = res.value.currentPage
                     memberListLastPage = res.value.lastPage
                     memberListItemsLoaded = true
+                    val returned = res.value.list
+                    if (returned.id == list.id) {
+                        memberSelectedList = returned
+                        memberLists = memberLists.map { if (it.id == returned.id) returned else it }
+                    }
                 }
                 is LiveResult.Unauthorized -> {
                     memberListItemsRestricted = true
@@ -5023,6 +5075,8 @@ class AppState(
         memberListRequestContext = null
         memberSelectedList = null
         memberListItems = emptyList()
+        memberListUnsupportedCount = 0
+        memberListInvalidCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListRequestedPage = 1
@@ -6152,6 +6206,8 @@ class AppState(
                     detailsDownloadChallengeUrl = null
                     detailsDownloadBusy = false
                     detailsAvailabilityChecking = false
+                    detailsAvailabilityBlockedReason = null
+                    detailsRetryAction = DetailsRecoveryAction.Download
                     detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
@@ -6177,6 +6233,8 @@ class AppState(
                     detailsDownloadChallengeUrl = null
                     detailsDownloadBusy = false
                     detailsAvailabilityChecking = false
+                    detailsAvailabilityBlockedReason = null
+                    detailsRetryAction = DetailsRecoveryAction.Download
                     detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
                 }
