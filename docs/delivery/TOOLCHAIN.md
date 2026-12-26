@@ -42,7 +42,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -Force -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
 # sign_release.ps1 copies and hash-verifies actual R8 mapping.txt/mapping.prt/seeds.txt into .cache/release,
 # verifies mapping.txt pg_map_id against packaged DEX, records sidecar hashes in checksums.txt, and refuses unsafe reuse.
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <code> -ExpectedVersionName <version>
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
 ```
 
@@ -57,6 +56,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\prune_release.ps1" 
 ```
 
 The helper operates only on direct regular files in `.cache\release`, refuses links, reparse points, subdirectories, alternate paths, ambiguous identities, newer unverified builds and incomplete keep sets (versioned signed APK, matching checksums, matching R8 `.txt`/`.prt` mappings and generated sidecars). It selects the newest verified build by manifest versionCode, never modification time, removes superseded versions and the redundant unversioned alias, and reports unknown files separately. Never run `-Apply` before verifying the replacement APK and its in-place installation. The latest verified versioned APK is the release artifact; consumers must not rely on the unversioned alias.
+
+## Credential-free QA commands
+
+Repeatable host-only tests (Rust fmt/test/clippy + Android JVM unit tests, project-local caches, no device or network):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test_host.ps1
+```
+
+Safe QA status runner (default host mode; device modes require explicit approval, never read UI text, capture screenshots/XML/logs, type credentials or change settings):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1 -Mode guest-device -ApproveDevice
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1 -Mode resume-signed-in -ApproveDevice
+```
+
+The runner writes only allowlisted build identity/scenario/outcome-code status to `.cache/qa/status.json`. Interactive UI cases without a safe black-box automation companion remain `OPEN` and owner-assisted sign-in stays on the phone only.
 
 ## Owner-approved device work only
 
