@@ -1,5 +1,11 @@
 # Account scope and states
 
+## Proposed native-first refinements (MX-01 to MX-05, not shipped)
+
+[Backlog acceptance](../delivery/BACKLOG.md#follow-up-native-member-experience-and-lean-qa) distinguishes website-sourced data displayed natively from actions that actually leave LitApp. Prefer native supported reads and local actions. Following and Tools currently lead to browser actions. Make those secondary, never automatic. A signed-in app session does not sign the browser in. Keep website writes, unsupported media and unproven reads outside the app. No persistent login or new endpoints are authorized by these stories.
+
+**0.4.7 host status:** MX-01..04 are implemented and host-tested (device checks OPEN): sign-in content clear and pending-route discard on failed/expired verification, per-archive and Collections parent scroll anchors with session-scoped plain remember, native-first Home/Activity/Collections and Website tools grouping, one destination/sign-in label policy, local list filter/dedupe/states, restricted/interrupted shortcut browser fallback. MX-05 remains blocked on missing first-party evidence: Following (no approved authenticated endpoint/paging/error contract), Authors Activity Latest Works/News Updates (no approved feed contract; news returns 405), broader activity filters (no endpoints for All/Works/My Activity/Comments), and member profile reads (public /authors/<uid> is not a self-profile contract). Named website actions remain; no endpoints were invented or scraped.
+
 **0.4.1-0.4.2:** [H-02 v2](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) native **SessionOnly (B)** session (process memory only; cold restart returns to guest); Persistent (A) is not included. The signed-in Account home is a compact native dashboard with colourful Favorites / Read Later / Activity / My Lists destination chicklets and a visible Sign out. Account navigation uses `state.memberSection` as the single authoritative section; collection loads distinguish NotRequested / Loading / Loaded / Empty / Interrupted / Failed / Restricted / ChallengeRequired so an interrupted or failed request never renders as an empty list.
 
 | State | Action |

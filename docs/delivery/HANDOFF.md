@@ -1,6 +1,15 @@
-# Handoff: LitApp 0.4.6 (Listen release-hardening candidate)
+# Handoff: LitApp 0.4.7 (Listen hardening, native-first Account and lean QA candidate)
 
-Latest candidate: 0.4.6 / versionCode 16 host-built signed APK, not installed; Poco was disconnected at install attempt. See PROGRESS.md for candidate evidence; previous 0.4.5 device evidence remains historical.
+Latest candidate: 0.4.7 / versionCode 17 host-built signed APK, not installed; Poco was disconnected. See PROGRESS.md for candidate evidence; 0.4.6 and 0.4.5 evidence remains preserved below.
+
+## Current 0.4.7 state
+
+- Signed candidate: `.cache/release/litapp-0.4.7-arm64-v8a-signed.apk` (copy `litapp-arm64-v8a-signed.apk`), `4,562,751` bytes, SHA-256 `8198214EB4703107CA26738340BE1A8B4D48B56D1018F3F7FADC9ACA41F72245`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 17 / versionName 0.4.7, arm64-v8a; aapt2, 16 KiB zipalign and apksigner OK; checksums `.cache/release/litapp-0.4.7-checksums.txt`; mapping `.cache/release/litapp-0.4.7-mapping.txt` / `.prt`.
+- Host: Rust unchanged 103 passed / Clippy 0 / fmt 0; full offline Gradle chain BUILD SUCCESSFUL 4m 39s; JUnit 96 suites / 930 tests, 0 failures/errors/skipped; lint 0 errors / 25 warnings / 27 hints; unsigned release 4,544,584 bytes. FAST-01 narrow 169/930 tests (81.8% fewer) median wall 43.25s vs full 43.18s (no wall improvement; Gradle overhead).
+- Review: independent QA round 1 PASS WITH FIXES; major/minor fixes applied; re-check PASS WITH FIXES with one minor retry-state issue fixed afterwards. LEAN-02 residual dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await deletion approval/wiring; MX-05 four reads blocked on missing first-party evidence.
+- Device/live: 0.4.7 NOT installed; Poco `KRTCNJXCR4JZ55OV` was disconnected. All 0.4.7 device/live and Listen/MX checks remain OPEN. Online/external narrative remains blocked by owner source-policy decision; neutral device material only. Latest partial device evidence is 0.4.5. DL-01 Blocked; REL-01 NO-GO.
+
+## Historical 0.4.6 state (preserved)
 
 ## Original 0.4.5 handoff material (preserved)
 
