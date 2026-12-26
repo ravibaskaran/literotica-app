@@ -1,4 +1,4 @@
-# Implementation order: 0.4.7 release acceptance
+# Implementation order: 0.4.8 release acceptance
 
 ## Current priority (supersedes older scheduling below)
 
