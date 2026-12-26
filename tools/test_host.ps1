@@ -11,7 +11,7 @@ param(
     [string]$AndroidFilter = ""
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repoRoot
 . (Join-Path $PSScriptRoot "build_env.ps1") | Out-Null

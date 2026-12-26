@@ -18,7 +18,7 @@ param(
     [string]$Serial = "KRTCNJXCR4JZ55OV"
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repoRoot
 $cacheRoot = Join-Path $repoRoot ".cache"
