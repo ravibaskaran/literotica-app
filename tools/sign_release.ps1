@@ -46,6 +46,7 @@ $buildTools = Join-Path $sdk "build-tools\36.0.0"
 $keytool = Join-Path $javaBin "keytool.exe"
 $zipalign = Join-Path $buildTools "zipalign.exe"
 $apksigner = Join-Path $buildTools "apksigner.bat"
+$aapt2 = Join-Path $buildTools "aapt2.exe"
 
 foreach ($tool in @($keytool, $zipalign, $apksigner)) {
     if (-not (Test-Path -LiteralPath $tool)) {
