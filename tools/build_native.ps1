@@ -1,6 +1,7 @@
 param(
   [string]$Abi = "arm64-v8a",
-  [string]$Api = "26"
+  [string]$Api = "26",
+  [string]$OutputDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 $so = Join-Path $targetDir "$triple\release\liblitapp_ffi.so"
 if (-not (Test-Path $so)) { throw "missing $so" }
 
-$out = Join-Path $root "android\app\src\main\jniLibs\$Abi"
+$out = if ([string]::IsNullOrWhiteSpace($OutputDir)) { Join-Path $root "android\app\src\main\jniLibs\$Abi" } else { $OutputDir }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 Copy-Item $so (Join-Path $out "liblitapp_ffi.so") -Force
 Write-Output "copied to $out\liblitapp_ffi.so"

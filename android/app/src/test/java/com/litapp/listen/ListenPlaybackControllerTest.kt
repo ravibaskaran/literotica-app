@@ -725,6 +725,30 @@ class ListenPlaybackControllerTest {
     }
 
     @Test
+    fun resumeAfterHeadphonesOnlyBlockedStartPreparesFromSavedAnchor() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(headphonesOnly = true),
+            output = AudioOutputState(hasProtectedHeadset = false, hasSpeaker = false, uncertain = false),
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("Zero.", "One.")), ListenAnchor(1L, 0L))
+        assertEquals(ListenPlaybackStatus.PausedForPrivacy, controller.state.value.status)
+        assertEquals(0, platform.createdEngines.size)
+
+        platform.output = AudioOutputState(hasProtectedHeadset = true, hasSpeaker = false, uncertain = false)
+        controller.resume()
+
+        assertEquals(1, engine.initializeCount)
+        assertEquals(listOf("One."), engine.speakRequests.map { it.text })
+        assertTrue(controller.state.value.isActive)
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
     fun routeLossDuringPlaybackPausesBeforeNextSentenceAndDoesNotResumeOnReconnect() {
         val engine = FakeEngine(autoSpeak = false)
         val platform = FakePlatform(
@@ -1274,6 +1298,29 @@ class ListenPlaybackControllerTest {
         assertEquals(1, secondEngine.initializeCount)
         assertEquals(listOf("One."), secondEngine.speakRequests.map { it.text })
         controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun latePreviewInitAfterFinishIsIgnored() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        var results = 0
+        controller.previewVoice(localVoice.toRoute()) { _, _ -> results += 1 }
+        val listener = engine.listener!!
+        val request = engine.speakRequests.single()
+        listener.onDone(request.utteranceId)
+        assertEquals(1, results)
+        assertEquals(1, engine.shutdownCount)
+        val speaksAtFinish = engine.speakRequests.size
+
+        listener.onInit(SpeechEngineInitResult.Ready)
+        assertEquals(speaksAtFinish, engine.speakRequests.size)
+        assertEquals(1, results)
         controller.release()
     }
 

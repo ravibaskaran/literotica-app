@@ -19,7 +19,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\sign_release.ps1
 
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\sign_release.ps1 -VerifyOnly -OutApk .\.cache\release\litapp-arm64-v8a-signed.apk
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\sign_release.ps1 -VerifyOnly -OutApk .\.cache\release\litapp-0.4.9-arm64-v8a-signed.apk
 #>
 
 param(
@@ -60,7 +60,13 @@ if ([string]::IsNullOrWhiteSpace($ApkPath)) {
     $ApkPath = if (Test-Path -LiteralPath $unsignedCandidate) { $unsignedCandidate } else { $defaultCandidate }
 }
 if ([string]::IsNullOrWhiteSpace($OutApk)) {
-    $OutApk = Join-Path $repoRoot ".cache\release\litapp-arm64-v8a-signed.apk"
+    $gradleFile = Join-Path $repoRoot "android\app\build.gradle.kts"
+    $gradleText = if (Test-Path -LiteralPath $gradleFile) { Get-Content -LiteralPath $gradleFile -Raw } else { "" }
+    if ($gradleText -match 'versionName\s*=\s*"([^"]+)"') {
+        $OutApk = Join-Path $repoRoot (".cache\release\litapp-" + $Matches[1] + "-arm64-v8a-signed.apk")
+    } else {
+        throw "Cannot derive versionName for the versioned release APK path; pass -OutApk explicitly."
+    }
 }
 $outDir = Split-Path -Parent $OutApk
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null

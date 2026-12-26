@@ -1252,3 +1252,141 @@ fn backup_v2_validation_rejects_malformed_downloaded_works() {
     drop(source);
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn multi_chapter_published_download_does_not_claim_single_page_total() {
+    let folder = temp_folder("multi-chapter-pages-total");
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+    let id = "lit:multi-page-saved";
+    let generation = start_download_job_for(&mut source, id);
+    let mut payload = saved_work(id, "Unused single-page body.", Some(generation));
+    payload.chapters = vec![
+        SeedChapter {
+            title: "Page 1".into(),
+            paragraphs: vec!["First saved page.".into()],
+        },
+        SeedChapter {
+            title: "Page 2".into(),
+            paragraphs: vec!["Second saved page.".into()],
+        },
+    ];
+    source.upsert_live_work(&payload).unwrap();
+    let manifest = source.open_reader(id).unwrap().unwrap();
+    assert!(!manifest.partial);
+    assert_eq!((manifest.pages_total, manifest.pages_done), (0, 2));
+
+    source
+        .record_explicit_export_permission(id, manifest.revision_id)
+        .unwrap();
+    let export = source.export_local_metadata_backup().unwrap();
+    assert_eq!(export.preview.downloaded_work_count, 1);
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    let summary = target
+        .restore_local_metadata_backup(export.backup_json.as_bytes())
+        .unwrap();
+    assert_eq!(summary.restored_downloaded_work_count, 1);
+    let restored = target.open_reader(id).unwrap().unwrap();
+    assert_eq!((restored.pages_total, restored.pages_done), (0, 2));
+    assert_eq!(restored.chapters.len(), 2);
+
+    drop(target);
+    drop(source);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn backup_v2_validation_rejects_empty_chapter_and_overlapping_block_ranges() {
+    use litapp_core::backup::{BACKUP_FORMAT, BACKUP_VERSION};
+
+    let folder = temp_folder("backup-linkage");
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+
+    let block = |ordinal: i64, chapter_index: i64, text: &str| {
+        serde_json::json!({
+            "ordinal": ordinal,
+            "chapterIndex": chapter_index,
+            "text": text,
+            "textHash": text_hash(text),
+        })
+    };
+    let work = |work_id: &str, chapters: serde_json::Value, blocks: serde_json::Value| {
+        serde_json::json!({
+            "workId": work_id,
+            "coverKey": work_id,
+            "title": "Malformed",
+            "author": "A. Reed",
+            "category": "FICTION",
+            "contentType": "story",
+            "sourceId": "malformed",
+            "wordCount": 3,
+            "revisionOrdinal": 1,
+            "createdAtSeconds": 0,
+            "chapters": chapters,
+            "blocks": blocks,
+        })
+    };
+    let backup = |downloaded_work: serde_json::Value| {
+        serde_json::json!({
+            "format": BACKUP_FORMAT,
+            "version": BACKUP_VERSION,
+            "exportedAtMillis": 0,
+            "history": [],
+            "positions": [],
+            "bookmarks": [],
+            "saved": [],
+            "lists": [],
+            "downloadedWorks": [downloaded_work],
+        })
+    };
+    let empty_chapter = backup(work(
+        "lit:empty-chapter",
+        serde_json::json!([
+            {"index": 0, "title": "Page 1", "firstOrdinal": 0, "blockCount": 1},
+            {"index": 1, "title": "Page 2", "firstOrdinal": 1, "blockCount": 0}
+        ]),
+        serde_json::json!([block(0, 0, "Only block.")]),
+    ));
+    let overlapping_ranges = backup(work(
+        "lit:overlapping-ranges",
+        serde_json::json!([
+            {"index": 0, "title": "Page 1", "firstOrdinal": 0, "blockCount": 2},
+            {"index": 1, "title": "Page 2", "firstOrdinal": 1, "blockCount": 1}
+        ]),
+        serde_json::json!([
+            block(0, 0, "First block."),
+            block(1, 1, "Second block."),
+            block(2, 0, "Third block.")
+        ]),
+    ));
+
+    for (case, value) in [
+        ("empty_chapter", empty_chapter),
+        ("overlapping_ranges", overlapping_ranges),
+    ] {
+        let bytes = serde_json::to_vec(&value).unwrap();
+        assert!(
+            target.preview_local_metadata_restore(&bytes).is_err(),
+            "preview accepted {case}"
+        );
+        assert!(
+            target.restore_local_metadata_backup(&bytes).is_err(),
+            "restore accepted {case}"
+        );
+        assert!(target.open_work("lit:empty-chapter").unwrap().is_none());
+        assert!(target
+            .open_work("lit:overlapping-ranges")
+            .unwrap()
+            .is_none());
+        assert_eq!(target.list_works("history").unwrap().len(), 0);
+    }
+
+    drop(target);
+    fs::remove_dir_all(folder).unwrap();
+}

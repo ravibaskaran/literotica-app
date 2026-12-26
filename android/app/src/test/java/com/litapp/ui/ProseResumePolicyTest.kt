@@ -34,6 +34,18 @@ class ProseResumePolicyTest {
     }
 
     @Test
+    fun sampleGateIgnoresBaselineViewportUntilTheReaderActuallyScrolls() {
+        val gate = ProseViewportSampleGate()
+        val scrolledToB = ProseViewportCandidate(20, 5)
+        assertFalse(gate.accept(scrolledToB))
+        // An explicit selection restarts the sampler at the same viewport; it must
+        // not become a newer passive sample and override the selected passage.
+        assertFalse(gate.accept(scrolledToB))
+        assertTrue(gate.accept(ProseViewportCandidate(21, 0)))
+        assertTrue(gate.accept(scrolledToB))
+    }
+
+    @Test
     fun reenteringSameReaderUsesLatestPassiveTargetButNewExplicitJumpWins() {
         val latest = ReaderPositionTarget(301, 47)
         // Contents/Settings remove the screen but retain the same ReaderState.

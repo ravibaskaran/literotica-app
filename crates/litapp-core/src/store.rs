@@ -1755,7 +1755,11 @@ impl Store {
         )
         .map_err(|e| format!("clear current live revision: {e}"))?;
 
-        let published_pages_total = if payload.mark_downloaded { 1i64 } else { 0i64 };
+        let published_pages_total = if payload.mark_downloaded && chapters.len() == 1 {
+            1i64
+        } else {
+            0i64
+        };
         tx.execute(
             "INSERT INTO revision(work_id, ordinal, created_at, is_current, partial, pages_total)
              VALUES (?1, ?2, ?3, 1, 0, ?4)",

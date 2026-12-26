@@ -442,6 +442,7 @@ class AppState(
     private var saveFrom = Route.Details
     private var readerFrom = Route.Browse
     private var readerEpoch = 0L
+    private var lastClosedSelectionGeneration = 0L
     var storageStats by mutableStateOf<StorageStats?>(null)
         private set
 
@@ -4221,7 +4222,10 @@ class AppState(
         val boundGeneration = memberCoordinator.generation
         val rawLists = memberLists.map { list -> list.toRawMemberList() }
         val listsLoaded = memberListsAreLoaded()
-        val listsFailed = memberListsError != null || memberListsChallengeUrl != null
+        val listsFailed = memberListsError != null ||
+            memberListsChallengeUrl != null ||
+            memberListsRestricted ||
+            memberListsInterrupted
         when (val resolution = resolveMemberCollectionShortcut(kind, rawLists, listsLoaded, listsFailed)) {
             MemberCollectionShortcutResolution.Pending -> return
             MemberCollectionShortcutResolution.Missing -> {
@@ -6827,8 +6831,9 @@ class AppState(
         if (!maySaveProsePosition(workId, revisionId, epoch, reader?.work?.id ?: workId,
                 reader?.manifest?.revisionId ?: revisionId, reader?.epoch ?: readerEpoch,
                 reader?.work?.contentType ?: "prose") || readerEpoch != epoch) return false
+        val currentSelectionGeneration = reader?.selectionGeneration ?: lastClosedSelectionGeneration
         if (capturedSelectionGeneration >= 0L &&
-            !proseCandidateIsCurrent(capturedSelectionGeneration, reader?.selectionGeneration ?: 0L)
+            !proseCandidateIsCurrent(capturedSelectionGeneration, currentSelectionGeneration)
         ) return false
         return try {
             val anchor = repo.anchorForBlock(revisionId, ordinal, offset) ?: return false
@@ -6842,7 +6847,10 @@ class AppState(
                 readingStates = readingStates + (workId to row)
             }
             if (readerEpoch == epoch && (capturedSelectionGeneration < 0L ||
-                    proseCandidateIsCurrent(capturedSelectionGeneration, reader?.selectionGeneration ?: 0L))
+                    proseCandidateIsCurrent(
+                        capturedSelectionGeneration,
+                        reader?.selectionGeneration ?: lastClosedSelectionGeneration,
+                    ))
             ) {
                 reader = reader?.takeIf { it.epoch == epoch }?.copy(
                     passivePosition = ReaderPositionTarget(ordinal, anchor.utf16Offset),
@@ -6926,6 +6934,7 @@ class AppState(
                 readingStates = readingStates + (workId to row)
             }
         }
+        lastClosedSelectionGeneration = reader?.selectionGeneration ?: lastClosedSelectionGeneration
         reader = null
         bookmarkFeedback = null
         tab = readerFrom

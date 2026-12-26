@@ -30,6 +30,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 
 Run from the repo root, not android/. Output: android/app/build/outputs/apk/debug/app-debug.apk. Keep caches under .cache, credentials and signing settings untracked. Ask before installing dependencies or changing tool versions.
 
+## Release build preflight and latest-only retention
+
+Run after committing the source freeze and building the fresh native library from that source (locked offline arm64 release) before signing:
+
+```powershell
+. ".\tools\build_env.ps1"
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) ".cache\release-preflight\native-staging" # fresh ignored target
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -Force -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
+```
+
+`tools/release_preflight.ps1` fails closed unless a fresh locked offline arm64 build from the current Rust source matches the staging `jniLibs` bytes and the actual `lib/arm64-v8a/liblitapp_ffi.so` entry inside the APK byte-for-byte, and aapt2 reports package `com.litapp`, ABI `arm64-v8a`, and expected version. No stripping is configured, so byte-exact matching is required; do not accept timestamp-only or stale copies. The APK must be built from the committed source freeze; native hash provenance is recorded in the release evidence.
+
+Latest-only retention is automated by `tools/prune_release.ps1` (dry-run by default):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\prune_release.ps1" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
+# After verifying the replacement APK, signing it and installing it with matching digest:
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\prune_release.ps1" -Apply -InstalledDigest <installed-sha256> -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
+```
+
+The helper operates only on direct regular files in `.cache\release`, refuses links, reparse points, subdirectories, alternate paths, ambiguous identities, newer unverified builds and incomplete keep sets (versioned signed APK, matching checksums, matching R8 `.txt`/`.prt` mappings and generated sidecars). It selects the newest verified build by manifest versionCode, never modification time, removes superseded versions and the redundant unversioned alias, and reports unknown files separately. Never run `-Apply` before verifying the replacement APK and its in-place installation. The latest verified versioned APK is the release artifact; consumers must not rely on the unversioned alias.
+
 ## Owner-approved device work only
 
 Use the SDK above and target the Poco X6 Pro (Android 16) explicitly with `adb -s KRTCNJXCR4JZ55OV` for every command. Verify the device and original settings first. Inspect tools/device_checks.ps1 and tools/device_capture.ps1 for device targeting and use output paths outside Git. No private screenshots, XML dumps or logs.
