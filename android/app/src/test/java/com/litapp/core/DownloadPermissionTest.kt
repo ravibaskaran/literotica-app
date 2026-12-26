@@ -68,6 +68,29 @@ class DownloadPermissionTest {
     }
 
     @Test
+    fun availabilityCheckIsSeparateFromEnqueueAndNeverAutoDownloads() {
+        assertEquals("Downloads are available.", availabilityCheckMessage(DownloadPermission.Allowed))
+        assertEquals("Downloads are off for this story.", availabilityCheckMessage(DownloadPermission.Denied))
+        assertEquals("Download availability is still unknown.", availabilityCheckMessage(DownloadPermission.Unknown))
+
+        assertNull(downloadEnqueueBlockMessage(DownloadPermission.Allowed))
+        assertEquals("Downloads are off for this story.", downloadEnqueueBlockMessage(DownloadPermission.Denied))
+        assertEquals("Check availability before downloading.", downloadEnqueueBlockMessage(DownloadPermission.Unknown))
+    }
+
+    @Test
+    fun withdrawnOrMalformedPagePermissionBlocksPublishAfterCatalogAllowed() {
+        val catalog = parseDownloadPermission(1)
+        assertEquals(DownloadPermission.Allowed, catalog)
+        assertNull(downloadPermissionRefusalMessage(catalog))
+
+        listOf(0, "0", false, "maybe", null, -1, 2, 1.5).forEach { pageRaw ->
+            val page = parseDownloadPermission(pageRaw)
+            assertEquals("page permission must fail closed for $pageRaw", true, downloadPermissionRefusalMessage(page) != null)
+        }
+    }
+
+    @Test
     fun deniedPermissionUsesNeutralMessageAndPreservesCopy() {
         val denied = downloadPermissionRefusalMessage(DownloadPermission.Denied).orEmpty()
         val info = classifyDownloadFailure(

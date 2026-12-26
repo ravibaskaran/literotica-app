@@ -273,7 +273,24 @@ function Get-PackagedLibInfo([string]$apkPath) {
     }
 }
 
-function Test-ChecksumManifest([string]$manifestPath, [string]$apkName, $identity, $libInfo) {
+function Get-ApkDexAscii([string]$path) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($path)
+    $chunks = [System.Collections.Generic.List[string]]::new()
+    try {
+        foreach ($entry in @($zip.Entries | Where-Object { $_.FullName -match '^classes[0-9]*\.dex$' })) {
+            $stream = $entry.Open()
+            try {
+                $ms = New-Object IO.MemoryStream
+                $stream.CopyTo($ms)
+                $chunks.Add([Text.Encoding]::ASCII.GetString($ms.ToArray()))
+            } finally { $stream.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    return ($chunks -join "`n")
+}
+
+function Test-ChecksumManifest([string]$manifestPath, [string]$apkName, $identity, $libInfo, [hashtable]$sidecarFiles) {
     $item = Get-Item -LiteralPath $manifestPath -Force
     if ($item.Length -le 0) { throw "incomplete keep set: checksum manifest is empty: $manifestPath" }
     $lines = @(Get-Content -LiteralPath $manifestPath | Where-Object { $_.Trim() -ne "" })
@@ -301,9 +318,20 @@ function Test-ChecksumManifest([string]$manifestPath, [string]$apkName, $identit
         }
     }
 
-    foreach ($requiredKey in @($apkName, "liblitapp_ffi.so", "signer", "package", "versionCode", "versionName", "abi")) {
+    foreach ($requiredKey in @($apkName, "liblitapp_ffi.so", "mapping.txt", "mapping.prt", "seeds.txt", "idsig", "signer", "package", "versionCode", "versionName", "abi")) {
         if (-not $entries.ContainsKey($requiredKey)) {
             throw "checksum manifest $manifestPath is missing '$requiredKey'"
+        }
+    }
+    foreach ($sidecarName in @("mapping.txt", "mapping.prt", "seeds.txt", "idsig")) {
+        $sidecarPath = $sidecarFiles[$sidecarName]
+        if ([string]::IsNullOrWhiteSpace($sidecarPath) -or -not (Test-Path -LiteralPath $sidecarPath)) {
+            throw "required sidecar missing: $sidecarName ($sidecarPath)"
+        }
+        $sidecarHash = (Get-FileHash -LiteralPath $sidecarPath -Algorithm SHA256).Hash.ToUpperInvariant()
+        $sidecarSize = (Get-Item -LiteralPath $sidecarPath).Length
+        if ($entries[$sidecarName].Hash -cne $sidecarHash -or $entries[$sidecarName].Size -ne $sidecarSize) {
+            throw "checksum manifest sidecar '$sidecarName' does not match actual file $sidecarPath"
         }
     }
 
@@ -439,9 +467,13 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
     $checksumName = "litapp-$keepVersionLabel-checksums.txt"
     $mappingTxtName = "litapp-$keepVersionLabel-mapping.txt"
     $mappingPrtName = "litapp-$keepVersionLabel-mapping.prt"
+    $seedsName = "litapp-$keepVersionLabel-seeds.txt"
+    $idsigName = $latest.Name + ".idsig"
     $checksumRecs = @($latestMeta | Where-Object { $_.Kind -eq "Checksums" -and $_.Name -ieq $checksumName })
     $mappingTxtRecs = @($latestMeta | Where-Object { $_.Kind -eq "Mapping" -and $_.Name -ieq $mappingTxtName })
     $mappingPrtRecs = @($latestMeta | Where-Object { $_.Kind -eq "Mapping" -and $_.Name -ieq $mappingPrtName })
+    $seedsRecs = @($latestMeta | Where-Object { $_.Kind -eq "Seeds" -and $_.Name -ieq $seedsName })
+    $idsigRecs = @($latestMeta | Where-Object { $_.Kind -eq "Idsig" -and $_.Name -ieq $idsigName })
     if ($checksumRecs.Count -ne 1) {
         throw "incomplete keep set: missing or duplicate $checksumName for selected $($latest.Name)"
     }
@@ -450,6 +482,12 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
     }
     if ($mappingPrtRecs.Count -ne 1) {
         throw "incomplete keep set: missing or duplicate $mappingPrtName for selected $($latest.Name)"
+    }
+    if ($seedsRecs.Count -ne 1) {
+        throw "incomplete keep set: missing or duplicate $seedsName for selected $($latest.Name)"
+    }
+    if ($idsigRecs.Count -ne 1) {
+        throw "incomplete keep set: missing or duplicate $idsigName for selected $($latest.Name)"
     }
     foreach ($mappingRec in @($mappingTxtRecs[0], $mappingPrtRecs[0])) {
         if ($mappingRec.Length -le 0) {
@@ -460,13 +498,25 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
     if ($mappingTxtText -notmatch 'com\.litapp\.') {
         throw "mapping provenance invalid: $($mappingTxtRecs[0].Name) does not contain LitApp classes"
     }
+    $mapIdMatch = [regex]::Match($mappingTxtText, '(?m)^# pg_map_id: ([0-9a-f]{64})\s*$')
+    if (-not $mapIdMatch.Success) { throw "mapping provenance invalid: $($mappingTxtRecs[0].Name) has no R8 pg_map_id" }
+    $dexAscii = Get-ApkDexAscii $latest.FullName
+    if (-not $dexAscii.Contains($mapIdMatch.Groups[1].Value)) {
+        throw "mapping provenance invalid: mapping pg_map_id does not match packaged DEX for $($latest.Name)"
+    }
     $mappingPrtAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($mappingPrtRecs[0].FullName))
     if ($mappingPrtAscii -notmatch 'R8|proguard|ProGuard') {
         throw "mapping provenance invalid: $($mappingPrtRecs[0].Name) is not an R8 output"
     }
 
     $libInfo = Get-PackagedLibInfo $latest.FullName
-    Test-ChecksumManifest $checksumRecs[0].FullName $latest.Name $latest.Identity $libInfo
+    $sidecarFiles = @{
+        "mapping.txt" = $mappingTxtRecs[0].FullName
+        "mapping.prt" = $mappingPrtRecs[0].FullName
+        "seeds.txt" = $seedsRecs[0].FullName
+        "idsig" = $idsigRecs[0].FullName
+    }
+    Test-ChecksumManifest $checksumRecs[0].FullName $latest.Name $latest.Identity $libInfo $sidecarFiles
 
     $keep = @()
     $keep += [pscustomobject]@{

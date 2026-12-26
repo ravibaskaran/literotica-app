@@ -89,7 +89,7 @@ internal const val LISTEN_PREVIEW_ONLY_DETAIL =
     "Sample only: this voice can play a short sample, not story text."
 
 internal const val LISTEN_PROVIDER_NOT_DEFAULT_DETAIL =
-    "Sample only: Android doesn't expose which speech engine is bound, so story narration uses only the system default speech engine."
+    "Sample only: set Google as your default speech engine to read stories aloud."
 
 internal const val LISTEN_INSTALL_GOOGLE_STEPS =
     "Install or enable Google Speech Recognition & Synthesis in Android Settings > Apps, then tap Refresh engines. LitApp doesn't install or change speech engines automatically."
@@ -390,7 +390,7 @@ internal fun ListenConsentDialog(
                     style = AppType.body,
                 )
                 Text(
-                    "An online voice sends text off this device for a sample only. Local voices only keeps online voices off.",
+                    "Online samples send sample text off this device. Local voices only disables online samples.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
@@ -728,7 +728,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 a11yLabel = "Approve Google speech engine, ${if (GOOGLE_TTS_PACKAGE in consent.approvedEngines) "on" else "off"}",
             )
             FlowChip(
-                label = "Allow Google online (preview only)",
+                label = "Allow Google online samples",
                 selected = GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly,
                 palette = palette,
                 onClick = {
@@ -736,7 +736,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     state.setListenEngineOnline(GOOGLE_TTS_PACKAGE, allow)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Allow Google online preview only, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
+                a11yLabel = "Allow Google online samples, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
             )
         }
 
@@ -802,14 +802,14 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     if (approved && hasNetwork) {
                         val online = engine.enginePackage in consent.networkApprovedEngines && !consent.localOnly
                         FlowChip(
-                            label = if (online) "Online approved (preview only)" else "Allow online (preview only)",
+                            label = if (online) "Online samples approved" else "Allow online samples",
                             selected = online,
                             palette = palette,
                             onClick = {
                                 state.setListenEngineOnline(engine.enginePackage, !online)
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "Allow ${engine.engineLabel} online preview only, ${if (online) "on" else "off"}",
+                            a11yLabel = "Allow ${engine.engineLabel} online samples, ${if (online) "on" else "off"}",
                         )
                     }
                 }

@@ -134,57 +134,134 @@ function Write-ChecksumManifest([string]$path) {
         $zip.Dispose()
     }
     $manifestPath = Join-Path $outDir ("litapp-" + $versionName + "-checksums.txt")
-    @(
-        "$($apkItem.Name)  $apkHash  $($apkItem.Length) bytes"
-        "liblitapp_ffi.so  $libHash  $libLength bytes"
-        "signer $signer"
-        "package $packageName"
-        "versionCode $versionCode"
-        "versionName $versionName"
-        "abi $abi"
-    ) | Set-Content -LiteralPath $manifestPath -Encoding ASCII
-    Write-Output "Checksums written from final APK: $manifestPath"
+    $manifestLines = [System.Collections.Generic.List[string]]::new()
+    $manifestLines.Add("$($apkItem.Name)  $apkHash  $($apkItem.Length) bytes")
+    $manifestLines.Add("liblitapp_ffi.so  $libHash  $libLength bytes")
+    foreach ($side in @("mapping.txt", "mapping.prt", "seeds.txt")) {
+        $sidePath = Join-Path $outDir ("litapp-" + $versionName + "-" + $side)
+        if (-not (Test-Path -LiteralPath $sidePath)) { throw "Required sidecar missing for checksum manifest: $sidePath" }
+        $sideItem = Get-Item -LiteralPath $sidePath
+        $sideHash = (Get-FileHash -LiteralPath $sidePath -Algorithm SHA256).Hash
+        $manifestLines.Add("$side  $sideHash  $($sideItem.Length) bytes")
+    }
+    $idsigPath = $path + ".idsig"
+    if (-not (Test-Path -LiteralPath $idsigPath)) { throw "Required idsig sidecar missing: $idsigPath" }
+    $idsigItem = Get-Item -LiteralPath $idsigPath
+    $idsigHash = (Get-FileHash -LiteralPath $idsigPath -Algorithm SHA256).Hash
+    $manifestLines.Add("idsig  $idsigHash  $($idsigItem.Length) bytes")
+    $manifestLines.Add("signer $signer")
+    $manifestLines.Add("package $packageName")
+    $manifestLines.Add("versionCode $versionCode")
+    $manifestLines.Add("versionName $versionName")
+    $manifestLines.Add("abi $abi")
+    $manifestLines | Set-Content -LiteralPath $manifestPath -Encoding ASCII
+    Write-Output "Checksums written from final APK (including sidecars): $manifestPath"
+}
+
+function Get-ApkDexAscii([string]$path) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($path)
+    $chunks = [System.Collections.Generic.List[string]]::new()
+    try {
+        foreach ($entry in @($zip.Entries | Where-Object { $_.FullName -match '^classes[0-9]*\.dex$' })) {
+            $stream = $entry.Open()
+            try {
+                $ms = New-Object IO.MemoryStream
+                $stream.CopyTo($ms)
+                $chunks.Add([Text.Encoding]::ASCII.GetString($ms.ToArray()))
+            } finally { $stream.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+    return ($chunks -join "`n")
+}
+
+function Get-MappingId([string]$mappingPath) {
+    $match = [regex]::Match((Get-Content -LiteralPath $mappingPath -Raw), '(?m)^# pg_map_id: ([0-9a-f]{64})\s*$')
+    if (-not $match.Success) { throw "mapping.txt has no R8 pg_map_id: $mappingPath" }
+    return $match.Groups[1].Value
+}
+
+function Assert-MappingMatchesApk([string]$apkPath, [string]$mappingPath) {
+    $id = Get-MappingId $mappingPath
+    $dexAscii = Get-ApkDexAscii $apkPath
+    if (-not $dexAscii.Contains($id)) {
+        throw "mapping.txt pg_map_id $id does not match packaged DEX R8 pg-map-id for $apkPath"
+    }
+    Write-Output "R8 mapping pg_map_id matches packaged DEX: $id"
+}
+
+function Get-ApkVersionName([string]$path) {
+    $badging = (& $aapt2 dump badging $path) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $badging -notmatch "versionName='([^']+)'") {
+        throw "Could not read versionName from $path"
+    }
+    return $Matches[1]
+}
+
+function Verify-ExistingReleaseSet([string]$path) {
+    $version = Get-ApkVersionName $path
+    $mappingTxt = Join-Path $outDir ("litapp-" + $version + "-mapping.txt")
+    $mappingPrt = Join-Path $outDir ("litapp-" + $version + "-mapping.prt")
+    $seeds = Join-Path $outDir ("litapp-" + $version + "-seeds.txt")
+    $idsig = $path + ".idsig"
+    $manifest = Join-Path $outDir ("litapp-" + $version + "-checksums.txt")
+    $sidecars = @{ "mapping.txt" = $mappingTxt; "mapping.prt" = $mappingPrt; "seeds.txt" = $seeds; "idsig" = $idsig }
+    foreach ($name in $sidecars.Keys) {
+        $file = $sidecars[$name]
+        if (-not (Test-Path -LiteralPath $file)) { throw "Existing release set missing sidecar $name : $file" }
+        if ((Get-Item -LiteralPath $file).Length -le 0) { throw "Existing release sidecar is empty: $file" }
+    }
+    Assert-MappingMatchesApk $path $mappingTxt
+    if (-not (Test-Path -LiteralPath $manifest)) { throw "Existing release set missing checksum manifest: $manifest" }
+    $entries = @{}
+    foreach ($line in @(Get-Content -LiteralPath $manifest | Where-Object { $_.Trim() -ne "" })) {
+        if ($line -match '^(?<name>\S+)\s+(?<hash>[0-9A-Fa-f]{64})\s+(?<size>\d+)\s+bytes\s*$') {
+            $entries[$Matches['name']] = [pscustomobject]@{ Hash = $Matches['hash'].ToUpperInvariant(); Size = [long]::Parse($Matches['size']) }
+        }
+    }
+    foreach ($name in $sidecars.Keys) {
+        if (-not $entries.ContainsKey($name)) { throw "Existing checksum manifest missing sidecar entry '$name' (reuse refused): $manifest" }
+        $file = $sidecars[$name]
+        $actualHash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+        $actualSize = (Get-Item -LiteralPath $file).Length
+        if ($entries[$name].Hash -cne $actualHash -or $entries[$name].Size -ne $actualSize) {
+            throw "Existing checksum manifest sidecar entry '$name' does not match $file (reuse refused)"
+        }
+    }
+    Write-Output "Existing release sidecar hashes and R8 map ID verified for $path"
 }
 
 function Publish-ReleaseMappings([string]$path) {
     $mappingDir = Join-Path $repoRoot "android\app\build\outputs\mapping\release"
-    $sources = @{
-        "mapping.txt" = "mapping.txt"
-        "mapping.prt" = "mapping.prt"
-        "seeds.txt" = "seeds.txt"
-    }
     $gradleFile = Join-Path $repoRoot "android\app\build.gradle.kts"
     $gradleText = if (Test-Path -LiteralPath $gradleFile) { Get-Content -LiteralPath $gradleFile -Raw } else { "" }
     if ($gradleText -notmatch 'versionName\s*=\s*"([^"]+)"') {
         throw "Cannot derive versionName for R8 mapping publication."
     }
     $version = $Matches[1]
-    foreach ($name in @("mapping.txt", "mapping.prt", "seeds.txt")) {
-        $src = Join-Path $mappingDir $name
+    $srcTxt = Join-Path $mappingDir "mapping.txt"
+    $srcPrt = Join-Path $mappingDir "mapping.prt"
+    $srcSeeds = Join-Path $mappingDir "seeds.txt"
+    foreach ($src in @($srcTxt, $srcPrt, $srcSeeds)) {
         if (-not (Test-Path -LiteralPath $src)) {
             throw "R8 output missing for provenance: $src. Run :app:assembleRelease before signing."
         }
-        $srcItem = Get-Item -LiteralPath $src
-        if ($srcItem.Length -le 0) { throw "R8 output is empty: $src" }
-        if ($name -eq "mapping.txt") {
-            $text = Get-Content -LiteralPath $src -Raw
-            if ($text -notmatch 'com\.litapp\.') { throw "mapping.txt does not contain LitApp classes: $src" }
-        }
-        if ($name -eq "seeds.txt") {
-            $text = Get-Content -LiteralPath $src -Raw
-            if ($text -notmatch 'com\.litapp\.') { throw "seeds.txt does not contain LitApp classes: $src" }
-        }
-        if ($name -eq "mapping.prt") {
-            $bytes = [IO.File]::ReadAllBytes($src)
-            $ascii = [Text.Encoding]::ASCII.GetString($bytes)
-            if ($ascii -notmatch 'R8|proguard|ProGuard') {
-                throw "mapping.prt is not an R8 output: $src"
-            }
-        }
-        $suffix = if ($name -eq "mapping.txt") { "mapping.txt" } elseif ($name -eq "mapping.prt") { "mapping.prt" } else { "seeds.txt" }
-        $dest = Join-Path $outDir ("litapp-" + $version + "-" + $suffix)
-        Copy-Item -LiteralPath $src -Destination $dest -Force
-        $srcHash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash
+        if ((Get-Item -LiteralPath $src).Length -le 0) { throw "R8 output is empty: $src" }
+    }
+    if ((Get-Content -LiteralPath $srcTxt -Raw) -notmatch 'com\.litapp\.') { throw "mapping.txt does not contain LitApp classes: $srcTxt" }
+    if ((Get-Content -LiteralPath $srcSeeds -Raw) -notmatch 'com\.litapp\.') { throw "seeds.txt does not contain LitApp classes: $srcSeeds" }
+    $prtAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($srcPrt))
+    if ($prtAscii -notmatch 'R8|proguard|ProGuard') { throw "mapping.prt is not an R8 output: $srcPrt" }
+    Assert-MappingMatchesApk $path $srcTxt
+    $pairs = @(
+        @($srcTxt, "mapping.txt"),
+        @($srcPrt, "mapping.prt"),
+        @($srcSeeds, "seeds.txt")
+    )
+    foreach ($pair in $pairs) {
+        $dest = Join-Path $outDir ("litapp-" + $version + "-" + $pair[1])
+        Copy-Item -LiteralPath $pair[0] -Destination $dest -Force
+        $srcHash = (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash
         $destHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
         if ($srcHash -ne $destHash) { throw "R8 artifact copy hash mismatch for $dest" }
         Write-Output "R8 provenance copied: $dest ($srcHash)"
@@ -193,6 +270,7 @@ function Publish-ReleaseMappings([string]$path) {
 
 if ($VerifyOnly) {
     Verify-Apk $OutApk
+    Verify-ExistingReleaseSet $OutApk
     if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
     exit 0
 }
@@ -203,8 +281,8 @@ if (-not $Force -and (Test-Path -LiteralPath $OutApk)) {
     & $apksigner verify $OutApk 2>$null
     if ($LASTEXITCODE -eq 0) {
         Verify-Apk $OutApk
+        Verify-ExistingReleaseSet $OutApk
         if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
-        Publish-ReleaseMappings $OutApk
         exit 0
     }
     Write-Output "Existing output is unsigned or invalid; re-signing."
@@ -324,5 +402,5 @@ if ($WriteProperties) {
 }
 
 Verify-Apk $OutApk
-Write-ChecksumManifest $OutApk
 Publish-ReleaseMappings $OutApk
+Write-ChecksumManifest $OutApk

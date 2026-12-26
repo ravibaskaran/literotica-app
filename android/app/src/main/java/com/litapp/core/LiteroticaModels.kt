@@ -410,6 +410,18 @@ internal fun downloadPermissionRefusalMessage(permission: DownloadPermission): S
     DownloadPermission.Unknown -> "Download availability is unknown. Refresh story details and try again."
 }
 
+internal fun downloadEnqueueBlockMessage(permission: DownloadPermission): String? = when (permission) {
+    DownloadPermission.Allowed -> null
+    DownloadPermission.Denied -> "Downloads are off for this story."
+    DownloadPermission.Unknown -> "Check availability before downloading."
+}
+
+internal fun availabilityCheckMessage(permission: DownloadPermission): String = when (permission) {
+    DownloadPermission.Allowed -> "Downloads are available."
+    DownloadPermission.Denied -> "Downloads are off for this story."
+    DownloadPermission.Unknown -> "Download availability is still unknown."
+}
+
 data class LiveSubmission(
     val id: Int,
     val title: String,

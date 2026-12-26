@@ -871,7 +871,7 @@ private fun DetailsScreen(
                                         downloadAllowed -> "Download for offline reading"
                                         actionStates.download.reason == ActionReason.DownloadDenied -> "Downloads are off for this story"
                                         actionStates.download.reason == ActionReason.Offline -> "Offline. Connect to download this story"
-                                        actionStates.download.reason == ActionReason.UnknownEligibility -> "Download availability is not known yet"
+                                        actionStates.download.reason == ActionReason.UnknownEligibility -> "Download availability is unknown. Use Check availability."
                                         else -> "Download is unavailable right now"
                                     }
                                 }
@@ -890,6 +890,18 @@ private fun DetailsScreen(
                                 color = if (saveEnabled) palette.act else palette.mut,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (!state.selectedIsDownloaded && activeJob == null &&
+                            actionStates.download.reason == ActionReason.UnknownEligibility
+                        ) {
+                            AppButton(
+                                label = if (state.detailsAvailabilityChecking) "Checking…" else "Check availability",
+                                onClick = { scope.launch { state.checkDownloadAvailability() } },
+                                palette = palette,
+                                enabled = !state.detailsAvailabilityChecking && !state.detailsDownloadBusy,
+                                style = AppButtonStyle.Secondary,
+                                modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                     }
@@ -952,7 +964,7 @@ private fun DetailsScreen(
                         val downloadReason = when (actionStates.download.reason) {
                             ActionReason.DownloadDenied -> "Downloads are off for this story."
                             ActionReason.Offline -> "Offline. Connect to download this story."
-                            ActionReason.UnknownEligibility -> "Download availability is unknown. Refresh story details and try again."
+                            ActionReason.UnknownEligibility -> "Download availability is unknown."
                             else -> "Download is unavailable right now."
                         }
                         Text(

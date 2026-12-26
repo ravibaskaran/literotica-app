@@ -90,7 +90,9 @@ import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
 import com.litapp.core.DownloadEligibility
 import com.litapp.core.DownloadPermission
+import com.litapp.core.availabilityCheckMessage
 import com.litapp.core.downloadEligibilityFor
+import com.litapp.core.downloadEnqueueBlockMessage
 import com.litapp.core.downloadPermissionRefusalMessage
 import com.litapp.core.DownloadFailureCategory
 import com.litapp.core.DownloadFailureInput
@@ -684,6 +686,9 @@ class AppState(
         private set
     var detailsDownloadChallengeUrl by mutableStateOf<String?>(null)
         private set
+    var detailsAvailabilityChecking by mutableStateOf(false)
+        private set
+    private var detailsAvailabilityRequestId = 0L
 
     // Phase 5 P5-01.2/P5-01.4: durable download jobs and storage breakdown
     var downloadJobs by mutableStateOf<List<DownloadJob>>(emptyList())
@@ -2506,6 +2511,8 @@ class AppState(
         detailsDownloadError = null
         detailsDownloadChallengeUrl = null
         detailsDownloadBusy = false
+        detailsAvailabilityChecking = false
+        detailsAvailabilityRequestId += 1
         selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
         tab = Route.Details
     }
@@ -2653,7 +2660,7 @@ class AppState(
 
     suspend fun downloadSelectedWork() {
         val work = selected ?: return
-        val client = apiClient ?: return
+        if (apiClient == null) return
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
             return
@@ -2663,27 +2670,10 @@ class AppState(
             detailsDownloadMessage = "Already saved for offline reading."
             return
         }
-        var submission = liveSubmissions[work.id]
+        val submission = liveSubmissions[work.id]
         val slug = submission?.slug ?: work.id.removePrefix("lit:")
-        if (submission == null || submission.downloadPermission == DownloadPermission.Unknown) {
-            when (val detail = fetchStoryPage(client, slug, 1)) {
-                is LiveResult.Ok -> {
-                    submission = detail.value.submission
-                    cacheLiveSubmissions(listOf(submission))
-                }
-                is LiveResult.ChallengeRequired -> {
-                    detailsDownloadChallengeUrl = detail.verifyUrl
-                    detailsDownloadError = detail.message
-                    return
-                }
-                else -> {
-                    detailsDownloadError = "Could not check download availability. Try again."
-                    return
-                }
-            }
-        }
         val permission = submission?.downloadPermission ?: DownloadPermission.Unknown
-        downloadPermissionRefusalMessage(permission)?.let { message ->
+        downloadEnqueueBlockMessage(permission)?.let { message ->
             detailsDownloadError = message
             return
         }
@@ -2691,7 +2681,10 @@ class AppState(
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
         downloadChallengeUrls = downloadChallengeUrls - work.id
-        val allowedSubmission = submission ?: return
+        val allowedSubmission = submission ?: run {
+            detailsDownloadError = "Check availability before downloading."
+            return
+        }
         val job = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueDownloadJob(
@@ -2712,6 +2705,59 @@ class AppState(
         detailsDownloadBusy = true
         refreshDownloadJobs()
         launchDownloadJob(job)
+    }
+
+    /** Reads download availability through the supported first-page detail call; never enqueues or saves. */
+    suspend fun checkDownloadAvailability() {
+        val work = selected ?: return
+        val client = apiClient ?: return
+        if (detailsAvailabilityChecking || detailsDownloadBusy) return
+        if (!hasSiteIdentity(work)) {
+            detailsDownloadError = "This story cannot be saved offline."
+            return
+        }
+        if (networkStatus() == DownloadConnection.Offline) {
+            detailsDownloadError = "Offline. Connect to check download availability."
+            return
+        }
+        val submission = liveSubmissions[work.id]
+        val slug = submission?.slug ?: work.id.removePrefix("lit:")
+        val requestId = ++detailsAvailabilityRequestId
+        detailsAvailabilityChecking = true
+        detailsDownloadError = null
+        detailsDownloadMessage = null
+        detailsDownloadChallengeUrl = null
+        try {
+            val detail = fetchStoryPage(client, slug, 1)
+            if (requestId != detailsAvailabilityRequestId || selected?.id != work.id) return
+            when (detail) {
+                is LiveResult.Ok -> {
+                    val refreshed = detail.value.submission
+                    cacheLiveSubmissions(listOf(refreshed))
+                    detailsDownloadMessage = availabilityCheckMessage(refreshed.downloadPermission)
+                }
+                is LiveResult.ChallengeRequired -> {
+                    detailsDownloadChallengeUrl = detail.verifyUrl
+                    detailsDownloadError = detail.message
+                }
+                is LiveResult.Offline -> {
+                    detailsDownloadError = "Offline. Connect to check download availability."
+                }
+                is LiveResult.RateLimited -> {
+                    detailsDownloadError = "Too many requests. Wait a moment and check again."
+                }
+                is LiveResult.Unauthorized -> {
+                    detailsDownloadError = "Sign in required to check this story."
+                }
+                else -> {
+                    detailsDownloadError = "Could not check download availability. Try again."
+                }
+            }
+        } finally {
+            if (requestId == detailsAvailabilityRequestId && selected?.id == work.id) {
+                detailsAvailabilityChecking = false
+            }
+        }
     }
 
     private suspend fun runDownloadJob(initial: DownloadJob) {
@@ -6105,6 +6151,8 @@ class AppState(
                     detailsDownloadError = null
                     detailsDownloadChallengeUrl = null
                     detailsDownloadBusy = false
+                    detailsAvailabilityChecking = false
+                    detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(previous.first.id) }.getOrDefault(false)
                     Route.Details
                 } else {
@@ -6128,6 +6176,8 @@ class AppState(
                     detailsDownloadError = null
                     detailsDownloadChallengeUrl = null
                     detailsDownloadBusy = false
+                    detailsAvailabilityChecking = false
+                    detailsAvailabilityRequestId += 1
                     selectedIsDownloaded = runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)
                 }
                 origin ?: Route.Search
