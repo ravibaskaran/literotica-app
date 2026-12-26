@@ -85,11 +85,17 @@ private fun classifySubmissionMedia(submissionType: String?): SubmissionMedia {
     return if (normalized in STORY_SUBMISSION_TYPES) SubmissionMedia.Story else SubmissionMedia.NonStory
 }
 
-private fun normalizeUrlName(raw: String?): String {
+private val MEMBER_LIST_SLUG = Regex("^[a-z0-9._-]+$")
+
+internal fun normalizeMemberListSlug(raw: String?): String {
     val trimmed = raw?.trim().orEmpty()
     if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return ""
-    return trimmed.trim('/').lowercase(Locale.US)
+    val slug = trimmed.trim('/').lowercase(Locale.US)
+    if (slug == "." || slug == "..") return ""
+    return if (slug.isNotEmpty() && MEMBER_LIST_SLUG.matches(slug)) slug else ""
 }
+
+private fun normalizeUrlName(raw: String?): String = normalizeMemberListSlug(raw)
 
 private fun displayLabelFor(kind: MemberCollectionKind): String = when (kind) {
     MemberCollectionKind.FavoriteStories -> "Favorite Stories"
@@ -139,15 +145,19 @@ internal fun classifyMemberList(
     val normalizedUrl = normalizeUrlName(urlName)
     val media = classifySubmissionMedia(submissionType)
     val privacy = parseListPrivacy(privacyRaw)
+    val knownStableCollection = normalizedUrl == FAVORITE_STORIES_URL_NAME ||
+        normalizedUrl == READ_LATER_URL_NAME
     val kind = when {
         media == SubmissionMedia.NonStory -> MemberCollectionKind.UnsupportedMedia
         normalizedUrl == FAVORITE_STORIES_URL_NAME -> MemberCollectionKind.FavoriteStories
         normalizedUrl == READ_LATER_URL_NAME -> MemberCollectionKind.ReadLater
+        media == SubmissionMedia.Unknown && normalizedUrl.isNotEmpty() -> MemberCollectionKind.UnsupportedMedia
         normalizedUrl.isNotEmpty() -> MemberCollectionKind.CustomStoryList
         media == SubmissionMedia.Story -> MemberCollectionKind.CustomStoryList
         else -> MemberCollectionKind.Unknown
     }
-    val supported = kind in NATIVE_READABLE_COLLECTION_KINDS && normalizedUrl.isNotEmpty()
+    val mediaKnownStory = media == SubmissionMedia.Story || knownStableCollection
+    val supported = kind in NATIVE_READABLE_COLLECTION_KINDS && normalizedUrl.isNotEmpty() && mediaKnownStory
     val fallback = when (kind) {
         MemberCollectionKind.FavoriteStories -> BrowserDestination.FavoriteStories
         MemberCollectionKind.CustomStoryList,

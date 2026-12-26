@@ -263,7 +263,6 @@ internal fun memberListAllowedSorts(kind: MemberCollectionKind): List<MemberList
     MemberCollectionKind.FavoriteStories -> listOf(
         MemberListSort.DateAdded,
         MemberListSort.TitleAZ,
-        MemberListSort.DatePublished,
     )
     else -> listOf(MemberListSort.DateAdded)
 }

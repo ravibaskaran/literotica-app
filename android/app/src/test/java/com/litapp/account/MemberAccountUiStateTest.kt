@@ -729,7 +729,7 @@ class MemberAccountUiStateTest {
     @Test
     fun collectionSortsStayLimitedToObservedOptions() {
         assertEquals(
-            listOf(MemberListSort.DateAdded, MemberListSort.TitleAZ, MemberListSort.DatePublished),
+            listOf(MemberListSort.DateAdded, MemberListSort.TitleAZ),
             memberListAllowedSorts(MemberCollectionKind.FavoriteStories),
         )
         listOf(

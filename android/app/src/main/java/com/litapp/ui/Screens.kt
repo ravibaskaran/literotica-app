@@ -2390,12 +2390,28 @@ private fun ReaderScreen(
     var latestCandidate by remember(reader.epoch) {
         mutableStateOf<ProseViewportCandidate?>(null)
     }
+    var latestCandidateSelectionGeneration by remember(reader.epoch) {
+        mutableStateOf(reader.selectionGeneration)
+    }
     var lastCommittedCandidate by remember(reader.epoch) {
         mutableStateOf<ProseViewportCandidate?>(null)
     }
-    fun flushCandidate(workId: String, revisionId: Long, epoch: Long, candidate: ProseViewportCandidate?) {
+    fun flushCandidate(
+        workId: String,
+        revisionId: Long,
+        epoch: Long,
+        candidate: ProseViewportCandidate?,
+        selectionGeneration: Long,
+    ) {
         if (shouldCommitProseCandidate(candidate, lastCommittedCandidate) && candidate != null &&
-            state.saveProsePosition(workId, revisionId, epoch, candidate.ordinal, candidate.utf16Offset)
+            state.saveProsePosition(
+                workId,
+                revisionId,
+                epoch,
+                candidate.ordinal,
+                candidate.utf16Offset,
+                selectionGeneration,
+            )
         ) lastCommittedCandidate = candidate
     }
     LaunchedEffect(reader.epoch, restoreIndex, settings) {
@@ -2419,10 +2435,13 @@ private fun ReaderScreen(
     // prose. Ignore the initial/programmatic restoration viewport until its
     // scroll has completed, and only accept rows whose text has actually laid out.
     if (reader.work.contentType != "poetry") {
-        LaunchedEffect(reader.epoch) {
+        LaunchedEffect(reader.epoch, reader.selectionGeneration) {
             val workId = reader.work.id
             val revisionId = reader.manifest.revisionId
             val epoch = reader.epoch
+            val selectionGeneration = reader.selectionGeneration
+            latestCandidate = null
+            latestCandidateSelectionGeneration = selectionGeneration
             try {
                 snapshotFlow {
                     if (!resumeReady) null else {
@@ -2438,15 +2457,18 @@ private fun ReaderScreen(
                             .firstOrNull()
                     }
                 }.onEach { candidate ->
-                    if (candidate != null) latestCandidate = candidate
+                    if (candidate != null) {
+                        latestCandidate = candidate
+                        latestCandidateSelectionGeneration = selectionGeneration
+                    }
                 }.debounce(300).collect { candidate ->
-                    flushCandidate(workId, revisionId, epoch, candidate)
+                    flushCandidate(workId, revisionId, epoch, candidate, selectionGeneration)
                 }
             } finally {
                 // A route change cancels this effect; synchronously commit its
                 // last valid sample rather than losing the final pause/Back.
                 withContext(NonCancellable) {
-                    flushCandidate(workId, revisionId, epoch, latestCandidate)
+                    flushCandidate(workId, revisionId, epoch, latestCandidate, selectionGeneration)
                 }
             }
         }
@@ -2457,7 +2479,7 @@ private fun ReaderScreen(
             val callbacks = object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityPaused(paused: Activity) {
                     if (paused === activity) {
-                        flushCandidate(workId, revisionId, epoch, latestCandidate)
+                        flushCandidate(workId, revisionId, epoch, latestCandidate, latestCandidateSelectionGeneration)
                         state.pauseReaderInsightsForBackground()
                     }
                 }
@@ -2608,7 +2630,13 @@ private fun ReaderScreen(
                 IconButton(
                     onClick = {
                         latestCandidate?.let { candidate ->
-                            flushCandidate(reader.work.id, reader.manifest.revisionId, reader.epoch, candidate)
+                            flushCandidate(
+                                reader.work.id,
+                                reader.manifest.revisionId,
+                                reader.epoch,
+                                candidate,
+                                latestCandidateSelectionGeneration,
+                            )
                         }
                         scope.launch { state.bookmark("Reader bookmark") }
                     },

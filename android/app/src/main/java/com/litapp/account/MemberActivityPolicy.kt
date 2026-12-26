@@ -179,6 +179,14 @@ internal fun applyDeliberateOpen(
 }
 
 /** Logout clears markers, including the baseline, so a later sign-in starts silent. */
+/** Archive pages never compute New badges; Current pages do when a baseline exists. */
+internal fun memberActivityNewIdsForPage(
+    archived: Boolean,
+    currentHasBaseline: Boolean,
+    mergedEvents: List<FeedEvent>,
+    current: SeenMarkerSnapshot,
+): Set<String> = if (archived || !currentHasBaseline) emptySet() else newEventIds(mergedEvents, current)
+
 internal fun resetForLogout(markers: SeenMarkerSnapshot): SeenMarkerSnapshot =
     markers.copy(seenIds = emptySet(), hasBaseline = false)
 

@@ -1,15 +1,16 @@
 # LitApp
 
-**0.4.7 extends [Listen](docs/delivery/BACKLOG.md) hardening and native-first Account/reader/QA cleanup**, a native Android TextToSpeech Reader mode. Narrative speech is limited to local system-default Google voices; online/external voices are neutral-preview-only while source permission is unrecorded. No bundled speech models, paid cloud TTS API or audio storage.
+I built LitApp because I wanted a simpler way to read Literotica on Android. I can find a story, put it aside and come back to the paragraph I left off at.
 
-Native Android story reader for Literotica. Browse, Search, Library and Account use Compose. Rust and SQLite own reading progress and offline data. This is an unofficial client.
+You don’t need an account to start reading.
 
-**0.4.7 / 17 is a signed testing candidate, not approved for distribution.** It fixes the 0.4.5 Listen audit findings, adds native-first Account navigation/scroll/index/session isolation (MX-01..04), LEAN-01/02 cleanup and FAST-02 test consolidation, and measures FAST-01 loop feedback (169 of 930 cases, 81.8% fewer; wall time unchanged due Gradle startup overhead). 0.4.7 was installed in place on the Poco with matching digest and preserved Library; partial neutral/guest device checks passed (Reader opens, local-only Listen settings/neutral local preview tapped, guest Account shell), while signed-in MX/Activity/Lists and full Listen/device acceptance remain OPEN. Multi-page downloads remain gated and backup is metadata-only. See [current evidence](docs/delivery/PROGRESS.md), [pending tickets](docs/delivery/TICKETS-0.4.4.md), [ranked backlog](docs/delivery/BACKLOG.md) and [implementation order](docs/delivery/IMPLEMENTATION-PLAN.md).
+- **Find something to read.** Browse categories and tags, or use Advanced Search to look up an author.
+- **Make the page yours.** Adjust the text size and theme, bookmark a passage or search within a story.
+- **Keep a reading list.** Queue stories for later, organise them into lists on your phone and save eligible single-page stories for offline reading.
+- **Listen.** Have a story read aloud with a downloaded Google voice. Google needs to be your phone’s default speech engine.
 
-| Need | Start here |
-|---|---|
-| Implement the next slice | [Order](docs/delivery/IMPLEMENTATION-PLAN.md) · [Acceptance criteria](docs/delivery/BACKLOG.md) |
-| Check the build | [Evidence](docs/delivery/PROGRESS.md) · [Release checks](docs/delivery/READINESS.md) · [Toolchain](docs/delivery/TOOLCHAIN.md) |
-| Understand product behaviour | [Intent](docs/design/intent.reset.md) · [Requirements](docs/design/REQUIREMENTS-RESET.md) · [Account](docs/design/ACCOUNT-COVERAGE.md) |
-| Change the app | [Project rules](AGENTS.md) · [Architecture](docs/design/ARCHITECTURE.md) · [UI goals](docs/design/UI-GOALS.md) · [Visual references](docs/design/UI-BASELINE.md) |
-| Check integration evidence | [Native authentication](docs/delivery/NATIVE-INTEGRATION-EVIDENCE.md) · [Public reads and downloads](docs/delivery/PUBLIC-FOCUS-SOURCE.md) |
+If you sign in, you can also browse your Favourites, Read Later, story lists and published activity. These are read-only in LitApp. Your sign-in lasts for the current app session. Signing out leaves your local library alone.
+
+One thing to know about backups: they save your library records and reading positions, not the stories themselves.
+
+LitApp is an unofficial reader for adults. It’s currently in testing.

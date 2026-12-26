@@ -648,8 +648,9 @@ class LiteroticaApiClient(
                 if (cleanSlug.isEmpty() || normalizeStorySlug(submission.slug) != cleanSlug) {
                     return LiveResult.Unavailable("Story metadata did not match the requested story.")
                 }
-                val rawPageText = json.optString("pageText")
-                val paragraphs = parseStoryPageText(rawPageText)
+                val pageText = readableStoryPageText(json.opt("pageText"))
+                    ?: return LiveResult.Unavailable("Story page $safePage has no readable text.")
+                val paragraphs = parseStoryPageText(pageText)
                 if (paragraphs.isEmpty()) {
                     return LiveResult.Unavailable("Story page $safePage has no readable text.")
                 }
@@ -1057,7 +1058,7 @@ class LiteroticaApiClient(
                         description = obj.optString("description"),
                         storiesCount = parseFlexibleInt(obj.opt("stories_count")),
                         isPrivate = parseFlexibleInt(obj.opt("is_private")) == 1,
-                        submissionType = obj.optString("submission_type").ifBlank { "story" },
+                        submissionType = obj.optString("submission_type").takeIf { obj.has("submission_type") && !obj.isNull("submission_type") }.orEmpty(),
                         privacyRaw = rawPrivacy,
                     )
                 }
@@ -1083,7 +1084,14 @@ class LiteroticaApiClient(
             .put("s", query.trim())
             .put("page", page.coerceAtLeast(1).toString())
             .put("sort", "dateadd")
-        val url = "${config.apiV3BaseUrl}users/$userId/lists/$listUrl?params=${encodeParam(params.toString())}"
+        val safeListUrl = listUrl.trim().trim('/').lowercase(java.util.Locale.US)
+        if (safeListUrl == "." || safeListUrl == ".." ||
+            safeListUrl.isEmpty() ||
+            !Regex("^[a-z0-9._-]+$").matches(safeListUrl)
+        ) {
+            return LiveResult.Unavailable("Could not read list entries.")
+        }
+        val url = "${config.apiV3BaseUrl}users/$userId/lists/$safeListUrl?params=${encodeParam(params.toString())}"
         return when (val res = executeGet(publicClient, url, jwt)) {
             is LiveResult.Ok -> runCatching {
                 val json = JSONObject(res.value)
@@ -1103,7 +1111,7 @@ class LiteroticaApiClient(
                             description = listObj.optString("description"),
                             storiesCount = parseFlexibleInt(listObj.opt("stories_count")),
                             isPrivate = parseFlexibleInt(listObj.opt("is_private")) == 1,
-                            submissionType = listObj.optString("submission_type").ifBlank { "story" },
+                            submissionType = listObj.optString("submission_type").takeIf { listObj.has("submission_type") && !listObj.isNull("submission_type") }.orEmpty(),
                             privacyRaw = listObj.opt("is_private")?.toString()?.takeIf { it != "null" },
                         ),
                         items = items,
@@ -1403,6 +1411,8 @@ class LiteroticaApiClient(
             is String -> raw.trim().toLongOrNull()
             else -> null
         }
+
+        internal fun readableStoryPageText(raw: Any?): String? = raw as? String
 
         internal fun parseStoryPageText(raw: String): List<String> {
             if (raw.isBlank()) return emptyList()

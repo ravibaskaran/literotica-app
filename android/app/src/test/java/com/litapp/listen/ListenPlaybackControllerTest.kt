@@ -1014,6 +1014,81 @@ class ListenPlaybackControllerTest {
     }
 
     @Test
+    fun followUpSentenceTimesOutWithoutOnStartAtFirstAudioBudget() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(
+            platform,
+            ListenTimeouts(
+                engineInitMs = 5_000L,
+                firstAudioMs = 20L,
+                segmentTimeoutCalculator = { _, _ -> 5_000L },
+                previewMs = 5_000L,
+                serviceReadyMs = 5_000L,
+                failoverMaxElapsedMs = 60_000L,
+                failoverMaxAttempts = 6,
+                failoverMaxPerProvider = 2,
+                timerTickMs = 5_000L,
+                routeCheckMs = 5_000L,
+            ),
+        )
+        controller.start(document(listOf("One. Two.")), ListenAnchor(0L, 0L))
+        val first = engine.speakRequests.single()
+        engine.listener!!.onStart(first.utteranceId)
+        engine.listener!!.onDone(first.utteranceId)
+        assertEquals(listOf("One.", "Two."), engine.speakRequests.map { it.text })
+
+        Thread.sleep(120L)
+        assertFalse(controller.state.value.status == ListenPlaybackStatus.Playing)
+        assertFalse(controller.state.value.status == ListenPlaybackStatus.Preparing)
+        assertTrue(controller.state.value.message.orEmpty().contains("No approved voice remains available"))
+        controller.release()
+    }
+
+    @Test
+    fun uncertainStopIsSurfacedOnUserPause() {
+        val engine = FakeEngine(autoSpeak = false)
+        engine.stopOutcome = SpeechStopOutcome.Uncertain
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        val request = engine.speakRequests.single()
+        engine.listener!!.onStart(request.utteranceId)
+
+        controller.pause()
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertTrue(controller.state.value.message.orEmpty().contains("couldn't be stopped"))
+        controller.resume()
+        assertEquals(1, platform.createdEngines.size)
+        controller.release()
+    }
+
+    @Test
+    fun uncertainStopIsSurfacedOnUserStop() {
+        val engine = FakeEngine(autoSpeak = false)
+        engine.stopOutcome = SpeechStopOutcome.Uncertain
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        val request = engine.speakRequests.single()
+        engine.listener!!.onStart(request.utteranceId)
+
+        controller.stop()
+        assertEquals(ListenPlaybackStatus.Idle, controller.state.value.status)
+        assertTrue(controller.state.value.message.orEmpty().contains("couldn't be stopped"))
+        controller.release()
+    }
+
+    @Test
     fun betweenBlockNetworkLossWaitsForBlockAndUsesLocalVoiceOnlyAfterItStarts() {
         val onlineEngine = FakeEngine(autoSpeak = false)
         val localEngine = FakeEngine(autoSpeak = false)

@@ -1,13 +1,13 @@
-# Implementation order: 0.4.6 follow-up
+# Implementation order: 0.4.7 release acceptance
 
 ## Current priority (supersedes older scheduling below)
 
-1. Freeze the signed host baseline, record FAST-01 measurements and reproduce MX-01 plus Listen privacy/service risks. No current device acceptance. Owner-only approvals remain separate.
-2. In parallel, work on Listen hardening, MX-02 navigation and MX-03/MX-04 native surfaces. One integrator owns AppState and LiveAccountScreen. Apply LEAN-01 with these changes, not as a second rewrite. Check the Account registry light/dark references first and seek approval before any redesign.
-3. Run FAST-02 and LEAN-02 in small reviewed batches after replacement coverage exists. Investigate MX-05 only where new authoritative evidence is available. A blocked read is not permission to scrape.
-4. Independently audit the integrated diff. Rebench FAST-01, run full host gates and eligible LS-12, T-07..T-10, RD-01/02 on the exact approved build. Separate host, device and live results. DL-01 remains blocked and REL-01 NO-GO. See [acceptance](BACKLOG.md#follow-up-native-member-experience-and-lean-qa).
+1. Reverify signed and installed hashes. Preserve the current build if unchanged. Use [Readiness](READINESS.md) as the gate list, one row per applicable check and digest.
+2. One Poco operator prioritises owner-entered SessionOnly login, Activity, Lists, Reader return and logout. Then verify audible local Google Listen, eligible single-page offline and metadata-only restore on approved data, Reader, timing and navigation. Parallel reviewers cover safety, account, data and packaging.
+3. Owner deferred multi-page offline acquisition and online/external TTS. Do not reopen or seek approval again. Verify rejection and privacy instead. Keep online multi-page reading in scope. Fix confirmed defects only and retest any replacement artifact.
+4. Run full host gates, independent final review and [REL-01](BACKLOG.md). Report missing proof and request final owner authorization only when all applicable gates pass. No automatic signing, publishing or release.
 
-**0.4.7 checkpoint (2026-12-26):** steps 1-4 completed for the eligible host scope. Listen hardening, MX-01..04, LEAN-01, FAST-01 measurement, FAST-02 consolidation and LEAN-02 safe deletions are integrated; independent QA round 1 and re-check fixes applied. MX-05 is blocked on missing first-party evidence; residual LEAN-02 dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await approval/wiring. Signed 0.4.7 / 17 candidate built; 0.4.7 was installed in place on the Poco with matching digest and preserved Library; partial neutral/guest device checks passed, but signed-in and full device/live gates remain OPEN. DL-01 Blocked; REL-01 NO-GO.
+**0.4.7 checkpoint (2026-12-26):** previous engineering waves completed for eligible host work. Listen hardening, MX-01..04, LEAN-01, FAST-01 measurement, FAST-02 consolidation and LEAN-02 safe deletions are integrated; independent QA round 1 and re-check fixes applied. MX-05 is blocked on missing first-party evidence; residual LEAN-02 dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await approval/wiring. Signed 0.4.7 / 17 candidate built; 0.4.7 was installed in place on the Poco with matching digest and preserved Library; partial neutral/guest device checks passed, but signed-in and full device/live gates remain OPEN. DL-01 deferred; REL-01 NO-GO.
 
 ## Historical 0.4.4 and Listen sequence
 

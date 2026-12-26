@@ -134,6 +134,10 @@ fn backup_v2_round_trip_keeps_metadata_and_saved_work_but_excludes_partial_text(
     let saved_text = "The saved lighthouse stays offline.";
     publish_export_eligible_work(&mut source, saved_id, saved_text);
     let saved_manifest = source.open_reader(saved_id).unwrap().unwrap();
+    assert_eq!(
+        (saved_manifest.pages_total, saved_manifest.pages_done),
+        (1, 1)
+    );
     let saved_anchor = anchor_for(saved_manifest.revision_id, 0, saved_text, 4);
     source.save_position(saved_id, &saved_anchor).unwrap();
     source
@@ -190,6 +194,10 @@ fn backup_v2_round_trip_keeps_metadata_and_saved_work_but_excludes_partial_text(
     assert!(target.has_downloaded_copy(saved_id).unwrap());
     assert_eq!(target.search_all("lighthouse", 10).unwrap().len(), 1);
     let restored_saved = target.open_reader(saved_id).unwrap().unwrap();
+    assert_eq!(
+        (restored_saved.pages_total, restored_saved.pages_done),
+        (1, 1)
+    );
     assert_eq!(
         target
             .read_blocks(restored_saved.revision_id, 0, 1, i64::MAX)
@@ -1080,12 +1088,14 @@ fn backup_codec_enforces_sixteen_mib_bound_and_rejects_bad_input() {
     assert!(backup::validate_and_preview(b"").is_err());
     assert!(backup::validate_and_preview(b"{not json").is_err());
 
+    let oversized_block_text = "a".repeat(65_536);
+    let oversized_block_hash = text_hash(&oversized_block_text);
     let blocks: Vec<DownloadedBlockBackup> = (0..260)
         .map(|ordinal| DownloadedBlockBackup {
             ordinal,
             chapter_index: 0,
-            text: "a".repeat(65_536),
-            text_hash: "0123456789abcdef".into(),
+            text: oversized_block_text.clone(),
+            text_hash: oversized_block_hash.clone(),
         })
         .collect();
     let oversized = LocalMetadataBackup {
@@ -1165,5 +1175,80 @@ fn malformed_truncated_and_oversized_restore_inputs_leave_store_unchanged() {
     assert_eq!(store.list_works("history").unwrap().len(), 0);
 
     drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn backup_v2_validation_rejects_malformed_downloaded_works() {
+    let folder = temp_folder("backup-malformed-v2");
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+    publish_export_eligible_work(
+        &mut source,
+        "lit:malformed-saved",
+        "Malformed saved story body.",
+    );
+    let export = source.export_local_metadata_backup().unwrap();
+    assert!(export.backup_json.contains("downloadedWorks"));
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    assert_eq!(target.list_works("history").unwrap().len(), 0);
+
+    for case in [
+        "ordinal_gap",
+        "wrong_hash",
+        "blank_text",
+        "missing_chapter_ref",
+        "no_chapters",
+        "wrong_chapter_count",
+        "wrong_first_ordinal",
+    ] {
+        let mut value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+        match case {
+            "ordinal_gap" => {
+                value["downloadedWorks"][0]["blocks"][0]["ordinal"] = serde_json::json!(5)
+            }
+            "wrong_hash" => {
+                value["downloadedWorks"][0]["blocks"][0]["textHash"] =
+                    serde_json::json!("0000000000000000")
+            }
+            "blank_text" => {
+                value["downloadedWorks"][0]["blocks"][0]["text"] = serde_json::json!("   ");
+                value["downloadedWorks"][0]["blocks"][0]["textHash"] =
+                    serde_json::json!(text_hash("   "));
+            }
+            "missing_chapter_ref" => {
+                value["downloadedWorks"][0]["blocks"][0]["chapterIndex"] = serde_json::json!(9)
+            }
+            "no_chapters" => value["downloadedWorks"][0]["chapters"] = serde_json::json!([]),
+            "wrong_chapter_count" => {
+                value["downloadedWorks"][0]["chapters"][0]["blockCount"] = serde_json::json!(99)
+            }
+            "wrong_first_ordinal" => {
+                value["downloadedWorks"][0]["chapters"][0]["firstOrdinal"] = serde_json::json!(7)
+            }
+            _ => unreachable!(),
+        }
+        let bad = serde_json::to_vec(&value).unwrap();
+        assert!(
+            target.preview_local_metadata_restore(&bad).is_err(),
+            "preview accepted {case}"
+        );
+        assert!(
+            target.restore_local_metadata_backup(&bad).is_err(),
+            "restore accepted {case}"
+        );
+        assert_eq!(
+            target.list_works("history").unwrap().len(),
+            0,
+            "store changed for {case}"
+        );
+    }
+
+    drop(target);
+    drop(source);
     fs::remove_dir_all(folder).unwrap();
 }

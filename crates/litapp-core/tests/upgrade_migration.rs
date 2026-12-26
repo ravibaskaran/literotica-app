@@ -424,7 +424,7 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
     assert_eq!(cache.pages_done, 2);
     let saved = upgraded.open_reader("lit:saved-copy").unwrap().unwrap();
     assert!(!saved.partial);
-    assert_eq!(saved.pages_total, 0);
+    assert_eq!(saved.pages_total, 1);
     assert_eq!(saved.pages_done, 1);
 
     let offline_ids: Vec<String> = upgraded

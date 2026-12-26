@@ -504,10 +504,14 @@ pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), Stri
         }
     }
     unique.clear();
+    let mut cover_keys = HashSet::with_capacity(backup.downloaded_works.len());
     for work in &backup.downloaded_works {
         work_id(&work.work_id)?;
         if !unique.insert(work.work_id.as_str()) {
             return Err("duplicate downloaded work identity".into());
+        }
+        if !cover_keys.insert(work.cover_key.as_str()) {
+            return Err("duplicate downloaded cover key".into());
         }
         validate_downloaded_work(work)?;
     }
@@ -534,17 +538,56 @@ pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<()
     if work.blocks.is_empty() {
         return Err("downloaded work must contain blocks".into());
     }
-    for chapter in &work.chapters {
+    if work.chapters.is_empty() {
+        return Err("downloaded work must contain chapters".into());
+    }
+    let mut chapter_indexes = HashSet::with_capacity(work.chapters.len());
+    for (position, chapter) in work.chapters.iter().enumerate() {
         nonnegative(chapter.index, "chapter index")?;
+        if chapter.index != position as i64 {
+            return Err("chapter indexes must be contiguous from zero".into());
+        }
+        if !chapter_indexes.insert(chapter.index) {
+            return Err("duplicate chapter index".into());
+        }
         bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
         nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
         nonnegative(chapter.block_count, "chapter block count")?;
     }
-    for block in &work.blocks {
+    let mut actual_blocks: std::collections::HashMap<i64, (i64, i64)> = Default::default();
+    for (position, block) in work.blocks.iter().enumerate() {
         nonnegative(block.ordinal, "block ordinal")?;
+        if block.ordinal != position as i64 {
+            return Err("block ordinals must be contiguous from zero".into());
+        }
         nonnegative(block.chapter_index, "block chapter index")?;
+        if !chapter_indexes.contains(&block.chapter_index) {
+            return Err("block references an unknown chapter".into());
+        }
         bounded_string(&block.text, MAX_BLOCK_TEXT_BYTES, "block text")?;
+        if block.text.trim().is_empty() {
+            return Err("downloaded work contains blank story text".into());
+        }
         validate_hash(&block.text_hash)?;
+        if crate::anchor::text_hash(&block.text) != block.text_hash {
+            return Err("block text hash does not match its text".into());
+        }
+        let entry = actual_blocks
+            .entry(block.chapter_index)
+            .or_insert((block.ordinal, 0));
+        entry.1 += 1;
+    }
+    for chapter in &work.chapters {
+        let (first_ordinal, block_count) = actual_blocks
+            .get(&chapter.index)
+            .copied()
+            .unwrap_or((chapter.first_ordinal, 0));
+        if chapter.block_count != block_count {
+            return Err("chapter block count does not match its blocks".into());
+        }
+        if block_count > 0 && chapter.first_ordinal != first_ordinal {
+            return Err("chapter first ordinal does not match its blocks".into());
+        }
     }
     Ok(())
 }

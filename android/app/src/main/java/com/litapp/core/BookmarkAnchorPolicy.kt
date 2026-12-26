@@ -16,6 +16,10 @@ data class BookmarkTap(
 
 internal const val BOOKMARK_DUPLICATE_TAP_WINDOW_MS = 1_500L
 
+/** A viewport candidate captured before an explicit selection must not overwrite it. */
+internal fun proseCandidateIsCurrent(capturedSelectionGeneration: Long, currentSelectionGeneration: Long): Boolean =
+    capturedSelectionGeneration == currentSelectionGeneration
+
 /**
  * Picks the bookmark anchor:
  * - a passive reading position recorded after a deliberate selection wins, so

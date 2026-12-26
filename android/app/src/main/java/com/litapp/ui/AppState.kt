@@ -24,6 +24,7 @@ import com.litapp.account.MemberListRequestContext
 import com.litapp.account.MemberListSort
 import com.litapp.account.memberCollectionLoadState
 import com.litapp.account.nextMemberListQueryDraft
+import com.litapp.account.normalizeMemberListSlug
 import com.litapp.account.MemberSignOutKind
 import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
 import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
@@ -81,6 +82,7 @@ import com.litapp.account.sanitizeSeenIds
 import com.litapp.account.shouldOfferLoadMore
 import com.litapp.core.PageIdentity
 import com.litapp.core.PageIntegrityProblem
+import com.litapp.core.proseCandidateIsCurrent
 import com.litapp.core.StoryDownloadSequence
 import com.litapp.core.shouldAbortMultiPageDownload
 import com.litapp.core.message
@@ -175,6 +177,7 @@ import com.litapp.core.bookmarkSaveFailedMessage
 import com.litapp.core.bookmarkSavedMessage
 import com.litapp.core.bookmarkUnavailableMessage
 import com.litapp.core.canAppendStoryPage
+import com.litapp.core.findCoverageKey
 import com.litapp.core.findMatchOffset
 import com.litapp.core.findResultIsCurrent
 import com.litapp.core.findSearchSkippable
@@ -322,6 +325,8 @@ data class ReaderState(
     val hasExplicitSelection: Boolean = false,
     /** True after a passive viewport sample commits following an explicit selection. */
     val passiveSinceSelection: Boolean = false,
+    /** Increments on each intentional selection so older viewport samples cannot win. */
+    val selectionGeneration: Long = 0L,
 )
 
 /** Immediate, work-scoped bookmark result for accessible announcements. */
@@ -712,6 +717,7 @@ class AppState(
     var listenFollowSuspended by mutableStateOf(false)
         private set
     var listenPreviewMessage by mutableStateOf<String?>(null)
+    private var listenPreviewRequestToken = 0L
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
     private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -843,6 +849,7 @@ class AppState(
             return
         }
         if (reader == null) return
+        listenPreviewRequestToken += 1
         listenPreviewMessage = null
         if (listenConsent.approvedEngines.isEmpty()) {
             listenConsentPrompt = true
@@ -878,6 +885,7 @@ class AppState(
     }
 
     fun stopListening() {
+        listenPreviewRequestToken += 1
         listenController?.stop()
         listenFollowSuspended = false
         listenPreviewMessage = null
@@ -984,13 +992,17 @@ class AppState(
             listenPreviewMessage = "Narration isn't available in this build."
             return
         }
+        val token = ++listenPreviewRequestToken
         listenPreviewMessage = "Previewing ${route.engineLabel}."
         controller.previewVoice(route) { ok, message ->
-            listenPreviewMessage = if (ok) "Preview finished." else message ?: "The voice preview failed."
+            if (token == listenPreviewRequestToken) {
+                listenPreviewMessage = if (ok) "Preview finished." else message ?: "The voice preview failed."
+            }
         }
     }
 
     fun cancelListenPreview() {
+        listenPreviewRequestToken += 1
         listenController?.cancelPreview()
         listenPreviewMessage = null
     }
@@ -4668,7 +4680,7 @@ class AppState(
                     memberActivity = merged.events.mapNotNull { memberActivityRowsById[it.id] }
                     memberActivityHasMore = shouldOfferLoadMore(merged)
                     memberActivityLoaded = true
-                    updateMemberSeenMarkersForPage(session.userId, merged.events, page.events, loadMore)
+                    updateMemberSeenMarkersForPage(session.userId, merged.events, page.events, loadMore, archived)
                 }
                 is LiveResult.Unauthorized -> {
                     handleMemberUnauthorized(generation, session)
@@ -4709,7 +4721,13 @@ class AppState(
         mergedEvents: List<com.litapp.account.FeedEvent>,
         pageEvents: List<com.litapp.account.FeedEvent>,
         loadMore: Boolean,
+        archived: Boolean,
     ) {
+        if (archived) {
+            // Archive is historical reading, never a source of New badges or baseline changes.
+            memberActivityNewIds = emptySet()
+            return
+        }
         var current: SeenMarkerSnapshot = seenMarkers?.takeIf { it.accountUserId == userId }
             ?: seenMarkerStore?.load(userId)
             ?: SeenMarkerSnapshot(accountUserId = userId, seenIds = emptySet(), hasBaseline = false)
@@ -4729,7 +4747,12 @@ class AppState(
         }
         // Initial load and refresh compute badges against the prior baseline; deliberate open marks seen.
         seenMarkers = current
-        memberActivityNewIds = if (current.hasBaseline) newEventIds(mergedEvents, current) else emptySet()
+        memberActivityNewIds = com.litapp.account.memberActivityNewIdsForPage(
+            archived = false,
+            currentHasBaseline = current.hasBaseline,
+            mergedEvents = mergedEvents,
+            current = current,
+        )
     }
 
     private fun clearMemberSeenMarkers() {
@@ -4816,6 +4839,8 @@ class AppState(
         // or replacement must not restore old selection, draft, flags or results, and must not
         // cancel a newer account's request.
         val boundGeneration = memberCoordinator.generation
+        val normalizedSlug = normalizeMemberListSlug(list.urlName)
+        if (normalizedSlug.isEmpty()) return
         val safePage = page.coerceAtLeast(1)
         val requestContext = MemberListRequestContext(list.id, query, safePage)
         val previousContext = memberListRequestContext
@@ -4875,7 +4900,7 @@ class AppState(
         memberListItemsChallengeUrl = null
         try {
             val res = withContext(Dispatchers.IO) {
-                client.fetchUserListItems(session.jwt, session.userId, list.urlName, query, safePage)
+                client.fetchUserListItems(session.jwt, session.userId, normalizedSlug, query, safePage)
             }
             if (!shouldPublishSectionResult(generation, memberCoordinator.generation, memberListItemsOps.isCurrent(op))) return
             when (res) {
@@ -6780,6 +6805,7 @@ class AppState(
             selectedOffset = offset,
             hasExplicitSelection = true,
             passiveSinceSelection = false,
+            selectionGeneration = current.selectionGeneration + 1,
         )
         noteReaderActivity()
     }
@@ -6790,10 +6816,20 @@ class AppState(
      * out-of-range ordinals/offsets; keep those failures from replacing a valid
      * last position.
      */
-    fun saveProsePosition(workId: String, revisionId: Long, epoch: Long, ordinal: Long, offset: Long): Boolean {
+    fun saveProsePosition(
+        workId: String,
+        revisionId: Long,
+        epoch: Long,
+        ordinal: Long,
+        offset: Long,
+        capturedSelectionGeneration: Long = -1L,
+    ): Boolean {
         if (!maySaveProsePosition(workId, revisionId, epoch, reader?.work?.id ?: workId,
                 reader?.manifest?.revisionId ?: revisionId, reader?.epoch ?: readerEpoch,
                 reader?.work?.contentType ?: "prose") || readerEpoch != epoch) return false
+        if (capturedSelectionGeneration >= 0L &&
+            !proseCandidateIsCurrent(capturedSelectionGeneration, reader?.selectionGeneration ?: 0L)
+        ) return false
         return try {
             val anchor = repo.anchorForBlock(revisionId, ordinal, offset) ?: return false
             if (anchor.revisionId != revisionId || anchor.ordinal != ordinal) return false
@@ -6805,7 +6841,9 @@ class AppState(
             runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
                 readingStates = readingStates + (workId to row)
             }
-            if (readerEpoch == epoch) {
+            if (readerEpoch == epoch && (capturedSelectionGeneration < 0L ||
+                    proseCandidateIsCurrent(capturedSelectionGeneration, reader?.selectionGeneration ?: 0L))
+            ) {
                 reader = reader?.takeIf { it.epoch == epoch }?.copy(
                     passivePosition = ReaderPositionTarget(ordinal, anchor.utf16Offset),
                     passiveSinceSelection = true,
@@ -6977,13 +7015,31 @@ class AppState(
         contents = contents?.copy(bookmarks = repo.listBookmarks(bookmark.workId))
     }
 
+    val findStateCoverageKey: String get() = findState.coverageKey
+
+    val findCoverageKey: String
+        get() {
+            val manifest = reader?.takeIf { it.work.id == findWork?.id }?.manifest
+            return com.litapp.core.findCoverageKey(
+                pagesDone = manifest?.pagesDone ?: 0,
+                pagesTotal = manifest?.pagesTotal ?: 0,
+                blockCount = manifest?.blockCount ?: 0L,
+            )
+        }
+
     fun openFind(work: Work) {
         val revisionId = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
             ?: runCatching { repo.openReader(work.id)?.revisionId }.getOrNull()
             ?: findState.takeIf { it.workId == work.id }?.revisionId
             ?: 0L
         findWork = work
-        findState = findStateFor(findState, work.id, revisionId)
+        val manifest = reader?.takeIf { it.work.id == work.id }?.manifest
+        val coverageKey = findCoverageKey(
+            pagesDone = manifest?.pagesDone ?: 0,
+            pagesTotal = manifest?.pagesTotal ?: 0,
+            blockCount = manifest?.blockCount ?: 0L,
+        )
+        findState = findStateFor(findState, work.id, revisionId, coverageKey)
         readerFrom = readerReturnRoute(tab, readerFrom)
         tab = Route.Find
     }
@@ -7002,9 +7058,14 @@ class AppState(
 
     suspend fun searchInWork(query: String, force: Boolean = false) {
         val work = findWork ?: return
-        val liveRevision = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
-            ?: findState.revisionId
-        val current = findStateFor(findState, work.id, liveRevision).withQuery(query)
+        val liveManifest = reader?.takeIf { it.work.id == work.id }?.manifest
+        val liveRevision = liveManifest?.revisionId ?: findState.revisionId
+        val coverageKey = findCoverageKey(
+            pagesDone = liveManifest?.pagesDone ?: 0,
+            pagesTotal = liveManifest?.pagesTotal ?: 0,
+            blockCount = liveManifest?.blockCount ?: 0L,
+        )
+        val current = findStateFor(findState, work.id, liveRevision, coverageKey).withQuery(query)
         if (current != findState) findState = current
         if (findSearchSkippable(current.searchedQuery, query, current.searchFailed, force)) return
         val result = if (query.isBlank()) {
@@ -7013,9 +7074,23 @@ class AppState(
             runCatching { repo.searchLocal(work.id, query) }
         }
         val after = findState
-        val currentLiveRevision = reader?.takeIf { it.work.id == work.id }?.manifest?.revisionId
-            ?: after.revisionId
-        if (!findResultIsCurrent(work.id, liveRevision, query, findWork?.id, after, currentLiveRevision)) return
+        val currentLiveManifest = reader?.takeIf { it.work.id == work.id }?.manifest
+        val currentLiveRevision = currentLiveManifest?.revisionId ?: after.revisionId
+        val currentCoverageKey = com.litapp.core.findCoverageKey(
+            pagesDone = currentLiveManifest?.pagesDone ?: 0,
+            pagesTotal = currentLiveManifest?.pagesTotal ?: 0,
+            blockCount = currentLiveManifest?.blockCount ?: 0L,
+        )
+        if (!findResultIsCurrent(
+                work.id,
+                liveRevision,
+                query,
+                findWork?.id,
+                after,
+                currentLiveRevision,
+                currentCoverageKey,
+            )
+        ) return
         if (result.isFailure) {
             findState = after.withSearchFailure(query)
             return

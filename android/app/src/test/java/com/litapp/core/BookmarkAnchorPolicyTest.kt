@@ -8,6 +8,23 @@ import org.junit.Test
 
 class BookmarkAnchorPolicyTest {
     @Test
+    fun viewportSampleCapturedBeforeSelectionCannotOverrideIt() {
+        assertFalse(proseCandidateIsCurrent(capturedSelectionGeneration = 2L, currentSelectionGeneration = 3L))
+        assertTrue(proseCandidateIsCurrent(capturedSelectionGeneration = 3L, currentSelectionGeneration = 3L))
+        // Selected A remains the anchor when the stale B sample is rejected.
+        val candidate = bookmarkAnchor(
+            explicitSelection = true,
+            selectedOrdinal = 2,
+            selectedOffset = 10,
+            passiveOrdinal = 9,
+            passiveOffset = 5,
+            blockCount = 20,
+            passiveIsNewer = false,
+        )
+        assertEquals(BookmarkAnchorCandidate(2, 10), candidate)
+    }
+
+    @Test
     fun withoutExplicitSelectionPassiveAnchorBeatsStaleRestoredSelection() {
         val candidate = bookmarkAnchor(
             explicitSelection = false,
