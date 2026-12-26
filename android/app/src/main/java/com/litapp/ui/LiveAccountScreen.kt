@@ -1429,6 +1429,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                     MemberListIndexState.LoadedResults -> Unit
                 }
+                val hasExternalLists = filteredLists.any { list ->
+                    val info = collectionInfos[list.id] ?: classifyMemberList(list)
+                    !(info.canOpenNativeList && state.memberLists.firstOrNull { it.id == list.id } != null)
+                }
                 if (filteredLists.isNotEmpty() &&
                     indexState != MemberListIndexState.Restricted &&
                     indexState != MemberListIndexState.Interrupted &&
@@ -1473,7 +1477,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    if (webOnlyLists.isEmpty()) {
+                    if (!hasExternalLists) {
                         SectionKicker("On Literotica", palette, modifier = Modifier.padding(top = 8.dp))
                     }
                     val manageDestination = BrowserDestination.Lists
