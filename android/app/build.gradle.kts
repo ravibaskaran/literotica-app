@@ -17,8 +17,8 @@ android {
         applicationId = "com.litapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.4.9"
+        versionCode = 20
+        versionName = "0.4.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a")

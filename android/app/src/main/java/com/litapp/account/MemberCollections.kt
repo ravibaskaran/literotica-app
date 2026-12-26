@@ -113,20 +113,15 @@ private fun privacyWord(privacy: ListPrivacy): String = when (privacy) {
 
 private fun explanationFor(kind: MemberCollectionKind, privacy: ListPrivacy): String = when (kind) {
     MemberCollectionKind.FavoriteStories ->
-        "Website Favorite Stories (${privacyWord(privacy)}), separate from local Library saves; " +
-            "nothing is copied automatically. Add or remove favorites on the website."
+        "Website Favorite Stories (${privacyWord(privacy)}), separate from local saves."
     MemberCollectionKind.ReadLater ->
-        "Website Read Later (${privacyWord(privacy)}), separate from the local reading queue and downloads; " +
-            "nothing is copied or downloaded automatically. Manage Read Later on the website."
+        "Website Read Later (${privacyWord(privacy)}), separate from local queue and downloads."
     MemberCollectionKind.CustomStoryList ->
-        "Website story list (${privacyWord(privacy)}), read-only here; membership and privacy changes " +
-            "stay on the website."
+        "Website story list (${privacyWord(privacy)}), read-only here."
     MemberCollectionKind.UnsupportedMedia ->
-        "Website collection for non-story media (${privacyWord(privacy)}); not available natively, " +
-            "so open it on the website."
+        "Website non-story collection (${privacyWord(privacy)}). Opens on the website."
     MemberCollectionKind.Unknown ->
-        "Website list could not be classified from its stable type (${privacyWord(privacy)}); " +
-            "no native read is attempted, so open reading lists on the website."
+        "Unrecognized website list (${privacyWord(privacy)}). Opens on the website."
 }
 
 /**

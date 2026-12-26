@@ -138,7 +138,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
         Text(
-            "Changing a local preference never edits your site profile. Backup files stay where you save them.",
+            "Backup files stay where you save them.",
             color = palette.mut,
             style = AppType.body,
         )

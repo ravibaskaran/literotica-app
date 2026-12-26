@@ -119,24 +119,11 @@ internal fun ContestsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "LIVE ON LITEROTICA",
-                        color = ChickletPalettes.goldText(dark),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                    )
-                    Text(
                         "Active rules & entries",
                         color = palette.ink,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Text(
-                        "Read current themes in browser",
-                        color = palette.mut,
-                        fontSize = 11.5.sp,
                     )
                 }
                 Box(

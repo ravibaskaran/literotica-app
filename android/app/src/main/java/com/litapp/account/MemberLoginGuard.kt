@@ -62,11 +62,7 @@ internal fun memberLoginGate(
             canRestoreToVerified = true,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
-            explanation = "An approved identity verifier is installed and restart proof is approved, so native " +
-                "sign-in is enabled for this session and can be saved for password-free restart only with " +
-                "your explicit opt-in. Without opt-in nothing is saved. " +
-                "Identity is confirmed only by the verifier result; sign-in is not assumed to unlock member features. " +
-                "Restoring after restart still requires an approved identity recheck.",
+            explanation = "You can choose to save this login on this device for future sign-ins.",
             mode = NativeAuthMode.Persistent,
             persistenceOptInRequired = true,
             canRecheckHeldSession = true,
@@ -80,20 +76,10 @@ internal fun memberLoginGate(
             canRestoreToVerified = false,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
-            explanation = "A fresh native session exchange is available, so native sign-in is enabled in " +
-                "session-only mode. Identity is confirmed only by a current member Activity read after the " +
-                "isolated sign-in attempt; sign-in is not assumed to unlock member features. No persistence: " +
-                "the login is not saved on this device, and cold restore stays disabled until a separate " +
-                "restart proof is approved.",
+            explanation = "Sign-in is available for this app session.",
             mode = NativeAuthMode.SessionOnly,
             canRecheckHeldSession = true,
         )
-    }
-    val recovery = memberRecoveryMessage(MemberSessionStatus.IdentityLocked).orEmpty()
-    val reason = if (approved) {
-        "An approved identity contract is recorded, but no usable verifier is installed in this build."
-    } else {
-        NO_APPROVED_IDENTITY_CONTRACT_REASON
     }
     return MemberLoginPolicy(
         canShowCredentialForm = false,
@@ -102,9 +88,7 @@ internal fun memberLoginGate(
         canRestoreToVerified = false,
         showClearSavedLogin = true,
         headline = memberStatusLabel(MemberSessionStatus.IdentityLocked),
-        explanation = "$recovery $reason Native sign-in is disabled and no credentials are requested. " +
-            "Website sign-in does not sign you in to this app. You can clear a previously saved login on this device; " +
-            "local Library stays untouched.",
+        explanation = "Sign-in isn't available in this version. You can remove a saved login; your Library stays unchanged.",
         mode = NativeAuthMode.Unavailable,
     )
 }

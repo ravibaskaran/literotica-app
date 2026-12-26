@@ -76,12 +76,6 @@ internal fun TagsHubScreen(
                         SectionKicker("${filtered.size} tags", palette)
                     }
                 }
-                Text(
-                    "Tap a tag to search, or turn on Multi-select to combine.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
-                )
                 TonalField(
                     value = state.tagsHubQuery,
                     onValueChange = state::editTagsHubQuery,

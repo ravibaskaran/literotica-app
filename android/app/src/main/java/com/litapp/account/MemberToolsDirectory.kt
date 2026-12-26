@@ -17,9 +17,7 @@ internal data class MemberToolGroup(
 )
 
 internal const val WEBSITE_TOOLS_SECTION_TITLE = "Website tools"
-internal const val WEBSITE_TOOLS_ENTRY_SUBTITLE =
-    "Following, activity filters, creator, profile and support open on literotica.com. " +
-        "Website sign-in is separate from this app session."
+internal const val WEBSITE_TOOLS_ENTRY_SUBTITLE = "Open on literotica.com."
 internal const val WEBSITE_SIGN_IN_REQUIRED_LABEL = "Website sign-in required"
 internal const val NO_WEBSITE_SIGN_IN_REQUIRED_LABEL = "No website sign-in required"
 
@@ -93,19 +91,19 @@ internal fun activityHandoffGroup(): MemberToolGroup = MemberToolGroup(
         websiteTool(
             id = "activity_all",
             title = "All Activity",
-            subtitle = "Opens website All Activity. Published Current/Archive in the app is a native subset, not All Activity.",
+            subtitle = "Includes activity not shown in the app.",
             destination = BrowserDestination.ActivityAll,
         ),
         websiteTool(
             id = "authors_activity_latest_works",
             title = "Authors Activity: Latest Works",
-            subtitle = "Opens website Authors Activity latest works. Native followed-author feed is not enabled without verified scope.",
+            subtitle = "Latest works for followed authors.",
             destination = BrowserDestination.AuthorsActivity,
         ),
         websiteTool(
             id = "following",
             title = "Following",
-            subtitle = "Opens website Following. Website-first; no follow or unfollow action is available in the app.",
+            subtitle = "View only. Follow or unfollow on the website.",
             destination = BrowserDestination.Following,
         ),
     ),
@@ -118,13 +116,13 @@ private fun creatorToolsGroup(): MemberToolGroup = MemberToolGroup(
         websiteTool(
             id = "works_published",
             title = "Published",
-            subtitle = "Opens website to view or manage published works. No native summary is shown without authorized published data.",
+            subtitle = "View or manage published works.",
             destination = BrowserDestination.WorksPublished,
         ),
         websiteTool(
             id = "series_manage",
             title = "Series (Beta) manage",
-            subtitle = "Opens website for Series (Beta) creator management. This is not Reader series progression.",
+            subtitle = "Creator management.",
             destination = BrowserDestination.SeriesManage,
         ),
     ),
@@ -137,7 +135,7 @@ private fun settingsGroup(): MemberToolGroup = MemberToolGroup(
         websiteTool(
             id = "profile",
             title = "Profile",
-            subtitle = "Opens website for My Profile. Profile fields are not copied into the app.",
+            subtitle = "View or edit My Profile.",
             destination = BrowserDestination.Profile,
         ),
     ),
@@ -150,13 +148,13 @@ private fun supportGroup(): MemberToolGroup = MemberToolGroup(
         websiteTool(
             id = "editors_program",
             title = "Editors Program",
-            subtitle = "Opens website for the Editors Program in the pinned browser.",
+            subtitle = "View the Editors Program.",
             destination = BrowserDestination.EditorsProgram,
         ),
         websiteTool(
             id = "help_faq",
             title = "Help & FAQ",
-            subtitle = "Opens website FAQ and help page in the pinned browser; public page, no site sign-in required.",
+            subtitle = "View FAQ and help.",
             destination = BrowserDestination.Faq,
         ),
     ),

@@ -61,7 +61,7 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 Text(
-                    "Reference pages that live on Literotica. Each opens in your browser; LitApp does not scrape these pages.",
+                    "Reference pages that live on Literotica. Each opens in your browser.",
                     color = palette.mut,
                     style = AppType.supporting,
                     modifier = Modifier.padding(top = 6.dp),
@@ -102,13 +102,6 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
                 }
             }
         }
-        item {
-            Text(
-                "These sections are browser-only because Literotica does not expose public JSON for them. LitApp never scrapes HTML.",
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.padding(top = density.sectionGap, bottom = 24.dp),
-            )
-        }
+
     }
 }

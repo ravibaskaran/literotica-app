@@ -25,8 +25,8 @@ class MemberCollectionsTest {
         assertEquals("Favorite Stories", info.displayLabel)
         assertTrue(info.explanation.contains("Favorite Stories"))
         assertTrue(info.explanation.contains("public"))
-        assertTrue(info.explanation.contains("local Library saves"))
-        assertTrue(info.explanation.contains("nothing is copied automatically"))
+        assertTrue(info.explanation.contains("local saves"))
+        assertFalse(info.explanation.contains("nothing is copied"))
 
         val privateInfo = classifyMemberList(2, "favorite-stories", "story", 1)
         assertEquals(ListPrivacy.Private, privateInfo.privacy)
@@ -50,8 +50,8 @@ class MemberCollectionsTest {
         assertEquals("Read Later", info.displayLabel)
         assertTrue(info.explanation.contains("Read Later"))
         assertTrue(info.explanation.contains("private"))
-        assertTrue(info.explanation.contains("local reading queue and downloads"))
-        assertTrue(info.explanation.contains("nothing is copied or downloaded automatically"))
+        assertTrue(info.explanation.contains("local queue and downloads"))
+        assertFalse(info.explanation.contains("nothing is copied"))
     }
 
     @Test
@@ -254,7 +254,7 @@ class MemberCollectionsTest {
         listOf(media, unknown).forEach { info ->
             assertFalse(info.supportedForNativeRead)
             assertTrue(info.explanation.contains("website", ignoreCase = true))
-            assertFalse(info.explanation.contains("local Library saves"))
+            assertFalse(info.explanation.contains("local saves"))
         }
     }
 

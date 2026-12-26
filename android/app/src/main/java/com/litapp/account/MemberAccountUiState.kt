@@ -67,19 +67,6 @@ internal const val SIGNED_IN_STATUS_LABEL = "Signed in"
 
 internal fun signedInStatusLabel(): String = SIGNED_IN_STATUS_LABEL
 
-internal fun signedInSourceNote(mode: NativeAuthMode, savedForCurrentAccount: Boolean): String = when {
-    mode == NativeAuthMode.Persistent && savedForCurrentAccount ->
-        "Saved login on this device · Website sign-in stays separate."
-    mode == NativeAuthMode.Persistent ->
-        "Login not saved for this account on this device · Website sign-in stays separate."
-    else ->
-        "App session only · not saved on this device · Website sign-in stays separate."
-}
-
-internal fun signedInSignOutNote(): String =
-    "Signing out clears this app's session immediately and hides member data. Local Library, history and downloads " +
-        "stay on this device. Website sign-out is attempted separately and may not complete."
-
 internal enum class MemberAuthRecoveryKind {
     None,
     BadCredentials,
@@ -448,20 +435,16 @@ internal fun collectionShortcutPresentation(
 ): CollectionShortcutPresentation {
     val native = info?.supportedForNativeRead == true && !listsRestricted && !listsInterrupted
     val subtitle = when {
-        listsRestricted -> "Website lists can't be loaded for the current account right now. Sign in again from Account to retry, or open Reading Lists on the website."
-        listsInterrupted -> "Loading website lists was interrupted. Refresh or open Reading Lists on the website."
+        listsRestricted -> "Website lists aren't available for this account. Sign in again or open Reading Lists on the website."
+        listsInterrupted -> "Loading website lists was interrupted."
         info != null -> info.explanation
-        listsFailed -> "Website lists couldn't load. Refresh the lists or open Reading Lists on the website."
-        listsLoading -> "Loading website lists."
-        !listsLoaded -> "Website lists aren't loaded yet. Reading Lists is available on the website."
-        else -> "$title was not returned by the app's website lists read. Refresh the lists or open Reading Lists on the website."
+        listsFailed -> "Couldn't load website lists."
+        listsLoading -> "Loading"
+        !listsLoaded -> "Not loaded yet."
+        else -> "$title wasn't found. Refresh or open Reading Lists on the website."
     }
     val source = when {
-        native -> "Native read-only · website list"
-        listsRestricted || listsInterrupted -> "Website · list load failed"
-        info != null -> "Website"
-        listsFailed -> "Website · list load failed"
-        listsLoading || !listsLoaded -> "Website · loading"
+        native -> "Website · read-only"
         else -> "Website"
     }
     return CollectionShortcutPresentation(

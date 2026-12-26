@@ -184,9 +184,9 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 item(key = "empty-list") {
                     Text(
                         if (state.listItems.isEmpty()) {
-                            "This list has no works yet. Add one below to keep it here on this device."
+                            "No works in this list yet."
                         } else {
-                            "This list has no story entries in this release view. Its other saved works remain on this device."
+                            "No story entries in this list."
                         },
                         color = palette.mut,
                         style = AppType.body,
@@ -225,7 +225,6 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             title = "Create local list",
             confirmLabel = "Create",
             initial = "",
-            body = "Lists stay on this device. Your account and the website are unchanged.",
             palette = palette,
             onSubmit = { name ->
                 try {
@@ -246,7 +245,6 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             title = "Rename list",
             confirmLabel = "Save",
             initial = list.name,
-            body = "The list and its works stay on this device.",
             palette = palette,
             onSubmit = { name ->
                 try {
@@ -499,8 +497,8 @@ private fun NameDialog(
     title: String,
     confirmLabel: String,
     initial: String,
-    body: String,
     palette: Palette,
+    body: String = "",
     onSubmit: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -516,7 +514,9 @@ private fun NameDialog(
         },
         text = {
             Column {
-                Text(body, color = palette.mut, style = AppType.body)
+                if (body.isNotBlank()) {
+                    Text(body, color = palette.mut, style = AppType.body)
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = {
@@ -627,7 +627,7 @@ private fun AddWorkDialog(
         text = {
             Column {
                 Text(
-                    "Choose a work for this list. The work itself is unchanged.",
+                    "Choose a work for this list.",
                     color = palette.mut,
                     style = AppType.body,
                 )

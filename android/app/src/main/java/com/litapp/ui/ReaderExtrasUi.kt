@@ -66,7 +66,7 @@ internal fun HighlightNoteDialog(
         text = {
             Column {
                 Text(
-                    "The highlight stays on this device. Add an optional note (up to 4000 characters).",
+                    "Add an optional note (up to 4000 characters).",
                     color = palette.mut,
                     style = AppType.supporting,
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -148,11 +148,6 @@ internal fun SeriesEndOfferCard(
             onClick = onOpen,
             palette = palette,
             modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            "This is an offer only. Nothing opens or downloads until you tap it.",
-            color = readerPalette.muted,
-            style = AppType.supporting,
         )
     }
 }
@@ -296,7 +291,7 @@ internal fun JournalScreen(state: AppState, palette: Palette, modifier: Modifier
         }
         Column(modifier = Modifier.padding(horizontal = LocalDensityTokens.current.gutter)) {
             Text(
-                "Your notes and highlights stay on this device. Only notes and work metadata are included in a journal preview.",
+                "Only notes and work metadata are included in a journal preview.",
                 color = palette.mut,
                 style = AppType.supporting,
             )
@@ -502,7 +497,7 @@ internal fun ReadingInsightsScreen(state: AppState, palette: Palette, modifier: 
             Text("Reading insights", color = palette.ink, style = AppType.screenTitle)
         }
         Text(
-            "Off by default. Insights are computed and stored on this device only, with no network, upload or streak features.",
+            "Insights are off by default and stored on this device.",
             color = palette.mut,
             style = AppType.supporting,
         )

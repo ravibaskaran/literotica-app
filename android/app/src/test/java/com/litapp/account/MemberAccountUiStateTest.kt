@@ -434,7 +434,7 @@ class MemberAccountUiStateTest {
         )
         assertTrue(native.useNativeRead)
         assertEquals(favorite.explanation, native.subtitle)
-        assertEquals("Native read-only · website list", native.sourceLabel)
+        assertEquals("Website · read-only", native.sourceLabel)
 
         val unsupported = collectionShortcutPresentation(
             title = "Other media",
@@ -454,8 +454,8 @@ class MemberAccountUiStateTest {
             listsFailed = true,
         )
         assertFalse(failed.useNativeRead)
-        assertTrue(failed.subtitle.contains("couldn't load"))
-        assertFalse(failed.subtitle.contains("was not returned"))
+        assertTrue(failed.subtitle.contains("Couldn't load"))
+        assertFalse(failed.subtitle.contains("wasn't found"))
 
         val loading = collectionShortcutPresentation(
             title = "Favorite Stories",
@@ -466,7 +466,7 @@ class MemberAccountUiStateTest {
         )
         assertFalse(loading.useNativeRead)
         assertTrue(loading.subtitle.contains("Loading"))
-        assertFalse(loading.subtitle.contains("was not returned"))
+        assertFalse(loading.subtitle.contains("wasn't found"))
 
         val notLoaded = collectionShortcutPresentation(
             title = "Favorite Stories",
@@ -476,7 +476,7 @@ class MemberAccountUiStateTest {
             listsFailed = false,
         )
         assertFalse(notLoaded.useNativeRead)
-        assertFalse(notLoaded.subtitle.contains("was not returned"))
+        assertFalse(notLoaded.subtitle.contains("wasn't found"))
 
         val missing = collectionShortcutPresentation(
             title = "Favorite Stories",
@@ -486,7 +486,7 @@ class MemberAccountUiStateTest {
             listsFailed = false,
         )
         assertFalse(missing.useNativeRead)
-        assertTrue(missing.subtitle.contains("was not returned"))
+        assertTrue(missing.subtitle.contains("wasn't found"))
         assertEquals("Website", missing.sourceLabel)
     }
 
@@ -545,31 +545,9 @@ class MemberAccountUiStateTest {
     }
 
     @Test
-    fun signedInStatusIsNeutralAndDistinguishesLocalFromWebsiteData() {
+    fun signedInStatusIsNeutral() {
         assertEquals("Signed in", signedInStatusLabel())
         assertFalse(signedInStatusLabel().contains("as ", ignoreCase = true))
-
-        val sessionOnly = signedInSourceNote(NativeAuthMode.SessionOnly, savedForCurrentAccount = false)
-        assertTrue(sessionOnly.contains("App session only"))
-        assertTrue(sessionOnly.contains("not saved on this device"))
-        assertTrue(sessionOnly.contains("Website sign-in stays separate"))
-        assertFalse(sessionOnly.contains("Saved login on this device"))
-
-        val saved = signedInSourceNote(NativeAuthMode.Persistent, savedForCurrentAccount = true)
-        assertTrue(saved.contains("Saved login on this device"))
-        assertTrue(saved.contains("Website sign-in stays separate"))
-
-        val notSaved = signedInSourceNote(NativeAuthMode.Persistent, savedForCurrentAccount = false)
-        assertTrue(notSaved.contains("Login not saved for this account on this device"))
-        assertFalse(notSaved.contains("Saved login on this device"))
-
-        val signOutNote = signedInSignOutNote()
-        assertTrue(signOutNote.contains("immediately"))
-        assertTrue(signOutNote.contains("Local Library"))
-        assertTrue(signOutNote.contains("Website sign-out"))
-        assertTrue(signOutNote.contains("separately"))
-        assertTrue(signOutNote.contains("may not complete"))
-        assertFalse(signOutNote.contains("server"))
     }
 
     @Test
@@ -766,9 +744,7 @@ class MemberAccountUiStateTest {
         assertTrue(HOME_PREVIEW_HEADING.contains("published stories"))
         assertEquals("Continue reading", HOME_CONTINUE_HEADING)
         assertEquals("On this device", LOCAL_DEVICE_SOURCE_LABEL)
-        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Following"))
-        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("literotica.com"))
-        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Website sign-in is separate"))
+        assertEquals("Open on literotica.com.", WEBSITE_TOOLS_ENTRY_SUBTITLE)
     }
 
     @Test
@@ -817,7 +793,7 @@ class MemberAccountUiStateTest {
             listsRestricted = true,
         )
         assertFalse(restricted.useNativeRead)
-        assertTrue(restricted.subtitle.contains("can't be loaded"))
+        assertTrue(restricted.subtitle.contains("aren't available"))
         assertEquals(
             CollectionShortcutOpenMode.WebsiteFallback,
             collectionShortcutOpenMode(
