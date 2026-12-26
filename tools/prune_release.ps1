@@ -16,10 +16,9 @@
     It prints KEEP, REMOVE and UNKNOWN (untouched) files with byte totals.
 
     -Apply requires installation proof from the caller after adb verification:
-    -InstalledDigest <sha256> (preferred) or -InstalledVersionCode <n>. It
-    re-enumerates, re-verifies identities and keep hashes, deletes confirmed
-    superseded files with literal Remove-Item paths, then re-enumerates and
-    verifies the retained set.
+    -InstalledDigest <sha256>. It re-enumerates, re-verifies identities and keep
+    hashes, deletes confirmed superseded files with literal Remove-Item paths,
+    then re-enumerates and verifies the retained set.
 
 .PARAMETER ReleaseDir
     Optional path; must resolve to the exact scoped <repo>\.cache\release directory.
@@ -39,8 +38,8 @@
     -InstalledVersionCode is supplied; must match the selected APK.
 
 .PARAMETER InstalledVersionCode
-    Installed versionCode from the device. Accepted as installation proof for -Apply
-    when -InstalledDigest is not supplied; preferred proof is the digest.
+    Deprecated/ignored for -Apply; retained only for command compatibility. A matching
+    -InstalledDigest is always required for -Apply.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\prune_release.ps1
@@ -670,8 +669,8 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($InstalledDigest) -and $InstalledDigest -notmatch '^[0-9a-fA-F]{64}$') {
         throw "-InstalledDigest must be a 64-hex SHA-256 digest"
     }
-    if ($Apply -and [string]::IsNullOrWhiteSpace($InstalledDigest) -and $InstalledVersionCode -eq 0) {
-        throw "refusing -Apply without installation proof: supply -InstalledDigest <sha256> (preferred) or -InstalledVersionCode <n> from adb verification"
+    if ($Apply -and [string]::IsNullOrWhiteSpace($InstalledDigest)) {
+        throw "refusing -Apply without matching installed digest proof: supply -InstalledDigest <sha256> from adb verification"
     }
 
     $scopedDir = Resolve-ScopedReleaseDirectory $ReleaseDir
@@ -694,16 +693,10 @@ try {
         }
         Write-Output "Installation proof: installed digest matches selected APK."
     }
-    if ($InstalledVersionCode -ne 0) {
-        if ($InstalledVersionCode -ne $plan.LatestVersionCode) {
-            throw "installed versionCode $InstalledVersionCode does not match selected versionCode $($plan.LatestVersionCode)"
-        }
-        Write-Output "Installation proof: installed versionCode $InstalledVersionCode matches selected APK."
-    }
 
     if (-not $Apply) {
         Write-Plan $plan "=== DRY RUN: latest-only release retention (no files changed) ==="
-        Write-Output "DRY RUN: review KEEP/REMOVE/UNKNOWN above. Re-run with -Apply and -InstalledDigest (preferred) or -InstalledVersionCode after installation proof."
+        Write-Output "DRY RUN: review KEEP/REMOVE/UNKNOWN above. Re-run with -Apply and -InstalledDigest after installation proof."
         $exitCode = 0
     } else {
         Write-Plan $plan "=== INITIAL PLAN (read-only) ==="

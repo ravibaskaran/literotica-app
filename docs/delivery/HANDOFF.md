@@ -1,6 +1,16 @@
-# Handoff: LitApp 0.4.8 (release-gate fixes candidate)
+# Handoff: LitApp 0.4.9 (native provenance corrected candidate)
 
-STOP-SHIP: 0.4.8 / versionCode 18 is superseded and NO-GO (stale packaged Rust native library and embedded revision `aa41264`). Do not run acceptance on 0.4.8. Replacement release work targets 0.4.9 / versionCode 19 with fresh native library, fail-closed preflight and latest-only retention; see READINESS.md and PROGRESS.md. Historical 0.4.8/0.4.7 evidence remains below.
+Latest candidate: 0.4.9 / versionCode 19 signed APK, installed in place on Poco KRTCNJXCR4JZ55OV on 2026-12-26 (installed digest `F85824E7…48F25` matched, data preserved, partial exact-0.4.9 device checks passed). Native rebuilt fresh from source freeze `cbda530` (`707CF159…8F467`) and verified byte-exact by `tools/release_preflight.ps1`; stale 0.4.8 rejected. Latest-only retention applied: `.cache/release` contains only 0.4.9 artifacts. See READINESS.md 0.4.9 checklist and PROGRESS.md; 0.4.8 is superseded NO-GO and historical evidence remains below.
+
+## Current 0.4.9 state
+
+- Signed candidate: `.cache/release/litapp-0.4.9-arm64-v8a-signed.apk`, 4,566,847 bytes, SHA-256 `F85824E7AED225D935A40C3A95E1F412F7D8161409866C3A146A93A282848F25`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` 2,351,896 bytes SHA-256 `707CF159C31FCABFD9AE374B6E44A6512CF89C41C95C6C879E6A611D4EE8F467`, versionCode 19 / 0.4.9, arm64-v8a; checksums `.cache/release/litapp-0.4.9-checksums.txt`; matching R8 mappings `.cache/release/litapp-0.4.9-mapping.txt/.prt`, seeds `.cache/release/litapp-0.4.9-seeds.txt`, `.idsig`.
+- Host: Rust fmt 0 / Clippy 0 / 106 tests passed; JVM 97 suites / 941 tests, 0 failures/errors/skips; lint 0 errors / 25 warnings / 28 hints; offline full chain BUILD SUCCESSFUL 14m 36s; unsigned 4,549,324 bytes; preflight accept PASS; stale 0.4.8 reject exit 1. Pre-device QA PASS WITH FIXES (no blocker; tooling/docs fixed).
+- Device: installed in place over 0.4.8 with matching digest and preserved data; Library preserved; owner SessionOnly sign-in confirmed; early Favorites shortcut AC-03 direct open without Interrupted; Read Later opened; Activity Current/Archive no false New; owner confirmed audible local Google narration on 0.4.9; sign-out returned guest with notice and Library preserved. Single-page offline could not be tested because sampled public API works all returned `allow_download=0` and app correctly showed author-disabled; OPEN/BLOCKED on eligible work. Backup/restore, Reader timing/temporary settings/network, visual/accessibility device checks WAIVED; multi-page/online/external deferred; T-06/MX-05 blocked; remaining negative/paging/return/cold-guest/RD-01/02 checks OPEN.
+- Latest-only retention: `.cache/release` now has only the 6 0.4.9 files (63,236,747 bytes); 49 superseded files removed, 649,253,231 bytes reclaimed; unversioned alias removed; helper `tools/prune_release.ps1` (dry-run default, requires `-InstalledDigest` for `-Apply`) documented in TOOLCHAIN. `tools/sign_release.ps1` default now derives versioned APK path.
+- REL-01 remains owner-only and NO-GO until remaining applicable gates pass.
+
+## Historical 0.4.8 state (superseded NO-GO)
 
 ## 0.4.9 release recovery in progress
 
