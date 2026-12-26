@@ -1473,7 +1473,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                 }
                 item {
-                    SectionKicker("On Literotica", palette, modifier = Modifier.padding(top = 8.dp))
+                    if (webOnlyLists.isEmpty()) {
+                        SectionKicker("On Literotica", palette, modifier = Modifier.padding(top = 8.dp))
+                    }
                     val manageDestination = BrowserDestination.Lists
                     val manageLabel = websiteHandoffLabel(
                         sourceLabel = "Website",
@@ -2039,7 +2041,7 @@ private fun MemberListContentsView(
                     val hidden = state.memberListUnsupportedCount + state.memberListInvalidCount
                     if (hidden > 0) {
                         Text(
-                            "$hidden items in this list aren't shown in LitApp.",
+                            "$hidden items on this page aren't shown in LitApp.",
                             color = palette.mut,
                             style = AppType.supporting,
                         )
@@ -2051,7 +2053,7 @@ private fun MemberListContentsView(
                 if (hidden > 0) {
                     item {
                         Text(
-                            "$hidden items in this list aren't shown in LitApp.",
+                            "$hidden items on this page aren't shown in LitApp.",
                             color = palette.mut,
                             style = AppType.supporting,
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -2370,7 +2372,7 @@ private fun MemberListRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable(onClick = onOpen)
+                .clickable(role = Role.Button, onClick = onOpen)
                 .semantics(mergeDescendants = true) {
                     contentDescription = buildString {
                         append("${list.title}. $privacy")

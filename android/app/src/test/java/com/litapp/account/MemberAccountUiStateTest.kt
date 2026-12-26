@@ -487,7 +487,7 @@ class MemberAccountUiStateTest {
         )
         assertFalse(missing.useNativeRead)
         assertTrue(missing.subtitle.contains("wasn't found"))
-        assertEquals("Website", missing.sourceLabel)
+        assertEquals("", missing.sourceLabel)
     }
 
     @Test

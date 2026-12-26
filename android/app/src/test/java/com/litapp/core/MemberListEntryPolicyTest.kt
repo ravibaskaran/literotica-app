@@ -87,6 +87,7 @@ class MemberListEntryPolicyTest {
         assertTrue(listIdentityMatches(4, "custom-slug", 4, "custom-slug"))
         assertTrue(listIdentityMatches(4, "custom-slug", 0, "custom-slug"))
         assertTrue(listIdentityMatches(4, "custom-slug", 4, null))
+        assertFalse(listIdentityMatches(4, "custom-slug", 0, null))
         assertFalse(listIdentityMatches(4, "custom-slug", 9, "custom-slug"))
         assertFalse(listIdentityMatches(4, "custom-slug", 4, "other-slug"))
         assertFalse(listIdentityMatches(0, "custom-slug", 4, "custom-slug"))

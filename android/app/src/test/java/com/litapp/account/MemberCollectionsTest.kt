@@ -81,6 +81,7 @@ class MemberCollectionsTest {
         val malformedSlug = classifyMemberList(5, "bad slug?x=1", "story", 0)
         assertFalse(malformedSlug.supportedForNativeRead)
         assertEquals("", normalizeMemberListSlug("bad slug?x=1"))
+        assertEquals("", normalizeMemberListSlug("a..b"))
         assertEquals("my-cool-list", normalizeMemberListSlug("  My-Cool-List/ "))
     }
 

@@ -443,7 +443,7 @@ internal fun collectionShortcutPresentation(
         !listsLoaded -> "Not loaded yet."
         else -> "$title wasn't found. Refresh to try again."
     }
-    val source = if (native) "" else "Website"
+    val source = if (native) "" else if (listsLoaded && info != null && !info.canOpenNativeList) "Website" else ""
     return CollectionShortcutPresentation(
         subtitle = subtitle,
         sourceLabel = source,

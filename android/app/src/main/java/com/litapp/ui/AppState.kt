@@ -16,6 +16,7 @@ import com.litapp.account.MemberCredentialPresence
 import com.litapp.account.MemberCollectionLoadState
 import com.litapp.account.MemberCollectionKind
 import com.litapp.account.MemberCollectionShortcutResolution
+import com.litapp.account.classifyMemberList
 import com.litapp.account.findMemberCollection
 import com.litapp.account.resolveMemberCollectionShortcut
 import com.litapp.account.memberListIntentStillOwned
@@ -4934,7 +4935,8 @@ class AppState(
         // cancel a newer account's request.
         val boundGeneration = memberCoordinator.generation
         val normalizedSlug = normalizeMemberListSlug(list.urlName)
-        if (normalizedSlug.isEmpty()) return
+        if (normalizedSlug.isEmpty() || list.id <= 0) return
+        if (!classifyMemberList(list.toRawMemberList()).canOpenNativeList) return
         val safePage = page.coerceAtLeast(1)
         val requestContext = MemberListRequestContext(list.id, query, safePage)
         val previousContext = memberListRequestContext
@@ -5022,10 +5024,18 @@ class AppState(
                     memberListLastPage = res.value.lastPage
                     memberListItemsLoaded = true
                     val returned = res.value.list
-                    if (returned.id == list.id) {
-                        memberSelectedList = returned
-                        memberLists = memberLists.map { if (it.id == returned.id) returned else it }
-                    }
+                    val merged = list.copy(
+                        id = returned.id.takeIf { it > 0 } ?: list.id,
+                        title = returned.title.ifBlank { list.title },
+                        urlName = returned.urlName.ifBlank { list.urlName },
+                        description = returned.description.ifBlank { list.description },
+                        storiesCount = if (returned.storiesCount > 0) returned.storiesCount else list.storiesCount,
+                        isPrivate = returned.isPrivate,
+                        submissionType = returned.submissionType.ifBlank { list.submissionType },
+                        privacyRaw = returned.privacyRaw ?: list.privacyRaw,
+                    )
+                    memberSelectedList = merged
+                    memberLists = memberLists.map { if (it.id == merged.id) merged else it }
                 }
                 is LiveResult.Unauthorized -> {
                     memberListItemsRestricted = true

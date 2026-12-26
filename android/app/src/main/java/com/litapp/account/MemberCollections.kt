@@ -105,7 +105,7 @@ internal fun normalizeMemberListSlug(raw: String?): String {
     val trimmed = raw?.trim().orEmpty()
     if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return ""
     val slug = trimmed.trim('/').lowercase(Locale.US)
-    if (slug == "." || slug == "..") return ""
+    if (slug == "." || slug == ".." || slug.contains("..")) return ""
     return if (slug.isNotEmpty() && MEMBER_LIST_SLUG.matches(slug)) slug else ""
 }
 

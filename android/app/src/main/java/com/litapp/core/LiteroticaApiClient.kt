@@ -1086,7 +1086,7 @@ class LiteroticaApiClient(
             .put("page", page.coerceAtLeast(1).toString())
             .put("sort", "dateadd")
         val safeListUrl = normalizeMemberListSlugForList(listUrl)
-        if (safeListUrl.isEmpty()) {
+        if (safeListUrl.isEmpty() || expectedListId <= 0) {
             return LiveResult.Unavailable("Could not read list entries.")
         }
         val url = "${config.apiV3BaseUrl}users/$userId/lists/$safeListUrl?params=${encodeParam(params.toString())}"
@@ -1104,9 +1104,7 @@ class LiteroticaApiClient(
                 val metaObj = worksObj.optJSONObject("meta") ?: JSONObject()
                 val returnedId = parseFlexibleInt(listObj.opt("id"))
                 val returnedSlugRaw = listObj.opt("urlname")?.toString()
-                if (expectedListId > 0 &&
-                    !listIdentityMatches(expectedListId, safeListUrl, returnedId, returnedSlugRaw)
-                ) {
+                if (!listIdentityMatches(expectedListId, safeListUrl, returnedId, returnedSlugRaw)) {
                     return LiveResult.Unavailable("List details did not match the selected list.")
                 }
                 val items = ArrayList<LiveSubmission>()

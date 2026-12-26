@@ -760,15 +760,16 @@ internal fun listIdentityMatches(
     returnedSlug: String?,
 ): Boolean {
     if (requestedListId <= 0) return false
-    if (returnedId > 0 && returnedId != requestedListId) return false
     val requested = normalizeMemberListSlugForList(requestedSlug)
     if (requested.isEmpty()) return false
+    if (returnedId > 0 && returnedId != requestedListId) return false
     val rawReturned = returnedSlug?.trim().orEmpty()
-    if (rawReturned.isNotEmpty() && !rawReturned.equals("null", ignoreCase = true)) {
+    val returnedSlugPresent = rawReturned.isNotEmpty() && !rawReturned.equals("null", ignoreCase = true)
+    if (returnedSlugPresent) {
         val returned = normalizeMemberListSlugForList(rawReturned)
         if (returned.isEmpty() || returned != requested) return false
     }
-    return true
+    return returnedId == requestedListId || returnedSlugPresent
 }
 
 private val SAFE_LIST_SLUG = Regex("^[a-z0-9._-]+$")
