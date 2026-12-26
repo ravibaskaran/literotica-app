@@ -1,4 +1,4 @@
-# Implementation order: 0.4.8 release acceptance
+# Implementation order: 0.4.13 release acceptance
 
 ## Current priority (supersedes older scheduling below)
 
@@ -6,6 +6,8 @@
 2. One Poco operator prioritises owner-entered SessionOnly login, Activity, Lists, Reader return and logout. Then verify audible local Google Listen, eligible single-page offline and metadata-only restore on approved data, Reader, timing and navigation. Parallel reviewers cover safety, account, data and packaging.
 3. Owner deferred multi-page offline acquisition and online/external TTS. Do not reopen or seek approval again. Verify rejection and privacy instead. Keep online multi-page reading in scope. Fix confirmed defects only and retest any replacement artifact.
 4. Run full host gates, independent final review and [REL-01](BACKLOG.md). Report missing proof and request final owner authorization only when all applicable gates pass. No automatic signing, publishing or release.
+
+**0.4.13 checkpoint (2026-12-27):** native signed-in Collections implemented on host: custom story lists with valid slug resolve through the existing list-detail endpoint, unresolved metadata no longer misclassified as unsupported media, returned identity/media/item validation added, native rows cleaned of website/read-only noise and genuine external collections grouped under On Literotica. Details Check availability recovery preserves the original operation (check never downloads), multi-page availability reports limitation without usable Save, Listen sample terminology consolidated, release provenance/reuse/retention safeguards strengthened. Source freeze `5156bf7c0dc6ad0ada4c058c4a0d1daa9ad840a2`; signed 0.4.13 / 23 host candidate built; Poco was disconnected, so 0.4.13 installation and signed-in Collections/Favorite Stories/Read Later/two custom-list device verification remain OPEN. Independent QA pending. Prior 0.4.12 installed artifact is superseded; REL-01 NO-GO.
 
 **0.4.7 checkpoint (2026-12-26):** previous engineering waves completed for eligible host work. Listen hardening, MX-01..04, LEAN-01, FAST-01 measurement, FAST-02 consolidation and LEAN-02 safe deletions are integrated; independent QA round 1 and re-check fixes applied. MX-05 is blocked on missing first-party evidence; residual LEAN-02 dead paths (`findSearchShiftsReadingAnchor`, `ReadingResumePolicy`/`buildReadingResumeModel`) await approval/wiring. Signed 0.4.7 / 17 candidate built; 0.4.7 was installed in place on the Poco with matching digest and preserved Library; partial neutral/guest device checks passed, but signed-in and full device/live gates remain OPEN. DL-01 deferred; REL-01 NO-GO.
 
