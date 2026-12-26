@@ -1,6 +1,6 @@
-# Handoff: LitApp 0.4.9 (native provenance corrected candidate)
+# Handoff: LitApp 0.4.10 (copy-cleanup candidate)
 
-Latest candidate: 0.4.9 / versionCode 19 signed APK, installed in place on Poco KRTCNJXCR4JZ55OV on 2026-12-26 (installed digest `F85824E7…48F25` matched, data preserved, partial exact-0.4.9 device checks passed). Native rebuilt fresh from source freeze `cbda530` (`707CF159…8F467`) and verified byte-exact by `tools/release_preflight.ps1`; stale 0.4.8 rejected. Latest-only retention applied: `.cache/release` contains only 0.4.9 artifacts. See READINESS.md 0.4.9 checklist and PROGRESS.md; 0.4.8 is superseded NO-GO and historical evidence remains below.
+Latest candidate: **0.4.10 / versionCode 20** signed APK, built from source commit `e87dc32e71882e3849faa88b6bd61b73cbd5c419`, **not yet installed or device-tested**. Copy-cleanup pass removed redundant Account/session/website/local disclaimers and helper narration across screens per Impeccable clarity audit; 28 files +121/-440. Artifact: `.cache/release/litapp-0.4.10-arm64-v8a-signed.apk`, 4,566,847 bytes, SHA-256 `F758F5377DA4B73CDF9983D99A28B52BEA381C458275566EBADF69579D8D1380`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged lib `707CF159…8F467`; preflight PASS (`.cache/preflight-0.4.10.log`); Rust 106 tests, JVM 97 suites / 941 tests, lint 0/25, offline chain 7m 11s. 0.4.9 remains the last installed partial-acceptance artifact; 0.4.8 is superseded NO-GO. Both 0.4.9 and 0.4.10 release sets are retained until 0.4.10 installation proof enables latest-only pruning. See READINESS.md 0.4.10 checklist and PROGRESS.md.
 
 ## Current 0.4.9 state
 
@@ -87,4 +87,4 @@ Work in `E:\tmp\literotica-app` on `main`. Read `AGENTS.md` and its required fil
 
 ## Next work
 
-Start with signed **0.4.9 / 19**. Verify installed digest before testing. Follow [current scope and evidence](READINESS.md) and [execution order](IMPLEMENTATION-PLAN.md). Owner deferred multi-page offline and online/external speech, including dependent fallback. Do not ask again or weaken safeguards. Finish remaining 0.4.9 checklist items and release checks. REL-01 needs separate owner authorization.
+Start with signed **0.4.10 / 20**. Install in place with matching digest before testing; do not transfer 0.4.9 evidence. Follow [current scope and evidence](READINESS.md) and [execution order](IMPLEMENTATION-PLAN.md). Owner deferred multi-page offline and online/external speech, including dependent fallback. Do not ask again or weaken safeguards. Verify the cleaned Account/signed-in/Library/Listen/other screens on exact 0.4.10, then finish remaining 0.4.10 checklist items. After 0.4.10 is installed with matching digest, run latest-only retention with `tools/prune_release.ps1 -Apply -InstalledDigest <0.4.10 sha256>`. REL-01 needs separate owner authorization.
