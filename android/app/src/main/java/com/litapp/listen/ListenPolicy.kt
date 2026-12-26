@@ -350,5 +350,5 @@ fun issueLabel(issue: SpeechAvailabilityIssue?): String? = when (issue) {
     SpeechAvailabilityIssue.NetworkNotApproved -> "Online use not approved"
     SpeechAvailabilityIssue.LocalOnlyExcluded -> "Local-only mode"
     SpeechAvailabilityIssue.Disabled -> "Disabled"
-    SpeechAvailabilityIssue.ProviderNotDefault -> "Neutral preview only; not the system speech engine"
+    SpeechAvailabilityIssue.ProviderNotDefault -> "Sample only; not the system speech engine"
 }

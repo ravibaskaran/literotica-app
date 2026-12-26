@@ -23,7 +23,7 @@ class PopularRankingsTest {
         categoryName = "Mature",
         wordsCount = 1000,
         rateAll = rateAll,
-        allowDownload = false,
+        downloadPermission = DownloadPermission.Denied,
         isHot = false,
         isNew = false,
         writersPick = false,

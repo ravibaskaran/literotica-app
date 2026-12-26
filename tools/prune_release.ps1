@@ -456,6 +456,14 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
             throw "incomplete keep set: mapping file is empty: $($mappingRec.Name)"
         }
     }
+    $mappingTxtText = Get-Content -LiteralPath $mappingTxtRecs[0].FullName -Raw
+    if ($mappingTxtText -notmatch 'com\.litapp\.') {
+        throw "mapping provenance invalid: $($mappingTxtRecs[0].Name) does not contain LitApp classes"
+    }
+    $mappingPrtText = Get-Content -LiteralPath $mappingPrtRecs[0].FullName -Raw
+    if ($mappingPrtText -notmatch 'proguard') {
+        throw "mapping provenance invalid: $($mappingPrtRecs[0].Name) is not an R8/ProGuard configuration"
+    }
 
     $libInfo = Get-PackagedLibInfo $latest.FullName
     Test-ChecksumManifest $checksumRecs[0].FullName $latest.Name $latest.Identity $libInfo

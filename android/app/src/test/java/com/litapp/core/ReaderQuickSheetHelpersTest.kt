@@ -20,7 +20,7 @@ class ReaderQuickSheetHelpersTest {
         categoryName = "Mature",
         wordsCount = 1000,
         rateAll = 0.0,
-        allowDownload = false,
+        downloadPermission = DownloadPermission.Denied,
         isHot = false,
         isNew = false,
         writersPick = false,

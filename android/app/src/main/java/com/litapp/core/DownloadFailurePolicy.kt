@@ -135,8 +135,12 @@ internal fun classifyDownloadFailure(input: DownloadFailureInput): DownloadFailu
 }
 
 private fun classifyCategory(input: DownloadFailureInput, message: String): DownloadFailureCategory {
+    if (message.contains("download availability is unknown")) {
+        return DownloadFailureCategory.Unknown
+    }
     if (input.allowDownload == false ||
         message.containsAny(
+            "downloads are off for this story",
             "author disabled offline download",
             "disabled offline download",
             "author has disabled offline downloads",
@@ -253,7 +257,7 @@ private fun classifyCategory(input: DownloadFailureInput, message: String): Down
 
 private fun failureMessage(category: DownloadFailureCategory, message: String): String = when (category) {
     DownloadFailureCategory.AuthorDenied ->
-        "The author has disabled offline downloads for this story."
+        "Downloads are off for this story."
     DownloadFailureCategory.UnverifiablePagination ->
         "Page positions could not be verified, so the offline download was stopped. You can still read this story online."
     DownloadFailureCategory.Connectivity ->
