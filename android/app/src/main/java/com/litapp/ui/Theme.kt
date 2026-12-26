@@ -342,7 +342,6 @@ val CoverPalettes = listOf(
     CoverPalette(Color(0xFF5F6242), Color(0xFFF9EDD4), Color(0xFFCECC96)),
 )
 
-val MotifNames = listOf("slowWave", "foldedContours", "closeWave")
 
 /** Relative luminance of an sRGB colour, per WCAG. */
 fun luminance(color: Color): Double {

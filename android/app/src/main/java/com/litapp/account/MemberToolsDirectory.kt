@@ -16,6 +16,65 @@ internal data class MemberToolGroup(
     val rows: List<MemberToolRow>,
 )
 
+internal const val WEBSITE_TOOLS_SECTION_TITLE = "Website tools"
+internal const val WEBSITE_TOOLS_ENTRY_SUBTITLE =
+    "Following, activity filters, creator, profile and support open on literotica.com. " +
+        "Website sign-in is separate from this app session."
+internal const val WEBSITE_SIGN_IN_REQUIRED_LABEL = "Website sign-in required"
+internal const val NO_WEBSITE_SIGN_IN_REQUIRED_LABEL = "No website sign-in required"
+
+private const val PUBLIC_FAQ_PREFIX = "https://www.literotica.com/faq/"
+
+/** One destination login policy: only the observed public FAQ route skips site sign-in. */
+internal fun browserDestinationRequiresSiteSignIn(destination: BrowserDestination): Boolean =
+    !destination.url.startsWith(PUBLIC_FAQ_PREFIX)
+
+internal data class MemberToolHandoffLabel(
+    val destinationTitle: String,
+    val destinationSummary: String,
+    val signInRequirement: String,
+    val visibleSourceLabel: String,
+    val spokenLabel: String,
+)
+
+/** One handoff label policy shared by website tools and collection browser fallbacks. */
+internal fun websiteHandoffLabel(
+    sourceLabel: String,
+    title: String,
+    subtitle: String,
+    destination: BrowserDestination,
+    requiresSiteSignIn: Boolean = browserDestinationRequiresSiteSignIn(destination),
+    actionLabel: String = destination.action,
+): MemberToolHandoffLabel {
+    val signInRequirement = if (requiresSiteSignIn) {
+        WEBSITE_SIGN_IN_REQUIRED_LABEL
+    } else {
+        NO_WEBSITE_SIGN_IN_REQUIRED_LABEL
+    }
+    val destinationSummary = "Opens ${destination.title} on literotica.com"
+    val visibleSourceLabel = listOf(sourceLabel, destination.title, signInRequirement)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    val spokenLabel = "$title. $actionLabel. $destinationSummary. $signInRequirement. $subtitle"
+    return MemberToolHandoffLabel(
+        destinationTitle = destination.title,
+        destinationSummary = destinationSummary,
+        signInRequirement = signInRequirement,
+        visibleSourceLabel = visibleSourceLabel,
+        spokenLabel = spokenLabel,
+    )
+}
+
+internal fun memberToolHandoffLabel(row: MemberToolRow): MemberToolHandoffLabel =
+    websiteHandoffLabel(
+        sourceLabel = row.sourceLabel,
+        title = row.title,
+        subtitle = row.subtitle,
+        destination = row.browserDestination,
+        requiresSiteSignIn = row.requiresSiteSignIn,
+        actionLabel = row.actionLabel,
+    )
+
 /**
  * Pure member-tools directory. Every row is a labelled browser handoff to an enumerated
  * named [BrowserDestination]. Unobserved routes are hidden; no generic account fallback is shown.
@@ -95,18 +154,10 @@ private fun supportGroup(): MemberToolGroup = MemberToolGroup(
             destination = BrowserDestination.EditorsProgram,
         ),
         websiteTool(
-            id = "help",
-            title = "Help",
-            subtitle = "Opens website Help in the pinned browser; public page, no site sign-in required.",
+            id = "help_faq",
+            title = "Help & FAQ",
+            subtitle = "Opens website FAQ and help page in the pinned browser; public page, no site sign-in required.",
             destination = BrowserDestination.Faq,
-            requiresSiteSignIn = false,
-        ),
-        websiteTool(
-            id = "faq",
-            title = "FAQ",
-            subtitle = "Opens website FAQ in the pinned browser; public page, no site sign-in required.",
-            destination = BrowserDestination.Faq,
-            requiresSiteSignIn = false,
         ),
     ),
 )
@@ -116,14 +167,13 @@ private fun websiteTool(
     title: String,
     subtitle: String,
     destination: BrowserDestination,
-    requiresSiteSignIn: Boolean = true,
 ): MemberToolRow = MemberToolRow(
     id = id,
     title = title,
     subtitle = subtitle,
     sourceLabel = "Website",
     browserDestination = destination,
-    requiresSiteSignIn = requiresSiteSignIn,
+    requiresSiteSignIn = browserDestinationRequiresSiteSignIn(destination),
     actionLabel = destination.action,
 )
 
@@ -136,6 +186,7 @@ internal fun validateMemberTools(groups: List<MemberToolGroup>): List<String> {
     val errors = mutableListOf<String>()
     val groupIds = mutableSetOf<String>()
     val rowIds = mutableSetOf<String>()
+    val destinations = mutableSetOf<BrowserDestination>()
     if (groups.isEmpty()) errors += "member tool directory must not be empty"
     groups.forEach { group ->
         val groupLabel = group.id.ifBlank { "<blank group id>" }
@@ -160,6 +211,15 @@ internal fun validateMemberTools(groups: List<MemberToolGroup>): List<String> {
             validateToolText(row.actionLabel, "row $rowLabel actionLabel", errors)
             if (row.browserDestination == BrowserDestination.Account) {
                 errors += "row $rowLabel must not use the generic account fallback destination"
+            }
+            if (!destinations.add(row.browserDestination)) {
+                errors += "row $rowLabel duplicates browser destination: ${row.browserDestination}"
+            }
+            if (row.requiresSiteSignIn != browserDestinationRequiresSiteSignIn(row.browserDestination)) {
+                errors += "row $rowLabel site sign-in label must match its destination"
+            }
+            if (row.actionLabel != row.browserDestination.action) {
+                errors += "row $rowLabel actionLabel must match its destination action"
             }
             val url = row.browserDestination.url
             if (!isApprovedBrowserDestination(url)) {

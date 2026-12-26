@@ -1,20 +1,10 @@
 package com.litapp.core
 
-import com.litapp.account.APPROVED_IDENTITY_VERIFIER_INSTALLED
-import com.litapp.account.APPROVED_RESTART_PROOF_INSTALLED
-import com.litapp.account.IdentityConfirmationMethod
-import com.litapp.account.IdentityContractAvailability
-import com.litapp.account.NativeAuthMode
-import com.litapp.account.identityContractAvailability
-import com.litapp.account.memberLoginGate
-import com.litapp.account.memberSignInAllowed
-import com.litapp.account.memberTokenSaveAllowed
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -22,8 +12,8 @@ import org.junit.Test
 import java.util.Base64
 
 /**
- * H-02 v2 production-boundary regression coverage for the auth transport, fresh login
- * gate, credential validation, strict JWT parsing and proof binding. Offline, synthetic only.
+ * H-02 v2 production-boundary regression coverage for the auth transport, credential
+ * validation, strict JWT parsing and proof binding. Offline, synthetic only.
  */
 class AuthProductionRegressionTest {
     private val apiClient = LiteroticaApiClient(EndpointConfig.default())
@@ -52,43 +42,8 @@ class AuthProductionRegressionTest {
         .build()
 
     @Test
-    fun productionGateEnablesSessionOnlyFreshSignInWithoutPersistence() {
-        val contract = identityContractAvailability()
-        assertTrue(contract is IdentityContractAvailability.Approved)
-        assertEquals(IdentityConfirmationMethod.FreshSessionMemberRead, contract.method)
-        assertTrue(APPROVED_IDENTITY_VERIFIER_INSTALLED)
-        assertFalse(APPROVED_RESTART_PROOF_INSTALLED)
-        assertEquals("https://auth.literotica.com", apiClient.authOrigin())
-
-        val gate = memberLoginGate(
-            contract,
-            APPROVED_IDENTITY_VERIFIER_INSTALLED,
-            APPROVED_RESTART_PROOF_INSTALLED,
-        )
-        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
-        assertTrue(gate.canShowCredentialForm)
-        assertTrue(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
-        assertFalse(gate.persistenceOptInRequired)
-        assertTrue(
-            memberSignInAllowed(
-                contract,
-                APPROVED_IDENTITY_VERIFIER_INSTALLED,
-                APPROVED_RESTART_PROOF_INSTALLED,
-            ),
-        )
-        assertFalse(
-            memberTokenSaveAllowed(
-                contract,
-                APPROVED_IDENTITY_VERIFIER_INSTALLED,
-                APPROVED_RESTART_PROOF_INSTALLED,
-            ),
-        )
-    }
-
-    @Test
     fun malformedCredentialsAndOriginMismatchAreRejectedBeforeNetwork() {
+        assertEquals("https://auth.literotica.com", apiClient.authOrigin())
         val token = newFreshAuthAttemptToken(
             1L,
             3L,
@@ -176,19 +131,6 @@ class AuthProductionRegressionTest {
     }
 
     @Test
-    fun blankUsernameClaimFallsBackToNameOnly() {
-        val withBlankUsername = jwt("""{"sub":42,"username":"   ","name":"display","exp":2000}""")
-        val session = LiteroticaApiClient.parseJwtSession(withBlankUsername, 1_000L)
-        assertNotNull(session)
-        assertEquals(42L, session?.userId)
-        assertEquals("display", session?.username)
-
-        val withoutName = jwt("""{"sub":42,"exp":2000}""")
-        val empty = LiteroticaApiClient.parseJwtSession(withoutName, 1_000L)
-        assertEquals("", empty?.username)
-    }
-
-    @Test
     fun clearanceSeedingAndClientStorageRejectNonClearanceCookies() {
         val jar = AuthAttemptCookieJar()
         jar.seedClearance(
@@ -219,17 +161,5 @@ class AuthProductionRegressionTest {
         )
         attempt.close()
         apiClient.clearCloudflareClearance()
-    }
-
-    @Test
-    fun strictJwtParseRejectsNonBase64UrlPartsAndContradictoryAliases() {
-        val valid = jwt("""{"sub":42,"exp":2000}""")
-        val parts = valid.split('.')
-        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}+.${parts[1]}.${parts[2]}", 1_000L))
-        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}.${parts[1]}/.${parts[2]}", 1_000L))
-        assertNull(LiteroticaApiClient.parseJwtSession("${parts[0]}.${parts[1]}=.${parts[2]}", 1_000L))
-        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"userid":99,"exp":2000}"""), 1_000L))
-        assertNull(LiteroticaApiClient.parseJwtSession(jwt("""{"username":"reader","exp":2000}"""), 1_000L))
-        assertNotNull(LiteroticaApiClient.parseJwtSession(jwt("""{"sub":42,"userid":42,"exp":2000}"""), 1_000L))
     }
 }

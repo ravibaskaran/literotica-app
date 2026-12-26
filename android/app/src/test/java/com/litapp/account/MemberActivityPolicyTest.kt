@@ -506,4 +506,40 @@ class MemberActivityPolicyTest {
         assertEquals("lit:story-1", canonicalWorkId("  lit:story-1/ "))
     }
 
+    @Test
+    fun mx02CurrentAndArchiveKeepIndependentScrollAnchors() {
+        val anchors = MemberActivityScrollAnchors()
+        val withCurrent = anchors.saved(archived = false, index = 12, offset = 40)
+        val withBoth = withCurrent.saved(archived = true, index = 5, offset = 8)
+
+        assertEquals(MemberScrollAnchor(12, 40), withBoth.forArchive(archived = false))
+        assertEquals(MemberScrollAnchor(5, 8), withBoth.forArchive(archived = true))
+
+        val updatedCurrent = withBoth.saved(archived = false, index = -1, offset = -5)
+        assertEquals(MemberScrollAnchor(0, 0), updatedCurrent.forArchive(archived = false))
+        assertEquals(MemberScrollAnchor(5, 8), updatedCurrent.forArchive(archived = true))
+
+        val reset = updatedCurrent.reset()
+        assertEquals(MemberScrollAnchor(0, 0), reset.forArchive(archived = false))
+        assertEquals(MemberScrollAnchor(0, 0), reset.forArchive(archived = true))
+    }
+
+    @Test
+    fun mx02AnchorRestoreWaitsForContentAndResetsWhenContentShrank() {
+        val anchor = MemberScrollAnchor(index = 8, offset = 24)
+        assertNull(memberActivityAnchorToRestore(anchor, rowCount = 0, loaded = false, loading = true))
+        assertNull(memberActivityAnchorToRestore(anchor, rowCount = 10, loaded = false, loading = false))
+        assertNull(memberActivityAnchorToRestore(anchor, rowCount = 10, loaded = true, loading = true))
+        assertEquals(anchor, memberActivityAnchorToRestore(anchor, rowCount = 10, loaded = true, loading = false))
+        assertNull(memberActivityAnchorToRestore(MemberScrollAnchor(), rowCount = 10, loaded = true, loading = false))
+        assertEquals(
+            MemberScrollAnchor(0, 0),
+            memberActivityAnchorToRestore(anchor, rowCount = 1, loaded = true, loading = false),
+        )
+        assertEquals(
+            MemberScrollAnchor(0, 0),
+            memberActivityAnchorToRestore(MemberScrollAnchor(20, 10), rowCount = 5, loaded = true, loading = false),
+        )
+    }
+
 }

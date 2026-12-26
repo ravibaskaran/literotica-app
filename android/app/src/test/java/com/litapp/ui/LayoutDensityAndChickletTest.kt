@@ -44,7 +44,7 @@ class LayoutDensityAndChickletTest {
     }
 
     @Test
-    fun chicklet_tones_pass_wcag_aa_contrast_in_light_and_dark() {
+    fun all_chicklet_tones_pass_wcag_aa_contrast_in_light_and_dark() {
         for (dark in listOf(false, true)) {
             val tones = listOf(
                 ChickletPalettes.topStories(dark),
@@ -55,6 +55,10 @@ class LayoutDensityAndChickletTest {
                 ChickletPalettes.hotSecondary(dark),
                 ChickletPalettes.selectedTag(dark),
                 ChickletPalettes.normalTag(dark),
+                ChickletPalettes.favorites(dark),
+                ChickletPalettes.readLater(dark),
+                ChickletPalettes.activity(dark),
+                ChickletPalettes.lists(dark),
             )
             for (tone in tones) {
                 val ratio = contrast(tone.ink, tone.fill)

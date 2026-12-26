@@ -18,7 +18,8 @@ class VaultDurabilityTest {
     }
 
     @Test
-    fun staleGenerationSaveIsSkipped() {
+    fun orderingDecisionAndClearGuardRejectStaleSignedOutAndCrossAccountTokens() {
+        // Stale generation is skipped; matching generations proceed.
         assertEquals(
             VaultOrderingDecision.Skip,
             orderingDecision(VaultOperationToken(1L), currentGeneration = 2L),
@@ -35,13 +36,10 @@ class VaultDurabilityTest {
             VaultOrderingDecision.Proceed,
             orderingDecision(VaultOperationToken(3L), currentGeneration = 3L),
         )
-    }
 
-    @Test
-    fun logoutThenDelayedSaveIsSkipped() {
+        // Logout advances generation and marks the session signed out.
         val fromA = VaultOperationToken(accountGeneration = 1L)
         assertEquals(VaultOrderingDecision.Proceed, orderingDecision(fromA, currentGeneration = 1L))
-        // Logout advances generation and marks the session signed out.
         assertEquals(
             VaultOrderingDecision.Skip,
             orderingDecision(fromA, currentGeneration = 2L, signedOut = true),
@@ -50,20 +48,13 @@ class VaultDurabilityTest {
             VaultOrderingDecision.Skip,
             orderingDecision(fromA, currentGeneration = 1L, signedOut = true),
         )
-    }
 
-    @Test
-    fun aSaveThenLogoutThenBLoginOnlyAllowsCurrentOwner() {
-        val fromA = VaultOperationToken(accountGeneration = 1L)
-        val fromB = VaultOperationToken(accountGeneration = 3L)
-        assertEquals(VaultOrderingDecision.Proceed, orderingDecision(fromA, currentGeneration = 1L))
         // Logout bumps to 2 and B login bumps to 3; A's delayed save must not overwrite B.
+        val fromB = VaultOperationToken(accountGeneration = 3L)
         assertEquals(VaultOrderingDecision.Skip, orderingDecision(fromA, currentGeneration = 3L))
         assertEquals(VaultOrderingDecision.Proceed, orderingDecision(fromB, currentGeneration = 3L))
-    }
 
-    @Test
-    fun oldClearCannotEraseNewLogin() {
+        // An old clear cannot erase a newer login.
         val oldClear = VaultOperationToken(accountGeneration = 2L)
         assertFalse(shouldClearVault(oldClear.accountGeneration, currentGeneration = 3L))
         assertTrue(shouldClearVault(3L, currentGeneration = 3L))

@@ -360,5 +360,12 @@ class ProgressiveReadingTest {
         assertTrue(coverage!!.startsWith("Searching loaded pages only (3 of 9 loaded)."))
         assertNull(findCoverageLabel(partial = false, pagesLoaded = 9, pagesTotal = 9))
         assertNull(findCoverageLabel(partial = true, pagesLoaded = 9, pagesTotal = 9))
+
+        val smallCoverage = findCoverageLabel(partial = true, pagesLoaded = 2, pagesTotal = 5)
+        assertNotNull(smallCoverage)
+        assertTrue(smallCoverage.orEmpty().contains("2 of 5"))
+        assertTrue(smallCoverage.orEmpty().contains("loaded pages only"))
+        assertNull(findCoverageLabel(partial = false, pagesLoaded = 5, pagesTotal = 5))
+        assertNull(findCoverageLabel(partial = true, pagesLoaded = 5, pagesTotal = 5))
     }
 }

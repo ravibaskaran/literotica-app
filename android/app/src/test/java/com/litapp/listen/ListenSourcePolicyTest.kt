@@ -1,8 +1,10 @@
 package com.litapp.listen
 
+import com.litapp.data.Block
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +36,19 @@ class ListenSourcePolicyTest {
         networkRequired = true,
     )
 
+    private fun assertDecision(
+        policy: ListenSourcePolicy,
+        googleLocal: SourceNarrativeDecision,
+        googleNetwork: SourceNarrativeDecision,
+        externalLocal: SourceNarrativeDecision,
+        externalNetwork: SourceNarrativeDecision,
+    ) {
+        assertEquals("Google local", googleLocal, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
+        assertEquals("Google network", googleNetwork, evaluateSourceNarrativePolicy(policy, googleNetworkRoute))
+        assertEquals("external local", externalLocal, evaluateSourceNarrativePolicy(policy, externalLocalRoute))
+        assertEquals("external network", externalNetwork, evaluateSourceNarrativePolicy(policy, externalNetworkRoute))
+    }
+
     @Test
     fun defaultPolicyAllowsLocalGoogleNarrativeOnly() {
         val policy = DefaultListenSourcePolicy
@@ -44,18 +59,12 @@ class ListenSourcePolicyTest {
         assertNotNull(policy.evidenceNeeded)
         assertTrue(policy.evidenceNeeded!!.isNotBlank())
 
-        assertEquals(SourceNarrativeDecision.Allowed, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, googleNetworkRoute),
-        )
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, externalLocalRoute),
-        )
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, externalNetworkRoute),
+        assertDecision(
+            policy,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalLocal = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
         )
     }
 
@@ -67,10 +76,13 @@ class ListenSourcePolicyTest {
             allowsOffDeviceProcessing = true,
             allowsExternalEngineProcessing = true,
         )
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, googleNetworkRoute))
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, externalLocalRoute))
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, externalNetworkRoute))
+        assertDecision(
+            policy,
+            googleLocal = SourceNarrativeDecision.Prohibited,
+            googleNetwork = SourceNarrativeDecision.Prohibited,
+            externalLocal = SourceNarrativeDecision.Prohibited,
+            externalNetwork = SourceNarrativeDecision.Prohibited,
+        )
     }
 
     @Test
@@ -80,41 +92,147 @@ class ListenSourcePolicyTest {
             allowsOffDeviceProcessing = true,
             allowsExternalEngineProcessing = true,
         )
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, googleNetworkRoute))
-        assertEquals(SourceNarrativeDecision.Prohibited, evaluateSourceNarrativePolicy(policy, externalLocalRoute))
+        assertDecision(
+            policy,
+            googleLocal = SourceNarrativeDecision.Prohibited,
+            googleNetwork = SourceNarrativeDecision.Prohibited,
+            externalLocal = SourceNarrativeDecision.Prohibited,
+            externalNetwork = SourceNarrativeDecision.Prohibited,
+        )
     }
 
     @Test
-    fun offDevicePermissionAllowsNetworkRoutes() {
+    fun offDevicePermissionAloneAllowsGoogleNetworkButNotExternalNarrative() {
         val policy = ListenSourcePolicy(allowsOffDeviceProcessing = true)
-        assertEquals(SourceNarrativeDecision.Allowed, evaluateSourceNarrativePolicy(policy, googleNetworkRoute))
-        assertEquals(
-            SourceNarrativeDecision.Allowed,
-            evaluateSourceNarrativePolicy(policy, externalNetworkRoute),
-        )
-        assertEquals(SourceNarrativeDecision.Allowed, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, externalLocalRoute),
+        assertDecision(
+            policy,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.Allowed,
+            externalLocal = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
         )
     }
 
     @Test
-    fun externalEnginePermissionAllowsLocalExternalRoutesOnly() {
+    fun externalEnginePermissionAloneAllowsExternalLocalOnly() {
         val policy = ListenSourcePolicy(allowsExternalEngineProcessing = true)
-        assertEquals(
-            SourceNarrativeDecision.Allowed,
-            evaluateSourceNarrativePolicy(policy, externalLocalRoute),
+        assertDecision(
+            policy,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalLocal = SourceNarrativeDecision.Allowed,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
         )
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, googleNetworkRoute),
+    }
+
+    @Test
+    fun externalNetworkVoiceRequiresBothOffDeviceAndExternalPermissions() {
+        val bothAllowed = ListenSourcePolicy(
+            allowsOffDeviceProcessing = true,
+            allowsExternalEngineProcessing = true,
         )
-        assertEquals(
-            SourceNarrativeDecision.NeutralPreviewOnly,
-            evaluateSourceNarrativePolicy(policy, externalNetworkRoute),
+        assertDecision(
+            bothAllowed,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.Allowed,
+            externalLocal = SourceNarrativeDecision.Allowed,
+            externalNetwork = SourceNarrativeDecision.Allowed,
         )
-        assertEquals(SourceNarrativeDecision.Allowed, evaluateSourceNarrativePolicy(policy, googleLocalRoute))
+    }
+
+    @Test
+    fun missingOrUnknownPermissionEvidenceFailsClosedToNeutralPreviewOnly() {
+        val missingEvidence = ListenSourcePolicy(evidenceNeeded = null)
+        assertDecision(
+            missingEvidence,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalLocal = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+        )
+        val unknown = ListenSourcePolicy(
+            allowsOffDeviceProcessing = false,
+            allowsExternalEngineProcessing = false,
+            evidenceNeeded = null,
+        )
+        assertDecision(
+            unknown,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalLocal = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+        )
+    }
+
+    @Test
+    fun externalNetworkNarrativeStillRequiresUserConsent() {
+        val policy = ListenSourcePolicy(
+            allowsOffDeviceProcessing = true,
+            allowsExternalEngineProcessing = true,
+        )
+        assertEquals(SourceNarrativeDecision.Allowed, evaluateSourceNarrativePolicy(policy, externalNetworkRoute))
+
+        val noConsent = ListenConsentState()
+        assertEquals(SpeechAvailabilityIssue.NotApproved, routeAuthorizationIssue(externalNetworkRoute, noConsent))
+
+        val localOnly = ListenConsentState(
+            approvedEngines = setOf("com.example.tts"),
+            networkApprovedEngines = emptySet(),
+            localOnly = true,
+        )
+        assertEquals(SpeechAvailabilityIssue.LocalOnlyExcluded, routeAuthorizationIssue(externalNetworkRoute, localOnly))
+
+        val engineOnly = ListenConsentState(
+            approvedEngines = setOf("com.example.tts"),
+            networkApprovedEngines = emptySet(),
+            localOnly = false,
+        )
+        assertEquals(SpeechAvailabilityIssue.NetworkNotApproved, routeAuthorizationIssue(externalNetworkRoute, engineOnly))
+
+        val fullyApproved = ListenConsentState(
+            approvedEngines = setOf("com.example.tts"),
+            networkApprovedEngines = setOf("com.example.tts"),
+            localOnly = false,
+        )
+        assertNull(routeAuthorizationIssue(externalNetworkRoute, fullyApproved))
+        assertTrue(isRouteAuthorized(externalNetworkRoute, fullyApproved))
+    }
+
+    @Test
+    fun productionFactoryPinsPolicyAndRejectsOnlineAndExternalNarrative() {
+        val policy = productionListenSourcePolicy()
+        assertEquals(ProductionListenSourcePolicy, policy)
+        assertEquals(DefaultListenSourcePolicy, policy)
+        assertTrue(policy.allowsNarration)
+        assertTrue(policy.allowsOnDeviceSynthesis)
+        assertFalse(policy.allowsOffDeviceProcessing)
+        assertFalse(policy.allowsExternalEngineProcessing)
+
+        val block = Block(0L, 0L, "Plain prose.")
+        val document = productionListenDocument(
+            workId = "lit:prod",
+            revisionId = 42L,
+            blockCount = 1L,
+            partial = false,
+            pagesDone = 1,
+            pagesTotal = 1,
+            loadedBlocks = mapOf(0L to block),
+            languageTag = "en-US",
+            readerEpoch = 9L,
+        )
+        assertEquals("lit:prod", document.workId)
+        assertEquals(42L, document.revisionId)
+        assertEquals(1L, document.blockCount)
+        assertEquals("en-US", document.languageTag)
+        assertEquals(9L, document.readerEpoch)
+        assertEquals(policy, document.sourcePolicy)
+
+        assertDecision(
+            document.sourcePolicy,
+            googleLocal = SourceNarrativeDecision.Allowed,
+            googleNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalLocal = SourceNarrativeDecision.NeutralPreviewOnly,
+            externalNetwork = SourceNarrativeDecision.NeutralPreviewOnly,
+        )
     }
 }

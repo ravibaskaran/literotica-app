@@ -82,11 +82,10 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun supportCoversNamedEditorsHelpFaqWithoutUnobservedFeedbackRows() {
+    fun supportCoversNamedEditorsAndSinglePublicHelpFaqDestination() {
         val expected = mapOf(
             "editors_program" to BrowserDestination.EditorsProgram,
-            "help" to BrowserDestination.Faq,
-            "faq" to BrowserDestination.Faq,
+            "help_faq" to BrowserDestination.Faq,
         )
         val support = groups.first { it.id == "support" }
         assertEquals(expected.keys, support.rows.map { it.id }.toSet())
@@ -96,6 +95,9 @@ class MemberToolsDirectoryTest {
             assertTrue(row(id).subtitle.contains("pinned browser"))
         }
         assertTrue(row("editors_program").subtitle.contains("pinned browser"))
+        val faqRows = rows.filter { it.browserDestination == BrowserDestination.Faq }
+        assertEquals(1, faqRows.size)
+        assertEquals("Help & FAQ", faqRows.single().title)
     }
 
     @Test
@@ -133,7 +135,7 @@ class MemberToolsDirectoryTest {
 
     @Test
     fun helpAndFaqArePublicWhileAccountToolsRequireSiteSignIn() {
-        val publicIds = setOf("help", "faq")
+        val publicIds = setOf("help_faq")
         publicIds.forEach { id ->
             val tool = row(id)
             assertFalse(tool.requiresSiteSignIn)
@@ -179,7 +181,49 @@ class MemberToolsDirectoryTest {
         val ids = rows.map { it.id }
         assertEquals(ids.size, ids.distinct().size)
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.size >= 9)
+        assertTrue(ids.size >= 8)
+        val destinations = rows.map { it.browserDestination }
+        assertEquals(destinations.size, destinations.distinct().size)
+    }
+
+    @Test
+    fun lean01DirectoryParityCoversEverySupportedWebsiteDestinationOnce() {
+        val collectionDestinations = setOf(BrowserDestination.Lists, BrowserDestination.FavoriteStories)
+        val expectedWebsiteTools = BrowserDestination.entries
+            .filter { it != BrowserDestination.Account && it !in collectionDestinations }
+            .toSet()
+        assertEquals(expectedWebsiteTools, rows.map { it.browserDestination }.toSet())
+        collectionDestinations.forEach { destination ->
+            assertTrue(isApprovedBrowserDestination(destination.url))
+            assertTrue(browserDestinationRequiresSiteSignIn(destination))
+        }
+        assertTrue(browserDestinationRequiresSiteSignIn(BrowserDestination.ActivityAll))
+        assertTrue(browserDestinationRequiresSiteSignIn(BrowserDestination.Profile))
+        assertFalse(browserDestinationRequiresSiteSignIn(BrowserDestination.Faq))
+    }
+
+    @Test
+    fun mx03ToolLabelsShowActualDestinationAndSeparateWebsiteSignInRequirement() {
+        rows.forEach { tool ->
+            val label = memberToolHandoffLabel(tool)
+            assertEquals(tool.browserDestination.title, label.destinationTitle)
+            assertTrue(label.destinationSummary.contains(tool.browserDestination.title))
+            assertTrue(label.destinationSummary.contains("literotica.com"))
+            assertEquals(tool.requiresSiteSignIn, label.signInRequirement == WEBSITE_SIGN_IN_REQUIRED_LABEL)
+            assertTrue(label.visibleSourceLabel.contains(tool.browserDestination.title))
+            assertTrue(label.visibleSourceLabel.contains(label.signInRequirement))
+            assertTrue(label.spokenLabel.contains(tool.title))
+            assertTrue(label.spokenLabel.contains(tool.actionLabel))
+            assertTrue(label.spokenLabel.contains(tool.browserDestination.action))
+            assertTrue(label.spokenLabel.contains(tool.browserDestination.title))
+            assertTrue(label.spokenLabel.contains(label.signInRequirement))
+            assertTrue(label.spokenLabel.contains(tool.subtitle))
+        }
+        assertTrue(row("following").title.contains("Following"))
+        assertTrue(row("authors_activity_latest_works").title.contains("Authors Activity"))
+        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Following"))
+        assertTrue(WEBSITE_TOOLS_ENTRY_SUBTITLE.contains("Website sign-in is separate"))
+        assertEquals("Website tools", WEBSITE_TOOLS_SECTION_TITLE)
     }
 
     @Test
@@ -246,6 +290,21 @@ class MemberToolsDirectoryTest {
                     .any { it.contains("interpolation placeholders, URLs, queries or secrets") },
             )
         }
+        val duplicateDestination = sample.copy(id = "other")
+        assertTrue(
+            validateMemberTools(listOf(MemberToolGroup("g", "Group", listOf(sample, duplicateDestination))))
+                .any { it.contains("duplicates browser destination") },
+        )
+        assertTrue(
+            validateMemberTools(
+                listOf(MemberToolGroup("g", "Group", listOf(sample.copy(requiresSiteSignIn = false)))),
+            ).any { it.contains("site sign-in label must match") },
+        )
+        assertTrue(
+            validateMemberTools(
+                listOf(MemberToolGroup("g", "Group", listOf(sample.copy(actionLabel = "Wrong action")))),
+            ).any { it.contains("actionLabel must match") },
+        )
     }
 
     @Test

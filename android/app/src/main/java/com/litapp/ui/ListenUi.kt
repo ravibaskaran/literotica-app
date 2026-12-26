@@ -33,19 +33,25 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.litapp.listen.DefaultListenSourcePolicy
 import com.litapp.listen.GOOGLE_ENGINE_LABEL
 import com.litapp.listen.GOOGLE_TTS_PACKAGE
 import com.litapp.listen.ListenConsentChoice
+import com.litapp.listen.ListenConsentState
 import com.litapp.listen.ListenPlaybackState
 import com.litapp.listen.ListenPlaybackStatus
 import com.litapp.listen.ListenPreferenceEntry
 import com.litapp.listen.ListenRouteCandidate
+import com.litapp.listen.ListenSourcePolicy
 import com.litapp.listen.ListenTimerOption
+import com.litapp.listen.SourceNarrativeDecision
 import com.litapp.listen.SpeechAvailabilityIssue
 import com.litapp.listen.SpeechEngineInstall
+import com.litapp.listen.SpeechEngineState
 import com.litapp.listen.SpeechRoute
 import com.litapp.listen.addPreference
 import com.litapp.listen.ensurePreferenceEntries
+import com.litapp.listen.evaluateSourceNarrativePolicy
 import com.litapp.listen.formatTimerRemaining
 import com.litapp.listen.issueLabel
 import com.litapp.listen.normalizeLocaleTag
@@ -58,6 +64,7 @@ import com.litapp.listen.setPreferenceEnabled
 import com.litapp.listen.speechLanguageMatches
 import com.litapp.listen.timerLabel
 import com.litapp.listen.toRoute
+import com.litapp.listen.usableRouteCandidates
 import kotlin.math.abs
 
 private val SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -75,6 +82,295 @@ private val TIMER_CYCLE = listOf(
     ListenTimerOption.EndOfChapter,
 )
 
+internal const val LISTEN_ELIGIBILITY_EXPLANATION =
+    "Local Google voices on the system default speech engine can narrate stories. " +
+        "Online voices and other engines are neutral preview only because source permission for off-device or third-party speech processing is not recorded. " +
+        "Approving an online voice does not enable story narration with it."
+
+internal const val LISTEN_PREVIEW_ONLY_DETAIL =
+    "Neutral preview only: this voice can play the neutral preview phrase, not story text."
+
+internal const val LISTEN_PROVIDER_NOT_DEFAULT_DETAIL =
+    "Neutral preview only: Android doesn't expose which speech engine is bound, so story narration uses only the system default speech engine."
+
+internal const val LISTEN_INSTALL_GOOGLE_STEPS =
+    "Install or enable Google Speech Recognition & Synthesis in Android Settings > Apps, then tap Refresh engines. LitApp doesn't install or change speech engines automatically."
+
+internal const val LISTEN_STEP_SYSTEM_DEFAULT =
+    "Open Android Settings > System > Languages & input > Text-to-speech output (wording varies by device), choose Google as the preferred engine, then tap Refresh engines."
+
+internal const val LISTEN_VOICE_DATA_STEPS =
+    "Open Android Settings > System > Languages & input > Text-to-speech output > Google speech synthesis > Install voice data, download this language, then tap Refresh engines."
+
+internal const val LISTEN_NOTIFICATION_SETTINGS_MESSAGE =
+    "Narration needs LitApp notifications. Open Android Settings > Apps > LitApp > Notifications, turn on notifications and allow the Listening playback channel, then tap Play again. Keeping the app open does not bypass this check."
+
+internal data class ListenRouteEligibility(
+    val canNarrate: Boolean,
+    val narratableIfEnabled: Boolean,
+    val previewOnly: Boolean,
+    val canPrefer: Boolean,
+    val canToggleEnabled: Boolean,
+    val canReorder: Boolean,
+    val statusLabel: String,
+    val detail: String?,
+)
+
+internal fun listenRouteEligibility(
+    route: SpeechRoute,
+    candidate: ListenRouteCandidate?,
+    consent: ListenConsentState,
+    sourcePolicy: ListenSourcePolicy = DefaultListenSourcePolicy,
+): ListenRouteEligibility {
+    val sourcePreviewOnly = evaluateSourceNarrativePolicy(sourcePolicy, route) != SourceNarrativeDecision.Allowed
+    val authIssue = routeAuthorizationIssue(route, consent)
+    val availability = candidate?.availability
+    val providerNotDefault = availability == SpeechAvailabilityIssue.ProviderNotDefault
+    val previewOnly = sourcePreviewOnly || providerNotDefault
+    val canNarrate = !sourcePreviewOnly &&
+        candidate != null &&
+        candidate.enabled &&
+        candidate.authorized &&
+        availability == null
+    val narratableIfEnabled = !sourcePreviewOnly &&
+        candidate != null &&
+        candidate.authorized &&
+        (availability == null || availability == SpeechAvailabilityIssue.Disabled)
+    val statusLabel = when {
+        canNarrate -> "Narrates stories"
+        previewOnly -> "Neutral preview only"
+        else -> authIssue?.let { issueLabel(it) } ?: availability?.let { issueLabel(it) } ?: "Voice unavailable"
+    }
+    val detail = when {
+        canNarrate -> null
+        sourcePreviewOnly -> if (authIssue == null) {
+            LISTEN_PREVIEW_ONLY_DETAIL
+        } else {
+            "$LISTEN_PREVIEW_ONLY_DETAIL ${listenIssueDetail(authIssue)}"
+        }
+        providerNotDefault -> LISTEN_PROVIDER_NOT_DEFAULT_DETAIL
+        else -> listenIssueDetail(authIssue ?: availability)
+    }
+    return ListenRouteEligibility(
+        canNarrate = canNarrate,
+        narratableIfEnabled = narratableIfEnabled,
+        previewOnly = previewOnly,
+        canPrefer = canNarrate,
+        canToggleEnabled = narratableIfEnabled,
+        canReorder = canNarrate,
+        statusLabel = statusLabel,
+        detail = detail,
+    )
+}
+
+private fun listenIssueDetail(issue: SpeechAvailabilityIssue?): String? = when (issue) {
+    null -> null
+    SpeechAvailabilityIssue.EngineAbsent ->
+        "Install or enable this speech engine in Android Settings > Apps, then tap Refresh engines. LitApp doesn't install speech engines automatically."
+    SpeechAvailabilityIssue.InitFailure ->
+        "The speech engine could not start. Tap Refresh engines or check Android text-to-speech settings."
+    SpeechAvailabilityIssue.UnsupportedLanguage ->
+        "The installed speech engine does not support this story language."
+    SpeechAvailabilityIssue.MissingData -> LISTEN_VOICE_DATA_STEPS
+    SpeechAvailabilityIssue.Offline ->
+        "This online voice needs a network connection; neutral preview is unavailable offline."
+    SpeechAvailabilityIssue.MissingVoice ->
+        "This voice isn't available for the story language."
+    SpeechAvailabilityIssue.NotApproved ->
+        "Approve this engine under Consent and privacy."
+    SpeechAvailabilityIssue.NetworkNotApproved ->
+        "Online voices need separate permission under Consent and privacy."
+    SpeechAvailabilityIssue.LocalOnlyExcluded ->
+        "Local voices only is on, so online voices are excluded."
+    SpeechAvailabilityIssue.Disabled ->
+        "This voice is turned off in Voice order. Enable it to use it for narration."
+    SpeechAvailabilityIssue.ProviderNotDefault -> LISTEN_PROVIDER_NOT_DEFAULT_DETAIL
+}
+
+internal data class ListenNarrationSummary(
+    val headline: String,
+    val steps: List<String>,
+    val narratableRoute: SpeechRoute?,
+)
+
+internal fun listenNarrationSummary(
+    localeTag: String,
+    engines: List<SpeechEngineInstall>,
+    consent: ListenConsentState,
+    candidates: List<ListenRouteCandidate>,
+    entries: List<ListenPreferenceEntry>,
+    sourcePolicy: ListenSourcePolicy = DefaultListenSourcePolicy,
+): ListenNarrationSummary {
+    val normalizedLocale = normalizeLocaleTag(localeTag)
+    val narratable = usableRouteCandidates(candidates)
+        .firstOrNull { evaluateSourceNarrativePolicy(sourcePolicy, it.route) == SourceNarrativeDecision.Allowed }
+    if (narratable != null) {
+        return ListenNarrationSummary(
+            headline = "Story narration will use: ${listenRouteDescription(narratable.route)}",
+            steps = emptyList(),
+            narratableRoute = narratable.route,
+        )
+    }
+    val google = engines.firstOrNull { it.enginePackage == GOOGLE_TTS_PACKAGE }
+    val steps = mutableListOf<String>()
+    val headline = when {
+        engines.isEmpty() -> {
+            steps += "Tap Refresh engines under Installed engines. If $GOOGLE_ENGINE_LABEL isn't installed, $LISTEN_INSTALL_GOOGLE_STEPS"
+            "Story narration isn't available yet."
+        }
+        google == null || google.state == SpeechEngineState.Absent -> {
+            steps += LISTEN_INSTALL_GOOGLE_STEPS
+            "Story narration needs Google Speech Recognition & Synthesis."
+        }
+        google.state == SpeechEngineState.InitFailure -> {
+            steps += "Tap Refresh engines, or open Android Settings > System > Languages & input > Text-to-speech output and check Google speech synthesis."
+            "Google speech synthesis could not start."
+        }
+        google.state == SpeechEngineState.UnsupportedLanguage -> {
+            steps += "Choose a story language supported by the installed Google speech engine."
+            "Google speech synthesis does not support this language."
+        }
+        google.state == SpeechEngineState.MissingData -> {
+            steps += LISTEN_VOICE_DATA_STEPS
+            "Google voice data is missing for ${normalizedLocale.ifBlank { "this language" }}."
+        }
+        !google.isSystemDefault -> {
+            steps += LISTEN_STEP_SYSTEM_DEFAULT
+            "Google isn't the system default speech engine, so its voices are neutral preview only."
+        }
+        GOOGLE_TTS_PACKAGE !in consent.approvedEngines -> {
+            steps += "Approve Google speech engine under Consent and privacy. Local Google voices can narrate stories; online voices remain neutral preview only."
+            "Google speech engine isn't approved for speech yet."
+        }
+        else -> {
+            val localVoices = google.voices.filter {
+                speechLanguageMatches(it.localeTag, normalizedLocale) && !it.networkRequired
+            }
+            val localEntries = entries.filter {
+                it.route.enginePackage == GOOGLE_TTS_PACKAGE &&
+                    !it.route.networkRequired &&
+                    speechLanguageMatches(it.route.localeTag, normalizedLocale)
+            }
+            when {
+                localVoices.isEmpty() -> {
+                    steps += "No local Google voice is installed for ${normalizedLocale.ifBlank { "this language" }}. $LISTEN_VOICE_DATA_STEPS"
+                }
+                localEntries.isEmpty() -> {
+                    steps += "Add a local Google voice in Voice order below, then tap Play in Reader."
+                }
+                localEntries.none { it.enabled } -> {
+                    steps += "Enable a local Google voice in Voice order below, then tap Play in Reader."
+                }
+                else -> {
+                    steps += "Check Voice order below and tap Refresh engines."
+                }
+            }
+            "No local Google voice is ready to narrate stories yet."
+        }
+    }
+    val hasPreviewOnly = candidates.any { candidate ->
+        evaluateSourceNarrativePolicy(sourcePolicy, candidate.route) != SourceNarrativeDecision.Allowed ||
+            candidate.availability == SpeechAvailabilityIssue.ProviderNotDefault
+    }
+    if (hasPreviewOnly) {
+        steps += "Neutral preview still works for preview-only voices."
+    }
+    return ListenNarrationSummary(headline = headline, steps = steps, narratableRoute = null)
+}
+
+internal fun listenRouteDescription(route: SpeechRoute): String = listOf(
+    route.engineLabel,
+    route.voiceName,
+    normalizeLocaleTag(route.localeTag),
+    if (route.networkRequired) "Online voice" else "Local voice",
+).filter { it.isNotBlank() }.joinToString(" · ")
+
+internal fun listenCanAddNarrativeRoute(
+    route: SpeechRoute,
+    engines: List<SpeechEngineInstall>,
+    consent: ListenConsentState,
+    sourcePolicy: ListenSourcePolicy = DefaultListenSourcePolicy,
+): Boolean {
+    if (evaluateSourceNarrativePolicy(sourcePolicy, route) != SourceNarrativeDecision.Allowed) return false
+    val engine = engines.firstOrNull { it.enginePackage == route.enginePackage } ?: return false
+    if (engine.state != SpeechEngineState.Ready || !engine.isSystemDefault) return false
+    if (routeAuthorizationIssue(route, consent) != null) return false
+    return engine.voices.any { routeKey(it.toRoute()) == routeKey(route) }
+}
+
+internal fun listenEngineDetail(
+    engine: SpeechEngineInstall,
+    localeTag: String,
+    consent: ListenConsentState,
+): String? {
+    if (engine.enginePackage != GOOGLE_TTS_PACKAGE) {
+        return when (engine.state) {
+            SpeechEngineState.Ready ->
+                "Neutral preview only: external engines cannot narrate stories under current source policy."
+            SpeechEngineState.Absent -> "This external engine is not installed."
+            SpeechEngineState.InitFailure -> "This external engine could not start. Tap Refresh engines."
+            SpeechEngineState.UnsupportedLanguage -> "This external engine does not support this language."
+            SpeechEngineState.MissingData -> "This external engine is missing voice data."
+        }
+    }
+    return when (engine.state) {
+        SpeechEngineState.Absent -> LISTEN_INSTALL_GOOGLE_STEPS
+        SpeechEngineState.InitFailure ->
+            "Google speech synthesis could not start. Tap Refresh engines or check Android text-to-speech settings."
+        SpeechEngineState.UnsupportedLanguage ->
+            "Google speech synthesis does not support ${normalizeLocaleTag(localeTag).ifBlank { "this language" }}."
+        SpeechEngineState.MissingData -> LISTEN_VOICE_DATA_STEPS
+        SpeechEngineState.Ready -> when {
+            !engine.isSystemDefault ->
+                "$LISTEN_PROVIDER_NOT_DEFAULT_DETAIL $LISTEN_STEP_SYSTEM_DEFAULT"
+            GOOGLE_TTS_PACKAGE !in consent.approvedEngines ->
+                "Approve Google speech engine under Consent and privacy to allow local story narration."
+            else -> null
+        }
+    }
+}
+
+internal fun listenDisplayMessage(message: String?): String? {
+    if (message == null) return null
+    val notificationsDisabled = message.contains("Notifications are off", ignoreCase = true) ||
+        message.contains("Enable notifications", ignoreCase = true)
+    return when {
+        notificationsDisabled -> LISTEN_NOTIFICATION_SETTINGS_MESSAGE
+        message.contains("neutral voice preview", ignoreCase = true) -> LISTEN_PREVIEW_ONLY_DETAIL
+        else -> message
+    }
+}
+
+private fun listenDiscoveredCandidate(
+    route: SpeechRoute,
+    engines: List<SpeechEngineInstall>,
+    localeTag: String,
+    consent: ListenConsentState,
+): ListenRouteCandidate? {
+    val engine = engines.firstOrNull { it.enginePackage == route.enginePackage } ?: return null
+    val authIssue = routeAuthorizationIssue(route, consent)
+    val availability = when {
+        engine.state == SpeechEngineState.Absent -> SpeechAvailabilityIssue.EngineAbsent
+        engine.state == SpeechEngineState.InitFailure -> SpeechAvailabilityIssue.InitFailure
+        engine.state == SpeechEngineState.UnsupportedLanguage -> SpeechAvailabilityIssue.UnsupportedLanguage
+        engine.state == SpeechEngineState.MissingData -> SpeechAvailabilityIssue.MissingData
+        !speechLanguageMatches(route.localeTag, localeTag) -> SpeechAvailabilityIssue.MissingVoice
+        engine.voices.none { routeKey(it.toRoute()) == routeKey(route) } -> SpeechAvailabilityIssue.MissingVoice
+        !engine.isSystemDefault -> SpeechAvailabilityIssue.ProviderNotDefault
+        else -> authIssue
+    }
+    return ListenRouteCandidate(
+        route = route,
+        preferenceIndex = -1,
+        enabled = true,
+        availability = availability,
+        authorized = authIssue == null,
+        isDefaultGoogleOnline = route.enginePackage == GOOGLE_TTS_PACKAGE &&
+            route.networkRequired &&
+            speechLanguageMatches(route.localeTag, localeTag),
+    )
+}
+
 @Composable
 internal fun ListenConsentDialog(
     palette: Palette,
@@ -91,20 +387,25 @@ internal fun ListenConsentDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "$GOOGLE_ENGINE_LABEL can read this story aloud using Android speech synthesis. " +
+                    "$GOOGLE_ENGINE_LABEL can read stories aloud using Android speech synthesis on this device. " +
                         "This is the installed Android speech service, not Google Cloud Text-to-Speech.",
                     color = palette.ink,
                     style = AppType.body,
                 )
                 Text(
-                    "An online voice sends story text off this device for synthesis. " +
-                        "Local voices only keeps online voices off, but requires an installed local voice. " +
-                        "No story text is sent until you choose an option.",
+                    LISTEN_ELIGIBILITY_EXPLANATION,
                     color = palette.mut,
                     style = AppType.supporting,
                 )
                 Text(
-                    "Choosing an option saves your consent only; narration does not start until you tap Listen again. " +
+                    "An online voice sends text off this device for synthesis. " +
+                        "Local voices only keeps online voices off and needs an installed local voice. " +
+                        "No story text is sent until you choose an option and then tap Play.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                )
+                Text(
+                    "Choosing an option saves consent only. Narration does not start until you tap Play or Listen in Reader. " +
                         "You can approve other installed speech engines, change voice order or revoke consent in Listening settings.",
                     color = palette.mut,
                     style = AppType.supporting,
@@ -114,14 +415,14 @@ internal fun ListenConsentDialog(
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AppButton(
-                    label = "Use Google online",
-                    onClick = onGoogleOnline,
+                    label = "Use local Google voices",
+                    onClick = onLocalOnly,
                     palette = palette,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppButton(
-                    label = "Local voices only",
-                    onClick = onLocalOnly,
+                    label = "Allow Google online (neutral preview only)",
+                    onClick = onGoogleOnline,
                     palette = palette,
                     modifier = Modifier.fillMaxWidth(),
                     style = AppButtonStyle.Secondary,
@@ -175,7 +476,7 @@ internal fun ListenCompactBar(
             style = AppType.supporting,
             maxLines = 2,
         )
-        listen.message?.let { message ->
+        listenDisplayMessage(listen.message)?.let { message ->
             Text(
                 message,
                 color = readerPalette.muted,
@@ -186,14 +487,16 @@ internal fun ListenCompactBar(
         listen.lastFallbackReason?.takeIf { it.isNotBlank() && it != listen.message }?.let { reason ->
             Text(reason, color = readerPalette.muted, style = AppType.supporting)
         }
-        state.listenPreviewMessage?.takeIf { it.isNotBlank() && it != listen.message }?.let { notice ->
-            Text(
-                notice,
-                color = readerPalette.muted,
-                style = AppType.supporting,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        listenDisplayMessage(state.listenPreviewMessage)
+            ?.takeIf { it.isNotBlank() && it != listenDisplayMessage(listen.message) }
+            ?.let { notice ->
+                Text(
+                    notice,
+                    color = readerPalette.muted,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         if (state.listenFollowSuspended) {
             AppButton(
                 label = "Return to narration",
@@ -364,8 +667,9 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
     val entries = ensurePreferenceEntries(preferences, locale, engines, consent)
     val candidates = resolveRouteCandidates(locale, engines, consent, preferences)
     val candidateByKey = candidates.associateBy { routeKey(it.route) }
+    val narrationSummary = listenNarrationSummary(locale, engines, consent, candidates, entries)
     val discoveredRoutes = engines
-        .filter { it.state == com.litapp.listen.SpeechEngineState.Ready }
+        .filter { it.state == SpeechEngineState.Ready }
         .flatMap { engine -> engine.voices.map { it.toRoute() } }
         .filter { speechLanguageMatches(it.localeTag, locale) }
         .distinctBy(::routeKey)
@@ -387,19 +691,27 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
     ) {
         Text("Listening", color = palette.ink, style = AppType.screenTitle)
         Text(
-            "Android speech synthesis reads the current story aloud. " +
-                "$GOOGLE_ENGINE_LABEL online voice is preferred when approved; local voices and approved external engines are ordered fallbacks. " +
-                "Some sources may not allow external or online speech engines; until source permission is confirmed those routes are limited to neutral voice preview. " +
-                "Android does not expose which TTS engine is actually bound, so story narration is constrained to the system default speech engine; other engines can be previewed with the neutral phrase only. " +
-                "No audio is saved and no cloud speech API key is used.",
+            "$LISTEN_ELIGIBILITY_EXPLANATION No audio is saved and no cloud speech API key is used.",
             color = palette.mut,
             style = AppType.supporting,
         )
 
+        SectionHeading("What will play", palette)
+        Text(
+            narrationSummary.headline,
+            color = palette.ink,
+            style = AppType.control,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        narrationSummary.steps.forEach { step ->
+            Text(step, color = palette.mut, style = AppType.supporting)
+        }
+
         SectionHeading("Consent and privacy", palette)
         Text(
             "Local voices only: ${if (consent.localOnly) "On" else "Off"}. " +
-                "Online voices send story text off this device; only voices with both engine approval and separate online permission are allowed.",
+                "Consent is saved separately from Play; narration starts only when you tap Play or Listen in Reader. " +
+                "Online voices send text off this device; online and external voices stay neutral preview only under current source policy.",
             color = palette.mut,
             style = AppType.supporting,
         )
@@ -428,7 +740,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 a11yLabel = "Approve Google speech engine, ${if (GOOGLE_TTS_PACKAGE in consent.approvedEngines) "on" else "off"}",
             )
             FlowChip(
-                label = "Allow Google online voice",
+                label = "Allow Google online (preview only)",
                 selected = GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly,
                 palette = palette,
                 onClick = {
@@ -436,7 +748,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     state.setListenEngineOnline(GOOGLE_TTS_PACKAGE, allow)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Allow Google online voice, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
+                a11yLabel = "Allow Google online preview only, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
             )
         }
 
@@ -465,6 +777,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         engines.forEach { engine ->
             val approved = engine.enginePackage in consent.approvedEngines
             val hasNetwork = engine.voices.any { it.networkRequired }
+            val engineDetail = listenEngineDetail(engine, locale, consent)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -474,10 +787,14 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             ) {
                 Text(engine.engineLabel, color = palette.ink, style = AppType.control, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${engine.enginePackage} · ${engineStateLabel(engine)} · ${engine.voices.size} voices",
+                    "${engine.enginePackage} · ${engineStateLabel(engine)} · ${engine.voices.size} voices · " +
+                        if (engine.isSystemDefault) "System default" else "Not system default (neutral preview only)",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
+                engineDetail?.let { detail ->
+                    Text(detail, color = palette.mut, style = AppType.supporting)
+                }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -497,14 +814,14 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     if (approved && hasNetwork) {
                         val online = engine.enginePackage in consent.networkApprovedEngines && !consent.localOnly
                         FlowChip(
-                            label = if (online) "Online approved" else "Allow online",
+                            label = if (online) "Online approved (preview only)" else "Allow online (preview only)",
                             selected = online,
                             palette = palette,
                             onClick = {
                                 state.setListenEngineOnline(engine.enginePackage, !online)
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "Allow ${engine.engineLabel} online voices, ${if (online) "on" else "off"}",
+                            a11yLabel = "Allow ${engine.engineLabel} online preview only, ${if (online) "on" else "off"}",
                         )
                     }
                 }
@@ -513,7 +830,8 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
 
         SectionHeading("Voice order for ${normalizeLocaleTag(locale)}", palette)
         Text(
-            "Ordered fallback list. A voice is usable only when its engine is approved, its mode is allowed and its language matches. " +
+            "Ordered fallback list. Preferred and on/off controls appear only for voices that can narrate stories. " +
+                "Preview-only voices keep the neutral preview and removal controls. " +
                 "Changing voice settings pauses active narration; restart from Reader to apply.",
             color = palette.mut,
             style = AppType.supporting,
@@ -524,7 +842,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         entries.forEachIndexed { index, entry ->
             val key = routeKey(entry.route)
             val candidate = candidateByKey[key]
-            val issue = listenEntryIssue(entry.route, candidate, consent)
+            val eligibility = listenRouteEligibility(entry.route, candidate, consent)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -538,52 +856,64 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     style = AppType.control,
                     fontWeight = FontWeight.SemiBold,
                 )
-                issue?.let { label ->
-                    Text(label, color = palette.mut, style = AppType.supporting)
+                Text(
+                    eligibility.statusLabel,
+                    color = if (eligibility.canNarrate) palette.act else palette.mut,
+                    style = AppType.supporting,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                eligibility.detail?.let { detail ->
+                    Text(detail, color = palette.mut, style = AppType.supporting)
                 }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    FlowChip(
-                        label = "Up",
-                        selected = false,
-                        palette = palette,
-                        onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, index - 1)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Move ${entry.route.voiceName} up",
-                    )
-                    FlowChip(
-                        label = "Down",
-                        selected = false,
-                        palette = palette,
-                        onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, index + 1)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Move ${entry.route.voiceName} down",
-                    )
-                    FlowChip(
-                        label = "Preferred",
-                        selected = false,
-                        palette = palette,
-                        onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, 0)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Make ${entry.route.voiceName} preferred",
-                    )
-                    FlowChip(
-                        label = if (entry.enabled) "Disable" else "Enable",
-                        selected = false,
-                        palette = palette,
-                        onClick = {
-                            state.updateListenRouteEntries(locale, setPreferenceEnabled(entries, key, !entry.enabled))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = if (entry.enabled) "Disable ${entry.route.voiceName}" else "Enable ${entry.route.voiceName}",
-                    )
+                    if (eligibility.canReorder) {
+                        FlowChip(
+                            label = "Up",
+                            selected = false,
+                            palette = palette,
+                            onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, index - 1)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = "Move ${entry.route.voiceName} up",
+                        )
+                        FlowChip(
+                            label = "Down",
+                            selected = false,
+                            palette = palette,
+                            onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, index + 1)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = "Move ${entry.route.voiceName} down",
+                        )
+                    }
+                    if (eligibility.canPrefer) {
+                        FlowChip(
+                            label = "Preferred",
+                            selected = false,
+                            palette = palette,
+                            onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, 0)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = "Make ${entry.route.voiceName} preferred",
+                        )
+                    }
+                    if (eligibility.canToggleEnabled) {
+                        FlowChip(
+                            label = if (entry.enabled) "Disable" else "Enable",
+                            selected = false,
+                            palette = palette,
+                            onClick = {
+                                state.updateListenRouteEntries(locale, setPreferenceEnabled(entries, key, !entry.enabled))
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = if (entry.enabled) "Disable ${entry.route.voiceName}" else "Enable ${entry.route.voiceName}",
+                        )
+                    }
                     FlowChip(
                         label = "Preview",
                         selected = false,
@@ -591,7 +921,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                         onClick = { state.previewListenVoice(entry.route) },
                         modifier = Modifier.heightIn(min = 48.dp),
                         role = Role.Button,
-                        a11yLabel = "Preview ${entry.route.voiceName}",
+                        a11yLabel = "Preview neutral phrase with ${entry.route.voiceName}",
                     )
                     FlowChip(
                         label = "Remove",
@@ -606,21 +936,52 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             }
         }
         if (missingRoutes.isNotEmpty()) {
-            Text("Add discovered voices", color = palette.mut, style = AppType.supporting)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                missingRoutes.forEach { route ->
-                    FlowChip(
-                        label = "Add ${route.engineLabel} · ${route.voiceName} (${if (route.networkRequired) "Online" else "Local"})",
-                        selected = false,
-                        palette = palette,
-                        onClick = { state.updateListenRouteEntries(locale, addPreference(entries, route)) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                    )
+            Text("Discovered voices", color = palette.mut, style = AppType.supporting)
+            missingRoutes.forEach { route ->
+                val candidate = listenDiscoveredCandidate(route, engines, locale, consent)
+                val eligibility = listenRouteEligibility(route, candidate, consent)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.soft, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (listenCanAddNarrativeRoute(route, engines, consent)) {
+                        FlowChip(
+                            label = "Add ${route.engineLabel} · ${route.voiceName} (${if (route.networkRequired) "Online" else "Local"})",
+                            selected = false,
+                            palette = palette,
+                            onClick = { state.updateListenRouteEntries(locale, addPreference(entries, route)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = "Add ${route.voiceName} to voice order",
+                        )
+                    } else {
+                        Text(
+                            "${route.engineLabel} · ${route.voiceName} · ${route.localeTag} · ${if (route.networkRequired) "Online" else "Local"} · ${eligibility.statusLabel}",
+                            color = palette.ink,
+                            style = AppType.control,
+                        )
+                        eligibility.detail?.let { detail ->
+                            Text(detail, color = palette.mut, style = AppType.supporting)
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FlowChip(
+                                label = "Preview neutral phrase",
+                                selected = false,
+                                palette = palette,
+                                onClick = { state.previewListenVoice(route) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Preview neutral phrase with ${route.voiceName}",
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -638,13 +999,21 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 role = Role.Button,
             )
         }
-        state.listenPreviewMessage?.let { message ->
+        listenDisplayMessage(state.listenPreviewMessage)?.let { message ->
             Text(
                 message,
                 color = palette.mut,
                 style = AppType.supporting,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (message.contains("retry saving", ignoreCase = true)) {
+                AppButton(
+                    label = "Retry saving consent",
+                    onClick = { state.retryPendingListenConsentSave() },
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
+                )
+            }
         }
 
         SectionHeading("Playback controls", palette)
@@ -714,6 +1083,12 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             color = palette.mut,
             style = AppType.supporting,
         )
+        Text(
+            "Background narration requires LitApp notifications. If notifications are off, open Android Settings > Apps > LitApp > Notifications, " +
+                "allow notifications and the Listening playback channel, then tap Play again. Keeping the app open does not bypass this check.",
+            color = palette.mut,
+            style = AppType.supporting,
+        )
         Text("Sleep timer", color = palette.ink, style = AppType.control)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -738,7 +1113,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
             )
         }
-        state.listenState.message?.let { message ->
+        listenDisplayMessage(state.listenState.message)?.let { message ->
             Text(
                 message,
                 color = palette.mut,
@@ -754,27 +1129,12 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
     }
 }
 
-private fun listenEntryIssue(
-    route: SpeechRoute,
-    candidate: ListenRouteCandidate?,
-    consent: com.litapp.listen.ListenConsentState,
-): String? {
-    val authIssue = routeAuthorizationIssue(route, consent)
-    val availability = candidate?.availability
-    return when {
-        authIssue != null -> issueLabel(authIssue)
-        availability != null -> issueLabel(availability)
-        candidate == null -> "Voice unavailable"
-        else -> null
-    }
-}
-
 private fun engineStateLabel(engine: SpeechEngineInstall): String = when (engine.state) {
-    com.litapp.listen.SpeechEngineState.Ready -> "Ready"
-    com.litapp.listen.SpeechEngineState.Absent -> "Not installed"
-    com.litapp.listen.SpeechEngineState.InitFailure -> "Could not start"
-    com.litapp.listen.SpeechEngineState.UnsupportedLanguage -> "Language not supported"
-    com.litapp.listen.SpeechEngineState.MissingData -> "Voice data missing"
+    SpeechEngineState.Ready -> "Ready"
+    SpeechEngineState.Absent -> "Not installed"
+    SpeechEngineState.InitFailure -> "Could not start"
+    SpeechEngineState.UnsupportedLanguage -> "Language not supported"
+    SpeechEngineState.MissingData -> "Voice data missing"
 }
 
 private fun listenRouteLabel(routeKey: String?, engines: List<SpeechEngineInstall>): String {

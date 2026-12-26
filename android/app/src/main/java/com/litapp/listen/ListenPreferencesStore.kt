@@ -10,27 +10,48 @@ class ListenPreferencesStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun loadConsent(): ListenConsentState {
-        val approved = prefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty().toSet()
-        val network = prefs.getStringSet(KEY_NETWORK, emptySet()).orEmpty().toSet()
-        val localOnly = prefs.getBoolean(KEY_LOCAL_ONLY, true)
-        return ListenConsentState(
-            approvedEngines = approved,
-            networkApprovedEngines = network,
-            localOnly = localOnly,
+    // Consent controls privacy boundaries, so any read error falls back to deny-all consent.
+    fun loadConsent(): ListenConsentState = runCatching {
+        mergePendingRevocation(
+            storedConsent = ListenConsentState(
+                approvedEngines = prefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty().toSet(),
+                networkApprovedEngines = prefs.getStringSet(KEY_NETWORK, emptySet()).orEmpty().toSet(),
+                localOnly = prefs.getBoolean(KEY_LOCAL_ONLY, true),
+            ),
+            rawMarker = prefs.getString(KEY_PENDING_REVOCATION, null),
         )
-    }
+    }.getOrElse { ListenConsentState() }
+
+    fun hasPendingRevocation(): Boolean =
+        runCatching { prefs.contains(KEY_PENDING_REVOCATION) }.getOrDefault(true)
 
     // Consent and revocation affect privacy boundaries, so persist synchronously before speech resumes or stops.
     @SuppressLint("ApplySharedPref")
-    fun saveConsent(consent: ListenConsentState): Boolean =
-        runCatching {
-            prefs.edit()
-                .putStringSet(KEY_APPROVED, consent.approvedEngines)
-                .putStringSet(KEY_NETWORK, consent.networkApprovedEngines)
-                .putBoolean(KEY_LOCAL_ONLY, consent.localOnly)
-                .commit()
-        }.getOrDefault(false)
+    fun saveConsent(consent: ListenConsentState): Boolean = runCatching {
+        val outcome = persistConsentChange(
+            previous = loadConsent(),
+            next = consent,
+            writer = object : ConsentPersistenceWriter {
+                override fun writePendingMarker(marker: String): Boolean =
+                    prefs.edit().putString(KEY_PENDING_REVOCATION, marker).commit()
+
+                override fun writeConsent(consent: ListenConsentState): Boolean =
+                    prefs.edit()
+                        .putStringSet(KEY_APPROVED, consent.approvedEngines)
+                        .putStringSet(KEY_NETWORK, consent.networkApprovedEngines)
+                        .putBoolean(KEY_LOCAL_ONLY, consent.localOnly)
+                        .commit()
+
+                override fun clearPendingMarker(): Boolean =
+                    if (!prefs.contains(KEY_PENDING_REVOCATION)) {
+                        true
+                    } else {
+                        prefs.edit().remove(KEY_PENDING_REVOCATION).commit()
+                    }
+            },
+        )
+        outcome.saved
+    }.getOrDefault(false)
 
     fun loadPreferences(): ListenPreferences {
         val languages = prefs.getStringSet(KEY_LANGUAGES, emptySet()).orEmpty()
@@ -113,6 +134,7 @@ class ListenPreferencesStore(context: Context) {
         const val KEY_APPROVED = "consent_approved_engines"
         const val KEY_NETWORK = "consent_network_engines"
         const val KEY_LOCAL_ONLY = "consent_local_only"
+        const val KEY_PENDING_REVOCATION = "consent_pending_revocation"
         const val KEY_LANGUAGES = "route_languages"
         const val KEY_RATE = "rate"
         const val KEY_PITCH = "pitch"

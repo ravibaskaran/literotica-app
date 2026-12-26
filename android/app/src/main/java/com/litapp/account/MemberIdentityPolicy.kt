@@ -310,50 +310,6 @@ internal fun decideIdentity(
     }
 }
 
-internal enum class IdentityRecheckDenial {
-    StaleGeneration,
-    AlreadyInFlight,
-    RetryBoundReached,
-}
-
-internal sealed interface IdentityRecheckDecision {
-    data class Recheck(
-        val resultGeneration: Long,
-        val retryBound: Int,
-    ) : IdentityRecheckDecision
-
-    data class Deny(val reason: IdentityRecheckDenial) : IdentityRecheckDecision
-}
-
-internal fun decideIdentityRecheck(
-    resultGeneration: Long,
-    currentGeneration: Long,
-    rejectedGeneration: Long?,
-    completedRechecks: Int,
-    recheckInFlight: Boolean,
-    retryBound: Int = DEFAULT_IDENTITY_RECHECK_BOUND,
-): IdentityRecheckDecision {
-    if (resultGeneration != currentGeneration) {
-        return IdentityRecheckDecision.Deny(IdentityRecheckDenial.StaleGeneration)
-    }
-    if (recheckInFlight) {
-        return IdentityRecheckDecision.Deny(IdentityRecheckDenial.AlreadyInFlight)
-    }
-    val bound = retryBound.coerceAtLeast(0)
-    if (bound == 0) {
-        return IdentityRecheckDecision.Deny(IdentityRecheckDenial.RetryBoundReached)
-    }
-    val completed = if (rejectedGeneration == null || rejectedGeneration == resultGeneration) {
-        completedRechecks.coerceAtLeast(0)
-    } else {
-        0
-    }
-    if (completed >= bound) {
-        return IdentityRecheckDecision.Deny(IdentityRecheckDenial.RetryBoundReached)
-    }
-    return IdentityRecheckDecision.Recheck(resultGeneration, bound)
-}
-
 private fun identityExplanationFor(
     reason: IdentityUnconfirmedReason,
     sessionOnly: Boolean = false,

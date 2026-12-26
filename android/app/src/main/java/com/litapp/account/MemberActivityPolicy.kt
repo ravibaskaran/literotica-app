@@ -299,3 +299,45 @@ internal fun matchedReadingStatus(
     val canonical = canonicalWorkId(workId) ?: return localStatusFallback
     return readingStatusForWork(canonical)
 }
+
+// MX-02: bounded, session-only scroll anchors for Current/Archive and parent lists.
+
+internal data class MemberScrollAnchor(
+    val index: Int = 0,
+    val offset: Int = 0,
+) {
+    val normalized: MemberScrollAnchor
+        get() = MemberScrollAnchor(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+}
+
+internal data class MemberActivityScrollAnchors(
+    val current: MemberScrollAnchor = MemberScrollAnchor(),
+    val archive: MemberScrollAnchor = MemberScrollAnchor(),
+) {
+    fun forArchive(archived: Boolean): MemberScrollAnchor =
+        (if (archived) archive else current).normalized
+
+    fun saved(archived: Boolean, index: Int, offset: Int): MemberActivityScrollAnchors {
+        val anchor = MemberScrollAnchor(index, offset).normalized
+        return if (archived) copy(archive = anchor) else copy(current = anchor)
+    }
+
+    fun reset(): MemberActivityScrollAnchors = MemberActivityScrollAnchors()
+}
+
+/**
+ * Restores an anchor only after matching content is loaded. A far-out index means the
+ * feed no longer has that content, so the safe reset is to the top; null means wait or
+ * no restore is needed.
+ */
+internal fun memberActivityAnchorToRestore(
+    anchor: MemberScrollAnchor,
+    rowCount: Int,
+    loaded: Boolean,
+    loading: Boolean,
+): MemberScrollAnchor? {
+    if (!loaded || loading || rowCount <= 0) return null
+    val safe = anchor.normalized
+    if (safe.index == 0 && safe.offset == 0) return null
+    return if (safe.index > rowCount + 6) MemberScrollAnchor() else safe
+}
