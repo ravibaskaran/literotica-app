@@ -1581,7 +1581,11 @@ private fun CollectionShortcut(
                 CollectionShortcutOpenMode.WebsiteFallback -> onOpenBrowser(browserDestination)
             }
         },
-        spokenLabel = handoff?.spokenLabel,
+        spokenLabel = handoff?.spokenLabel ?: if (presentation.subtitle.isBlank()) {
+            "$title. Open list."
+        } else {
+            "$title. ${presentation.subtitle}"
+        },
     )
 }
 
@@ -1731,7 +1735,9 @@ private fun WebsiteRow(
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = spokenLabel ?: "$title. $sourceLabel. $subtitle"
+                contentDescription = spokenLabel ?: listOf(title, sourceLabel, subtitle)
+                    .filter { it.isNotBlank() }
+                    .joinToString(". ")
             }
             .padding(vertical = 10.dp),
     ) {
