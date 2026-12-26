@@ -294,7 +294,7 @@ internal fun resolveMemberCollectionShortcut(
     listsLoaded: Boolean,
     listsFailed: Boolean,
 ): MemberCollectionShortcutResolution {
-    val found = findMemberCollection(kind, lists)
+    val found = findMemberCollection(kind, dedupeMemberListsById(lists))
     return when {
         found != null -> MemberCollectionShortcutResolution.Found(found)
         listsLoaded && !listsFailed -> MemberCollectionShortcutResolution.Missing

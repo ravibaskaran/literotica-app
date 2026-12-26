@@ -541,18 +541,19 @@ pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<()
     if work.chapters.is_empty() {
         return Err("downloaded work must contain chapters".into());
     }
-    let mut chapter_indexes = HashSet::with_capacity(work.chapters.len());
+    let mut chapter_ranges: std::collections::HashMap<i64, (i64, i64)> = Default::default();
     for (position, chapter) in work.chapters.iter().enumerate() {
         nonnegative(chapter.index, "chapter index")?;
         if chapter.index != position as i64 {
             return Err("chapter indexes must be contiguous from zero".into());
         }
-        if !chapter_indexes.insert(chapter.index) {
-            return Err("duplicate chapter index".into());
-        }
         bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
         nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
         nonnegative(chapter.block_count, "chapter block count")?;
+        if chapter.block_count == 0 {
+            return Err("downloaded work chapter must contain blocks".into());
+        }
+        chapter_ranges.insert(chapter.index, (chapter.first_ordinal, chapter.block_count));
     }
     let mut actual_blocks: std::collections::HashMap<i64, (i64, i64)> = Default::default();
     for (position, block) in work.blocks.iter().enumerate() {
@@ -561,8 +562,12 @@ pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<()
             return Err("block ordinals must be contiguous from zero".into());
         }
         nonnegative(block.chapter_index, "block chapter index")?;
-        if !chapter_indexes.contains(&block.chapter_index) {
-            return Err("block references an unknown chapter".into());
+        let (chapter_first, chapter_blocks) = chapter_ranges
+            .get(&block.chapter_index)
+            .copied()
+            .ok_or_else(|| "block references an unknown chapter".to_string())?;
+        if block.ordinal < chapter_first || block.ordinal - chapter_first >= chapter_blocks {
+            return Err("block ordinal does not belong to its chapter".into());
         }
         bounded_string(&block.text, MAX_BLOCK_TEXT_BYTES, "block text")?;
         if block.text.trim().is_empty() {

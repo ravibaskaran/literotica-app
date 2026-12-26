@@ -402,6 +402,33 @@ class MemberCollectionsTest {
     }
 
     @Test
+    fun ac03ShortcutResolutionDedupesIdsSoItMatchesDisplayedRows() {
+        val firstCustom = RawMemberList(5, "custom-slug", "story", 0, "Custom")
+        val duplicateFavorite = RawMemberList(5, "favorite-stories", "story", 0, "Favorite Stories")
+        assertEquals(
+            MemberCollectionShortcutResolution.Missing,
+            resolveMemberCollectionShortcut(
+                MemberCollectionKind.FavoriteStories,
+                listOf(firstCustom, duplicateFavorite),
+                listsLoaded = true,
+                listsFailed = false,
+            ),
+        )
+
+        val firstFavorite = RawMemberList(6, "favorite-stories", "story", 0, "Favorite Stories")
+        val duplicateCustom = RawMemberList(6, "custom-slug", "story", 0, "Custom")
+        assertEquals(
+            MemberCollectionShortcutResolution.Found(firstFavorite),
+            resolveMemberCollectionShortcut(
+                MemberCollectionKind.FavoriteStories,
+                listOf(firstFavorite, duplicateCustom),
+                listsLoaded = true,
+                listsFailed = false,
+            ),
+        )
+    }
+
+    @Test
     fun lean01LiveUserListMappingPreservesUnknownPrivacyAndRawMedia() {
         val unknownPrivacy = com.litapp.core.LiveUserList(
             id = 1,

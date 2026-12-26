@@ -1,8 +1,14 @@
 # Handoff: LitApp 0.4.8 (release-gate fixes candidate)
 
-Latest candidate: 0.4.8 / versionCode 18 signed APK, installed in place on Poco KRTCNJXCR4JZ55OV on 2026-12-26 (installed digest matched, data preserved, partial exact-0.4.8 device checks passed). See PROGRESS.md and READINESS.md 0.4.8 digest table; 0.4.7 and older evidence preserved below.
+STOP-SHIP: 0.4.8 / versionCode 18 is superseded and NO-GO (stale packaged Rust native library and embedded revision `aa41264`). Do not run acceptance on 0.4.8. Replacement release work targets 0.4.9 / versionCode 19 with fresh native library, fail-closed preflight and latest-only retention; see READINESS.md and PROGRESS.md. Historical 0.4.8/0.4.7 evidence remains below.
 
-## Current 0.4.8 state
+## 0.4.9 release recovery in progress
+
+- 0.4.8 / 18 is STOP-SHIP/NO-GO: packaged `lib/arm64-v8a/liblitapp_ffi.so` was the stale 0.4.7 library (`534AC4F9…B5E8`, 2,347,160 bytes), fresh arm64 source build produces `6C0DDAB7…ABB7` (2,353,048 bytes), and the APK embedded revision `aa41264` rather than 0.4.8 source. Do not run more acceptance on 0.4.8.
+- Root cause: `tools/build_native.ps1` was not rerun after Rust `backup.rs`/`store.rs` changes in 0.4.8 and there was no fail-closed source-to-packaged native preflight. Replacement process adds `tools/release_preflight.ps1` (fresh locked native build byte-compared to staging and APK entry) and `tools/prune_release.ps1` (latest-only retention, dry-run default).
+- 0.4.9 / versionCode 19 is the approved next release (build/sign/install/sync authorized 2026-12-26). Source freeze and fresh native rebuild/host gates occur before release compilation; 0.4.9 device acceptance must run on the exact signed digest. Online/external/multi-page offline remain deferred; backup/restore, Reader timing and visual/accessibility device checks remain waived.
+
+## Historical 0.4.8 state
 
 - Signed candidate: `.cache/release/litapp-0.4.8-arm64-v8a-signed.apk` (copy `litapp-arm64-v8a-signed.apk`), `4,562,751` bytes, SHA-256 `20EA90547B2125197F027E6DB652C1A0ACC49CC0FC9EB9C4BBB800120277384F`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged `liblitapp_ffi.so` `2,347,160` bytes SHA-256 `534AC4F90017966E16E998CC250CD1C43AF69B334223F7A917115D4F03C3B5E8`, versionCode 18 / versionName 0.4.8, arm64-v8a; aapt2, 16 KiB zipalign and apksigner verified; checksums `.cache/release/litapp-0.4.8-checksums.txt`; R8 mapping `.cache/release/litapp-0.4.8-mapping.txt` / `.prt`. Prior 0.4.7 APK preserved untouched.
 - Host: Rust 104 passed / Clippy 0 / fmt 0; full offline Gradle chain BUILD SUCCESSFUL 11m 39s; JUnit 97 suites / 937 tests, 0 failures/errors/skipped; lint 0 errors / 25 warnings / 28 hints; unsigned release 4,544,588 bytes.

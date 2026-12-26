@@ -1216,6 +1216,8 @@ class ListenPlaybackController(
                 }
                 return
             }
+            // Paused before the first segment was prepared (for example headphones-only blocked start).
+            retry()
             return
         }
         if (!requestAudioFocus()) {
@@ -1709,7 +1711,7 @@ class ListenPlaybackController(
         }
         val listener = object : ListenSpeechEngine.Listener {
             override fun onInit(result: SpeechEngineInitResult) {
-                if (token != previewGeneration) return
+                if (completed || token != previewGeneration || previewEngine !== engine) return
                 if (result != SpeechEngineInitResult.Ready) {
                     finish(false, "This engine could not start.")
                     return
