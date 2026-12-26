@@ -4,7 +4,7 @@
 
 Read top to bottom, highest priority first. P0 protects existing users and release integrity. P1 improves core reading. P2 adds discovery and reflection. A later independent story may run while an earlier one waits. All stories are open unless marked otherwise. Blocked and conditional are not passes. Listen is the next P1 feature after P0 triage. Product epic numbers are stable identifiers; use the execution waves for scheduling.
 
-Current reference: 0.4.8 / 18, host-built candidate with release-gate fixes; Poco disconnected at install check; historical 0.4.7 partial acceptance. Owner scope decision: single-page offline and local Google narration only. Deferred capabilities are neither failures nor passes; safety checks remain mandatory. [Current matrix](READINESS.md) supersedes historical checkpoints.
+Current reference: 0.4.8 / 18, installed in place on Poco with matching digest; partial exact-0.4.8 device checks passed (install, Library/Reader, owner SessionOnly sign-in, AC-03 shortcut, Activity Current/Archive no false New, sign-out/Library preservation, cold guest, local Google Listen Playing/Pause/Stop); single-page offline and remaining gates OPEN. Owner scope decision: single-page offline and local Google narration only. Deferred capabilities are neither failures nor passes; safety checks remain mandatory. [Current matrix](READINESS.md) supersedes historical checkpoints.
 
 ## Follow-up: native member experience and lean QA
 
