@@ -460,9 +460,9 @@ function Get-ReleasePlan([string]$dir, [int]$expectedVersionCode, [string]$expec
     if ($mappingTxtText -notmatch 'com\.litapp\.') {
         throw "mapping provenance invalid: $($mappingTxtRecs[0].Name) does not contain LitApp classes"
     }
-    $mappingPrtText = Get-Content -LiteralPath $mappingPrtRecs[0].FullName -Raw
-    if ($mappingPrtText -notmatch 'proguard') {
-        throw "mapping provenance invalid: $($mappingPrtRecs[0].Name) is not an R8/ProGuard configuration"
+    $mappingPrtAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($mappingPrtRecs[0].FullName))
+    if ($mappingPrtAscii -notmatch 'R8|proguard|ProGuard') {
+        throw "mapping provenance invalid: $($mappingPrtRecs[0].Name) is not an R8 output"
     }
 
     $libInfo = Get-PackagedLibInfo $latest.FullName

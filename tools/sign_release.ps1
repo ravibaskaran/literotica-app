@@ -175,8 +175,11 @@ function Publish-ReleaseMappings([string]$path) {
             if ($text -notmatch 'com\.litapp\.') { throw "seeds.txt does not contain LitApp classes: $src" }
         }
         if ($name -eq "mapping.prt") {
-            $text = Get-Content -LiteralPath $src -Raw
-            if ($text -notmatch 'proguard') { throw "mapping.prt is not an R8/ProGuard configuration: $src" }
+            $bytes = [IO.File]::ReadAllBytes($src)
+            $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+            if ($ascii -notmatch 'R8|proguard|ProGuard') {
+                throw "mapping.prt is not an R8 output: $src"
+            }
         }
         $suffix = if ($name -eq "mapping.txt") { "mapping.txt" } elseif ($name -eq "mapping.prt") { "mapping.prt" } else { "seeds.txt" }
         $dest = Join-Path $outDir ("litapp-" + $version + "-" + $suffix)
