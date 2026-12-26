@@ -25,7 +25,7 @@ class SearchPresetsAndExclusionsTest {
         categoryName = categoryName,
         wordsCount = 2200,
         rateAll = 0.0,
-        allowDownload = true,
+        downloadPermission = DownloadPermission.Allowed,
         isHot = false,
         isNew = false,
         writersPick = false,

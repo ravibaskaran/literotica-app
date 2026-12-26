@@ -83,15 +83,13 @@ private val TIMER_CYCLE = listOf(
 )
 
 internal const val LISTEN_ELIGIBILITY_EXPLANATION =
-    "Local Google voices on the system default speech engine can narrate stories. " +
-        "Online voices and other engines are neutral preview only because source permission for off-device or third-party speech processing is not recorded. " +
-        "Approving an online voice does not enable story narration with it."
+    "Stories use a downloaded Google voice. Other voices can only play a sample."
 
 internal const val LISTEN_PREVIEW_ONLY_DETAIL =
-    "Neutral preview only: this voice can play the neutral preview phrase, not story text."
+    "Sample only: this voice can play a short sample, not story text."
 
 internal const val LISTEN_PROVIDER_NOT_DEFAULT_DETAIL =
-    "Neutral preview only: Android doesn't expose which speech engine is bound, so story narration uses only the system default speech engine."
+    "Sample only: Android doesn't expose which speech engine is bound, so story narration uses only the system default speech engine."
 
 internal const val LISTEN_INSTALL_GOOGLE_STEPS =
     "Install or enable Google Speech Recognition & Synthesis in Android Settings > Apps, then tap Refresh engines. LitApp doesn't install or change speech engines automatically."
@@ -138,7 +136,7 @@ internal fun listenRouteEligibility(
         (availability == null || availability == SpeechAvailabilityIssue.Disabled)
     val statusLabel = when {
         canNarrate -> "Narrates stories"
-        previewOnly -> "Neutral preview only"
+        previewOnly -> "Sample only"
         else -> authIssue?.let { issueLabel(it) } ?: availability?.let { issueLabel(it) } ?: "Voice unavailable"
     }
     val detail = when {
@@ -173,7 +171,7 @@ private fun listenIssueDetail(issue: SpeechAvailabilityIssue?): String? = when (
         "The installed speech engine does not support this story language."
     SpeechAvailabilityIssue.MissingData -> LISTEN_VOICE_DATA_STEPS
     SpeechAvailabilityIssue.Offline ->
-        "This online voice needs a network connection; neutral preview is unavailable offline."
+        "This online voice needs a network connection; the sample is unavailable offline."
     SpeechAvailabilityIssue.MissingVoice ->
         "This voice isn't available for the story language."
     SpeechAvailabilityIssue.NotApproved ->
@@ -236,10 +234,10 @@ internal fun listenNarrationSummary(
         }
         !google.isSystemDefault -> {
             steps += LISTEN_STEP_SYSTEM_DEFAULT
-            "Google isn't the system default speech engine, so its voices are neutral preview only."
+            "Google isn't the system default speech engine, so its voices can only play a sample."
         }
         GOOGLE_TTS_PACKAGE !in consent.approvedEngines -> {
-            steps += "Approve Google speech engine under Consent and privacy. Local Google voices can narrate stories; online voices remain neutral preview only."
+            steps += "Approve Google speech engine under Consent and privacy. Local Google voices can narrate stories; online voices can only play a sample."
             "Google speech engine isn't approved for speech yet."
         }
         else -> {
@@ -273,7 +271,7 @@ internal fun listenNarrationSummary(
             candidate.availability == SpeechAvailabilityIssue.ProviderNotDefault
     }
     if (hasPreviewOnly) {
-        steps += "Neutral preview still works for preview-only voices."
+        steps += "Sample still works for other voices."
     }
     return ListenNarrationSummary(headline = headline, steps = steps, narratableRoute = null)
 }
@@ -306,7 +304,7 @@ internal fun listenEngineDetail(
     if (engine.enginePackage != GOOGLE_TTS_PACKAGE) {
         return when (engine.state) {
             SpeechEngineState.Ready ->
-                "Neutral preview only: external engines cannot narrate stories under current source policy."
+                "Sample only: this engine can't narrate stories."
             SpeechEngineState.Absent -> "This external engine is not installed."
             SpeechEngineState.InitFailure -> "This external engine could not start. Tap Refresh engines."
             SpeechEngineState.UnsupportedLanguage -> "This external engine does not support this language."
@@ -387,26 +385,17 @@ internal fun ListenConsentDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "$GOOGLE_ENGINE_LABEL can read stories aloud using Android speech synthesis on this device. " +
-                        "This is the installed Android speech service, not Google Cloud Text-to-Speech.",
+                    "Stories use a downloaded Google voice on this device. Other voices can only play a sample.",
                     color = palette.ink,
                     style = AppType.body,
                 )
                 Text(
-                    LISTEN_ELIGIBILITY_EXPLANATION,
+                    "An online voice sends text off this device for a sample only. Local voices only keeps online voices off.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
                 Text(
-                    "An online voice sends text off this device for synthesis. " +
-                        "Local voices only keeps online voices off and needs an installed local voice. " +
-                        "No story text is sent until you choose an option and then tap Play.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                )
-                Text(
-                    "Choosing an option saves consent only. Narration does not start until you tap Play or Listen in Reader. " +
-                        "You can approve other installed speech engines, change voice order or revoke consent in Listening settings.",
+                    "Narration starts only when you tap Play. You can change voices or revoke consent in Listening settings.",
                     color = palette.mut,
                     style = AppType.supporting,
                 )
@@ -421,7 +410,7 @@ internal fun ListenConsentDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppButton(
-                    label = "Allow Google online (neutral preview only)",
+                    label = "Allow Google online sample only",
                     onClick = onGoogleOnline,
                     palette = palette,
                     modifier = Modifier.fillMaxWidth(),
@@ -691,7 +680,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
     ) {
         Text("Listening", color = palette.ink, style = AppType.screenTitle)
         Text(
-            "$LISTEN_ELIGIBILITY_EXPLANATION No audio is saved and no cloud speech API key is used.",
+            LISTEN_ELIGIBILITY_EXPLANATION,
             color = palette.mut,
             style = AppType.supporting,
         )
@@ -710,8 +699,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         SectionHeading("Consent and privacy", palette)
         Text(
             "Local voices only: ${if (consent.localOnly) "On" else "Off"}. " +
-                "Consent is saved separately from Play; narration starts only when you tap Play or Listen in Reader. " +
-                "Online voices send text off this device; online and external voices stay neutral preview only under current source policy.",
+                "Consent is saved separately from Play. Online voices send text off this device for a sample only; online and external voices are never used for story text.",
             color = palette.mut,
             style = AppType.supporting,
         )

@@ -172,10 +172,11 @@ internal fun AuthorsHubScreen(
                     } else {
                         "No authors found"
                     },
-                    body = if (state.authorsHubTab == AuthorsHubTab.Search && state.authorsHubQuery.isBlank()) {
-                        "Enter an author name to search Literotica authors."
-                    } else {
-                        "Try another filter or period."
+                    body = when {
+                        state.authorsHubTab == AuthorsHubTab.Search && state.authorsHubQuery.isBlank() ->
+                            "Enter an author name to search Literotica authors."
+                        state.authorsHubTab == AuthorsHubTab.Search -> "Try another name or filter."
+                        else -> "Try another filter or period."
                     },
                     palette = palette,
                 )

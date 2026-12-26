@@ -112,24 +112,21 @@ class PrivacyBackupCopyTest {
     }
 
     @Test
-    fun exportPolicyStatesTextIsExcludedWithoutApprovedIndependentPermission() {
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("no approved independent export-permission mechanism"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("downloaded story text and story prose are excluded"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("download eligibility alone never grants export permission"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("512-story count limit"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("16 MiB size limit"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("Version 1 and version 2 backup files are accepted"))
+    fun exportPolicyStatesTextAndSignInDetailsAreExcluded() {
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains(BACKUP_METADATA_ONLY_COPY))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("Restoring replaces"))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("existing local downloads not in the file stay"))
     }
 
     @Test
     fun metadataOnlyScopeIsSharedByPolicyNoteAndRestoreCopy() {
-        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("library and reading metadata only"))
-        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("downloaded story text and story prose are excluded"))
-        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains(BACKUP_METADATA_ONLY_COPY))
-        assertTrue(restoreScopeCopy().contains(BACKUP_METADATA_ONLY_COPY))
-        assertTrue(restoreScopeCopy().contains("imported text never grants export permission"))
-        assertTrue(restoreScopeCopy().contains("restored for reading on this device only"))
-        assertTrue(restoreScopeCopy().contains("Downloaded stories already on this device stay on this device"))
+        listOf("reading progress", "history", "bookmarks", "notes", "saved items", "local lists").forEach { item ->
+            assertTrue("missing $item", BACKUP_METADATA_ONLY_COPY.contains(item))
+        }
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("don't include story text or sign-in details"))
+        assertTrue(restoreScopeCopy().contains("replaces reading progress"))
+        assertTrue(restoreScopeCopy().contains("stay on this device"))
+        assertTrue(restoreScopeCopy().contains("If restore fails"))
     }
 
     @Test
@@ -172,9 +169,9 @@ class PrivacyBackupCopyTest {
     @Test
     fun restoreScopeCopySaysMetadataIsReplacedAndLocalDownloadsStay() {
         val copy = restoreScopeCopy()
-        assertTrue(copy.contains("replaces current local history"))
+        assertTrue(copy.contains("replaces reading progress"))
         assertTrue(copy.contains("stay on this device"))
-        assertTrue(copy.contains("Version 1 and version 2 backup files are accepted"))
+        assertTrue(copy.contains("If restore fails"))
     }
 
     @Test

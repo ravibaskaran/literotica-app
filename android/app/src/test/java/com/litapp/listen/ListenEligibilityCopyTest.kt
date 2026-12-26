@@ -106,7 +106,7 @@ class ListenEligibilityCopyTest {
         assertFalse(eligibility.canPrefer)
         assertFalse(eligibility.canToggleEnabled)
         assertFalse(eligibility.canReorder)
-        assertEquals("Neutral preview only", eligibility.statusLabel)
+        assertEquals("Sample only", eligibility.statusLabel)
         assertEquals(LISTEN_PREVIEW_ONLY_DETAIL, eligibility.detail)
     }
 
@@ -123,7 +123,7 @@ class ListenEligibilityCopyTest {
 
         assertFalse(eligibility.canNarrate)
         assertTrue(eligibility.previewOnly)
-        assertEquals("Neutral preview only", eligibility.statusLabel)
+        assertEquals("Sample only", eligibility.statusLabel)
         assertTrue(eligibility.detail.orEmpty().startsWith(LISTEN_PREVIEW_ONLY_DETAIL))
         assertTrue(eligibility.detail.orEmpty().contains("Consent and privacy"))
     }
@@ -144,7 +144,7 @@ class ListenEligibilityCopyTest {
         assertTrue(eligibility.previewOnly)
         assertFalse(eligibility.canPrefer)
         assertFalse(eligibility.canReorder)
-        assertEquals("Neutral preview only", eligibility.statusLabel)
+        assertEquals("Sample only", eligibility.statusLabel)
         assertFalse(listenCanAddNarrativeRoute(route, listOf(engine("com.example.tts", "Example TTS", listOf(externalLocalVoice))), externalConsent))
     }
 
@@ -162,7 +162,7 @@ class ListenEligibilityCopyTest {
         assertFalse(eligibility.canPrefer)
         assertFalse(eligibility.canToggleEnabled)
         assertFalse(eligibility.canReorder)
-        assertEquals("Neutral preview only", eligibility.statusLabel)
+        assertEquals("Sample only", eligibility.statusLabel)
         assertEquals(LISTEN_PROVIDER_NOT_DEFAULT_DETAIL, eligibility.detail)
         assertFalse(listenCanAddNarrativeRoute(route, engines, localConsent))
     }
@@ -257,7 +257,7 @@ class ListenEligibilityCopyTest {
         assertNull(summary.narratableRoute)
         assertTrue(summary.headline.contains("system default"))
         assertTrue(summary.steps.any { it.contains("Text-to-speech output") && it.contains("preferred engine") })
-        assertTrue(summary.steps.any { it.contains("Neutral preview still works") })
+        assertTrue(summary.steps.any { it.contains("Sample still works") })
     }
 
     @Test
@@ -292,7 +292,7 @@ class ListenEligibilityCopyTest {
         val missingCandidates = candidates(engines, onlineConsent, missingEntries)
         val addSummary = listenNarrationSummary("en-US", engines, onlineConsent, missingCandidates, missingEntries)
         assertTrue(addSummary.steps.any { it.contains("Add a local Google voice") })
-        assertTrue(addSummary.steps.any { it.contains("Neutral preview still works") })
+        assertTrue(addSummary.steps.any { it.contains("Sample still works") })
 
         val disabledEntries = listOf(
             ListenPreferenceEntry(onlineVoice.toRoute()),
@@ -318,16 +318,15 @@ class ListenEligibilityCopyTest {
     @Test
     fun sharedEligibilityCopyMatchesOwnerDecision() {
         val lower = LISTEN_ELIGIBILITY_EXPLANATION.lowercase()
-        assertTrue(lower.contains("local google voices"))
-        assertTrue(lower.contains("can narrate stories"))
-        assertTrue(lower.contains("neutral preview only"))
-        assertTrue(lower.contains("does not enable story narration"))
+        assertTrue(lower.contains("downloaded google voice"))
+        assertTrue(lower.contains("other voices can only play a sample"))
+        assertFalse(lower.contains("cloud"))
     }
 
     @Test
     fun engineDetailExplainsPreviewOnlyAndMissingPrerequisites() {
         val external = engine("com.example.tts", "Example TTS", listOf(externalLocalVoice))
-        assertTrue(listenEngineDetail(external, "en-US", onlineConsent).orEmpty().contains("Neutral preview only"))
+        assertTrue(listenEngineDetail(external, "en-US", onlineConsent).orEmpty().contains("Sample only"))
         assertTrue(
             listenEngineDetail(engine(voices = listOf(localVoice)), "en-US", ListenConsentState())
                 .orEmpty().contains("Approve Google speech engine"),

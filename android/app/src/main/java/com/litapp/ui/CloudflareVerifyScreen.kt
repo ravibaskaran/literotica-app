@@ -127,7 +127,7 @@ internal fun CloudflareVerifyScreen(
             }
             Text(
                 if (clearanceReady) {
-                    "Verification cookie detected. Tap Done & retry to return to LitApp."
+                    "Tap Done & retry to continue."
                 } else {
                     "Complete the security check below if prompted, then tap Done & retry."
                 },

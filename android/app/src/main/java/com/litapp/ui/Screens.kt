@@ -869,7 +869,7 @@ private fun DetailsScreen(
                                         state.selectedIsDownloaded -> "Remove offline copy. Keeps reading position, history, bookmarks, and local lists."
                                         activeJob != null -> "Download ${downloadJobStatusText(activeJob)}"
                                         downloadAllowed -> "Download for offline reading"
-                                        actionStates.download.reason == ActionReason.DownloadDenied -> "Author disabled offline download for this story"
+                                        actionStates.download.reason == ActionReason.DownloadDenied -> "Downloads are off for this story"
                                         actionStates.download.reason == ActionReason.Offline -> "Offline. Connect to download this story"
                                         actionStates.download.reason == ActionReason.UnknownEligibility -> "Download availability is not known yet"
                                         else -> "Download is unavailable right now"
@@ -898,7 +898,7 @@ private fun DetailsScreen(
                     val readReason = when (actionStates.read.reason) {
                         ActionReason.Offline -> "Offline. Connect to read this story; no saved copy is on this device."
                         ActionReason.NetworkUnavailable -> "Literotica is unreachable right now. Try again when connected."
-                        ActionReason.DeferredMedia -> "This media type is not available in the native reader."
+                        ActionReason.DeferredMedia -> "This format isn't supported in LitApp."
                         ActionReason.MissingPublicIdentity -> "Story details are incomplete, so reading is unavailable."
                         else -> "Reading is unavailable right now."
                     }
@@ -950,9 +950,9 @@ private fun DetailsScreen(
                         )
                     } else if (!downloadAllowed) {
                         val downloadReason = when (actionStates.download.reason) {
-                            ActionReason.DownloadDenied -> "Author disabled offline download for this story."
+                            ActionReason.DownloadDenied -> "Downloads are off for this story."
                             ActionReason.Offline -> "Offline. Connect to download this story."
-                            ActionReason.UnknownEligibility -> "Download availability is not known yet."
+                            ActionReason.UnknownEligibility -> "Download availability is unknown. Refresh story details and try again."
                             else -> "Download is unavailable right now."
                         }
                         Text(
@@ -1686,7 +1686,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 )
                 GroupedRow(
                     title = "Privacy & storage",
-                    subtitle = "Backups, cache & clearance",
+                    subtitle = "Backups and storage",
                     icon = LitIcons.Lock,
                     palette = palette,
                     showDivider = true,

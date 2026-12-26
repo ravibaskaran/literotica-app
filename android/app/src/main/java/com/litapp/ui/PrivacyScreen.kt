@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.litapp.data.BackupExportResult
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
-import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
 import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
 import com.litapp.data.StorageStats
@@ -44,16 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val BACKUP_METADATA_ONLY_COPY =
-    "Backups made by this build contain library and reading metadata only: downloaded story text and story prose are excluded. " +
-        "This build has no approved independent export-permission mechanism, so download eligibility alone never grants export permission."
+    "Backups include reading progress, history, bookmarks, notes, saved items and local lists. They don't include story text or sign-in details."
 
 internal const val BACKUP_EXPORT_POLICY_NOTE =
-    "Export or restore reading history, positions, bookmarks, notes, saved items, and local lists. " +
-        BACKUP_METADATA_ONLY_COPY + " " +
-        "The $MAX_LOCAL_BACKUP_DOWNLOADED_WORKS-story count limit, failed validation, and the 16 MiB size limit also bound the file " +
-        "while keeping reading metadata. Restoring replaces reading metadata and adds downloaded stories that a file may contain, while " +
-        "downloaded stories already on this device that are not in the file stay on this device. Version 1 and version 2 backup files " +
-        "are accepted. Account passwords, tokens, private feeds, and anchor excerpts are never exported."
+    BACKUP_METADATA_ONLY_COPY + " Restoring replaces these on this device; existing local downloads not in the file stay."
 
 /**
  * Route 28, Privacy and storage. Reports what this device keeps and how much
@@ -167,12 +160,6 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         }
         Hairline(palette)
         InfoRow("Clear history", "Review before removing history, on the History screen", palette)
-        Note(
-            "Backups contain library and reading metadata only: history, reading positions, bookmarks, notes, saved items " +
-                "and local lists. Story text, the reading queue, saved-search presets and exclusions, derived suggestions, " +
-                "highlight ranges, reading journal entries, reading insight sessions, cache and app preferences are not included.",
-            palette,
-        )
 
         SectionHeading("Backup & restore", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note(
@@ -239,9 +226,8 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         }
 
         SectionHeading("Privacy", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
-        Note("Works, reading positions, bookmarks, saved works and history stay in this app's own database on this device.", palette)
-        Note("Passwords are never written to disk. Session tokens use OS-encrypted storage when signed in.", palette)
-        Note("Signing out never erases your local Library, history, bookmarks, or backups.", palette)
+        Note("Your library, reading positions and history stay on this device.", palette)
+        Note("You'll need to sign in again after the app restarts. Signing out keeps your library.", palette)
     }
 
     pendingExport?.let { export ->
@@ -432,11 +418,8 @@ private fun buildExportDoneMessage(export: BackupExportResult): String {
 }
 
 internal fun restoreScopeCopy(): String =
-    "Restoring replaces current local history, positions, bookmarks, saved flags, and local lists with the backup. " +
-        BACKUP_METADATA_ONLY_COPY + " " +
-        "A backup file from another build may also contain downloaded story text. If it does, that text is restored for reading on this device only, and imported text never grants export permission. " +
-        "Downloaded stories already on this device stay on this device, and they stay readable after restore. " +
-        "Version 1 and version 2 backup files are accepted. If restore fails, existing data stays intact."
+    "Restoring replaces reading progress, history, bookmarks, notes, saved items and local lists with the backup. " +
+        "Existing local downloads not in the file stay on this device. If restore fails, existing data stays intact."
 
 internal fun restoreSkippedDetail(preview: RestorePreview): String? {
     val parts = buildList {

@@ -372,6 +372,44 @@ data class LivePagedAuthors(
     val total: Int,
 )
 
+/** Strict tri-state download permission: only an explicit affirmative value allows saving. */
+enum class DownloadPermission {
+    Allowed,
+    Denied,
+    Unknown,
+}
+
+internal fun parseDownloadPermission(value: Any?): DownloadPermission = when (value) {
+    is Boolean -> if (value) DownloadPermission.Allowed else DownloadPermission.Denied
+    is Number -> {
+        val number = value.toDouble()
+        when {
+            !number.isFinite() -> DownloadPermission.Unknown
+            number == 1.0 -> DownloadPermission.Allowed
+            number == 0.0 -> DownloadPermission.Denied
+            else -> DownloadPermission.Unknown
+        }
+    }
+    is String -> when (value.trim().lowercase()) {
+        "1", "true", "yes" -> DownloadPermission.Allowed
+        "0", "false", "no" -> DownloadPermission.Denied
+        else -> DownloadPermission.Unknown
+    }
+    else -> DownloadPermission.Unknown
+}
+
+internal fun downloadEligibilityFor(permission: DownloadPermission): DownloadEligibility = when (permission) {
+    DownloadPermission.Allowed -> DownloadEligibility.KnownAllowed
+    DownloadPermission.Denied -> DownloadEligibility.KnownDenied
+    DownloadPermission.Unknown -> DownloadEligibility.Unknown
+}
+
+internal fun downloadPermissionRefusalMessage(permission: DownloadPermission): String? = when (permission) {
+    DownloadPermission.Allowed -> null
+    DownloadPermission.Denied -> "Downloads are off for this story."
+    DownloadPermission.Unknown -> "Download availability is unknown. Refresh story details and try again."
+}
+
 data class LiveSubmission(
     val id: Int,
     val title: String,
@@ -383,7 +421,7 @@ data class LiveSubmission(
     val categoryName: String,
     val wordsCount: Int,
     val rateAll: Double,
-    val allowDownload: Boolean,
+    val downloadPermission: DownloadPermission = DownloadPermission.Unknown,
     val isHot: Boolean,
     val isNew: Boolean,
     val writersPick: Boolean,
@@ -488,7 +526,7 @@ data class LiveSubmission(
                 categoryName = catName,
                 wordsCount = parseFlexibleInt(json.opt("words_count")),
                 rateAll = rate,
-                allowDownload = parseFlexibleBool(json.opt("allow_download")),
+                downloadPermission = parseDownloadPermission(json.opt("allow_download")),
                 isHot = parseFlexibleBool(json.opt("is_hot")),
                 isNew = parseFlexibleBool(json.opt("is_new")),
                 writersPick = parseFlexibleBool(json.opt("writers_pick")),

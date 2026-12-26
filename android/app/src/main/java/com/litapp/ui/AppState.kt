@@ -89,6 +89,9 @@ import com.litapp.core.message
 import com.litapp.core.CommentSort
 import com.litapp.core.DownloadConnection
 import com.litapp.core.DownloadEligibility
+import com.litapp.core.DownloadPermission
+import com.litapp.core.downloadEligibilityFor
+import com.litapp.core.downloadPermissionRefusalMessage
 import com.litapp.core.DownloadFailureCategory
 import com.litapp.core.DownloadFailureInput
 import com.litapp.core.classifyDownloadFailure
@@ -846,7 +849,7 @@ class AppState(
 
     private fun requestListenAt(ordinal: Long, offset: Int) {
         val controller = listenController ?: run {
-            listenPreviewMessage = "Narration isn't available in this build."
+            listenPreviewMessage = "Narration isn't available right now."
             return
         }
         if (reader == null) return
@@ -990,7 +993,7 @@ class AppState(
 
     fun previewListenVoice(route: SpeechRoute) {
         val controller = listenController ?: run {
-            listenPreviewMessage = "Narration isn't available in this build."
+            listenPreviewMessage = "Narration isn't available right now."
             return
         }
         val token = ++listenPreviewRequestToken
@@ -2650,20 +2653,9 @@ class AppState(
 
     suspend fun downloadSelectedWork() {
         val work = selected ?: return
-        if (apiClient == null) return
+        val client = apiClient ?: return
         if (!hasSiteIdentity(work)) {
             detailsDownloadError = "This story cannot be saved offline."
-            return
-        }
-        val submission = liveSubmissions[work.id]
-        if (submission != null && !submission.allowDownload) {
-            detailsDownloadError = classifyDownloadFailure(
-                DownloadFailureInput(
-                    lastError = "Author disabled offline download for this story.",
-                    allowDownload = false,
-                    onlineReadingAvailable = true,
-                ),
-            ).message
             return
         }
         if (selectedIsDownloaded || runCatching { repo.hasDownloadedCopy(work.id) }.getOrDefault(false)) {
@@ -2671,21 +2663,45 @@ class AppState(
             detailsDownloadMessage = "Already saved for offline reading."
             return
         }
+        var submission = liveSubmissions[work.id]
         val slug = submission?.slug ?: work.id.removePrefix("lit:")
+        if (submission == null || submission.downloadPermission == DownloadPermission.Unknown) {
+            when (val detail = fetchStoryPage(client, slug, 1)) {
+                is LiveResult.Ok -> {
+                    submission = detail.value.submission
+                    cacheLiveSubmissions(listOf(submission))
+                }
+                is LiveResult.ChallengeRequired -> {
+                    detailsDownloadChallengeUrl = detail.verifyUrl
+                    detailsDownloadError = detail.message
+                    return
+                }
+                else -> {
+                    detailsDownloadError = "Could not check download availability. Try again."
+                    return
+                }
+            }
+        }
+        val permission = submission?.downloadPermission ?: DownloadPermission.Unknown
+        downloadPermissionRefusalMessage(permission)?.let { message ->
+            detailsDownloadError = message
+            return
+        }
         detailsDownloadError = null
         detailsDownloadMessage = null
         detailsDownloadChallengeUrl = null
         downloadChallengeUrls = downloadChallengeUrls - work.id
+        val allowedSubmission = submission ?: return
         val job = withContext(Dispatchers.IO) {
             runCatching {
                 repo.enqueueDownloadJob(
                     workId = work.id,
                     slug = slug,
-                    title = submission?.title?.ifBlank { work.title } ?: work.title,
-                    author = submission?.authorName?.ifBlank { work.author } ?: work.author,
-                    category = submission?.categoryName?.ifBlank { work.category } ?: work.category,
-                    contentType = submission?.contentType?.ifBlank { work.contentType } ?: work.contentType,
-                    allowDownload = submission?.allowDownload ?: true,
+                    title = allowedSubmission.title.ifBlank { work.title },
+                    author = allowedSubmission.authorName.ifBlank { work.author },
+                    category = allowedSubmission.categoryName.ifBlank { work.category },
+                    contentType = allowedSubmission.contentType.ifBlank { work.contentType },
+                    allowDownload = true,
                 )
             }
         }.getOrElse { error ->
@@ -2750,12 +2766,8 @@ class AppState(
                         if (pageNumber == 1) {
                             totalPages = page.pagesCount
                             val meta = page.submission
-                            if (!meta.allowDownload) {
-                                failDownloadJobAndReport(
-                                    workId,
-                                    generation,
-                                    "Author disabled offline download for this story.",
-                                )
+                            downloadPermissionRefusalMessage(meta.downloadPermission)?.let { message ->
+                                failDownloadJobAndReport(workId, generation, message)
                                 return
                             }
                             firstSubmission = meta
@@ -2768,12 +2780,8 @@ class AppState(
                             )
                             return
                         }
-                        if (!page.submission.allowDownload) {
-                            failDownloadJobAndReport(
-                                workId,
-                                generation,
-                                "Author disabled offline download for this story.",
-                            )
+                        downloadPermissionRefusalMessage(page.submission.downloadPermission)?.let { message ->
+                            failDownloadJobAndReport(workId, generation, message)
                             return
                         }
                         if (shouldAbortMultiPageDownload(totalPages, page.returnedPosition)) {
@@ -7221,11 +7229,7 @@ class AppState(
         val partial = workId != null && isPartialWork(workId)
         val hasLocalText = targetWork != null && targetWork.blockCount > 0L
         val downloaded = workId != null && workId in downloadedIds
-        val allowDownload = when {
-            liveSub == null -> DownloadEligibility.Unknown
-            liveSub.allowDownload -> DownloadEligibility.KnownAllowed
-            else -> DownloadEligibility.KnownDenied
-        }
+        val allowDownload = downloadEligibilityFor(liveSub?.downloadPermission ?: DownloadPermission.Unknown)
         val identity = targetWork != null && hasSiteIdentity(targetWork)
         val offline = networkStatus() == DownloadConnection.Offline
         val deferred = targetWork?.isDeferredMedia() ?: (liveSub?.type.equals("audio", ignoreCase = true))

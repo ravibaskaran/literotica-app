@@ -317,10 +317,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         form = form.copy(username = value)
                         if (validationError == MemberSignInFieldError.UsernameRequired) validationError = null
                     },
-                    placeholder = "Literotica username",
+                    placeholder = "Username or email",
                     palette = palette,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    a11yLabel = "Literotica username",
+                    a11yLabel = "Username or email",
                     minHeight = 48.dp,
                 )
             }

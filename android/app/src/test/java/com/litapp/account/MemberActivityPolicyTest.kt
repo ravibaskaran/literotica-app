@@ -65,7 +65,7 @@ class MemberActivityPolicyTest {
         categoryName = "Mature",
         wordsCount = 1000,
         rateAll = 0.0,
-        allowDownload = false,
+        downloadPermission = com.litapp.core.DownloadPermission.Denied,
         isHot = false,
         isNew = false,
         writersPick = false,

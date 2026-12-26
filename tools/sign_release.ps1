@@ -146,6 +146,51 @@ function Write-ChecksumManifest([string]$path) {
     Write-Output "Checksums written from final APK: $manifestPath"
 }
 
+function Publish-ReleaseMappings([string]$path) {
+    $mappingDir = Join-Path $repoRoot "android\app\build\outputs\mapping\release"
+    $sources = @{
+        "mapping.txt" = "mapping.txt"
+        "mapping.prt" = "mapping.prt"
+        "seeds.txt" = "seeds.txt"
+    }
+    $gradleFile = Join-Path $repoRoot "android\app\build.gradle.kts"
+    $gradleText = if (Test-Path -LiteralPath $gradleFile) { Get-Content -LiteralPath $gradleFile -Raw } else { "" }
+    if ($gradleText -notmatch 'versionName\s*=\s*"([^"]+)"') {
+        throw "Cannot derive versionName for R8 mapping publication."
+    }
+    $version = $Matches[1]
+    foreach ($name in @("mapping.txt", "mapping.prt", "seeds.txt")) {
+        $src = Join-Path $mappingDir $name
+        if (-not (Test-Path -LiteralPath $src)) {
+            throw "R8 output missing for provenance: $src. Run :app:assembleRelease before signing."
+        }
+        $srcItem = Get-Item -LiteralPath $src
+        if ($srcItem.Length -le 0) { throw "R8 output is empty: $src" }
+        if ($name -eq "mapping.txt") {
+            $text = Get-Content -LiteralPath $src -Raw
+            if ($text -notmatch 'com\.litapp\.') { throw "mapping.txt does not contain LitApp classes: $src" }
+        }
+        if ($name -eq "seeds.txt") {
+            $text = Get-Content -LiteralPath $src -Raw
+            if ($text -notmatch 'com\.litapp\.') { throw "seeds.txt does not contain LitApp classes: $src" }
+        }
+        if ($name -eq "mapping.prt") {
+            $bytes = [IO.File]::ReadAllBytes($src)
+            $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+            if ($ascii -notmatch 'R8|proguard|ProGuard') {
+                throw "mapping.prt is not an R8 output: $src"
+            }
+        }
+        $suffix = if ($name -eq "mapping.txt") { "mapping.txt" } elseif ($name -eq "mapping.prt") { "mapping.prt" } else { "seeds.txt" }
+        $dest = Join-Path $outDir ("litapp-" + $version + "-" + $suffix)
+        Copy-Item -LiteralPath $src -Destination $dest -Force
+        $srcHash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash
+        $destHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
+        if ($srcHash -ne $destHash) { throw "R8 artifact copy hash mismatch for $dest" }
+        Write-Output "R8 provenance copied: $dest ($srcHash)"
+    }
+}
+
 if ($VerifyOnly) {
     Verify-Apk $OutApk
     if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
@@ -159,6 +204,7 @@ if (-not $Force -and (Test-Path -LiteralPath $OutApk)) {
     if ($LASTEXITCODE -eq 0) {
         Verify-Apk $OutApk
         if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
+        Publish-ReleaseMappings $OutApk
         exit 0
     }
     Write-Output "Existing output is unsigned or invalid; re-signing."
@@ -279,3 +325,4 @@ if ($WriteProperties) {
 
 Verify-Apk $OutApk
 Write-ChecksumManifest $OutApk
+Publish-ReleaseMappings $OutApk

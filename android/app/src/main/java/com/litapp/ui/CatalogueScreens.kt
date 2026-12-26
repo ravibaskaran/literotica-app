@@ -392,9 +392,6 @@ internal fun LiveCategoryFeedScreen(
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            if (category.id > 0) {
-                FieldLabel("Category ${category.id}", palette, modifier = Modifier.padding(top = 4.dp))
-            }
             Text(
                 category.name,
                 color = palette.ink,
