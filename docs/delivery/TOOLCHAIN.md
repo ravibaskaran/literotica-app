@@ -38,6 +38,7 @@ Run after committing the source freeze and building the fresh native library fro
 . ".\tools\build_env.ps1"
 $env:CARGO_TARGET_DIR = Join-Path (Get-Location) ".cache\release-preflight\native-staging" # fresh ignored target
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
+.\gradlew.bat :app:assembleRelease --offline "-Dkotlin.compiler.execution.strategy=in-process" "-Pkotlin.incremental=false"
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -Force -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
 ```
