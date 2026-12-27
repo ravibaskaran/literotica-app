@@ -142,7 +142,7 @@ if (-not $ApproveDevice) {
 if (-not (Test-Path -LiteralPath $adb)) {
     Write-Output "WAITING_FOR_DEVICE: adb not found"
     Add-Scenario "DEVICE_CONNECTION" "WAITING_FOR_DEVICE"
-    Write-Ledger "" "" "" $Mode $scenarios
+    $null = Write-Ledger "" "" "" $Mode $scenarios
     exit 3
 }
 
@@ -151,7 +151,7 @@ $connected = ($deviceList -split "`n") | Where-Object { $_ -match ("^" + [regex]
 if (-not $connected) {
     Write-Output "WAITING_FOR_DEVICE: $Serial not in device state"
     Add-Scenario "DEVICE_CONNECTION" "WAITING_FOR_DEVICE"
-    Write-Ledger "" "" "" $Mode $scenarios
+    $null = Write-Ledger "" "" "" $Mode $scenarios
     exit 3
 }
 Add-Scenario "DEVICE_CONNECTION" "PASS"
@@ -163,14 +163,14 @@ try {
 } catch {
     Write-Output "WAITING_FOR_DEVICE: could not read installed package identity"
     Add-Scenario "INSTALLED_IDENTITY" "WAITING_FOR_DEVICE"
-    Write-Ledger $expectedDigest "" "" $Mode $scenarios
+    $null = Write-Ledger $expectedDigest "" "" $Mode $scenarios
     exit 3
 }
 $digestMatches = ($installed.InstalledDigest -eq $expectedDigest)
 Add-Scenario "INSTALLED_DIGEST_MATCH" $(if ($digestMatches) { "PASS" } else { "FAIL" })
 Write-Output ("Installed: versionCode={0} versionName={1} digestMatch={2} firstInstallTimePreservedField={3}" -f $installed.VersionCode, $installed.VersionName, $digestMatches, [bool]$installed.FirstInstallTime)
 if (-not $digestMatches) {
-    Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
+    $null = Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
     Write-Output "QA: INSTALLED DIGEST MISMATCH"
     exit 1
 }
@@ -188,7 +188,7 @@ if ($Mode -eq "guest-device") {
     Add-Scenario "GUEST_ACCOUNT_COPY_UI" "OPEN"
     Add-Scenario "LIBRARY_PRIVACY_COPY_UI" "OPEN"
     Add-Scenario "GUEST_COLD_START_STATE" "OPEN"
-    Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
+    $null = Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
     Write-Output "QA: guest-device status recorded; interactive UI cases remain OPEN (no safe UI automation attached)"
     if ($alive -and $foreground) { exit 0 } else { exit 1 }
 }
@@ -216,6 +216,6 @@ foreach ($id in @(
 )) {
     Add-Scenario $id "OPEN"
 }
-Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
+$null = Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
 Write-Output "QA: resume-signed-in status recorded; interactive read/UI checks remain OPEN (owner-only, no safe UI automation attached)"
 if ($alive) { exit 0 } else { exit 4 }
