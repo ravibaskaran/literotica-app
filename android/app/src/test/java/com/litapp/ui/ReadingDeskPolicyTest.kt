@@ -162,6 +162,26 @@ class ReadingDeskPolicyTest {
     }
 
     @Test
+    fun meta_text_dedupes_identical_duration_and_keeps_distinct_status() {
+        assertEquals(
+            "Author \u00b7 about 106 min",
+            StorySelectorPolicy.metaText("Author", "about 106 min", "about 106 min"),
+        )
+        assertEquals(
+            "Author \u00b7 about 106 min \u00b7 In progress \u00b7 5 min left",
+            StorySelectorPolicy.metaText("Author", "about 106 min", "In progress \u00b7 5 min left"),
+        )
+        assertEquals(
+            "Author \u00b7 Completed \u00b7 On this device \u00b7 Contest winner",
+            StorySelectorPolicy.metaText("Author", null, "Completed", saved = true, winner = true),
+        )
+        assertEquals(
+            "Author \u00b7 about 5 min",
+            StorySelectorPolicy.metaText("Author", "about 5 min", "  "),
+        )
+    }
+
+    @Test
     fun reconcile_same_family_replacement_closes_but_append_keeps() {
         val state = StoryDisclosureState("Search|results|q1|p0|s0").toggle("w1")
         assertTrue(state.reconcile("Search|results|q1|p0|s0", setOf("w1", "w2")).isOpen("w1"))

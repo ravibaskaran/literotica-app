@@ -105,13 +105,6 @@ internal fun ReaderComfortSheet(
                 style = AppType.sectionTitle,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(
-                "Changes apply at once and stay when you close this sheet. " +
-                    "Only this page changes, not the app theme.",
-                color = palette.mut,
-                style = AppType.supporting,
-            )
-
             ComfortPreview(settings = settings, reader = reader, palette = palette)
 
             ComfortStepperRow(
@@ -164,11 +157,6 @@ internal fun ReaderComfortSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FieldLabel("Page theme", palette)
-                Text(
-                    "Page only. The app theme stays as it is.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -79,6 +79,7 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val visibleHits = remember(state.globalHits, visibleIds) {
         state.globalHits.filter { it.workId in visibleIds }
     }
+    val hitsInfoKey = StoryDisclosureState.listKey("Offline", "hits", query = query)
 
     LaunchedEffect(query) {
         if (query.isBlank()) {
@@ -164,6 +165,8 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             else -> OfflineHits(
                 hits = visibleHits,
                 query = query,
+                state = state,
+                infoKey = hitsInfoKey,
                 palette = palette,
                 onOpen = { hit -> scope.launch { state.openGlobalHit(hit) } },
                 modifier = Modifier.weight(1f),
@@ -320,10 +323,17 @@ private fun OfflineRow(
 private fun OfflineHits(
     hits: List<GlobalHit>,
     query: String,
+    state: AppState,
+    infoKey: String,
     palette: Palette,
     onOpen: (GlobalHit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // NX-07/NX-12: each stored-text hit is an instance of its story; keys include the hit ordinal.
+    val hitKeys = hits.map { "${it.workId}:${it.ordinal}" }
+    LaunchedEffect(infoKey, hitKeys) {
+        state.syncStoryInfo(infoKey, hitKeys)
+    }
     LazyColumn(modifier = modifier.fillMaxWidth().padding(top = 8.dp)) {
         if (hits.size >= OFFLINE_CAP) {
             item {
@@ -336,11 +346,15 @@ private fun OfflineHits(
             }
         }
         items(hits, key = { "${it.workId}:${it.ordinal}" }) { hit ->
+            val hitKey = "${hit.workId}:${hit.ordinal}"
             Column {
                 OfflineHitRow(
                     hit = hit,
                     query = query,
+                    state = state,
                     palette = palette,
+                    expanded = state.storyInfoOpen(infoKey, hitKey),
+                    onToggleInfo = { state.toggleStoryInfo(infoKey, hitKey) },
                     onOpen = { onOpen(hit) },
                 )
                 Hairline(palette)
@@ -350,30 +364,68 @@ private fun OfflineHits(
 }
 
 @Composable
-private fun OfflineHitRow(hit: GlobalHit, query: String, palette: Palette, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(role = Role.Button, onClickLabel = "Open match", onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${hit.workTitle}. ${hit.snippet}. Open."
+private fun OfflineHitRow(
+    hit: GlobalHit,
+    query: String,
+    state: AppState,
+    palette: Palette,
+    expanded: Boolean,
+    onToggleInfo: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val work = state.offline.firstOrNull { it.id == hit.workId }
+        ?: state.works.firstOrNull { it.id == hit.workId }
+    val duration = work?.wordCount
+        ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+        ?.toInt()
+        ?.let(StoryDurationPolicy::label)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 72.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Open match", onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${hit.workTitle}. ${hit.snippet}. Open."
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(hit.workTitle, color = palette.ink, style = AppType.storyTitle)
+                    Text(
+                        text = marked(hit.snippet, query, palette),
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(hit.workTitle, color = palette.ink, style = AppType.storyTitle)
-            Text(
-                text = marked(hit.snippet, query, palette),
-                color = palette.mut,
-                style = AppType.supporting,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
+            StoryInfoButton(
+                expanded = expanded,
+                title = hit.workTitle,
+                onClick = onToggleInfo,
+                palette = palette,
             )
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        if (expanded) {
+            StoryInfoPanel(
+                category = work?.category.orEmpty(),
+                duration = duration,
+                synopsis = work?.let { state.synopsisForWork(it) }.orEmpty(),
+                // Opening a stored-text hit jumps to the hit passage, not the saved reading position.
+                primaryLabel = "Read",
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
+        }
     }
 }
 

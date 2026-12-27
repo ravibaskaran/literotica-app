@@ -108,6 +108,21 @@ internal object StorySelectorPolicy {
     fun metadataLine(category: String, duration: String?): String =
         listOf(category.trim(), duration.orEmpty()).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
+    /** Compact row meta; identical parts (for example duration and an unread estimate) appear once. */
+    fun metaText(
+        author: String,
+        duration: String?,
+        extraMetric: String?,
+        saved: Boolean = false,
+        winner: Boolean = false,
+    ): String = buildList {
+        if (author.isNotBlank()) add(author.trim())
+        if (!duration.isNullOrBlank()) add(duration.trim())
+        if (!extraMetric.isNullOrBlank() && extraMetric.trim() != duration?.trim()) add(extraMetric.trim())
+        if (saved) add("On this device")
+        if (winner) add("Contest winner")
+    }.distinct().joinToString(" \u00b7 ")
+
     fun primaryActionLabel(isResuming: Boolean): String = if (isResuming) "Resume" else "Read"
 }
 
@@ -327,13 +342,13 @@ internal fun StorySelectorRow(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val meta = buildList {
-                        if (author.isNotBlank()) add(author)
-                        if (duration != null) add(duration)
-                        if (extraMetric != null) add(extraMetric)
-                        if (saved) add("On this device")
-                        if (winner) add("Contest winner")
-                    }.joinToString(" \u00b7 ")
+                    val meta = StorySelectorPolicy.metaText(
+                        author = author,
+                        duration = duration,
+                        extraMetric = extraMetric,
+                        saved = saved,
+                        winner = winner,
+                    )
                     if (meta.isNotEmpty()) {
                         Text(
                             meta,
