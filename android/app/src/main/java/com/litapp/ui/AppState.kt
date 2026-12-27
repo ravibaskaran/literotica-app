@@ -1902,7 +1902,6 @@ class AppState(
         private set
     var memberListInvalidCount by mutableStateOf(0)
         private set
-        private set
     var memberListQuery by mutableStateOf("")
         private set
     /** In-memory draft for recreation within the active session; cleared on logout or close. */

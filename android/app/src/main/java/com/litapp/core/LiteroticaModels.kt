@@ -716,7 +716,7 @@ data class LiveUserListContents(
     val unsupportedEntryCount: Int = 0,
     /** Items with missing/unsafe identity or missing/unrecognised media type; fail closed. */
     val invalidEntryCount: Int = 0,
-
+)
 
 /** Pure list-entry evidence validation before any story action is enabled. */
 internal enum class LiveListEntryKind { Story, UnsupportedMedia, Invalid }
