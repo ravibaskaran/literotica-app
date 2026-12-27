@@ -2,7 +2,7 @@
 
 ## Reading Desk backlog
 
-**Active design: 1B / 2B / 3B plus per-story info.** Implemented in the **0.4.16 / versionCode 26** host candidate (2026-12-27); host-verified only, not installed or device-tested. Status: NX-00, NX-01, NX-02, NX-05, NX-07, NX-08, NX-09, NX-11 and NX-12 host done; NX-04 partial (host); NX-10 device, visual, TalkBack and large-type checks OPEN. Per-story evidence is in [UI-NEXT-IMPLEMENTATION.md](UI-NEXT-IMPLEMENTATION.md). [Design](../design/UI-NEXT.md) · [Acceptance and code anchors](UI-STORIES.md) · [Plan](IMPLEMENTATION-PLAN.md#reading-desk-delivery). The table below replaces the proposed NX queue. Order within a priority follows dependencies.
+**Active design: 1B / 2B / 3B plus per-story info.** Implemented through the **0.4.17 / versionCode 27** host candidate (2026-12-27); host + preflight verified only, NOT installed or device-tested on 0.4.17 (0.4.16 had partial device smoke and showed a Search duplicate-duration defect, fixed in 0.4.17 source). Status: NX-00, NX-01, NX-02, NX-05, NX-07, NX-08, NX-09, NX-11 and NX-12 host done; NX-04 partial (host); NX-10 device, visual, TalkBack and large-type checks OPEN. Per-story evidence and selector coverage are in [UI-NEXT-IMPLEMENTATION.md](UI-NEXT-IMPLEMENTATION.md). [Design](../design/UI-NEXT.md) · [Acceptance and code anchors](UI-STORIES.md) · [Plan](IMPLEMENTATION-PLAN.md#reading-desk-delivery). The table below replaces the proposed NX queue. Order within a priority follows dependencies.
 
 | Priority | Epic | ID | Outcome | Prerequisite |
 |---|---|---|---|---|
