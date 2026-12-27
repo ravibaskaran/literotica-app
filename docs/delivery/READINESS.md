@@ -9,7 +9,7 @@
 | Credential-free automation | PASS (host) | `tools/test_host.ps1` validated (Rust + JVM 100/964, stale XML cleared); `tools/qa_runner.ps1 -Mode host` PASS and per-mode allowlisted ledger `.cache/qa/status-host.json`; disconnected `guest-device -ApproveDevice` WAITING_FOR_DEVICE in `.cache/qa/status-guest-device.json`; no UI text/screenshots/logs/credentials/settings/network changes; interactive UI scenarios OPEN. |
 | Exact-0.4.15 install, digest, data preservation, smoke | PASS (partial device) | Installed in place over 0.4.12; digest matched; firstInstallTime and data preserved; guest Account short form; owner SessionOnly sign-in; Favorite Stories and Read Later opened natively with headers and loaded list UI; sign-out returned guest. Two custom lists, Reader/Back, search/sort/paging, Listen and offline remain OPEN. |
 | Waived/deferred/blocked scope | WAIVED / DEFERRED / BLOCKED | Unchanged owner decisions; safety guards retained. |
-| Latest-only retention | OPEN | 0.4.13, 0.4.14, 0.4.15 sets retained; prune only after independent installed digest proof. |
+| Latest-only retention | PASS (applied) | After independent installed digest proof: retained 0.4.15 six-file set (63,189,206 bytes); removed 18 superseded 0.4.12/0.4.13/0.4.14 files (189,404,607 bytes reclaimed); unknown 0; logs `.cache/0.4.15-prune-dry.log`/`-apply.log`. |
 | REL-01 | OPEN (owner-only) | NO-GO until applicable exact-0.4.15 gates pass. |
 
 ### Historical 0.4.14 (superseded host-only by 0.4.15 Low-finding fixes)
