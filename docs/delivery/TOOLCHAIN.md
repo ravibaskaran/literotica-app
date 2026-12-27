@@ -59,13 +59,16 @@ The helper operates only on direct regular files in `.cache\release`, refuses li
 
 ## Credential-free QA commands
 
-Repeatable host-only tests (Rust fmt/test/clippy + Android JVM unit tests, project-local caches, no device or network):
+Repeatable host SOURCE tests (Rust fmt/test/clippy + Android JVM unit tests, project-local caches, no device or network). These are source tests, not acceptance tests of a built APK:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test_host.ps1
+pwsh -NoProfile -File .\tools\test_host.ps1
 ```
 
-Safe QA status runner (default host mode; device modes require explicit approval, never read UI text, capture screenshots/XML/logs, type credentials or change settings):
+`test_host.ps1` resolves Cargo from the documented user toolchain (`%USERPROFILE%\.cargo\bin\cargo.exe`, or `-CargoPath`) and the wrapper from the repo (or `-GradlePath`), never from PATH. It clears stale JUnit XML first, refuses absent/empty/stale/unreadable XML, zero totals, failures, errors and skips, and exits `0` only for a full pass, `2` for a partial run (`-SkipRust`, `-SkipAndroid`, `-AndroidFilter`), `1` for any failure or tool/validation error.
+
+Safe QA status runner (default host mode; device modes require explicit `-ApproveDevice`; never reads UI text, captures screenshots/XML/logs, types credentials or changes settings):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1
@@ -73,7 +76,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1 -Mode 
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1 -Mode resume-signed-in -ApproveDevice
 ```
 
-The runner writes only allowlisted build identity/scenario/outcome-code status to `.cache/qa/status.json`. Interactive UI cases without a safe black-box automation companion remain `OPEN` and owner-assisted sign-in stays on the phone only.
+Host mode launches `test_host.ps1` through an absolute, validated shell executable (current supported shell, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` or `C:\Program Files\PowerShell\7\pwsh.exe`); override with `-ShellPath` or `LITAPP_QA_SHELL`. The child exit code is captured immediately; a missing shell, missing Cargo/Gradle, non-zero child exit, partial host run or failed ledger write never returns success. Ledgers are schema 2 (`mode`, `testTarget`, `sourceCommit`, installed APK identity in device modes, `exitCode`, allowlisted scenarios) in `.cache/qa/status.json`, `.cache/qa/status-<mode>.json` and `.cache/qa/history.jsonl`. Device modes record only digest/version/process/foreground preflight; an alive process is not proof of a signed-in user and interactive UI cases stay `OPEN`.
+
+Deterministic negative/positive checks for the scripts (isolated scratch under `.cache\qa-selftest\<timestamp>\`; stubs only, no device, network, cookies or credentials):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test_qa_scripts.ps1
+pwsh -NoProfile -File .\tools\test_qa_scripts.ps1
+```
 
 ## Owner-approved device work only
 
