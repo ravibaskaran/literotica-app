@@ -15,7 +15,7 @@ $selfExe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $qaRunner = Join-Path $PSScriptRoot "qa_runner.ps1"
 $testHost = Join-Path $PSScriptRoot "test_host.ps1"
 $winPs = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$stamp = (Get-Date -Format "yyyyMMdd-HHmmss-fff") + "-" + $PID
 $root = Join-Path $repo ".cache\qa-selftest\$stamp"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $script:results = New-Object System.Collections.Generic.List[object]
@@ -232,7 +232,7 @@ function Invoke-TestHostRawXml([string]$caseName, [string]$xmlText) {
     $payload = Join-Path $case "payload.xml"
     Set-Content -LiteralPath $payload -Value $xmlText -Encoding ASCII
     $stub = Join-Path $case "gradle-stub.cmd"
-    New-StubCmd $stub @("`"{0}`" -NoProfile -Command `"Copy-Item -LiteralPath '{1}' -Destination '{2}' -Force; (Get-Item -LiteralPath '{2}').LastWriteTimeUtc = [datetime]::UtcNow`"" -f $winPs, $payload, $target, "exit /b 0")
+    New-StubCmd $stub @("`"{0}`" -NoProfile -Command `"Copy-Item -LiteralPath '{1}' -Destination '{2}' -Force; (Get-Item -LiteralPath '{2}').LastWriteTimeUtc = [datetime]::UtcNow`"" -f $winPs, $payload, $target)
     $qaPath = Join-Path $case "qa"
     $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-RepoRoot", $fakeRepo, "-GradlePath", $stub, "-QaDir", $qaPath)
     return $r
