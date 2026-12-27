@@ -1,6 +1,8 @@
 # Reading Desk implementation status
 
-Implementing [UI-NEXT](../design/UI-NEXT.md) after 0.4.15. This file records what changed and what was actually checked; it does not promote any design reference, bump the release or grant distribution readiness. The 0.4.15 candidate (`69DE2CD3...97902`) is untouched.
+Implemented in the **0.4.16 / versionCode 26** host candidate (source freeze `ac4d24c`, 2026-12-27). This file records what changed and what was actually checked; it does not promote any design reference or grant distribution readiness. The 0.4.15 candidate (`69DE2CD3...97902`) and its REL-01 grant are untouched.
+
+- Signed candidate: `.cache/release/litapp-0.4.16-arm64-v8a-signed.apk`, 4,599,615 bytes, SHA-256 `C212D3F3714BFFED634A6799767C229144A94D8117361181E4CF64668E2605E9`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, packaged lib `707CF159C31FCABFD9AE374B6E44A6512CF89C41C95C6C879E6A611D4EE8F467`, mapping pg_map_id `1c48ac0f1ac8a1ae8a3441da4af94b07fc2ab77c2f31646c006d66b7a89d35de`. Preflight PASS (`.cache/preflight-0.4.16.log`). Not installed; Poco disconnected. Both 0.4.16 and 0.4.15 six-file sets retained (retention waits for installed digest proof).
 
 ## Model configuration
 
