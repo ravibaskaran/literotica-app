@@ -51,6 +51,7 @@ function New-FakeRepo([string]$caseDir) {
     New-Item -ItemType Directory -Force -Path (Join-Path $r "gradle\wrapper") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $r "android\app\build\test-results\testDebugUnitTest") | Out-Null
     Set-Content -LiteralPath (Join-Path $r "gradle\wrapper\gradle-wrapper.jar") -Value "stub" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $r "Cargo.toml") -Value "[workspace]`nmembers = []" -Encoding ASCII
     return $r
 }
 
@@ -187,8 +188,10 @@ function Invoke-TestHostStub([string]$caseName, [string]$stubBody, [string]$payl
     }
     if ($stubBody -eq "fail") { $lines += "exit /b 1" } else { $lines += "exit /b 0" }
     New-StubCmd $stub $lines
-    $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-RepoRoot", $fakeRepo, "-GradlePath", $stub, "-QaDir", (Join-Path $case "qa")) + $extraArgs
-    return (Invoke-Child $winPs $args2)
+    $qaPath = Join-Path $case "qa"
+    $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-RepoRoot", $fakeRepo, "-GradlePath", $stub, "-QaDir", $qaPath) + $extraArgs
+    $r = Invoke-Child $winPs $args2
+    return [pscustomobject]@{ Exit = $r.Exit; Output = $r.Output; QaDir = $qaPath }
 }
 
 if (Should-Run "t1-absent-xml") {
@@ -213,11 +216,60 @@ if (Should-Run "t5-skipped-tests") {
 }
 if (Should-Run "t6-partial-not-pass") {
     $res = Invoke-TestHostStub "t6-partial-not-pass" "ok" "valid" @()
-    Add-Check "t6-partial-not-pass" ($res.Exit -eq 2 -and $res.Output -match "PARTIAL PASS") ("exit=$($res.Exit)")
+    $qaHonored = Test-Path -LiteralPath (Join-Path $res.QaDir "host-tests.log") -PathType Leaf
+    Add-Check "t6-partial-not-pass" ($res.Exit -eq 2 -and $res.Output -match "PARTIAL PASS" -and $qaHonored) ("exit=$($res.Exit) qaDirHonored=$qaHonored")
 }
 if (Should-Run "t7-filtered-not-full") {
     $res = Invoke-TestHostStub "t7-filtered-not-full" "ok" "valid" @("-AndroidFilter", "com.litapp.Stub")
     Add-Check "t7-filtered-not-full" ($res.Exit -eq 2 -and $res.Output -match "PARTIAL PASS") ("exit=$($res.Exit)")
+}
+
+function Invoke-TestHostRawXml([string]$caseName, [string]$xmlText) {
+    $case = New-CaseDir $caseName
+    $fakeRepo = New-FakeRepo $case
+    $results = Join-Path $fakeRepo "android\app\build\test-results\testDebugUnitTest"
+    $target = Join-Path $results "TEST-com.litapp.Stub.xml"
+    $payload = Join-Path $case "payload.xml"
+    Set-Content -LiteralPath $payload -Value $xmlText -Encoding ASCII
+    $stub = Join-Path $case "gradle-stub.cmd"
+    New-StubCmd $stub @("`"{0}`" -NoProfile -Command `"Copy-Item -LiteralPath '{1}' -Destination '{2}' -Force; (Get-Item -LiteralPath '{2}').LastWriteTimeUtc = [datetime]::UtcNow`"" -f $winPs, $payload, $target, "exit /b 0")
+    $qaPath = Join-Path $case "qa"
+    $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-RepoRoot", $fakeRepo, "-GradlePath", $stub, "-QaDir", $qaPath)
+    return $r
+}
+
+if (Should-Run "t8-unexpected-root") {
+    $res = Invoke-TestHostRawXml "t8-unexpected-root" '<testsuites tests="2" failures="0" errors="0" skipped="0" />'
+    Add-Check "t8-unexpected-root" ($res.Exit -eq 1 -and $res.Output -match "unexpected XML root") ("exit=$($res.Exit)")
+}
+if (Should-Run "t9-zero-test-suite") {
+    $res = Invoke-TestHostRawXml "t9-zero-test-suite" '<testsuite name="x" tests="0" failures="0" errors="0" skipped="0" />'
+    Add-Check "t9-zero-test-suite" ($res.Exit -eq 1 -and $res.Output -match "zero-test suite XML") ("exit=$($res.Exit)")
+}
+if (Should-Run "t10-missing-attributes") {
+    $res = Invoke-TestHostRawXml "t10-missing-attributes" '<testsuite name="x" tests="2"><testcase name="a" /></testsuite>'
+    Add-Check "t10-missing-attributes" ($res.Exit -eq 1 -and $res.Output -match "missing failures attribute") ("exit=$($res.Exit)")
+}
+
+function Invoke-TestHostCargoStub([string]$caseName, [string[]]$testLines) {
+    $case = New-CaseDir $caseName
+    $fakeRepo = New-FakeRepo $case
+    $stubCargo = Join-Path $case "cargo-stub.cmd"
+    $lines = @("@echo off", 'if "%1"=="test" (', '  if "%CARGO_STUB_EMPTY%"=="1" exit /b 0')
+    foreach ($l in $testLines) { $lines += ("  echo " + $l) }
+    $lines += @(')', 'exit /b 0')
+    Set-Content -LiteralPath $stubCargo -Encoding ASCII -Value $lines
+    $qaPath = Join-Path $case "qa"
+    $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipAndroid", "-RepoRoot", $fakeRepo, "-CargoPath", $stubCargo, "-QaDir", $qaPath)
+    return $r
+}
+if (Should-Run "t11-cargo-ignored-tests") {
+    $res = Invoke-TestHostCargoStub "t11-cargo-ignored-tests" @("test result: ok. 5 passed; 0 failed; 1 ignored")
+    Add-Check "t11-cargo-ignored-tests" ($res.Exit -eq 1 -and $res.Output -match "FAIL cargo test") ("exit=$($res.Exit)")
+}
+if (Should-Run "t12-cargo-malformed-output") {
+    $res = Invoke-TestHostCargoStub "t12-cargo-malformed-output" @("garbage output without results")
+    Add-Check "t12-cargo-malformed-output" ($res.Exit -eq 1 -and $res.Output -match "malformed output") ("exit=$($res.Exit)")
 }
 
 $failedCount = @($script:results | Where-Object { -not $_.Passed }).Count

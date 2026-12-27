@@ -133,11 +133,11 @@ function Write-Ledger([string]$mode, [string]$testTarget, [string]$installedSha,
 
 function Complete-Run([int]$exitCode, [string]$testTarget, [string]$installedSha, [string]$installedVersionCode, [string]$installedVersionName, [string]$message) {
     $ledgerOk = Write-Ledger $Mode $testTarget $installedSha $installedVersionCode $installedVersionName $exitCode
-    if ($message -ne "") { Write-Output $message }
     if (-not $ledgerOk) {
         Write-Output "QA: LEDGER WRITE FAILED"
         exit 1
     }
+    if ($message -ne "") { Write-Output $message }
     exit $exitCode
 }
 
@@ -197,7 +197,7 @@ if ($Mode -eq "host") {
         $out = @($out) + @("launch error: $($_.Exception.Message)")
         $hostExit = $null
     }
-    try { ($out | Out-String) | Set-Content -LiteralPath (Join-Path $qaDir "host-wrapper.log") -Encoding UTF8 -ErrorAction Stop } catch { }
+    try { [IO.File]::WriteAllText((Join-Path $qaDir "host-wrapper.log"), (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }
     $out | ForEach-Object { Write-Output $_ }
 
     if ($null -eq $hostExit) {

@@ -23,7 +23,6 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$script:qaDir = $null
 $script:failed = $false
 
 function Stop-HostTest([string]$message, [int]$code = 1) {
@@ -40,7 +39,6 @@ Set-Location -LiteralPath $repoRoot
 $qaDir = if ($QaDir -ne "") { $QaDir } else { Join-Path $repoRoot ".cache\qa" }
 try { New-Item -ItemType Directory -Force -Path $qaDir -ErrorAction Stop | Out-Null } catch { Stop-HostTest "cannot create QA dir: $($_.Exception.Message)" }
 if (-not (Test-Path -LiteralPath $qaDir -PathType Container)) { Stop-HostTest "QA dir is not a directory: $qaDir" }
-$script:qaDir = $qaDir
 
 $buildEnv = Join-Path $scriptDir "build_env.ps1"
 if (-not (Test-Path -LiteralPath $buildEnv -PathType Leaf)) { Stop-HostTest "missing tools/build_env.ps1" }
@@ -72,7 +70,7 @@ function Invoke-ChildProcess([string]$executable, [string[]]$arguments, [string]
         $code = $null
     }
     if ($logPath -ne "") {
-        try { ($output | Out-String) | Set-Content -LiteralPath $logPath -Encoding UTF8 -ErrorAction Stop } catch {
+        try { [IO.File]::WriteAllText($logPath, (($output -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch {
             $code = $null
             $output = @($output) + @("log write failed: $($_.Exception.Message)")
         }
@@ -116,11 +114,11 @@ if (-not $SkipRust) {
                 $failedCount += [int]$m.Groups[2].Value
                 $ignoredCount += [int]$m.Groups[3].Value
             }
-            if ($passed -le 0 -or $failedCount -ne 0) {
-                Write-Output "FAIL cargo test (passed=$passed failed=$failedCount)"
+            if ($passed -le 0 -or $failedCount -ne 0 -or $ignoredCount -ne 0) {
+                Write-Output "FAIL cargo test (passed=$passed failed=$failedCount ignored=$ignoredCount)"
                 $script:failed = $true
             } else {
-                Write-Output "PASS cargo test: passed=$passed failed=$failedCount ignored=$ignoredCount"
+                Write-Output "PASS cargo test: passed=$passed failed=$failedCount ignored=0"
             }
         }
     }

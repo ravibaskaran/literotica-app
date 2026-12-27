@@ -78,7 +78,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\qa_runner.ps1 -Mode 
 
 Host mode launches `test_host.ps1` through an absolute, validated shell executable (current supported shell, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` or `C:\Program Files\PowerShell\7\pwsh.exe`); override with `-ShellPath` or `LITAPP_QA_SHELL`. The child exit code is captured immediately; a missing shell, missing Cargo/Gradle, non-zero child exit, partial host run or failed ledger write never returns success. Ledgers are schema 2 (`mode`, `testTarget`, `sourceCommit`, installed APK identity in device modes, `exitCode`, allowlisted scenarios) in `.cache/qa/status.json`, `.cache/qa/status-<mode>.json` and `.cache/qa/history.jsonl`. Device modes record only digest/version/process/foreground preflight; an alive process is not proof of a signed-in user and interactive UI cases stay `OPEN`.
 
-Deterministic negative/positive checks for the scripts (isolated scratch under `.cache\qa-selftest\<timestamp>\`; stubs only, no device, network, cookies or credentials):
+Negative/positive checks for the scripts (19 cases; isolated scratch under `.cache\qa-selftest\<timestamp>\`; stub shells/gradles/cargo for failure injection). The no-device and mismatched-APK cases call real `adb` read-only when a device is connected (`adb devices`, `dumpsys package`, `pm path`, pull of base.apk into scratch then deleted) and pass cleanly when none is attached; no UI text, app launch, network, cookies or credentials are used:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test_qa_scripts.ps1
