@@ -17,6 +17,5 @@ internal fun chooseDetailsRecoveryAction(
         (rememberedWorkId == null || rememberedWorkId == currentWorkId) ->
         DetailsRecoveryAction.CheckAvailability
     hasFailedJob -> DetailsRecoveryAction.Download
-    rememberedAction == DetailsRecoveryAction.CheckAvailability -> DetailsRecoveryAction.CheckAvailability
     else -> DetailsRecoveryAction.Download
 }

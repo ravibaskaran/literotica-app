@@ -31,6 +31,10 @@ if (-not $SkipRust) {
 }
 
 if (-not $SkipAndroid) {
+    $resultsDir = Join-Path $repoRoot "android\app\build\test-results\testDebugUnitTest"
+    if (Test-Path -LiteralPath $resultsDir) {
+        Get-ChildItem -LiteralPath $resultsDir -Filter "TEST-*.xml" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
     $gradleArgs = @(":app:testDebugUnitTest", "--rerun", "--offline", "-Dkotlin.compiler.execution.strategy=in-process", "-Pkotlin.incremental=false")
     if ($AndroidFilter -ne "") {
         $gradleArgs += "--tests"

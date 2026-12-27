@@ -1902,7 +1902,6 @@ class AppState(
         private set
     var memberListInvalidCount by mutableStateOf(0)
         private set
-    var memberListReturnedCount by mutableStateOf(0)
         private set
     var memberListQuery by mutableStateOf("")
         private set
@@ -3751,7 +3750,6 @@ class AppState(
         memberListItems = emptyList()
         memberListUnsupportedCount = 0
         memberListInvalidCount = 0
-        memberListReturnedCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListPage = 1
@@ -4981,7 +4979,6 @@ class AppState(
                 memberListItems = emptyList()
                 memberListUnsupportedCount = 0
                 memberListInvalidCount = 0
-                memberListReturnedCount = 0
                 memberListLastPage = 1
                 memberListPage = safePage
             }
@@ -5006,7 +5003,6 @@ class AppState(
             memberListItems = emptyList()
             memberListUnsupportedCount = 0
             memberListInvalidCount = 0
-            memberListReturnedCount = 0
             memberListLastPage = 1
             memberListPage = safePage
         }
@@ -5044,7 +5040,6 @@ class AppState(
                     memberListItems = res.value.items
                     memberListUnsupportedCount = res.value.unsupportedEntryCount
                     memberListInvalidCount = res.value.invalidEntryCount
-                    memberListReturnedCount = res.value.returnedEntryCount
                     memberListPage = res.value.currentPage
                     memberListLastPage = res.value.lastPage
                     memberListItemsLoaded = true
@@ -5067,7 +5062,6 @@ class AppState(
                     memberListItems = emptyList()
                     memberListUnsupportedCount = 0
                     memberListInvalidCount = 0
-                    memberListReturnedCount = 0
                     memberListPage = 1
                     memberListLastPage = 1
                     memberListItemsError = res.message
@@ -5105,7 +5099,6 @@ class AppState(
         memberListItems = emptyList()
         memberListUnsupportedCount = 0
         memberListInvalidCount = 0
-        memberListReturnedCount = 0
         memberListQuery = ""
         memberListQueryDraft = ""
         memberListRequestedPage = 1

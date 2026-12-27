@@ -122,7 +122,6 @@ class CollectionsBehaviorTest {
         val idOnly = ok(decodeUserListContents(payload(mapOf("id" to 5, "title" to "Custom"), data), 5, "custom", 1, ::storyFrom))
         assertEquals(1, idOnly.items.size)
         assertEquals(5, idOnly.list.id)
-        assertEquals(1, idOnly.returnedEntryCount)
 
         val slugOnly = ok(decodeUserListContents(payload(mapOf("urlname" to "custom"), data), 5, "custom", 1, ::storyFrom))
         assertEquals(5, slugOnly.list.id)
@@ -145,7 +144,6 @@ class CollectionsBehaviorTest {
         val list = mapOf("id" to 5, "urlname" to "custom", "title" to "Custom")
         val empty = ok(decodeUserListContents(payload(list, emptyList<Any?>()), 5, "custom", 1, ::storyFrom))
         assertEquals(0, empty.items.size)
-        assertEquals(0, empty.returnedEntryCount)
         assertEquals("This list has no stories on this page.", memberListEmptyMessage("", 0, 0))
         assertEquals("No matching stories in this list. Try a different filter.", memberListEmptyMessage("query", 0, 0))
 
@@ -166,7 +164,6 @@ class CollectionsBehaviorTest {
         )
         assertEquals(0, unsupportedOnly.items.size)
         assertEquals(2, unsupportedOnly.unsupportedEntryCount)
-        assertEquals(2, unsupportedOnly.returnedEntryCount)
         assertEquals("No supported stories on this page.", memberListEmptyMessage("query", 2, 0))
         assertFalse(memberListEmptyNeedsRetry(0))
 
@@ -189,7 +186,6 @@ class CollectionsBehaviorTest {
         )
         assertEquals(0, malformedOnly.items.size)
         assertEquals(4, malformedOnly.invalidEntryCount)
-        assertEquals(4, malformedOnly.returnedEntryCount)
         assertEquals("Some entries couldn't be read.", memberListEmptyMessage("", 0, 4))
         assertTrue(memberListEmptyNeedsRetry(4))
 
@@ -214,7 +210,6 @@ class CollectionsBehaviorTest {
         assertEquals("good-one", mixed.items.single().slug)
         assertEquals(1, mixed.unsupportedEntryCount)
         assertEquals(2, mixed.invalidEntryCount)
-        assertEquals(4, mixed.returnedEntryCount)
     }
 
     @Test
@@ -235,6 +230,35 @@ class CollectionsBehaviorTest {
         assertEquals(50, paged.total)
         assertFalse(paged.list.storiesCountKnown)
         assertEquals(3, paged.items.size)
+    }
+
+    @Test
+    fun singularPluralMediaSynonymsAreAcceptedButDifferentFamiliesConflict() {
+        val list = mapOf("id" to 5, "urlname" to "custom", "title" to "Custom")
+        val result = ok(
+            decodeUserListContents(
+                payload(
+                    list,
+                    listOf(
+                        mapOf("id" to 1, "type" to "story", "submission_type" to "stories", "url" to "story-one", "title" to "One"),
+                        mapOf("id" to 2, "type" to "stories", "submission_type" to "story", "url" to "story-two", "title" to "Two"),
+                        mapOf("id" to 3, "type" to "poem", "submission_type" to "poems", "url" to "poem-one", "title" to "Poem"),
+                        mapOf("id" to 4, "type" to "story", "submission_type" to "poems", "url" to "story-three", "title" to "Conflict"),
+                    ),
+                ),
+                5,
+                "custom",
+                1,
+                ::storyFrom,
+            ),
+        )
+        assertEquals(listOf("story-one", "story-two"), result.items.map { it.slug })
+        assertEquals(1, result.unsupportedEntryCount)
+        assertEquals(1, result.invalidEntryCount)
+        val index = decodeUserListIndexEntry(
+            mapOf("id" to 12, "urlname" to "custom", "type" to "story", "submission_type" to "stories"),
+        )
+        assertEquals("story", index.submissionType)
     }
 
     @Test
@@ -295,6 +319,15 @@ class CollectionsBehaviorTest {
                 "lit:work-a",
                 "lit:work-b",
                 hasFailedJob = true,
+            ),
+        )
+        assertEquals(
+            DetailsRecoveryAction.Download,
+            chooseDetailsRecoveryAction(
+                DetailsRecoveryAction.CheckAvailability,
+                "lit:work-a",
+                "lit:work-b",
+                hasFailedJob = false,
             ),
         )
         assertEquals(

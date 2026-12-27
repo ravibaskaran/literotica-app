@@ -716,9 +716,7 @@ data class LiveUserListContents(
     val unsupportedEntryCount: Int = 0,
     /** Items with missing/unsafe identity or missing/unrecognised media type; fail closed. */
     val invalidEntryCount: Int = 0,
-    /** Number of entries actually present in works.data before filtering. */
-    val returnedEntryCount: Int = 0,
-)
+
 
 /** Pure list-entry evidence validation before any story action is enabled. */
 internal enum class LiveListEntryKind { Story, UnsupportedMedia, Invalid }
@@ -899,6 +897,18 @@ private fun asStringMap(value: Any?): Map<String, Any?>? {
     return out
 }
 
+private fun canonicalMediaType(raw: String): String = when (raw.trim().lowercase()) {
+    "story", "stories" -> "story"
+    "poem", "poems" -> "poem"
+    "audio", "audios", "original_audio" -> "audio"
+    "illustra", "illustration", "illustrations" -> "illustration"
+    "image", "images", "picture", "pictures" -> "image"
+    "artwork", "art" -> "artwork"
+    "sg", "story_game", "story_games", "game", "games" -> "story_game"
+    "comic", "comics" -> "comic"
+    else -> raw.trim().lowercase()
+}
+
 private fun strictMediaTypeSignal(
     typeValue: StrictTextValue,
     subtypeValue: StrictTextValue,
@@ -907,7 +917,7 @@ private fun strictMediaTypeSignal(
     if (typeValue is StrictTextValue.Invalid || subtypeValue is StrictTextValue.Invalid) return null to true
     val a = strictTextOrNull(typeValue)?.trim()?.lowercase()
     val b = strictTextOrNull(subtypeValue)?.trim()?.lowercase()
-    if (a != null && b != null && a != b) return null to true
+    if (a != null && b != null && canonicalMediaType(a) != canonicalMediaType(b)) return null to true
     return (a ?: b) to false
 }
 
@@ -1073,7 +1083,6 @@ internal fun decodeUserListContents(
             total = total,
             unsupportedEntryCount = unsupported,
             invalidEntryCount = invalid,
-            returnedEntryCount = dataList.size,
         ),
     )
 }

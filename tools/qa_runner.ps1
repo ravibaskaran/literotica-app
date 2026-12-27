@@ -101,7 +101,17 @@ function Write-Ledger([string]$buildDigest, [string]$versionCode, [string]$versi
         mode = $mode
         scenarios = @($safeScenarios)
     }
-    $ledger | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $statusPath -Encoding UTF8
+    try {
+        $json = $ledger | ConvertTo-Json -Depth 5
+        Set-Content -LiteralPath $statusPath -Value $json -Encoding UTF8 -ErrorAction Stop
+        $safeMode = ($mode -replace '[^A-Za-z0-9_-]', '_')
+        $historyPath = Join-Path $qaDir ("status-{0}.json" -f $safeMode)
+        Set-Content -LiteralPath $historyPath -Value $json -Encoding UTF8 -ErrorAction Stop
+        $parsed = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        return ($parsed.schema -eq 1)
+    } catch {
+        return $false
+    }
 }
 
 $scenarios = New-Object System.Collections.Generic.List[object]
@@ -117,9 +127,11 @@ if ($Mode -eq "host") {
     $hostExit = $LASTEXITCODE
     Add-Scenario "HOST_CREDENTIAL_FREE_TESTS" $(if ($hostExit -eq 0) { "PASS" } else { "FAIL" })
     Add-Scenario "DEVICE_INTERACTIVE_SCENARIOS" "OPEN"
-    Write-Ledger $digest "" "" "host" $scenarios
+    $ledgerOk = Write-Ledger $digest "" "" "host" $scenarios
     Write-Output "QA LEDGER: $statusPath"
-    if ($hostExit -eq 0) { Write-Output "QA: HOST PASS" } else { Write-Output "QA: HOST FAIL" }
+    if ($hostExit -eq 0 -and $ledgerOk) { Write-Output "QA: HOST PASS"; exit 0 }
+    if ($hostExit -eq 0 -and -not $ledgerOk) { Write-Output "QA: LEDGER WRITE FAILED"; exit 1 }
+    Write-Output "QA: HOST FAIL"
     exit $hostExit
 }
 
@@ -169,13 +181,16 @@ if ($Mode -eq "guest-device") {
     Start-Sleep -Seconds 2
     $pidOut = (& $adb -s $Serial shell pidof com.litapp 2>&1) -join ""
     $alive = ($LASTEXITCODE -eq 0 -and $pidOut.Trim() -ne "")
+    $focusOut = (& $adb -s $Serial shell dumpsys window 2>&1) -join "`n"
+    $foreground = ($focusOut -match 'mCurrentFocus=.*com\.litapp/com\.litapp\.MainActivity')
     Add-Scenario "APP_LAUNCH_PROCESS_ALIVE" $(if ($alive) { "PASS" } else { "FAIL" })
+    Add-Scenario "APP_LAUNCH_ACTIVITY_FOREGROUND" $(if ($foreground) { "PASS" } else { "FAIL" })
     Add-Scenario "GUEST_ACCOUNT_COPY_UI" "OPEN"
     Add-Scenario "LIBRARY_PRIVACY_COPY_UI" "OPEN"
     Add-Scenario "GUEST_COLD_START_STATE" "OPEN"
     Write-Ledger $expectedDigest ([string]$installed.VersionCode) $installed.VersionName $Mode $scenarios
     Write-Output "QA: guest-device status recorded; interactive UI cases remain OPEN (no safe UI automation attached)"
-    if ($alive) { exit 0 } else { exit 1 }
+    if ($alive -and $foreground) { exit 0 } else { exit 1 }
 }
 
 # resume-signed-in: do not start, restart or inspect the UI; only confirm the exact
