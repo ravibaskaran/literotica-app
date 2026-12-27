@@ -2,11 +2,14 @@
 
 Give reading space priority. Use the [requirements reset](REQUIREMENTS-RESET.md) for behavior and the [UI baseline](UI-BASELINE.md) to select approved visual references.
 
+For the next Android build follow [Reading Desk](UI-NEXT.md). Preserve all existing functional routes; the selected design changes hierarchy, not access or offline permission.
+
 | Surface | Goal |
 |---|---|
-| Browse | Tonal search bar, solid `CoverPalettes` 2x2 chicklet hub deck (**Top Stories**, **Contests**, **Top Tags**, **Authors**), high-contrast **Popular tags** chicklets, and alpha-grouped A-Z Categories with color spines and real `submission_count` (keeping the 4-tab bottom bar unchanged). Include **8-language selector**, **New Stories Hub** (with page jump), **Story Spinner**, and clean browser links for non-API directories (**Series Directory**, **Comments Hub**, **Help & Editorial**). |
-| Search | One native story-only flow for both entries. Compact tonal inputs, paired Tags/Author fields, wrapping `FlowRow` chips (`+ N more` modal bottom sheet), pinned Apply/Reset bar, dismissible active-filter chicklets, and preserved Back state. |
-| Reader and story details | Automatically resume at the same passage. Use true `Bookmark`, `MoreVert`, and `AutoMirrored` list icons with left/right tabular progress footer. Story Details pairs `Read`/`Resume` with a tonal `Save` download button, groups Author/Series/List links, and folds Similar stories below. |
+| Browse | First eligible New story with independent ⓘ, then compact stories. Preserve Top Stories, Categories, Tags, All hubs, eight languages, Authors, Contests, New Stories paging, Spinner and supported directory links. No private reading history. |
+| Search | Compact results and on-demand time filters by default. One native story-only flow for both entries. Compact tonal inputs, paired Tags/Author fields, wrapping `FlowRow` chips (`+ N more` modal bottom sheet), pinned Apply/Reset bar, dismissible active-filter chicklets, and preserved Back state. |
+| Story info | A 48 dp ⓘ beside each eligible story expands a plain-text synopsis inline. No fetching, history, speech, download or navigation on disclosure. Title still reads directly. |
+| Reader and story details | Aa adjusts type, spacing and page theme over the passage. Keep full settings. Automatically resume at the same passage. Use true `Bookmark`, `MoreVert`, and `AutoMirrored` list icons with left/right tabular progress footer. Story Details pairs `Read`/`Resume` with a tonal `Save` download button, groups Author/Series/List links, and folds Similar stories below. |
 | Library | Downloads first with inline progress bars and helpful empty-state CTA. Secondary items (**Reading lists**, **History**, **Search offline text**, **Privacy and storage**) sit in a grouped **Local tools** card with leading icons and right chevrons. Deterministic color spines on device reading lists. |
 | App appearance | Segmented **System / Light / Dark** theme selector plus user-settable **Layout density** (**Compact** default, **Spacious** optional) applied across Browse, Search, Lists, Hubs, and Library. Reader typography stays independent in **Reader -> Aa**. |
 | Account | Follow [account states](ACCOUNT-COVERAGE.md). Primary native Sign in for guests; compact signed-in dashboard with colourful **Favorites** (terracotta), **Read Later** (pine), **Activity** (slate) and **My Lists** (plum) destination chicklets, Continue reading, Latest activity preview and visible Sign out. Short recovery messages; in-app challenge verification only. Secondary named website tasks only under Website tools, no generic Control Panel action. |
@@ -16,6 +19,6 @@ Give reading space priority. Use the [requirements reset](REQUIREMENTS-RESET.md)
 
 Use a minimum `48 dp` primary touch target, large text (`200%` font scale), landscape safety, and screen-reader names. Status and Cloudflare banners carry a terracotta/gold left accent stripe and icon so notices stay distinct from neutral panels. Functional device checks listed in [Readiness](../delivery/READINESS.md) remain OPEN where not recorded.
 
-## Listen (planned Reader extension)
+## Listen · Reading Desk
 
-Use the Reader and settings rows of [UI baseline](UI-BASELINE.md), not a new top-level tab. One Listen action, a paragraph-level Start here action and compact playback controls. Keep prose clear, gently highlight the active range, respect reduced motion, allow manual scrolling and provide Return to narration. Offer speed, voice and timer directly; put pitch, follow, route protection and ordered engine settings behind Listening. Show network versus local capability, actual fallback and how to change it. Never imply the website supplies an audiobook. Use a neutral voice preview and generic media metadata.
+Use an inset-safe lower player with explicit play, pause, named Stop, truthful status and reachable sentence controls. Keep consent, warnings, speed, voice, timer, manual scroll and Return to narration. Provide full Listening settings; never start automatically. Only authorised local narration is in scope. Keep the current safety boundaries and generic media metadata.

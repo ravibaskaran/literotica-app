@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +101,10 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         if (visibleHistory.isEmpty()) {
             EmptyHistory(palette = palette, modifier = Modifier.weight(1f))
         } else {
+            val historyInfoKey = StoryDisclosureState.listKey("History", "local", query = query)
+            LaunchedEffect(historyInfoKey, matches.map { it.id }) {
+                state.syncStoryInfo(historyInfoKey, matches.map { it.id })
+            }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (matches.isEmpty()) {
                     item(key = "no-matches") {
@@ -130,6 +135,10 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                                     detail = detailFor(work, zone, timeFormat, status, estimate, partialIncomplete),
                                     palette = palette,
                                     onOpen = { state.openDetails(work) },
+                                    synopsis = state.synopsisForWork(work),
+                                    primaryLabel = state.storyPrimaryLabel(work.id),
+                                    expanded = state.storyInfoOpen(historyInfoKey, work.id),
+                                    onToggleInfo = { state.toggleStoryInfo(historyInfoKey, work.id) },
                                 )
                                 Hairline(palette)
                             }
@@ -228,34 +237,65 @@ private fun SearchField(
 }
 
 @Composable
-private fun HistoryRow(work: Work, detail: String, palette: Palette, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${work.title}. $detail. Open."
+private fun HistoryRow(
+    work: Work,
+    detail: String,
+    palette: Palette,
+    onOpen: () -> Unit,
+    synopsis: String? = null,
+    primaryLabel: String = "Read",
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 72.dp)
+                    .clickable(onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${work.title}. $detail. Open."
+                    }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Jacket(
+                    coverKey = work.coverKey,
+                    title = work.title,
+                    category = work.category,
+                    surface = palette.bg,
+                    modifier = Modifier.width(48.dp).height(64.dp),
+                )
+                Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+                    Text(work.title, color = palette.ink, style = AppType.storyTitle)
+                    Text(
+                        detail,
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                }
             }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(
-            coverKey = work.coverKey,
-            title = work.title,
-            category = work.category,
-            surface = palette.bg,
-            modifier = Modifier.width(48.dp).height(64.dp),
-        )
-        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-            Text(work.title, color = palette.ink, style = AppType.storyTitle)
-            Text(
-                detail,
-                color = palette.mut,
-                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = work.title, onClick = onToggleInfo, palette = palette)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+            }
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = work.category,
+                duration = StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+                synopsis = synopsis.orEmpty(),
+                primaryLabel = primaryLabel,
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
             )
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
     }
 }
 

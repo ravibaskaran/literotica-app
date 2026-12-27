@@ -1,6 +1,23 @@
-# Implementation order: 0.4.15 release acceptance
+# LitApp implementation order
 
-## Current priority (supersedes older scheduling below)
+## Reading Desk delivery
+
+**Current workstream, after 0.4.15.** Owner selected the [Reading Desk](../design/UI-NEXT.md), compact Search with on-demand filters, 3B Reader and expandable Story info. [Backlog](BACKLOG.md#reading-desk-backlog) · [Acceptance](UI-STORIES.md) · [Registry](../design/UI-BASELINE.md). No version bump or signing implied. Read the following sequence instead of historical release schedules.
+
+| Wave | Responsible lane | Deliverable and integration gate |
+|---|---|---|
+| 0 | Coordinator and independent reviewer | Record starting status, preserve unrelated edits, map every story selector to its model, primary action and route pair. Capture current tests. Identify which models actually contain a synopsis. Agree stable origin/row keys and event ownership with NX-04 before splitting. |
+| 1 | Shared components | NX-00 then NX-02. Define one row/disclosure contract, typography, optional metadata and separate accessible hit areas. Make a vertical NX-12 slice on one real Search row including missing text and Back. Do not fork screen-specific implementations. |
+| 2 | Parallel Browse, Search, row QA | NX-11 and NX-01 integrate the slice independently. Finish NX-12 for public routes. Verify lead deduplication, compact default, true filtering scope, secondary action isolation and no unsolicited loads. Coordinator alone integrates shared state and navigation. |
+| 3 | Continuity then parallel local/member and Reader | Finish NX-04. NX-07 adds remaining local and private rows and completes the NX-12 coverage inventory. NX-05 integrates Aa and reflow. Reject stale account results. Check Reader/Details Back, rotation, lost origins and sign-out. |
+| 4 | Parallel player and progress policy | NX-08 and NX-09 after NX-05. One owner wires the footer and insets. Confirm visible Stop, no autoplay, partial progress and preservation of sentence navigation. |
+| 5 | Fresh QA reviewer plus coordinator | NX-10 cross-cutting gate on every affected surface. Review all ten acceptance sets. Run full offline gates once integrated and repeat affected gates after fixes. Record source, mock, host, device and live evidence separately. |
+
+**Parallel ownership:** one writer per file. Coordinator owns shared AppState, Screens, common routes, Git, build scheduling and the only device session. Workers return integration patches or instructions for shared files, never compete for them. Reuse existing seams and no new dependencies without approval.
+
+**Done for development:** all in-scope code and focused regressions complete, no unreviewed skips, every route in the disclosure inventory classified, all unresolved runtime checks explicit. **Release is separate:** the 0.4.15 owner grant does not transfer. New app source requires an approved candidate version, new source freeze, full offline checks, applicable native rebuild/preflight, fresh signed identity and exact-build device/live evidence. Seek owner approval for signing, installation, device/settings changes, pruning, shared sync and distribution separately. No implied waivers.
+
+## Historical 0.4.15 closeout (not the active work order)
 
 1. Reverify signed and installed hashes. Preserve the current build if unchanged. Use [Readiness](READINESS.md) as the gate list, one row per applicable check and digest.
 2. One Poco operator prioritises owner-entered SessionOnly login, Activity, Lists, Reader return and logout. Then verify audible local Google Listen, eligible single-page offline and metadata-only restore on approved data, Reader, timing and navigation. Parallel reviewers cover safety, account, data and packaging.

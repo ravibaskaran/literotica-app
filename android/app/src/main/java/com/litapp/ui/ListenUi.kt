@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -442,211 +441,72 @@ internal fun ListenCompactBar(
     ) return
     val readerWorkId = state.reader?.work?.id ?: return
     if (listen.workId != null && listen.workId != readerWorkId) return
-    val routeLabel = listenRouteLabel(listen.routeKey, state.listenEngines)
-    val statusText = listenStatusText(listen)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(readerPalette.background, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .semantics(mergeDescendants = false) {},
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            "Listening · $statusText",
-            color = readerPalette.text,
-            style = AppType.control,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        Text(
-            routeLabel,
-            color = readerPalette.muted,
-            style = AppType.supporting,
-            maxLines = 2,
-        )
-        listenDisplayMessage(listen.message)?.let { message ->
-            Text(
-                message,
-                color = readerPalette.muted,
-                style = AppType.supporting,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        listen.lastFallbackReason?.takeIf { it.isNotBlank() && it != listen.message }?.let { reason ->
-            Text(reason, color = readerPalette.muted, style = AppType.supporting)
-        }
-        listenDisplayMessage(state.listenPreviewMessage)
-            ?.takeIf { it.isNotBlank() && it != listenDisplayMessage(listen.message) }
-            ?.let { notice ->
-                Text(
-                    notice,
-                    color = readerPalette.muted,
-                    style = AppType.supporting,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        if (state.listenFollowSuspended) {
-            AppButton(
-                label = "Return to narration",
-                onClick = state::resumeListenFollow,
-                palette = palette,
-                modifier = Modifier.fillMaxWidth(),
-                style = AppButtonStyle.Secondary,
-            )
-        }
-        val active = listen.isActive
-        val navigationEnabled = listen.status != ListenPlaybackStatus.Completed &&
-            listen.status != ListenPlaybackStatus.Gap &&
-            (listen.segmentIndex != null || listen.confirmedSegmentIndex != null)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            IconButton(
-                onClick = { state.previousListenSentence() },
-                enabled = navigationEnabled,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(LitIcons.Previous, contentDescription = "Previous sentence", tint = readerPalette.text)
-            }
-            IconButton(
-                onClick = {
-                    when {
-                        listen.status == ListenPlaybackStatus.Idle -> {
-                            onRequestNotificationPermission()
-                            state.requestListenAtCurrentPassage()
-                        }
-                        listen.status == ListenPlaybackStatus.Exhausted ||
-                            listen.status == ListenPlaybackStatus.Failed ||
-                            listen.status == ListenPlaybackStatus.Gap -> state.retryListening()
-                        active -> state.pauseListening()
-                        else -> state.resumeListening()
-                    }
-                },
-                enabled = listen.status != ListenPlaybackStatus.Completed,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    if (active) LitIcons.Pause else LitIcons.Play,
-                    contentDescription = if (active) "Pause narration" else "Play narration",
-                    tint = readerPalette.accent,
-                )
-            }
-            IconButton(
-                onClick = state::stopListening,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(LitIcons.Stop, contentDescription = "Stop narration", tint = readerPalette.text)
-            }
-            IconButton(
-                onClick = { state.nextListenSentence() },
-                enabled = navigationEnabled,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(LitIcons.Next, contentDescription = "Next sentence", tint = readerPalette.text)
-            }
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FlowChip(
-                label = "Speed ${formatRate(state.listenPreferences.rate)}",
-                selected = false,
-                palette = palette,
-                onClick = {
-                    val current = state.listenPreferences.rate
-                    val next = SPEED_PRESETS.firstOrNull { it > current + 0.01f } ?: SPEED_PRESETS.first()
-                    state.setListenRate(next)
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-                role = Role.Button,
-                a11yLabel = "Change speed, current ${formatRate(state.listenPreferences.rate)} times",
-            )
-            FlowChip(
-                label = "Voice",
-                selected = false,
-                palette = palette,
-                onClick = { state.tab = Route.ListeningSettings },
-                modifier = Modifier.heightIn(min = 48.dp),
-                role = Role.Button,
-                a11yLabel = "Open listening voice settings",
-            )
-            FlowChip(
-                label = timerLabel(state.listenTimer.option) + (state.listenTimerRemainingMs?.let { " ${formatTimerRemaining(it)}" } ?: ""),
-                selected = state.listenTimer.option != ListenTimerOption.Off,
-                palette = palette,
-                onClick = {
-                    val current = state.listenTimer.option
-                    val index = TIMER_CYCLE.indexOf(current).coerceAtLeast(0)
-                    state.setListenTimer(TIMER_CYCLE[(index + 1) % TIMER_CYCLE.size])
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-                role = Role.Button,
-                a11yLabel = "Timer ${timerLabel(state.listenTimer.option)}. Change timer",
-            )
-            if (listen.status == ListenPlaybackStatus.Exhausted ||
-                listen.status == ListenPlaybackStatus.Failed ||
-                listen.status == ListenPlaybackStatus.Gap
-            ) {
-                FlowChip(
-                    label = "Retry",
-                    selected = false,
-                    palette = palette,
-                    onClick = { state.retryListening() },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    role = Role.Button,
-                    a11yLabel = "Retry narration",
-                )
-            }
-            if (listen.status == ListenPlaybackStatus.Gap) {
-                val reader = state.reader
-                val partial = reader?.manifest?.let {
-                    com.litapp.core.isPartialPageRevision(it.partial, it.pagesDone, it.pagesTotal)
-                } == true
-                if (partial) {
-                    FlowChip(
-                        label = "Load next page",
-                        selected = false,
-                        palette = palette,
-                        onClick = { state.loadNextPartialPageForListening() },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Load next page for narration",
-                    )
+    val navigationEnabled = listen.status != ListenPlaybackStatus.Completed &&
+        listen.status != ListenPlaybackStatus.Gap &&
+        (listen.segmentIndex != null || listen.confirmedSegmentIndex != null)
+    val partial = state.reader?.manifest?.let {
+        com.litapp.core.isPartialPageRevision(it.partial, it.pagesDone, it.pagesTotal)
+    } == true
+    val notice = listOfNotNull(
+        state.listenPreviewMessage?.takeIf { it.isNotBlank() },
+        listenDisplayMessage(listen.message),
+        listen.lastFallbackReason?.takeIf { it.isNotBlank() && it != listen.message },
+    ).distinct().joinToString(" ").ifBlank { null }
+    ListenBottomPlayer(
+        status = listen.status,
+        pauseReason = listen.pauseReason,
+        palette = palette,
+        readerPalette = readerPalette,
+        onPlayPause = {
+            when {
+                listen.status == ListenPlaybackStatus.Idle -> {
+                    onRequestNotificationPermission()
+                    state.requestListenAtCurrentPassage()
                 }
+                listen.status == ListenPlaybackStatus.Exhausted ||
+                    listen.status == ListenPlaybackStatus.Failed ||
+                    listen.status == ListenPlaybackStatus.Gap -> state.retryListening()
+                listen.isActive -> state.pauseListening()
+                else -> state.resumeListening()
             }
-        }
-        if (navigationEnabled) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                FlowChip(
-                    label = "Previous paragraph",
-                    selected = false,
-                    palette = palette,
-                    onClick = { state.previousListenParagraph() },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    role = Role.Button,
-                )
-                FlowChip(
-                    label = "Next paragraph",
-                    selected = false,
-                    palette = palette,
-                    onClick = { state.nextListenParagraph() },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    role = Role.Button,
-                )
-            }
-        }
-    }
+        },
+        onStop = state::stopListening,
+        modifier = modifier,
+        routeLabel = listenRouteLabel(listen.routeKey, state.listenEngines),
+        notice = notice,
+        playPauseEnabled = listen.status != ListenPlaybackStatus.Completed,
+        showRetry = listen.status == ListenPlaybackStatus.Exhausted ||
+            listen.status == ListenPlaybackStatus.Failed ||
+            listen.status == ListenPlaybackStatus.Gap,
+        canLoadNextPage = listen.status == ListenPlaybackStatus.Gap && partial,
+        canPreviousSentence = navigationEnabled,
+        canNextSentence = navigationEnabled,
+        canPreviousParagraph = navigationEnabled,
+        canNextParagraph = navigationEnabled,
+        onPreviousParagraph = state::previousListenParagraph,
+        onNextParagraph = state::nextListenParagraph,
+        showReturnToNarration = state.listenFollowSuspended,
+        speedLabel = "Speed ${formatRate(state.listenPreferences.rate)}",
+        onSpeedClick = {
+            val current = state.listenPreferences.rate
+            val next = SPEED_PRESETS.firstOrNull { it > current + 0.01f } ?: SPEED_PRESETS.first()
+            state.setListenRate(next)
+        },
+        timerLabel = timerLabel(state.listenTimer.option) +
+            (state.listenTimerRemainingMs?.let { " ${formatTimerRemaining(it)}" } ?: ""),
+        onTimerClick = {
+            val current = state.listenTimer.option
+            val index = TIMER_CYCLE.indexOf(current).coerceAtLeast(0)
+            state.setListenTimer(TIMER_CYCLE[(index + 1) % TIMER_CYCLE.size])
+        },
+        onOpenVoiceSettings = { state.tab = Route.ListeningSettings },
+        onPreviousSentence = state::previousListenSentence,
+        onNextSentence = state::nextListenSentence,
+        onRetry = state::retryListening,
+        onLoadNextPage = state::loadNextPartialPageForListening,
+        onReturnToNarration = state::resumeListenFollow,
+    )
 }
-
 @Composable
 internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
     val locale = state.listenLanguageTag()

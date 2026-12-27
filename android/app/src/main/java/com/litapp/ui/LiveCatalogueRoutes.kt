@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,6 +133,7 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
                 items = state.liveFeedItems,
                 order = state.liveFeedOrder,
                 period = state.liveFeedPeriod,
+                storyInfoState = state,
                 loading = state.liveFeedLoading,
                 hasMore = state.liveFeedPage < state.liveFeedTotalPages,
                 error = state.liveFeedError,
@@ -179,6 +181,15 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
             savedIds = state.downloadedIds,
             currentId = null,
         )
+    }
+    // NX-12: stable per-series list identity (no paging here; identity changes close the panel).
+    val seriesInfoKey = StoryDisclosureState.listKey(
+        "Series",
+        "works:${state.liveSeriesId ?: state.liveSeriesTitle}",
+    )
+    val seriesWorkIds = state.liveSeriesWorks.map { it.workId }
+    LaunchedEffect(seriesInfoKey, seriesWorkIds) {
+        state.syncStoryInfo(seriesInfoKey, seriesWorkIds)
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -326,7 +337,15 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                         val partState = progress?.parts?.firstOrNull { it.item.id == sub.id }
                         val status = partState?.status ?: state.readingStatusFor(sub.workId)
                         val saved = partState?.savedOffline ?: (sub.workId in state.downloadedIds)
-                        LiveSubmissionRow(sub, palette, isSaved = saved) {
+                        LiveSubmissionRow(
+                            sub,
+                            palette,
+                            isSaved = saved,
+                            expanded = state.storyInfoOpen(seriesInfoKey, sub.workId),
+                            withInfo = true,
+                            primaryLabel = state.storyPrimaryLabel(sub.workId),
+                            onToggleInfo = { state.toggleStoryInfo(seriesInfoKey, sub.workId) },
+                        ) {
                             scope.launch { state.openStoryFromSubmission(sub) }
                         }
                         FlowRow(
@@ -473,6 +492,16 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     val favoritesUrl = authorFavoritesUrl(profile.username)
     val contactUrl = authorContactUrl(profile.username)
     val browserError = BROWSER_UNAVAILABLE_MESSAGE
+    // NX-12: stable per-author list identity; paging appends keep the same key.
+    val authorInfoKey = StoryDisclosureState.listKey(
+        "Author",
+        "works",
+        query = profile.userId.takeIf { it > 0 }?.toString() ?: profile.username,
+    )
+    val authorWorkIds = state.liveAuthorWorks.map { it.workId }
+    LaunchedEffect(authorInfoKey, authorWorkIds) {
+        state.syncStoryInfo(authorInfoKey, authorWorkIds)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -689,7 +718,15 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
             }
         }
         items(state.liveAuthorWorks, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
+            LiveSubmissionRow(
+                sub,
+                palette,
+                isSaved = sub.workId in state.downloadedIds,
+                expanded = state.storyInfoOpen(authorInfoKey, sub.workId),
+                withInfo = true,
+                primaryLabel = state.storyPrimaryLabel(sub.workId),
+                onToggleInfo = { state.toggleStoryInfo(authorInfoKey, sub.workId) },
+            ) {
                 scope.launch { state.openStoryFromSubmission(sub) }
             }
         }

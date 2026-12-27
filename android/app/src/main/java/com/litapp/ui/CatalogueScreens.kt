@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -381,10 +382,23 @@ internal fun LiveCategoryFeedScreen(
     savedIds: Set<String> = emptySet(),
     palette: Palette,
     listState: LazyListState = rememberLazyListState(),
+    storyInfoState: AppState? = null,
 ) {
     val density = LocalDensityTokens.current
     val orders = LiveFeedOrder.entries
     val periods = LivePeriod.entries
+    // NX-12: one identity per category/order/period feed; paging appends keep it.
+    val feedInfoKey = remember(category.id, order, period) {
+        StoryDisclosureState.listKey(
+            "Browse",
+            "category-feed",
+            query = "${category.id}|${order.name}|${period.name}",
+        )
+    }
+    val feedIds = items.map { it.workId }
+    LaunchedEffect(feedInfoKey, feedIds) {
+        storyInfoState?.syncStoryInfo(feedInfoKey, feedIds)
+    }
 
     LazyColumn(
         state = listState,
@@ -516,20 +530,34 @@ internal fun LiveCategoryFeedScreen(
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         LiveSubmissionRow(
-                            sub,
-                            palette,
+                            submission = sub,
+                            palette = palette,
                             extraMetric = sub.metricLabel(order),
                             isSaved = sub.workId in savedIds,
-                        ) { onOpenSubmission(sub) }
+                            onOpen = { onOpenSubmission(sub) },
+                            expanded = storyInfoState?.storyInfoOpen(feedInfoKey, sub.workId) == true,
+                            withInfo = storyInfoState != null,
+                            primaryLabel = storyInfoState?.storyPrimaryLabel(sub.workId) ?: "Read",
+                            onToggleInfo = storyInfoState?.let { st ->
+                                { st.toggleStoryInfo(feedInfoKey, sub.workId) }
+                            },
+                        )
                     }
                 }
             } else {
                 LiveSubmissionRow(
-                    sub,
-                    palette,
+                    submission = sub,
+                    palette = palette,
                     extraMetric = sub.metricLabel(order),
                     isSaved = sub.workId in savedIds,
-                ) { onOpenSubmission(sub) }
+                    onOpen = { onOpenSubmission(sub) },
+                    expanded = storyInfoState?.storyInfoOpen(feedInfoKey, sub.workId) == true,
+                    withInfo = storyInfoState != null,
+                    primaryLabel = storyInfoState?.storyPrimaryLabel(sub.workId) ?: "Read",
+                    onToggleInfo = storyInfoState?.let { st ->
+                        { st.toggleStoryInfo(feedInfoKey, sub.workId) }
+                    },
+                )
             }
         }
         if (hasMore) {

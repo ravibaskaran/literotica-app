@@ -146,6 +146,7 @@ import com.litapp.account.isApprovedBrowserDestination
 import com.litapp.account.memberListSortAvailable
 import com.litapp.account.memberListSortLabel
 import com.litapp.account.matchedReadingStatus
+import com.litapp.data.ReadingStatus
 import com.litapp.account.memberRecoveryMessage
 import com.litapp.account.memberStatusLabel
 import com.litapp.account.memberToolGroups
@@ -1087,8 +1088,18 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         }
                     }
                 } else {
+                    val homeActivityInfoKey = StoryDisclosureState.listKey(
+                        "AccountActivity",
+                        "home",
+                        sessionGeneration = state.memberSessionGeneration,
+                    )
+                    item(key = "home-activity-info-sync") {
+                        LaunchedEffect(homeActivityInfoKey, state.memberHomeActivity.take(2).map { it.submission.workId }) {
+                            state.syncStoryInfo(homeActivityInfoKey, state.memberHomeActivity.take(2).map { it.submission.workId })
+                        }
+                    }
                     items(state.memberHomeActivity.take(2), key = { "home-activity:${it.id}" }) { row ->
-                        MemberActivityItem(state, row, palette, scope, showActions = false)
+                        MemberActivityItem(state, row, palette, scope, showActions = false, infoListKey = homeActivityInfoKey)
                     }
                 }
                 item {
@@ -1171,8 +1182,18 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         )
                     }
                 }
+                val activityInfoKey = StoryDisclosureState.listKey(
+                    "AccountActivity",
+                    if (state.memberActivityArchived) "archive" else "current",
+                    sessionGeneration = state.memberSessionGeneration,
+                )
+                item(key = "activity-info-sync") {
+                    LaunchedEffect(activityInfoKey, state.memberActivity.map { it.submission.workId }) {
+                        state.syncStoryInfo(activityInfoKey, state.memberActivity.map { it.submission.workId })
+                    }
+                }
                 items(state.memberActivity, key = { it.id }) { row ->
-                    MemberActivityItem(state, row, palette, scope)
+                    MemberActivityItem(state, row, palette, scope, infoListKey = activityInfoKey)
                 }
                 if (state.memberActivityHasMore) {
                     item {
@@ -1793,6 +1814,13 @@ private fun MemberListContentsView(
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
     val allowedSorts = remember(info.kind) { memberListAllowedSorts(info.kind) }
     val effectiveSort = state.memberListSort.takeIf { it in allowedSorts } ?: MemberListSort.DateAdded
+    // NX-12: one open info panel per member list/query/sort/session; paging appends keep it.
+    val listInfoKey = StoryDisclosureState.listKey(
+        route = "AccountList",
+        listIdentity = "list:${list.id}",
+        query = "${state.memberListSort}|${state.memberListQuery}",
+        sessionGeneration = state.memberSessionGeneration,
+    )
     LaunchedEffect(list.id, info.kind) {
         if (state.memberListSort !in allowedSorts) state.selectMemberListSort(MemberListSort.DateAdded)
     }
@@ -2068,12 +2096,21 @@ private fun MemberListContentsView(
                         )
                     }
                 }
+                item(key = "member-list-info-sync") {
+                    LaunchedEffect(listInfoKey, sortedItems.map { it.workId }) {
+                        state.syncStoryInfo(listInfoKey, sortedItems.map { it.workId })
+                    }
+                }
                 items(sortedItems, key = { it.workId }) { item ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         LiveSubmissionRow(
                             item,
                             palette,
                             isSaved = item.workId in state.downloadedIds,
+                            expanded = state.storyInfoOpen(listInfoKey, item.workId),
+                            withInfo = true,
+                            primaryLabel = state.storyPrimaryLabel(item.workId),
+                            onToggleInfo = { state.toggleStoryInfo(listInfoKey, item.workId) },
                             onOpen = { scope.launch { state.openStoryFromSubmission(item) } },
                         )
                         MemberStoryActionRow(state, item, palette, scope)
@@ -2184,6 +2221,7 @@ private fun MemberActivityItem(
     palette: Palette,
     scope: CoroutineScope,
     showActions: Boolean = true,
+    infoListKey: String? = null,
 ) {
     val seriesInfo = row.submission.series?.id?.let { state.seriesInfoFor(it) }
     val link = activitySeriesLink(row.submission, state::readingStatusFor, seriesInfo)
@@ -2196,6 +2234,13 @@ private fun MemberActivityItem(
             palette = palette,
             isNew = row.id in state.memberActivityNewIds,
             seriesLink = link,
+            expanded = infoListKey != null && state.storyInfoOpen(infoListKey, row.submission.workId),
+            primaryLabel = StorySelectorPolicy.primaryActionLabel(
+                state.readingStatusFor(row.submission.workId) == ReadingStatus.InProgress,
+            ),
+            onToggleInfo = infoListKey?.let { key ->
+                { state.toggleStoryInfo(key, row.submission.workId) }
+            },
             onOpen = { scope.launch { state.openMemberActivityRow(row) } },
             onOpenSeries = link?.let { seriesLink ->
                 {
@@ -2281,43 +2326,76 @@ private fun ActivityRowItem(
     palette: Palette,
     isNew: Boolean = false,
     seriesLink: SeriesUpdateLink? = null,
+    expanded: Boolean = false,
+    primaryLabel: String = "Read",
+    onToggleInfo: (() -> Unit)? = null,
     onOpen: () -> Unit,
     onOpenSeries: (() -> Unit)? = null,
     onOpenNextUnread: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onOpen)
-            .padding(vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                "${row.actorName} published",
-                color = palette.acc,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (isNew) {
+    val duration = StoryDurationPolicy.label(row.submission.wordsCount)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(vertical = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "${row.actorName} published",
+                        color = palette.acc,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (isNew) {
+                        Text(
+                            "New",
+                            color = palette.act,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(palette.soft, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Text(row.submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
                 Text(
-                    "New",
-                    color = palette.act,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .background(palette.soft, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    buildList {
+                        add(row.submission.categoryName.ifBlank { "Story" })
+                        if (duration != null) add(duration)
+                    }.joinToString(" · "),
+                    color = palette.mut,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (onToggleInfo != null) {
+                StoryInfoButton(
+                    expanded = expanded,
+                    title = row.submission.title,
+                    onClick = onToggleInfo,
+                    palette = palette,
                 )
             }
         }
-        Text(row.submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
-        Text(
-            "${row.submission.categoryName.ifBlank { "Story" }} · ${row.submission.wordsCount} words",
-            color = palette.mut,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = row.submission.categoryName,
+                duration = duration,
+                synopsis = row.submission.description,
+                primaryLabel = primaryLabel,
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
+        }
         if (seriesLink != null) {
             Text(
                 seriesLink.label,
@@ -2355,7 +2433,6 @@ private fun ActivityRowItem(
         Spacer(Modifier.fillMaxWidth().padding(top = 10.dp).height(1.dp).background(palette.rule))
     }
 }
-
 @Composable
 private fun MemberListRow(
     list: LiveUserList,
@@ -2432,90 +2509,121 @@ internal fun LiveSubmissionRow(
     palette: Palette,
     extraMetric: String? = null,
     isSaved: Boolean = false,
+    expanded: Boolean = false,
+    withInfo: Boolean = false,
+    primaryLabel: String = "Read",
+    onToggleInfo: (() -> Unit)? = null,
     onOpen: () -> Unit,
 ) {
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
+    val duration = StoryDurationPolicy.label(submission.wordsCount)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
-                .clickable(onClick = onOpen)
-                .semantics(mergeDescendants = true) {
-                    val description = buildString {
-                        append("${submission.title} by ${submission.authorName}")
-                        if (!extraMetric.isNullOrBlank()) append(", $extraMetric")
-                        if (isSaved) append(", saved on this device")
-                        if (submission.contestWinner) append(", contest winner")
-                        append(". Open story.")
-                    }
-                    contentDescription = description
-                }
-                .padding(vertical = density.rowVerticalPad),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Jacket(
-                coverKey = submission.workId,
-                title = submission.title,
-                category = submission.categoryName.ifBlank { "STORY" },
-                surface = palette.bg,
-                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
-                cornerRadius = 3.dp,
-            )
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                Text(
-                    submission.title,
-                    color = palette.ink,
-                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                )
-                val metaParts = buildList {
-                    add(submission.authorName)
-                    if (submission.wordsCount > 0) add("${submission.wordsCount} words")
-                }
-                Text(
-                    metaParts.joinToString(" · "),
-                    color = palette.mut,
-                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                if (!extraMetric.isNullOrBlank() || submission.contestWinner || isSaved) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) {
-                        if (!extraMetric.isNullOrBlank()) {
-                            Text(
-                                extraMetric,
-                                color = palette.ink,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                                modifier = Modifier
-                                    .background(palette.panel, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        val description = buildString {
+                            append("${submission.title} by ${submission.authorName}")
+                            if (!extraMetric.isNullOrBlank()) append(", $extraMetric")
+                            if (isSaved) append(", saved on this device")
+                            if (submission.contestWinner) append(", contest winner")
+                            append(". Open story.")
                         }
-                        if (isSaved) {
-                            SourceBadge("On this device", SourceKind.Local, palette)
-                        }
-                        if (submission.contestWinner) {
-                            Text(
-                                "Winner",
-                                color = ChickletPalettes.goldText(dark),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .background(ChickletPalettes.goldSoft(dark), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
+                        contentDescription = description
+                    }
+                    .padding(vertical = density.rowVerticalPad),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Jacket(
+                    coverKey = submission.workId,
+                    title = submission.title,
+                    category = submission.categoryName.ifBlank { "STORY" },
+                    surface = palette.bg,
+                    modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                    cornerRadius = 3.dp,
+                )
+                Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                    Text(
+                        submission.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                    )
+                    val metaParts = buildList {
+                        add(submission.authorName)
+                        if (duration != null) add(duration)
+                    }
+                    Text(
+                        metaParts.joinToString(" \u00b7 "),
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    if (!extraMetric.isNullOrBlank() || submission.contestWinner || isSaved) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            if (!extraMetric.isNullOrBlank()) {
+                                Text(
+                                    extraMetric,
+                                    color = palette.ink,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                                    modifier = Modifier
+                                        .background(palette.panel, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (isSaved) {
+                                SourceBadge("On this device", SourceKind.Local, palette)
+                            }
+                            if (submission.contestWinner) {
+                                Text(
+                                    "Winner",
+                                    color = ChickletPalettes.goldText(dark),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(ChickletPalettes.goldSoft(dark), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+            if (withInfo && onToggleInfo != null) {
+                StoryInfoButton(
+                    expanded = expanded,
+                    title = submission.title,
+                    onClick = onToggleInfo,
+                    palette = palette,
+                )
+            } else {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+            }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+        if (expanded && withInfo) {
+            StoryInfoPanel(
+                category = submission.categoryName,
+                duration = duration,
+                synopsis = submission.description,
+                primaryLabel = primaryLabel,
+                onPrimary = onOpen,
+                onCollapse = { onToggleInfo?.invoke() },
+                palette = palette,
+            )
+        } else {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+        }
     }
 }
 

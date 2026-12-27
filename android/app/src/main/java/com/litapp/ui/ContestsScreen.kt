@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,16 @@ internal fun ContestsScreen(
         LiveSearchSort.DateAsc to "Oldest",
     )
     val selectedCategoryName = state.liveCategories.firstOrNull { it.id == state.contestsCategoryId }?.name ?: "All"
+    // NX-12: sort/category change closes the panel; paging appends keep the same key.
+    val contestsInfoKey = StoryDisclosureState.listKey(
+        "Contests",
+        "winners",
+        query = "${state.contestsSort}:${state.contestsCategoryId}",
+    )
+    val contestWorkIds = state.contestsItems.map { it.workId }
+    LaunchedEffect(contestsInfoKey, contestWorkIds) {
+        state.syncStoryInfo(contestsInfoKey, contestWorkIds)
+    }
 
     LazyColumn(
         state = listState,
@@ -238,7 +249,15 @@ internal fun ContestsScreen(
             }
         }
         items(state.contestsItems, key = { it.workId }) { winner ->
-            LiveSubmissionRow(winner, palette, isSaved = winner.workId in state.downloadedIds) {
+            LiveSubmissionRow(
+                winner,
+                palette,
+                isSaved = winner.workId in state.downloadedIds,
+                expanded = state.storyInfoOpen(contestsInfoKey, winner.workId),
+                withInfo = true,
+                primaryLabel = state.storyPrimaryLabel(winner.workId),
+                onToggleInfo = { state.toggleStoryInfo(contestsInfoKey, winner.workId) },
+            ) {
                 scope.launch { state.openStoryFromSubmission(winner) }
             }
         }

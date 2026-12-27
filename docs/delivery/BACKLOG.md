@@ -1,4 +1,27 @@
-# LitApp backlog: release assurance and ten reader epics
+# LitApp backlog
+
+## Reading Desk backlog
+
+**Active design: 1B / 2B / 3B plus per-story info.** Implemented in the **0.4.16 / versionCode 26** host candidate (2026-12-27); host-verified only, not installed or device-tested. Status: NX-00, NX-01, NX-02, NX-05, NX-07, NX-08, NX-09, NX-11 and NX-12 host done; NX-04 partial (host); NX-10 device, visual, TalkBack and large-type checks OPEN. Per-story evidence is in [UI-NEXT-IMPLEMENTATION.md](UI-NEXT-IMPLEMENTATION.md). [Design](../design/UI-NEXT.md) · [Acceptance and code anchors](UI-STORIES.md) · [Plan](IMPLEMENTATION-PLAN.md#reading-desk-delivery). The table below replaces the proposed NX queue. Order within a priority follows dependencies.
+
+| Priority | Epic | ID | Outcome | Prerequisite |
+|---|---|---|---|---|
+| P0 | E1 Foundations | NX-00 | Consistent components, chip meaning, accessibility and state contracts | None |
+| P0 | E2 Discovery | NX-02 | Shared compact story rows with independent actions | NX-00 |
+| P0 | E2 Discovery | NX-12 | Inline Story info on every eligible story, no read side effects | NX-02; agree NX-04 state shape |
+| P0 | E2 Discovery | NX-11 | New story lead, direct Reader and discoverable hubs | NX-02, NX-12 for acceptance |
+| P0 | E2 Discovery | NX-01 | Compact search, on-demand filters and applied constraints | NX-02, NX-12 for acceptance |
+| P0 | E3 Continuity | NX-04 | Reader return to query, page, anchor, expanded story and focus | Integrate NX-01/11/12 |
+| P0 | E3 Continuity | NX-07 | Downloads and native account stories without ownership leakage | NX-04/12 |
+| P1 | E4 Reader | NX-05 | Independent Aa comfort sheet preserving passage | NX-04 |
+| P1 | E4 Reader | NX-08 | Safe bottom Listen controls | NX-05 |
+| P1 | E4 Reader | NX-09 | Reliable estimates and honest partial coverage | NX-04/05 |
+
+P1 is in scope, not optional. NX-03 merged into NX-00. NX-06 merged into NX-01/11/07. NX-10 is a quality gate across stories; wide two-pane and permanently expanded duration presets are not selected. Keep earlier UX identifiers distinct.
+
+## Released and earlier work
+
+The 0.4.15 grant is artifact-specific. Older checkpoint and scheduling language below applies to its original release, not this queue.
 
 [Execution order](IMPLEMENTATION-PLAN.md) · [Release evidence](PROGRESS.md) · [Acceptance matrix](READINESS.md) · [Product contract](../design/REQUIREMENTS-RESET.md)
 

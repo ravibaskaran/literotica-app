@@ -1,5 +1,7 @@
 # Account scope and states
 
+**Reading Desk target (NX-07/12).** Expand information for an eligible native story, not the collection itself. Use the validated item description if present. A list description, author bio or adjacent item never substitutes for it. Disclosing a summary cannot trigger a list fetch, content read or browser handoff. Hide account-derived information immediately when the session becomes unavailable; do not disturb local data. Existing browser-only and media boundaries are unchanged. [Design](UI-NEXT.md)
+
 ## Proposed native-first refinements (MX-01 to MX-05, not shipped)
 
 [Backlog acceptance](../delivery/BACKLOG.md#follow-up-native-member-experience-and-lean-qa) distinguishes website-sourced data displayed natively from actions that actually leave LitApp. Prefer native supported reads and local actions. Following and Tools currently lead to browser actions. Make those secondary, never automatic. A signed-in app session does not sign the browser in. Keep website writes, unsupported media and unproven reads outside the app. No persistent login or new endpoints are authorized by these stories.

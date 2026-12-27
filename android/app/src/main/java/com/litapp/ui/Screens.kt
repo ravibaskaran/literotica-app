@@ -231,8 +231,17 @@ fun AppRoot(state: AppState) {
     BackHandler(enabled = state.tab == Route.LiveAccount && state.memberSelectedList != null) {
         state.closeMemberList()
     }
+    // NX-12/NX-04: only the list actually hosting the open panel consumes Back for it.
+    val storyInfoBackTarget = (
+        state.tab in liveCatalogueRoutes ||
+            state.tab in setOf(
+                Route.Search, Route.LiveAccount, Route.Library, Route.History,
+                Route.DeviceLists, Route.Offline, Route.Details,
+            )
+        ) && state.storyInfoPanelOnTab(state.tab)
     BackHandler(
-        enabled = state.tab in liveCatalogueRoutes ||
+        enabled = storyInfoBackTarget ||
+            state.tab in liveCatalogueRoutes ||
             (state.tab == Route.Search && state.searchFromBrowse) ||
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings, Route.ListeningSettings,
@@ -240,7 +249,9 @@ fun AppRoot(state: AppState) {
                 Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
                 Route.Journal, Route.ReadingInsights,
             ) || state.tab in LIBRARY_CHILDREN,
-        onBack = back,
+        onBack = {
+            if (!(storyInfoBackTarget && state.collapseStoryInfo())) back()
+        },
     )
 
     LaunchedEffect(Unit) { state.loadOnce() }
@@ -1131,7 +1142,11 @@ private fun DetailsScreen(
                     )
                 }
             } else if (state.similarStories.isNotEmpty()) {
+                val similarInfoKey = StoryDisclosureState.listKey("Details", "similar", query = state.selected?.id.orEmpty())
                 item {
+                    LaunchedEffect(similarInfoKey, state.similarStories.map { it.workId }) {
+                        state.syncStoryInfo(similarInfoKey, state.similarStories.take(10).map { it.workId })
+                    }
                     SerifTitle("Similar stories", palette, size = 24)
                 }
                 items(state.similarStories.take(10), key = { it.workId }) { sim ->
@@ -1139,6 +1154,10 @@ private fun DetailsScreen(
                         sim,
                         palette,
                         isSaved = sim.workId in state.downloadedIds,
+                        expanded = state.storyInfoOpen(similarInfoKey, sim.workId),
+                        withInfo = true,
+                        primaryLabel = state.storyPrimaryLabel(sim.workId),
+                        onToggleInfo = { state.toggleStoryInfo(similarInfoKey, sim.workId) },
                     ) { state.openLiveDetails(sim) }
                 }
             }
@@ -1303,6 +1322,12 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             )
         }
         val savedBytesByWork = state.downloadStorage?.works?.associate { it.workId to it.bytes }.orEmpty()
+        val downloadsInfoKey = StoryDisclosureState.listKey("Library", "downloads")
+        item(key = "downloads-info-sync") {
+            LaunchedEffect(downloadsInfoKey, stories.map { it.id }) {
+                state.syncStoryInfo(downloadsInfoKey, stories.map { it.id })
+            }
+        }
         items(stories, key = { it.id }) { work ->
             val savedBytes = savedBytesByWork[work.id]
             StoredRow(
@@ -1315,6 +1340,9 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 status = state.readingStatusFor(work.id),
                 estimate = state.readingEstimateFor(work.id, work.wordCount),
                 partialIncomplete = state.isPartialWork(work.id),
+                synopsis = state.synopsisForWork(work),
+                expanded = state.storyInfoOpen(downloadsInfoKey, work.id),
+                onToggleInfo = { state.toggleStoryInfo(downloadsInfoKey, work.id) },
             )
         }
         state.queueNotice?.let { notice ->
@@ -1336,6 +1364,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
         }
         val queue = state.readingQueue
+        val queueInfoKey = StoryDisclosureState.listKey("Library", "queue")
+        val continueInfoKey = StoryDisclosureState.listKey("Library", "continue")
         val queueUnread = queueUnreadCount(queue) { state.readingStatusFor(it) }
         val queueOffline = queueOfflineCount(queue, state.downloadedIds)
         val continueEntries = state.continueReadingEntries
@@ -1377,8 +1407,17 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
         }
         if (continueEntries.isNotEmpty()) {
+            item(key = "continue-info-sync") {
+                LaunchedEffect(continueInfoKey, continueEntries.map { it.workId }) {
+                    state.syncStoryInfo(continueInfoKey, continueEntries.map { it.workId })
+                }
+            }
             items(continueEntries, key = { "continue:${it.workId}" }) { entry ->
-                ContinueReadingRow(entry, state, palette, scope)
+                ContinueReadingRow(
+                    entry, state, palette, scope,
+                    expanded = state.storyInfoOpen(continueInfoKey, entry.workId),
+                    onToggleInfo = { state.toggleStoryInfo(continueInfoKey, entry.workId) },
+                )
             }
         }
         item(key = "reading-queue-header") {
@@ -1405,6 +1444,11 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 )
             }
         } else {
+            item(key = "queue-info-sync") {
+                LaunchedEffect(queueInfoKey, queue.map { it.workId }) {
+                    state.syncStoryInfo(queueInfoKey, queue.map { it.workId })
+                }
+            }
             itemsIndexed(queue, key = { _, item -> "queue:${item.workId}" }) { index, item ->
                 ReadingQueueRow(
                     item = item,
@@ -1417,6 +1461,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         item.workId,
                         hubWorksById[item.workId]?.wordCount ?: 0L,
                     ),
+                    expanded = state.storyInfoOpen(queueInfoKey, item.workId),
+                    onToggleInfo = { state.toggleStoryInfo(queueInfoKey, item.workId) },
                 )
             }
         }
@@ -1476,29 +1522,44 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 }
             }
             if (section.items.isNotEmpty()) {
+                val shelfInfoKey = StoryDisclosureState.listKey("Library", "shelf:${section.kind.name}")
+                item(key = "shelf-info-sync:${section.kind.name}") {
+                    LaunchedEffect(shelfInfoKey, section.items.map { it.workId }) {
+                        state.syncStoryInfo(shelfInfoKey, section.items.map { it.workId })
+                    }
+                }
                 items(section.items, key = { "reading-shelf-item:${section.kind.name}:${it.workId}" }) { item ->
                     val work = (state.works + state.saved + state.offline + state.history)
                         .firstOrNull { it.id == item.workId }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                scope.launch {
-                                    when {
-                                        work != null -> state.openStoryFromWork(work)
-                                        else -> state.readingQueue
-                                            .firstOrNull { it.workId == item.workId }
-                                            ?.let { queueItem -> state.openReadingQueueItem(queueItem) }
-                                    }
-                                }
+                    val openShelfItem = {
+                        scope.launch {
+                            when {
+                                work != null -> state.openStoryFromWork(work)
+                                else -> state.readingQueue
+                                    .firstOrNull { it.workId == item.workId }
+                                    ?.let { queueItem -> state.openReadingQueueItem(queueItem) }
                             }
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "${item.title} by ${item.author}. ${section.title}. Open."
-                            },
+                        }
+                        Unit
+                    }
+                    val shelfExpanded = state.storyInfoOpen(shelfInfoKey, item.workId)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = { openShelfItem() })
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${item.title} by ${item.author}. ${section.title}. Open."
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(item.title, color = palette.ink, style = AppType.storyTitle)
                             Text(
                                 "${item.author} · ${readingStatusLabel(item.status)}" +
@@ -1507,12 +1568,29 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 style = AppType.supporting,
                             )
                         }
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = palette.act,
-                            modifier = Modifier.size(18.dp),
+                    }
+                    StoryInfoButton(
+                        expanded = shelfExpanded,
+                        title = item.title,
+                        onClick = { state.toggleStoryInfo(shelfInfoKey, item.workId) },
+                        palette = palette,
+                    )
+                    }
+                    if (shelfExpanded) {
+                        StoryInfoPanel(
+                            category = work?.category.orEmpty(),
+                            duration = work?.let {
+                                StoryDurationPolicy.label(it.wordCount.takeIf { w -> w in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0)
+                            },
+                            synopsis = work?.let { state.synopsisForWork(it) }.orEmpty(),
+                            primaryLabel = StorySelectorPolicy.primaryActionLabel(
+                                state.readingStatusFor(item.workId) == ReadingStatus.InProgress,
+                            ),
+                            onPrimary = { openShelfItem() },
+                            onCollapse = { state.toggleStoryInfo(shelfInfoKey, item.workId) },
+                            palette = palette,
                         )
+                    }
                     }
                     Hairline(palette)
                 }
@@ -1533,8 +1611,20 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     )
                 }
             } else {
+                val suggestionsInfoKey = StoryDisclosureState.listKey("Library", "suggestions")
+                item(key = "suggestions-info-sync") {
+                    LaunchedEffect(suggestionsInfoKey, suggestions.map { it.workId }) {
+                        state.syncStoryInfo(suggestionsInfoKey, suggestions.map { it.workId })
+                    }
+                }
                 items(suggestions, key = { "suggestion:${it.workId}" }) { suggestion ->
-                    ReadingSuggestionRow(suggestion, state, palette)
+                    ReadingSuggestionRow(
+                        suggestion,
+                        state,
+                        palette,
+                        expanded = state.storyInfoOpen(suggestionsInfoKey, suggestion.workId),
+                        onToggleInfo = { state.toggleStoryInfo(suggestionsInfoKey, suggestion.workId) },
+                    )
                 }
             }
         }
@@ -1595,6 +1685,10 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         }
                     }
                 }
+                val discoveryInfoKey = StoryDisclosureState.listKey("Library", "discovery")
+                LaunchedEffect(discoveryInfoKey, discoveryResult.suggestions.map { it.workId }) {
+                    state.syncStoryInfo(discoveryInfoKey, discoveryResult.suggestions.map { it.workId })
+                }
                 when {
                     discoveryResult.disabled -> Unit
                     discoveryResult.empty -> Text(
@@ -1606,11 +1700,13 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     else -> discoveryResult.suggestions.forEach { suggestion ->
                         val work = (state.works + state.offline + state.history + state.saved)
                             .firstOrNull { it.id == suggestion.workId }
+                        val discoveryExpanded = work != null && state.storyInfoOpen(discoveryInfoKey, suggestion.workId)
+                        Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
@@ -1621,11 +1717,21 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                         contentDescription = "${suggestion.title} by ${suggestion.author}. ${suggestion.reason}. Open."
                                     },
                             ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(suggestion.title, color = palette.ink, style = AppType.storyTitle)
                                 Text(
                                     "${suggestion.author} · ${suggestion.reason}",
                                     color = palette.mut,
                                     style = AppType.supporting,
+                                )
+                            }
+                            }
+                            if (work != null) {
+                                StoryInfoButton(
+                                    expanded = discoveryExpanded,
+                                    title = suggestion.title,
+                                    onClick = { state.toggleStoryInfo(discoveryInfoKey, suggestion.workId) },
+                                    palette = palette,
                                 )
                             }
                             TextButton(
@@ -1634,6 +1740,20 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                     .heightIn(min = 48.dp)
                                     .semantics { contentDescription = "Hide ${suggestion.title} from local discovery" },
                             ) { Text("Hide", color = palette.mut, fontSize = 13.sp) }
+                        }
+                        if (discoveryExpanded) {
+                            StoryInfoPanel(
+                                category = work?.category.orEmpty(),
+                                duration = work?.let {
+                                    StoryDurationPolicy.label(it.wordCount.takeIf { w -> w in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0)
+                                },
+                                synopsis = work?.let { state.synopsisForWork(it) }.orEmpty(),
+                                primaryLabel = state.storyPrimaryLabel(suggestion.workId),
+                                onPrimary = { work?.let { w -> scope.launch { state.openStoryFromWork(w) } } },
+                                onCollapse = { state.toggleStoryInfo(discoveryInfoKey, suggestion.workId) },
+                                palette = palette,
+                            )
+                        }
                         }
                         Hairline(palette)
                     }
@@ -1713,38 +1833,60 @@ private fun ContinueReadingRow(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
 ) {
     val density = LocalDensityTokens.current
     val detail = readingStatusDetail(entry.status, entry.estimate, entry.partialIncomplete)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable { scope.launch { state.openContinueEntry(entry) } }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "${entry.title}. ${entry.author}. $detail. Resume."
-                },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    entry.title,
-                    color = palette.ink,
-                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                )
-                Text(
-                    "${entry.author} · $detail",
-                    color = palette.mut,
-                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clickable { scope.launch { state.openContinueEntry(entry) } }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${entry.title}. ${entry.author}. $detail. Resume."
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        entry.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                    )
+                    Text(
+                        "${entry.author} · $detail",
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = entry.title, onClick = onToggleInfo, palette = palette)
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.act,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = palette.act,
-                modifier = Modifier.size(18.dp),
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = "",
+                duration = detail,
+                synopsis = "",
+                primaryLabel = StorySelectorPolicy.primaryActionLabel(entry.status == ReadingStatus.InProgress),
+                onPrimary = { scope.launch { state.openContinueEntry(entry) } },
+                onCollapse = onToggleInfo,
+                palette = palette,
             )
         }
         val nextUnread = entry.nextUnread
@@ -1782,43 +1924,52 @@ private fun ReadingSuggestionRow(
     suggestion: ReadingSuggestion,
     state: AppState,
     palette: Palette,
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
 ) {
     val density = LocalDensityTokens.current
     val work = state.works.firstOrNull { it.id == suggestion.workId }
         ?: state.offline.firstOrNull { it.id == suggestion.workId }
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .then(
-                    if (work != null) Modifier.clickable { state.openDetails(work) } else Modifier,
-                )
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "Open details for ${suggestion.title}. ${suggestion.reason}."
-                },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    suggestion.title,
-                    color = palette.ink,
-                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                )
-                Text(
-                    suggestion.author,
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                Text(
-                    suggestion.reason,
-                    color = palette.acc,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .then(
+                        if (work != null) Modifier.clickable { state.openDetails(work) } else Modifier,
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Open details for ${suggestion.title}. ${suggestion.reason}."
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        suggestion.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                    )
+                    Text(
+                        suggestion.author,
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Text(
+                        suggestion.reason,
+                        color = palette.acc,
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
-            if (work != null) {
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = suggestion.title, onClick = onToggleInfo, palette = palette)
+            } else if (work != null) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
@@ -1826,6 +1977,19 @@ private fun ReadingSuggestionRow(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = work?.category.orEmpty(),
+                duration = work?.let {
+                    StoryDurationPolicy.label(it.wordCount.takeIf { w -> w in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0)
+                },
+                synopsis = work?.let { state.synopsisForWork(it) }.orEmpty(),
+                primaryLabel = "Open",
+                onPrimary = { work?.let { state.openDetails(it) } },
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
@@ -1841,46 +2005,68 @@ private fun ReadingQueueRow(
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
     estimate: ReadingEstimate? = null,
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
 ) {
     val density = LocalDensityTokens.current
     val status = state.readingStatusFor(item.workId)
     val offline = item.workId in state.downloadedIds
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = density.rowVerticalPad)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable { scope.launch { state.openReadingQueueItem(item) } }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "${item.title}. ${item.author}. ${readingStatusLabel(status)}. Resume."
-                },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    item.title,
-                    color = palette.ink,
-                    style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
-                )
-                val estimateText = estimate?.let { value ->
-                    val remaining = value.remainingMinutes
-                    if (status == ReadingStatus.InProgress && remaining != null) "$remaining min left"
-                    else "${value.totalMinutes} min read"
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clickable { scope.launch { state.openReadingQueueItem(item) } }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${item.title}. ${item.author}. ${readingStatusLabel(status)}. Resume."
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        item.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                    )
+                    val estimateText = estimate?.let { value ->
+                        val remaining = value.remainingMinutes
+                        if (status == ReadingStatus.InProgress && remaining != null) "$remaining min left"
+                        else "${value.totalMinutes} min read"
+                    }
+                    Text(
+                        "${item.author} · ${readingStatusLabel(status)}" +
+                            (if (offline) " · On this device" else "") +
+                            (if (estimateText != null) " · $estimateText" else ""),
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
-                Text(
-                    "${item.author} · ${readingStatusLabel(status)}" +
-                        (if (offline) " · On this device" else "") +
-                        (if (estimateText != null) " · $estimateText" else ""),
-                    color = palette.mut,
-                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp),
+            }
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = item.title, onClick = onToggleInfo, palette = palette)
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.act,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = palette.act,
-                modifier = Modifier.size(18.dp),
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = "",
+                duration = readingStatusLabel(status),
+                synopsis = "",
+                primaryLabel = StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress),
+                onPrimary = { scope.launch { state.openReadingQueueItem(item) } },
+                onCollapse = onToggleInfo,
+                palette = palette,
             )
         }
         FlowRow(
@@ -1935,7 +2121,6 @@ private fun ReadingQueueRow(
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadJobActions(
@@ -2148,6 +2333,9 @@ internal fun StoredRow(
     status: ReadingStatus? = null,
     estimate: ReadingEstimate? = null,
     partialIncomplete: Boolean = false,
+    synopsis: String? = null,
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
 ) {
     val density = LocalDensityTokens.current
     val baseDetail = storedDetail(work, partialIncomplete)
@@ -2158,55 +2346,76 @@ internal fun StoredRow(
     val progress = if (partialIncomplete) 0f else (work.progressPercent ?: 0).coerceIn(0, 100) / 100f
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
-                .clickable(onClick = onOpen)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "${work.title}. ${work.author}. $detail. Open."
-                }
-                .padding(vertical = density.rowVerticalPad),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Jacket(
-                coverKey = work.coverKey,
-                title = work.title,
-                category = work.category,
-                surface = palette.bg,
-                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
-                cornerRadius = 3.dp,
-            )
-            Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp).weight(1f)) {
-                Text(
-                    work.title,
-                    color = palette.ink,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                    .clickable(onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${work.title}. ${work.author}. $detail. Open."
+                    }
+                    .padding(vertical = density.rowVerticalPad),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Jacket(
+                    coverKey = work.coverKey,
+                    title = work.title,
+                    category = work.category,
+                    surface = palette.bg,
+                    modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                    cornerRadius = 3.dp,
                 )
-                Text(
-                    "${work.author} · $detail",
-                    color = palette.mut,
-                    fontSize = 12.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .height(3.dp)
-                        .background(palette.rule, RoundedCornerShape(2.dp)),
-                ) {
+                Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp).weight(1f)) {
+                    Text(
+                        work.title,
+                        color = palette.ink,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                    )
+                    Text(
+                        "${work.author} · $detail",
+                        color = palette.mut,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress)
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
                             .height(3.dp)
-                            .background(palette.acc, RoundedCornerShape(2.dp)),
-                    )
+                            .background(palette.rule, RoundedCornerShape(2.dp)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(3.dp)
+                                .background(palette.acc, RoundedCornerShape(2.dp)),
+                        )
+                    }
                 }
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = work.title, onClick = onToggleInfo, palette = palette)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = work.category,
+                duration = estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
+                    ?: StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+                synopsis = synopsis.orEmpty(),
+                primaryLabel = if (status == ReadingStatus.InProgress) "Resume" else "Read",
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
         }
         if (onRemove != null) {
             Row(
@@ -2249,6 +2458,7 @@ private fun ReaderScreen(
     val settings = state.readerSettings
     var readerMenuExpanded by rememberSaveable(reader.epoch) { mutableStateOf(false) }
     var showQuickSheet by rememberSaveable(reader.epoch) { mutableStateOf(false) }
+    var showComfortSheet by rememberSaveable(reader.epoch) { mutableStateOf(false) }
     var highlightTarget by remember(reader.epoch) { mutableStateOf<Pair<Long, Int>?>(null) }
     var highlightNoteDraft by remember(reader.epoch) { mutableStateOf("") }
     val activity = LocalActivity.current
@@ -2360,22 +2570,35 @@ private fun ReaderScreen(
     } else {
         reader.manifest.chapters.size.coerceAtLeast(1)
     }
-    val wordsLeft = remember(reader.blocks, reader.manifest, reader.window, focusOrdinal) {
-        val from = focusOrdinal ?: 0L
-        if (reader.window != null) {
-            val fractionLeft = (1.0 - (from + 1).toDouble() / reader.manifest.blockCount).coerceIn(0.0, 1.0)
-            (reader.work.wordCount * fractionLeft).toLong()
-        } else {
-            reader.blocks.filter { it.ordinal > from }.sumOf { block -> block.text.split(' ').count() }.toLong()
-        }
-    }
-    val minutesLeft = if (!partialIncomplete && reader.work.wordCount > 0L) {
-        ceil(wordsLeft / 220.0).toInt()
-    } else null
     val percent = if (!partialIncomplete && reader.manifest.blockCount > 0) {
         (((focusOrdinal ?: 0L) + 1) * 100 / reader.manifest.blockCount).toInt().coerceIn(0, 100)
     } else {
         0
+    }
+    // NX-09: bounded cumulative word progress for complete text; page coverage only when partial.
+    val completeText = !partialIncomplete && reader.window == null
+    val blockWordCounts = remember(reader.blocks) { reader.blocks.map { countBlockWords(it.text) } }
+    val blockWordPrefix = remember(blockWordCounts) { cumulativeWordCounts(blockWordCounts) }
+    val focusBlockIndex = remember(reader.blocks, focusOrdinal) {
+        reader.blocks.indexOfFirst { it.ordinal == (focusOrdinal ?: 0L) }
+    }
+    val wordsReadSoFar = if (completeText && focusBlockIndex >= 0) {
+        wordsReadThroughBlock(blockWordPrefix, focusBlockIndex)
+    } else null
+    val hasReliableWordProgress = completeText && wordsReadSoFar != null && (blockWordPrefix.lastOrNull() ?: 0L) > 0L
+    val progressLabel = readerProgressLabel(
+        complete = completeText,
+        wordCount = reader.work.wordCount.takeIf { it > 0L },
+        wordsReadSoFar = wordsReadSoFar,
+        currentPage = currentPage,
+        loadedPages = pagesLoaded,
+        pagesTotal = pagesTotal,
+        hasReliableWordProgress = hasReliableWordProgress,
+    )
+    val progressBarPercent = if (hasReliableWordProgress && wordsReadSoFar != null) {
+        readerProgressPercent(wordsReadSoFar, reader.work.wordCount)
+    } else {
+        percent
     }
 
     // Scroll to the stored or requested position on open, and again whenever the
@@ -2611,7 +2834,7 @@ private fun ReaderScreen(
                     Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Contents", tint = readerPalette.text)
                 }
                 IconButton(
-                    onClick = { state.tab = Route.ReaderSettings },
+                    onClick = { showComfortSheet = true },
                     modifier = Modifier
                         .size(48.dp)
                         .clearAndSetSemantics { contentDescription = "Reading appearance" },
@@ -2739,14 +2962,6 @@ private fun ReaderScreen(
                 }
             }
         }
-
-        ListenCompactBar(
-            state = state,
-            palette = palette,
-            readerPalette = readerPalette,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            onRequestNotificationPermission = requestListenNotificationPermission,
-        )
 
         val proseWidthModifier = if (proseMaxWidthDp != null) {
             Modifier
@@ -3057,6 +3272,14 @@ private fun ReaderScreen(
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+            // NX-08: compact local Listen transport above the footer and bottom inset.
+            ListenCompactBar(
+                state = state,
+                palette = palette,
+                readerPalette = readerPalette,
+                modifier = Modifier.padding(bottom = 8.dp),
+                onRequestNotificationPermission = requestListenNotificationPermission,
+            )
             if (!partialIncomplete) {
                 Box(
                     modifier = Modifier
@@ -3066,7 +3289,7 @@ private fun ReaderScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(percent / 100f)
+                            .fillMaxWidth(progressBarPercent / 100f)
                             .height(3.dp)
                             .background(readerPalette.accent, RoundedCornerShape(2.dp)),
                     )
@@ -3088,9 +3311,9 @@ private fun ReaderScreen(
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
                 )
-                if (!partialIncomplete) {
+                if (!partialIncomplete && progressLabel.isNotBlank()) {
                     Text(
-                        if (minutesLeft != null && minutesLeft > 0) "$percent% · $minutesLeft min left" else "$percent%",
+                        progressLabel,
                         color = readerPalette.muted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -3226,6 +3449,19 @@ private fun ReaderScreen(
                         )
                     }
                 }
+            },
+        )
+    }
+
+    if (showComfortSheet) {
+        ReaderComfortSheet(
+            settings = settings,
+            palette = palette,
+            onSettingsChange = { updated -> state.applyReaderSettings(updated) },
+            onDismiss = { showComfortSheet = false },
+            onOpenFullSettings = {
+                showComfortSheet = false
+                state.tab = Route.ReaderSettings
             },
         )
     }

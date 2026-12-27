@@ -2,6 +2,21 @@
 
 Use this page to select **the visual reference for any LitApp change**, regardless of development harness. It separates the current app baseline from native design targets. It does not grant permission to implement a blocked feature, modify the website, or read account data.
 
+## Reading Desk · owner-selected post-release target
+
+The owner selected **1B Reading Desk, 2B compact search with filters on demand, 3B in-place reading style and bottom Listen, plus expandable Story info**. For NX work apply the [design contract](UI-NEXT.md) and the selected states in [the prototype](mockups/reading-desk.html). This is an approved design direction, not evidence of Android delivery. It supersedes the older large Browse deck, solid trending-tag selection cues, persistent duration grid and upper playback placement only where specified. Preserve other functional controls and existing route constraints. Do not promote the Wide comparison, exposed time presets, browser shell or sample content.
+
+| NX surface | Selected HTML targets, day / night | Existing native comparison references below |
+|---|---|---|
+| Browse and lead info | [Day](mockups/reading-desk.html?view=home&info=0) / [Night](mockups/reading-desk.html?view=home&info=0&dark) | STORY-SEARCH 02; NATIVE-GUEST 03 for category feeds |
+| Compact Search, result disclosure | [Day](mockups/reading-desk.html?view=search&info=2) / [Night](mockups/reading-desk.html?view=search&info=2&dark) | STORY-SEARCH 05–07 |
+| Library | [Day](mockups/reading-desk.html?view=library) / [Night](mockups/reading-desk.html?view=library&dark) | LOCAL-LIBRARY, NATIVE-GUEST 17/21 |
+| Native member list | [Day](mockups/reading-desk.html?view=member&info=1) / [Night](mockups/reading-desk.html?view=member&info=1&dark) | BROWSER-ENTRY / NATIVE-GUEST for entry; never use site-owned pages for native acceptance |
+| Aa and Reader | [Day](mockups/reading-desk.html?view=read&style) / [Night](mockups/reading-desk.html?view=read&style&dark) | LOCAL-READ 12–16; applicable native Reader reference by stage |
+| Paused Listen | [Day](mockups/reading-desk.html?view=listen) / [Night](mockups/reading-desk.html?view=listen&dark) | Reader plus local Listen safety contract |
+
+A web preview is not a fixed PNG, a device pass or an approval for site access. Use the existing paired references for unchanged surfaces and record actual Android comparisons separately. Earlier releases and their evidence remain historical. Where no Android pair exists, record the gap; do not claim a match.
+
 ## Which references to use
 
 1. Use the most specific row for the **surface and delivery stage**. Browse and Story Search use STORY-SEARCH. Other guest reference panels use NATIVE-GUEST; Account uses BROWSER-ENTRY, not the gated native control panel or the website's own pages.

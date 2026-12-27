@@ -4,12 +4,16 @@ This is the target, not a list of passing tests. Use [current evidence](../deliv
 
 ## Browse and search
 
+- [Reading Desk](UI-NEXT.md) is the next design target. Show a direct New story entry, compact results with filters on demand, and independent expandable Story info for each eligible story selector. Use only already available same-work description and metadata. No summary is preferable to fetching prose, inventing text or conflating a list description with its contents. Expanding never changes history, reading progress, membership, offline or playback state. Preserve direct open and full Details access.
+
 - Support eight languages, A-Z categories with real counts, Top/New/Random feeds, rankings and periods, popular tags, global New Stories, contests, authors, random discovery and supported directories. Keep paging bounded, retain scroll and separate loading, empty, partial, offline, challenged and denied states.
 - Browse search opens the same native story search as the Search tab without an implicit category. Category taps open feeds. Submit by keyboard or button. A result opens Reader. Back restores the committed query, filters, sort, loaded pages and position.
 - Advanced Search edits a draft. Apply together; Back discards edits. Reset restores defaults without clearing keywords. Support word/tag modes, tag controls, author-only queries, multi-category selection, supported date ranges/direction, sort/direction and special flags. Expose only server-supported combinations. Do not invent title-only results or silently broaden queries.
 - Preserve local presets and exclusions, show applied filters, distinguish local filtering from server totals and offer reversible recovery. Accept one explicitly shared canonical story link, not arbitrary browsing URLs. No global member search.
 
 ## Reader and continuity
+
+- Back restores valid origin, list position and the preview from which a read began. Clear private expansion on session loss. In-place Aa preserves the passage and app theme. The lower Listen strip keeps Stop accessible without covering prose. Retain all existing permissions and playback safeguards.
 
 - Open real story text natively. Start progressively where supported; show incomplete coverage. Preserve scroll and page-relative passage across layout changes, rotation and restart. Restore legacy anchors or offer explicit recovery. Keep bookmarks and notes independent of automatic progress.
 - Provide reader appearance, quick actions, Contents, Chapters, Find with match jump, Details, read-only comments, similar works, author works and ordered series progression. Distinguish pages within a work from separate series works. Preserve the originating list or Reader on Back.

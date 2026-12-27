@@ -1,5 +1,6 @@
 package com.litapp.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -20,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +53,21 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
     var jumpInput by rememberSaveable { mutableStateOf("") }
+
+    // NX-12: one stable identity per loaded page (a page load replaces items, never appends).
+    val newStoriesInfoKey = StoryDisclosureState.listKey("NewStories", "new", page = state.newStoriesPage)
+    val newStoriesIds = state.newStoriesItems.map { it.workId }
+    LaunchedEffect(newStoriesInfoKey, newStoriesIds) {
+        state.syncStoryInfo(newStoriesInfoKey, newStoriesIds)
+    }
+    // NX-11: first valid story in feed order becomes the lead, shown once and excluded below.
+    val leadIndex = state.newStoriesItems.indexOfFirst { it.title.isNotBlank() && it.slug.isNotBlank() }
+    val lead = if (leadIndex >= 0) state.newStoriesItems[leadIndex] else null
+    val rowItems = if (leadIndex >= 0) {
+        state.newStoriesItems.filterIndexed { idx, _ -> idx != leadIndex }
+    } else {
+        state.newStoriesItems
+    }
 
     LazyColumn(
         state = listState,
@@ -97,6 +115,100 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                 modifier = Modifier.padding(bottom = density.sectionGap),
             )
         }
+        lead?.let { story ->
+            item(key = "lead-${story.workId}") {
+                val leadDuration = StoryDurationPolicy.label(story.wordsCount)
+                val leadExpanded = state.storyInfoOpen(newStoriesInfoKey, story.workId)
+                val openLead: () -> Unit = { scope.launch { state.openStoryFromSubmission(story) } }
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.soft)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button, onClick = openLead)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = StorySelectorPolicy.openLabel(
+                                        story.title,
+                                        story.authorName,
+                                        leadDuration,
+                                        "Read",
+                                    )
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Jacket(
+                                coverKey = story.workId,
+                                title = story.title,
+                                category = story.categoryName.ifBlank { "STORY" },
+                                surface = palette.soft,
+                                modifier = Modifier.width(84.dp).height(116.dp),
+                                cornerRadius = 8.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                                if (story.categoryName.isNotBlank()) {
+                                    Text(
+                                        story.categoryName.uppercase(Locale.US),
+                                        color = palette.act,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Text(
+                                    story.title,
+                                    color = palette.ink,
+                                    style = AppType.storyTitle.copy(fontSize = 20.sp, lineHeight = 25.sp),
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                                if (story.authorName.isNotBlank()) {
+                                    Text(
+                                        story.authorName,
+                                        color = palette.mut,
+                                        fontSize = 13.5.sp,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                                if (leadDuration != null) {
+                                    Text(
+                                        leadDuration,
+                                        color = palette.mut,
+                                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                        StoryInfoButton(
+                            expanded = leadExpanded,
+                            title = story.title,
+                            onClick = { state.toggleStoryInfo(newStoriesInfoKey, story.workId) },
+                            palette = palette,
+                            modifier = Modifier.background(palette.panel, RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    if (leadExpanded) {
+                        StoryInfoPanel(
+                            category = story.categoryName,
+                            duration = leadDuration,
+                            synopsis = StorySynopsisPolicy.clean(story.description),
+                            primaryLabel = "Read",
+                            onPrimary = openLead,
+                            onCollapse = { state.toggleStoryInfo(newStoriesInfoKey, story.workId) },
+                            palette = palette,
+                        )
+                    }
+                }
+            }
+        }
         if (state.newStoriesLoading && state.newStoriesItems.isEmpty()) {
             item {
                 Text(
@@ -133,10 +245,17 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                 )
             }
         }
-        items(state.newStoriesItems, key = { it.workId }) { sub ->
-            LiveSubmissionRow(sub, palette, isSaved = sub.workId in state.downloadedIds) {
-                scope.launch { state.openStoryFromSubmission(sub) }
-            }
+        items(rowItems, key = { it.workId }) { sub ->
+            LiveSubmissionRow(
+                submission = sub,
+                palette = palette,
+                isSaved = sub.workId in state.downloadedIds,
+                onOpen = { scope.launch { state.openStoryFromSubmission(sub) } },
+                expanded = state.storyInfoOpen(newStoriesInfoKey, sub.workId),
+                withInfo = true,
+                primaryLabel = state.storyPrimaryLabel(sub.workId),
+                onToggleInfo = { state.toggleStoryInfo(newStoriesInfoKey, sub.workId) },
+            )
         }
         if (state.newStoriesItems.isNotEmpty() || state.newStoriesTotalPages > 1) {
             item {

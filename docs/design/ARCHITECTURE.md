@@ -18,6 +18,10 @@
 - **Persistence:** use existing local ownership conventions. Test forward migration and rollback. Keep new presets, queue and derived suggestions outside existing backup payloads unless a versioned change is approved. Disclose exclusions and preserve unrelated state on restore. No private analytics.
 - **Incoming links:** handle only an intentional single plain-text share. Parse strictly, require an exact approved public host and canonical HTTPS story path with one validated slug. Reject credentials, custom ports, query/fragment, encoded separators, traversal, lookalikes and other routes. Construct the request through the existing adapter, never fetch the supplied URL verbatim. No browser association claim.
 
+## Reading Desk · target UI state, not shipped
+
+A reusable story selector receives trusted display data and callbacks; it does not own network, database, navigation or playback. The owner of each list holds one transient expanded key (route, dataset generation, section, work ID and session generation when private), with separate scroll/focus and Reader anchors. Reuse the existing identity and stale-response checks. Project the existing story description to plain text without expanding persistence or backup scope. A disclosure event cannot open or prefetch a work. Resolve descriptions for the same validated work only; never join by display title. Reconcile on refresh, invalidate on replacement/sign-out, and avoid storing private state in saved bundles. See [NX-12](../delivery/UI-STORIES.md#nx-12--expandable-story-info).
+
 ## Transport
 
 Use only the three pinned official HTTPS origins in [project rules](../../AGENTS.md). Follow the [public adapter contract](../delivery/PUBLIC-FOCUS-SOURCE.md). No HTML scraping. Keep network errors, challenges, access denials and valid empties distinct. Stop on challenge; verification is explicit and manual in a restricted WebView, not a reading or account browser. Match in-memory clearance to the user agent. Never persist clearance or import browser state. Bound retries to the original action and current session.

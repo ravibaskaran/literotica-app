@@ -84,6 +84,7 @@ import com.litapp.core.swapQueryToAuthor
 import com.litapp.data.ReadingEstimate
 import com.litapp.data.ReadingStatus
 import com.litapp.data.SearchFilters
+import com.litapp.data.SearchSort
 import com.litapp.data.Work
 import com.litapp.data.searchRowReadingText
 import com.litapp.data.wordCountLabel
@@ -175,6 +176,11 @@ fun SearchScreen(state: AppState, palette: Palette) {
         val matchIds = result.matches.mapTo(HashSet()) { it.workId }
         state.searchPage.works.filter { it.id in matchIds }
     } ?: state.searchPage.works
+    // NX-12: stable list identity for this query/filter/sort result set (paging appends keep it).
+    val searchInfoKey = StoryDisclosureState.listKey("Search", "results", query = state.searchSpec.toString())
+    LaunchedEffect(searchInfoKey, displayWorks.map { it.id }) {
+        state.syncStoryInfo(searchInfoKey, displayWorks.map { it.id })
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -243,33 +249,33 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 minHeight = 48.dp,
                 modifier = Modifier.focusRequester(focusRequester).padding(bottom = 8.dp),
             )
-            Column(modifier = Modifier.padding(bottom = 6.dp)) {
-                FieldLabel("Time available", palette)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+            // NX-01: compact result controls; duration presets live only inside Filters.
+            val currentSortText = state.searchSpec.filters.liveSort?.let(::liveSortLabel)
+                ?: when (state.searchSpec.sort) {
+                    SearchSort.WordCount -> "Longest first"
+                    SearchSort.Title -> "Title A-Z"
+                }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Sort: $currentSortText",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.weight(1f),
+                )
+                if (availableTimeOption == null) {
                     FlowChip(
-                        label = "Any length",
-                        selected = availableTimeOption == null,
+                        label = "Time limit +",
+                        selected = false,
                         palette = palette,
-                        onClick = { state.selectAvailableTimeOption(null) },
+                        onClick = state::openSearchFilters,
                         modifier = Modifier.heightIn(min = 48.dp),
+                        role = Role.Button,
+                        a11yLabel = "Add a time limit",
                     )
-                    availableTimeOptions().forEach { option ->
-                        FlowChip(
-                            label = option.label,
-                            selected = availableTimeOption == option,
-                            palette = palette,
-                            onClick = {
-                                state.selectAvailableTimeOption(
-                                    if (availableTimeOption == option) null else option,
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
-                    }
                 }
             }
         }
@@ -314,12 +320,21 @@ fun SearchScreen(state: AppState, palette: Palette) {
             val active = state.searchSpec.filters
             val activeQuery = state.searchSpec.query
             val filterChips = remember(active) { activeFilterChips(active) }
-            if (activeQuery.isNotBlank() || filterChips.isNotEmpty()) {
+            if (activeQuery.isNotBlank() || filterChips.isNotEmpty() || availableTimeOption != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 ) {
+                    availableTimeOption?.let { option ->
+                        TagChip(
+                            label = "Time limit: ${option.label}",
+                            variant = TagChipVariant.Removable,
+                            palette = palette,
+                            onRemove = { state.selectAvailableTimeOption(null) },
+                            a11yLabel = "Remove time limit ${option.label}",
+                        )
+                    }
                     if (activeQuery.isNotBlank()) {
                         TagChip(
                             label = "Query: $activeQuery",
@@ -434,6 +449,9 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     ),
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
+                    synopsis = state.synopsisForWork(work),
+                    expanded = state.storyInfoOpen(searchInfoKey, work.id),
+                    onToggleInfo = { state.toggleStoryInfo(searchInfoKey, work.id) },
                 ) {
                     scope.launch { state.openStoryFromWork(work) }
                 }
@@ -464,6 +482,9 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     ),
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
+                    synopsis = state.synopsisForWork(work),
+                    expanded = state.storyInfoOpen(searchInfoKey, work.id),
+                    onToggleInfo = { state.toggleStoryInfo(searchInfoKey, work.id) },
                 ) {
                     scope.launch { state.openStoryFromWork(work) }
                 }
@@ -532,6 +553,9 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     ),
                     partialIncomplete = state.isPartialWork(work.id),
                     loadedWords = state.loadedWordCount(work.id).takeIf { it > 0 } ?: work.wordCount,
+                    synopsis = state.synopsisForWork(work),
+                    expanded = state.storyInfoOpen(searchInfoKey, work.id),
+                    onToggleInfo = { state.toggleStoryInfo(searchInfoKey, work.id) },
                 ) {
                     scope.launch { state.openStoryFromWork(work) }
                 }
@@ -606,57 +630,35 @@ private fun SearchResultRow(
     estimate: ReadingEstimate? = null,
     partialIncomplete: Boolean = false,
     loadedWords: Long? = null,
+    synopsis: String? = null,
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
     onOpen: () -> Unit,
 ) {
-    val density = LocalDensityTokens.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
-                .clickable(onClick = onOpen)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "${work.title} by ${work.author}. Open in Reader."
-                }
-                .padding(vertical = density.rowVerticalPad),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Jacket(
-                coverKey = work.coverKey,
-                title = work.title,
-                category = work.category,
-                surface = palette.bg,
-                modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
-                cornerRadius = 3.dp,
-            )
-            Column(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                Text(
-                    work.title,
-                    color = palette.ink,
-                    style = AppType.storyTitle,
-                )
-                Text(
-                    buildList {
-                        add(work.author)
-                        if (work.category.isNotBlank()) add(work.category)
-                        val words = if (partialIncomplete) loadedWords ?: work.wordCount else work.wordCount
-                        if (words > 0L) {
-                            add(wordCountLabel(String.format(java.util.Locale.US, "%,d", words), partialIncomplete))
-                        }
-                        searchRowReadingText(status, estimate, partialIncomplete)?.let(::add)
-                        if (saved) add("Saved")
-                    }.joinToString(" · "),
-                    color = palette.mut,
-                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act, modifier = Modifier.size(18.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
+    // NX-02/NX-12: compact selector; duration only when reliable (partial copies have no total).
+    val duration = if (partialIncomplete) {
+        null
+    } else {
+        estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
+            ?: work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()?.let(StoryDurationPolicy::label)
     }
+    val statusText = searchRowReadingText(status, estimate, partialIncomplete)
+    StorySelectorRow(
+        title = work.title,
+        author = work.author,
+        category = work.category,
+        duration = duration,
+        synopsis = synopsis,
+        primaryLabel = StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress),
+        onRead = onOpen,
+        palette = palette,
+        expanded = expanded,
+        withInfo = onToggleInfo != null,
+        onToggleInfo = onToggleInfo,
+        extraMetric = statusText,
+        saved = saved,
+    )
 }
-
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SearchFiltersScreen(state: AppState, palette: Palette) {
@@ -856,6 +858,46 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     TagChip("Hide read", TagChipVariant.Selectable, palette, selected = draft.hideRead, onClick = {
                         state.editSearchFilters(draft.copy(hideRead = !draft.hideRead))
                     })
+                }
+
+                FieldLabel("Time limit", palette, modifier = Modifier.padding(bottom = 4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = if (state.searchDraftAvailableTimeOption != null) 2.dp else 10.dp),
+                ) {
+                    TagChip(
+                        label = "Any length",
+                        variant = TagChipVariant.Selectable,
+                        palette = palette,
+                        selected = state.searchDraftAvailableTimeOption == null,
+                        role = Role.RadioButton,
+                        a11yLabel = "Time limit any length",
+                        onClick = { state.editSearchDraftAvailableTime(null) },
+                    )
+                    availableTimeOptions().forEach { option ->
+                        TagChip(
+                            label = option.label,
+                            variant = TagChipVariant.Selectable,
+                            palette = palette,
+                            selected = state.searchDraftAvailableTimeOption == option,
+                            role = Role.RadioButton,
+                            a11yLabel = "Time limit ${option.label}",
+                            onClick = {
+                                state.editSearchDraftAvailableTime(
+                                    if (state.searchDraftAvailableTimeOption == option) null else option,
+                                )
+                            },
+                        )
+                    }
+                }
+                if (state.searchDraftAvailableTimeOption != null) {
+                    Text(
+                        "Time limits apply to loaded stories only.",
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
 
                 if (categories.isNotEmpty()) {

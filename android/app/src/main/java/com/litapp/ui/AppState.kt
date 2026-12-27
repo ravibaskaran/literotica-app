@@ -510,6 +510,68 @@ class AppState(
         private set
     var searchGeneration by mutableStateOf(0L)
         private set
+
+    /** Reading Desk NX-12: at most one expanded Story info panel per active list. */
+    private var storyDisclosure by mutableStateOf(StoryDisclosureState(""))
+    val hasOpenStoryInfo: Boolean get() = storyDisclosure.openWorkId != null
+
+    fun storyInfoOpen(listKey: String, workId: String): Boolean =
+        storyDisclosure.listKey == listKey && storyDisclosure.isOpen(workId)
+
+    fun toggleStoryInfo(listKey: String, workId: String) {
+        storyDisclosure = storyDisclosure.replacedBy(listKey).toggle(workId)
+    }
+
+    /** Collapses an open panel; true when a panel was closed (Back consumes it first). */
+    fun collapseStoryInfo(): Boolean {
+        if (storyDisclosure.openWorkId == null) return false
+        storyDisclosure = storyDisclosure.collapse()
+        return true
+    }
+
+    /** NX-12/NX-04: Back collapses only the panel hosted by the list currently on screen. */
+    fun storyInfoPanelOnTab(tab: Route): Boolean {
+        if (storyDisclosure.openWorkId == null) return false
+        val listKey = storyDisclosure.listKey
+        val route = listKey.substringBefore('|')
+        val identity = listKey.split('|').getOrElse(1) { "" }
+        return when (tab) {
+            Route.Search -> route == "Search"
+            Route.Library -> route == "Library"
+            Route.History -> route == "History"
+            Route.Offline -> route == "Offline"
+            Route.DeviceLists -> route == "DeviceList"
+            Route.LiveAccount -> route == "AccountList" || route == "AccountActivity"
+            Route.Details -> route == "Details"
+            Route.NewStories -> route == "NewStories"
+            Route.CategoryFeed -> route == "Browse" && identity == "category-feed"
+            Route.Series -> route == "Series"
+            Route.Author -> route == "Author"
+            Route.Contests -> route == "Contests"
+            else -> false
+        }
+    }
+
+    /** Read or Resume for the valid primary action of a story. */
+    fun storyPrimaryLabel(workId: String): String =
+        StorySelectorPolicy.primaryActionLabel(readingStatusFor(workId) == ReadingStatus.InProgress)
+
+    /** Keeps the panel open across paging appends; closes it when the list key or work is gone. */
+    fun syncStoryInfo(listKey: String, availableWorkIds: Collection<String>) {
+        val next = storyDisclosure.reconcile(listKey, availableWorkIds.toSet())
+        if (next != storyDisclosure) storyDisclosure = next
+    }
+
+    /**
+     * NX-12: the work's own already-loaded description for an inline Story info panel.
+     * Never falls back to series, list, author or collection text, and never fetches.
+     */
+    fun synopsisForWork(work: Work): String? {
+        val live = liveSubmissions[work.id]
+            ?: liveSubmissions[work.coverKey]
+            ?: liveSubmissions["lit:${work.coverKey}"]
+        return live?.description
+    }
     var searchListPosition by mutableStateOf(SearchListPosition())
         private set
     val searchListFirstVisibleIndex: Int get() = searchListPosition.index
@@ -517,6 +579,8 @@ class AppState(
     private val searchRequests = StorySearchRequests()
     private var requestedSearchCursor: SearchCursor? = null
     var searchDraftFilters by mutableStateOf(SearchFilters())
+        private set
+    var searchDraftAvailableTimeOption by mutableStateOf<AvailableTimeOption?>(null)
         private set
     var searchDraftSort by mutableStateOf(SearchSort.Title)
         private set
@@ -3717,6 +3781,8 @@ class AppState(
     }
 
     private fun clearMemberContentOnly() {
+        // NX-12: never restore a different or expired account's open panel.
+        storyDisclosure = StoryDisclosureState("")
         memberActivity = emptyList()
         memberActivityArchived = false
         memberActivityLoading = false
@@ -5320,6 +5386,7 @@ class AppState(
     fun openSearchFilters() {
         searchAdvancedQuery = searchDraftQuery
         searchDraftFilters = searchSpec.filters
+        searchDraftAvailableTimeOption = availableTimeOption
         searchAdvancedTagsText = searchDraftFilters.tags.sorted().joinToString(", ")
         searchAdvancedExcludedTagsText = searchDraftFilters.excludedTags.sorted().joinToString(", ")
         searchDraftSort = searchSpec.sort
@@ -5329,6 +5396,12 @@ class AppState(
 
     fun editSearchFilters(filters: SearchFilters) {
         searchDraftFilters = filters
+        searchDraftError = null
+    }
+
+    /** NX-01: duration staged with the filter draft, applied or discarded with the rest. */
+    fun editSearchDraftAvailableTime(option: AvailableTimeOption?) {
+        searchDraftAvailableTimeOption = option
         searchDraftError = null
     }
 
@@ -5360,6 +5433,7 @@ class AppState(
         searchDraftQuery = query
         searchAdvancedQuery = query
         searchSpec = searchSpec.copy(query = query, filters = searchDraftFilters, sort = searchDraftSort)
+        availableTimeOption = searchDraftAvailableTimeOption
         searchHasSubmitted = true
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
@@ -5369,6 +5443,7 @@ class AppState(
 
     fun resetSearchFilters() {
         searchDraftFilters = SearchFilters()
+        searchDraftAvailableTimeOption = null
         searchAdvancedTagsText = ""
         searchAdvancedExcludedTagsText = ""
         searchDraftSort = SearchSort.Title

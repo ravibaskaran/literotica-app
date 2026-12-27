@@ -124,6 +124,8 @@ fun OfflineScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 },
                 palette = palette,
                 onOpen = { state.openDetails(it) },
+                state = state,
+                infoKey = StoryDisclosureState.listKey("Offline", "works"),
                 modifier = Modifier.weight(1f),
             )
 
@@ -227,11 +229,16 @@ private fun OfflineWorks(
     empty: String,
     palette: Palette,
     onOpen: (Work) -> Unit,
+    state: AppState,
+    infoKey: String,
     modifier: Modifier = Modifier,
 ) {
     if (works.isEmpty()) {
         Text(empty, color = palette.mut, style = AppType.body, modifier = Modifier.padding(top = 24.dp))
         return
+    }
+    LaunchedEffect(infoKey, works.map { it.id }) {
+        state.syncStoryInfo(infoKey, works.map { it.id })
     }
     LazyColumn(modifier = modifier.fillMaxWidth().padding(top = 8.dp)) {
         items(works, key = { it.id }) { work ->
@@ -240,6 +247,10 @@ private fun OfflineWorks(
                     work = work,
                     palette = palette,
                     onOpen = { onOpen(work) },
+                    synopsis = state.synopsisForWork(work),
+                    primaryLabel = state.storyPrimaryLabel(work.id),
+                    expanded = state.storyInfoOpen(infoKey, work.id),
+                    onToggleInfo = { state.toggleStoryInfo(infoKey, work.id) },
                 )
                 Hairline(palette)
             }
@@ -248,30 +259,60 @@ private fun OfflineWorks(
 }
 
 @Composable
-private fun OfflineRow(work: Work, palette: Palette, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(role = Role.Button, onClickLabel = "Open work", onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${work.title}. ${work.author}. Open."
+private fun OfflineRow(
+    work: Work,
+    palette: Palette,
+    onOpen: () -> Unit,
+    synopsis: String? = null,
+    primaryLabel: String = "Read",
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 72.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Open work", onClick = onOpen)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${work.title}. ${work.author}. Open."
+                    }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Jacket(
+                    coverKey = work.coverKey,
+                    title = work.title,
+                    category = work.category,
+                    surface = palette.bg,
+                    modifier = Modifier.width(48.dp).height(64.dp),
+                )
+                Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+                    Text(work.title, color = palette.ink, style = AppType.storyTitle)
+                    Text(work.author, color = palette.mut, style = AppType.supporting)
+                }
             }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(
-            coverKey = work.coverKey,
-            title = work.title,
-            category = work.category,
-            surface = palette.bg,
-            modifier = Modifier.width(48.dp).height(64.dp),
-        )
-        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-            Text(work.title, color = palette.ink, style = AppType.storyTitle)
-            Text(work.author, color = palette.mut, style = AppType.supporting)
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = work.title, onClick = onToggleInfo, palette = palette)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+            }
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = work.category,
+                duration = StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+                synopsis = synopsis.orEmpty(),
+                primaryLabel = primaryLabel,
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
+        }
     }
 }
 

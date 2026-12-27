@@ -194,12 +194,22 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 }
             }
 
+            val listInfoKey = StoryDisclosureState.listKey("DeviceList", "list:${selected.id}")
+            item(key = "list-info-sync") {
+                LaunchedEffect(listInfoKey, visibleListItems.map { it.id }) {
+                    state.syncStoryInfo(listInfoKey, visibleListItems.map { it.id })
+                }
+            }
             items(visibleListItems, key = { it.id }) { work ->
                 ListWorkRow(
                     work = work,
                     listName = selected.name,
                     palette = palette,
                     onOpen = { state.openDetails(work) },
+                    synopsis = state.synopsisForWork(work),
+                    primaryLabel = state.storyPrimaryLabel(work.id),
+                    expanded = state.storyInfoOpen(listInfoKey, work.id),
+                    onToggleInfo = { state.toggleStoryInfo(listInfoKey, work.id) },
                     onRemove = {
                     scope.launch {
                         try {
@@ -420,6 +430,10 @@ private fun ListWorkRow(
     palette: Palette,
     onOpen: () -> Unit,
     onRemove: () -> Unit,
+    synopsis: String? = null,
+    primaryLabel: String = "Read",
+    expanded: Boolean = false,
+    onToggleInfo: (() -> Unit)? = null,
 ) {
     Column {
         Row(
@@ -448,7 +462,12 @@ private fun ListWorkRow(
                     Text(work.title, color = palette.ink, style = AppType.storyTitle)
                     Text(work.author, color = palette.mut, style = AppType.supporting)
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+                if (onToggleInfo == null) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
+                }
+            }
+            if (onToggleInfo != null) {
+                StoryInfoButton(expanded = expanded, title = work.title, onClick = onToggleInfo, palette = palette)
             }
             IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -458,6 +477,17 @@ private fun ListWorkRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        }
+        if (expanded && onToggleInfo != null) {
+            StoryInfoPanel(
+                category = work.category,
+                duration = StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+                synopsis = synopsis.orEmpty(),
+                primaryLabel = primaryLabel,
+                onPrimary = onOpen,
+                onCollapse = onToggleInfo,
+                palette = palette,
+            )
         }
         Hairline(palette)
     }
