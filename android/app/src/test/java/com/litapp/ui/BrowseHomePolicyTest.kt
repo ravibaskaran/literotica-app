@@ -113,6 +113,32 @@ class BrowseHomePolicyTest {
     }
 
     @Test
+    fun first_valid_lead_accepts_missing_author_description_and_duration_and_keeps_order() {
+        val lead = submission(
+            id = 1,
+            title = "Harbor Light",
+            slug = "harbor-light",
+            authorName = "  ",
+            description = "",
+            wordsCount = 0,
+        )
+        val second = submission(
+            id = 2,
+            title = "Quiet Meadow",
+            slug = "quiet-meadow",
+            authorName = "",
+            description = "   ",
+        )
+        val third = submission(id = 3, title = "Salt Water", slug = "salt-water", wordsCount = 0)
+        val items = listOf(lead, second, third)
+
+        assertEquals(0, BrowseHomePolicy.leadIndex(items))
+        assertEquals(lead, BrowseHomePolicy.leadFor(items))
+        assertEquals(listOf(second, third), BrowseHomePolicy.rowsAfterLead(items))
+        assertNull(StoryDurationPolicy.label(lead.wordsCount))
+    }
+
+    @Test
     fun top_stories_loading_gate_skips_loaded_feed_and_loads_initial_or_retryable_states() {
         assertTrue(BrowseHomePolicy.shouldLoadTopStories(null, false, false, null, null))
         assertTrue(BrowseHomePolicy.shouldLoadTopStories(1, true, true, null, null))
@@ -136,18 +162,37 @@ class BrowseHomePolicyTest {
         assertFalse(BrowseHomePolicy.shouldLoadTags(false, false, "offline", null))
         assertFalse(BrowseHomePolicy.shouldLoadTags(false, false, null, "https://literotica.com/challenge"))
     }
+
+    @Test
+    fun loading_gates_do_not_refetch_in_flight_or_loaded_surfaces_with_stale_error_or_challenge() {
+        val challenge = "https://literotica.com/challenge"
+
+        assertFalse(BrowseHomePolicy.shouldLoadTopStories(0, true, false, "offline", challenge))
+        assertFalse(BrowseHomePolicy.shouldLoadTopStories(0, false, true, "offline", challenge))
+        assertFalse(BrowseHomePolicy.shouldLoadCategories(true, false, "offline", challenge))
+        assertFalse(BrowseHomePolicy.shouldLoadCategories(false, true, "offline", challenge))
+        assertFalse(BrowseHomePolicy.shouldLoadTags(true, false, "offline", challenge))
+        assertFalse(BrowseHomePolicy.shouldLoadTags(false, true, "offline", challenge))
+    }
 }
 
-private fun submission(id: Int, title: String, slug: String): LiveSubmission = LiveSubmission(
+private fun submission(
+    id: Int,
+    title: String,
+    slug: String,
+    authorName: String = "Fictional Author $id",
+    description: String = "A fictional neutral summary.",
+    wordsCount: Int = 1200,
+): LiveSubmission = LiveSubmission(
     id = id,
     title = title,
     slug = slug,
-    description = "A fictional neutral summary.",
-    authorName = "Fictional Author $id",
+    description = description,
+    authorName = authorName,
     authorId = 1000 + id,
     categoryId = 1,
     categoryName = "Fiction",
-    wordsCount = 1200,
+    wordsCount = wordsCount,
     rateAll = 0.0,
     isHot = false,
     isNew = true,

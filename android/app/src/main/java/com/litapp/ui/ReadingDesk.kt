@@ -113,6 +113,12 @@ internal object StorySelectorPolicy {
     fun metadataLine(category: String, duration: String?): String =
         listOf(category.trim(), duration.orEmpty()).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
+    /** Lead byline: true author and reliable duration only, with blanks omitted. */
+    fun leadMeta(author: String, duration: String?): String = listOfNotNull(
+        author.trim().takeIf { it.isNotEmpty() },
+        duration?.trim()?.takeIf { it.isNotEmpty() },
+    ).joinToString(" \u00b7 ")
+
     /** Compact row meta; only a duplicate reliable-duration metric is omitted. */
     fun metaText(
         author: String,

@@ -182,28 +182,24 @@ internal fun BrowseHomeScreen(
                 onOpenFilters = state::openSearchFilters,
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    EditorialTabRow(
-                        labels = modes.map { BrowseHomePolicy.modeLabel(it) },
-                        selectedIndex = modes.indexOf(state.browseHomeMode).coerceAtLeast(0),
-                        palette = palette,
-                        onSelect = { idx ->
-                            modes.getOrNull(idx)?.let { mode ->
-                                scope.launch { state.chooseBrowseHomeMode(mode) }
-                            }
-                        },
-                    )
-                }
-                TagChip(
-                    label = "All hubs",
-                    variant = TagChipVariant.Navigation,
+            EditorialTabRow(
+                labels = modes.map { BrowseHomePolicy.modeLabel(it) },
+                selectedIndex = modes.indexOf(state.browseHomeMode).coerceAtLeast(0),
+                palette = palette,
+                onSelect = { idx ->
+                    modes.getOrNull(idx)?.let { mode ->
+                        scope.launch { state.chooseBrowseHomeMode(mode) }
+                    }
+                },
+            )
+            // Keep All hubs immediately reachable when the New feed has no content yet;
+            // once loaded it moves below the lead as in the Reading Desk reference.
+            val isNewSurface = surface == null || surface == BrowseHomeSurface.NewStories
+            val newFeedEmpty = isNewSurface && state.newStoriesItems.isEmpty()
+            if (!isNewSurface || newFeedEmpty) {
+                BrowseHubsRow(
                     palette = palette,
-                    onClick = { showAllHubs = true },
-                    a11yLabel = "All hubs",
+                    onOpenAllHubs = { showAllHubs = true },
                 )
             }
         }
@@ -222,12 +218,23 @@ internal fun BrowseHomeScreen(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (surface) {
-                BrowseHomeSurface.NewStories -> NewStoriesFeed(
+                BrowseHomeSurface.NewStories, null -> NewStoriesFeed(
                     state = state,
                     palette = palette,
                     listState = nav.newStoriesList,
                     disclosureRoute = "BrowseHome",
                     showTitle = false,
+                    afterLead = if (state.newStoriesItems.isNotEmpty()) {
+                        {
+                            BrowseHubsRow(
+                                palette = palette,
+                                onOpenAllHubs = { showAllHubs = true },
+                                showNewStoriesHeading = true,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 )
                 BrowseHomeSurface.TopStories -> BrowseTopStoriesSurface(
                     state = state,
@@ -240,13 +247,6 @@ internal fun BrowseHomeScreen(
                     listState = nav.categoryList,
                 )
                 BrowseHomeSurface.Tags -> TagsHubScreen(state, palette, nav.tagsHubList)
-                null -> NewStoriesFeed(
-                    state = state,
-                    palette = palette,
-                    listState = nav.newStoriesList,
-                    disclosureRoute = "BrowseHome",
-                    showTitle = false,
-                )
             }
         }
     }
@@ -257,6 +257,37 @@ internal fun BrowseHomeScreen(
             scope = scope,
             onDismiss = { showAllHubs = false },
             onOpenLanguage = onOpenLanguage,
+        )
+    }
+}
+
+@Composable
+private fun BrowseHubsRow(
+    palette: Palette,
+    onOpenAllHubs: () -> Unit,
+    showNewStoriesHeading: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (showNewStoriesHeading) {
+            SectionHeading(
+                "More new stories",
+                palette,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        TagChip(
+            label = "All hubs",
+            variant = TagChipVariant.Navigation,
+            palette = palette,
+            onClick = onOpenAllHubs,
+            a11yLabel = "All hubs",
         )
     }
 }

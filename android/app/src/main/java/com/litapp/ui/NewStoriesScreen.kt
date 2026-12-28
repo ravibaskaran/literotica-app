@@ -7,24 +7,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -70,6 +78,7 @@ internal fun NewStoriesFeed(
     listState: LazyListState,
     disclosureRoute: String,
     showTitle: Boolean,
+    afterLead: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
@@ -84,6 +93,8 @@ internal fun NewStoriesFeed(
     // NX-11: first valid story in feed order becomes the lead, shown once and excluded below.
     val lead = BrowseHomePolicy.leadFor(state.newStoriesItems)
     val rowItems = BrowseHomePolicy.rowsAfterLead(state.newStoriesItems)
+    val dark = LocalIsDarkTheme.current
+    val leadChrome = remember(palette, dark) { BrowseLeadChrome.forTheme(palette, dark) }
 
     LazyColumn(
         state = listState,
@@ -101,20 +112,19 @@ internal fun NewStoriesFeed(
                 )
             }
 
-            if (state.newStoriesTotal > 0) {
-                Text(
-                    "${String.format(Locale.US, "%,d", state.newStoriesTotal)} stories",
-                    color = palette.act,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(
-                        top = if (showTitle) 2.dp else 4.dp,
-                        bottom = density.sectionGap,
-                    ),
-                )
-            } else {
-                Spacer(Modifier.height(if (showTitle) density.sectionGap else 4.dp))
+            if (showTitle) {
+                if (state.newStoriesTotal > 0) {
+                    Text(
+                        "${String.format(Locale.US, "%,d", state.newStoriesTotal)} stories",
+                        color = palette.act,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp, bottom = density.sectionGap),
+                    )
+                } else {
+                    Spacer(Modifier.height(density.sectionGap))
+                }
             }
             LiveStoryLoadingNotice(
                 loading = state.liveReaderLoading,
@@ -140,80 +150,86 @@ internal fun NewStoriesFeed(
             item(key = "lead-${story.workId}") {
                 val leadDuration = StoryDurationPolicy.label(story.wordsCount)
                 val leadExpanded = state.storyInfoOpen(newStoriesInfoKey, story.workId)
+                val leadPrimaryLabel = state.storyPrimaryLabel(story.workId)
                 val openLead: () -> Unit = { scope.launch { state.openStoryFromSubmission(story) } }
-                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    Row(
+                val leadMeta = StorySelectorPolicy.leadMeta(story.authorName, leadDuration)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (showTitle) 0.dp else 16.dp, bottom = 12.dp),
+                ) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.soft)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .clip(LeadShape)
+                            .background(leadChrome.caption),
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .fillMaxWidth()
                                 .clickable(role = Role.Button, onClick = openLead)
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = StorySelectorPolicy.openLabel(
                                         story.title,
                                         story.authorName,
                                         leadDuration,
-                                        "Read",
+                                        leadPrimaryLabel,
                                     )
                                 },
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Jacket(
-                                coverKey = story.workId,
-                                title = story.title,
-                                category = story.categoryName.ifBlank { "STORY" },
-                                surface = palette.soft,
-                                modifier = Modifier.width(84.dp).height(116.dp),
-                                cornerRadius = 8.dp,
-                            )
-                            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                                if (story.categoryName.isNotBlank()) {
-                                    Text(
-                                        story.categoryName.uppercase(Locale.US),
-                                        color = palette.act,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                BrowseLeadArtwork(
+                                    palette = palette,
+                                    dark = dark,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(BROWSE_LEAD_ART_ASPECT),
+                                )
+                                Text(
+                                    "New stories".uppercase(Locale.US),
+                                    color = leadChrome.badgeInk,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(start = 13.dp, top = 12.dp)
+                                        .background(leadChrome.badgeBackground, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 64.dp)
+                                    .padding(start = 17.dp, top = 12.dp, end = 65.dp, bottom = 17.dp),
+                            ) {
                                 Text(
                                     story.title,
-                                    color = palette.ink,
-                                    style = AppType.storyTitle.copy(fontSize = 20.sp, lineHeight = 25.sp),
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp),
+                                    color = leadChrome.title,
+                                    style = AppType.storyTitle.copy(fontSize = 28.sp, lineHeight = 33.sp),
                                 )
-                                if (story.authorName.isNotBlank()) {
+                                if (leadMeta.isNotEmpty()) {
                                     Text(
-                                        story.authorName,
-                                        color = palette.mut,
-                                        fontSize = 13.5.sp,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
-                                if (leadDuration != null) {
-                                    Text(
-                                        leadDuration,
-                                        color = palette.mut,
-                                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                                        modifier = Modifier.padding(top = 2.dp),
+                                        leadMeta,
+                                        color = leadChrome.meta,
+                                        style = AppType.supporting.copy(
+                                            fontSize = 14.sp,
+                                            lineHeight = 19.sp,
+                                            fontFeatureSettings = TABULAR_NUMS,
+                                        ),
+                                        modifier = Modifier.padding(top = 6.dp),
                                     )
                                 }
                             }
                         }
-                        StoryInfoButton(
+                        BrowseLeadInfoButton(
                             expanded = leadExpanded,
                             title = story.title,
                             onClick = { state.toggleStoryInfo(newStoriesInfoKey, story.workId) },
-                            palette = palette,
-                            modifier = Modifier.background(palette.panel, RoundedCornerShape(10.dp)),
+                            chrome = leadChrome,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 10.dp, bottom = 15.dp),
                         )
                     }
                     if (leadExpanded) {
@@ -221,7 +237,7 @@ internal fun NewStoriesFeed(
                             category = story.categoryName,
                             duration = leadDuration,
                             synopsis = StorySynopsisPolicy.clean(story.description),
-                            primaryLabel = "Read",
+                            primaryLabel = leadPrimaryLabel,
                             onPrimary = openLead,
                             onCollapse = { state.toggleStoryInfo(newStoriesInfoKey, story.workId) },
                             palette = palette,
@@ -265,6 +281,9 @@ internal fun NewStoriesFeed(
                     },
                 )
             }
+        }
+        afterLead?.let { slot ->
+            item(key = "after-lead") { slot() }
         }
         items(rowItems, key = { it.workId }) { sub ->
             LiveSubmissionRow(
@@ -398,5 +417,43 @@ internal fun NewStoriesFeed(
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+/** Reading Desk lead corners: 7px 30px 7px 7px in the reference. */
+private val LeadShape = RoundedCornerShape(
+    topStart = 7.dp,
+    topEnd = 30.dp,
+    bottomEnd = 7.dp,
+    bottomStart = 7.dp,
+)
+
+/** Separate 48dp lead info target on a warm contrasting surface, sibling to the read action. */
+@Composable
+private fun BrowseLeadInfoButton(
+    expanded: Boolean,
+    title: String,
+    onClick: () -> Unit,
+    chrome: BrowseLeadChrome,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (expanded) chrome.infoExpandedBackground else chrome.infoBackground)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = StorySelectorPolicy.infoLabel(title, expanded)
+                stateDescription = StorySelectorPolicy.infoState(expanded)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Filled.Close else Icons.Filled.Info,
+            contentDescription = null,
+            tint = chrome.infoInk,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }

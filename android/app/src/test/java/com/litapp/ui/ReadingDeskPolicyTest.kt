@@ -1,5 +1,6 @@
 package com.litapp.ui
 
+import com.litapp.data.ReadingStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -151,6 +152,28 @@ class ReadingDeskPolicyTest {
     }
 
     @Test
+    fun reading_status_drives_lead_and_row_action_labels_without_changing_info_label() {
+        fun primaryFor(status: ReadingStatus): String =
+            StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress)
+
+        assertEquals("Resume", primaryFor(ReadingStatus.InProgress))
+        assertEquals("Read", primaryFor(ReadingStatus.Unread))
+        assertEquals("Read", primaryFor(ReadingStatus.Completed))
+        assertEquals(
+            "Harbor Light by Mira, about 7 min. Resume story.",
+            StorySelectorPolicy.openLabel("Harbor Light", "Mira", "about 7 min", primaryFor(ReadingStatus.InProgress)),
+        )
+        assertEquals(
+            "Quiet Meadow. Read story.",
+            StorySelectorPolicy.openLabel("  Quiet Meadow  ", "   ", null, primaryFor(ReadingStatus.Unread)),
+        )
+        assertEquals(
+            "Story info, Harbor Light, expanded",
+            StorySelectorPolicy.infoLabel("Harbor Light", true),
+        )
+    }
+
+    @Test
     fun reconcile_other_list_family_sync_keeps_origin_panel_open() {
         val search = StoryDisclosureState("Search|results|q1|p0|s0").toggle("w1")
         assertTrue(search.reconcile("Details|similar|q2|p0|s0", setOf("w9")).isOpen("w1"))
@@ -254,5 +277,27 @@ class ReadingDeskPolicyTest {
         assertEquals("Most read", StorySelectorPolicy.extraMetric("  Most read  ", "about 5 min"))
         assertEquals("Author", StorySelectorPolicy.extraMetric("Author", null))
         assertEquals("Completed", StorySelectorPolicy.extraMetric("Completed", "about 5 min"))
+    }
+
+    @Test
+    fun lead_meta_uses_true_author_and_reliable_duration_and_omits_blanks() {
+        assertEquals("Mira \u00b7 about 7 min", StorySelectorPolicy.leadMeta("  Mira  ", " about 7 min "))
+        assertEquals("Mira", StorySelectorPolicy.leadMeta("Mira", null))
+        assertEquals("about 7 min", StorySelectorPolicy.leadMeta("   ", "about 7 min"))
+        assertEquals("", StorySelectorPolicy.leadMeta("   ", null))
+        assertEquals("", StorySelectorPolicy.leadMeta("", "  "))
+    }
+
+    @Test
+    fun meta_text_omits_all_empty_fields_and_trims_author_duration_and_extra() {
+        assertEquals("", StorySelectorPolicy.metaText("   ", null, "  "))
+        assertEquals(
+            "Mira \u00b7 about 5 min \u00b7 Most read",
+            StorySelectorPolicy.metaText("  Mira  ", "  about 5 min  ", "  Most read  "),
+        )
+        assertEquals(
+            "Mira \u00b7 about 5 min",
+            StorySelectorPolicy.metaText("  Mira  ", " about 5 min ", "  about 5 min  "),
+        )
     }
 }
