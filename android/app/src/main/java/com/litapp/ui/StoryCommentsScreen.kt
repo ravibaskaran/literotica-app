@@ -146,7 +146,7 @@ internal fun StoryCommentsScreen(state: AppState, palette: Palette) {
                 comment = comment,
                 palette = palette,
                 onOpenAuthor = {
-                    scope.launch {
+                    state.launchUiLoad {
                         state.openLiveAuthor(comment.authorId, comment.displayAuthor, from = Route.StoryComments)
                     }
                 },

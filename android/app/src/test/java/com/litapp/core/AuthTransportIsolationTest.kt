@@ -64,6 +64,49 @@ class AuthTransportIsolationTest {
     }
 
     @Test
+    fun cookieJarReplacesSameNameDomainAndPathIdentity() {
+        val jar = AuthAttemptCookieJar()
+        fun domainCookie(name: String, value: String, domain: String, path: String = "/"): Cookie =
+            Cookie.Builder()
+                .name(name)
+                .value(value)
+                .domain(domain)
+                .path(path)
+                .expiresAt(Long.MAX_VALUE)
+                .build()
+
+        fun hostCookie(name: String, value: String, path: String = "/"): Cookie =
+            Cookie.Builder()
+                .name(name)
+                .value(value)
+                .hostOnlyDomain(authUrl.host)
+                .path(path)
+                .expiresAt(Long.MAX_VALUE)
+                .build()
+
+        jar.saveFromResponse(authUrl, listOf(domainCookie("sid", "old", "literotica.com")))
+        jar.saveFromResponse(authUrl, listOf(domainCookie("sid", "new", "literotica.com")))
+        assertEquals(
+            listOf("new"),
+            jar.loadForRequest(authUrl).filter { it.name == "sid" }.map { it.value },
+        )
+
+        jar.saveFromResponse(authUrl, listOf(hostCookie("path-scoped", "old", "/check")))
+        jar.saveFromResponse(authUrl, listOf(hostCookie("path-scoped", "new", "/check")))
+        assertEquals(
+            listOf("new"),
+            jar.loadForRequest(authUrl).filter { it.name == "path-scoped" }.map { it.value },
+        )
+
+        jar.saveFromResponse(authUrl, listOf(hostCookie("host-only", "host")))
+        jar.saveFromResponse(authUrl, listOf(domainCookie("host-only", "domain", authUrl.host)))
+        assertEquals(
+            listOf("domain"),
+            jar.loadForRequest(authUrl).filter { it.name == "host-only" }.map { it.value },
+        )
+    }
+
+    @Test
     fun lateLogoutUsesPublicTransportAndDoesNotTouchActiveAttemptCookies() {
         val attempt = apiClient.beginAuthAttempt()
         attempt.cookies.saveFromResponse(authUrl, listOf(cookie("sid", "inflight")))

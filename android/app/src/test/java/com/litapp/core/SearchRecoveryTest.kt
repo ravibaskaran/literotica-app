@@ -5,6 +5,7 @@ import com.litapp.data.SearchSort
 import com.litapp.data.SearchSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +31,7 @@ class SearchRecoveryTest {
                 exactPhrase = true,
             ),
         ),
+        availableTimeOption = AvailableTimeOption.TenMinutes,
     )
 
     @Test
@@ -72,6 +74,37 @@ class SearchRecoveryTest {
         assertEquals(null, sortRemoved.filters.liveSort)
         assertEquals(draft.filters.copy(liveSort = null), sortRemoved.filters)
         assertEquals(draft.query, sortRemoved.query)
+
+        listOf(
+            SearchConstraintKind.Query,
+            SearchConstraintKind.ExactPhrase,
+            SearchConstraintKind.Author,
+            SearchConstraintKind.IncludedTags,
+            SearchConstraintKind.IncludedCategories,
+            SearchConstraintKind.ExcludedTags,
+            SearchConstraintKind.ExcludedCategories,
+            SearchConstraintKind.Flags,
+            SearchConstraintKind.Sort,
+        ).forEach { kind ->
+            assertEquals(AvailableTimeOption.TenMinutes, removeConstraint(draft, kind).availableTimeOption)
+        }
+        val timeRemoved = removeConstraint(draft, SearchConstraintKind.TimeLimit)
+        assertNull(timeRemoved.availableTimeOption)
+        assertEquals(draft.query, timeRemoved.query)
+        assertEquals(draft.spec, timeRemoved.spec)
+    }
+
+    @Test
+    fun timeLimitIsAnActiveConstraintAndCanBeRemovedAlone() {
+        val timeOnly = SearchDraftState("", SearchSpec(), availableTimeOption = AvailableTimeOption.ThirtyMinutes)
+        assertEquals(
+            listOf(SearchConstraintKind.TimeLimit to "time limit"),
+            activeSearchConstraints(timeOnly),
+        )
+        assertTrue(searchDraftHasConstraints(timeOnly))
+        val removed = removeConstraint(timeOnly, SearchConstraintKind.TimeLimit)
+        assertNull(removed.availableTimeOption)
+        assertFalse(searchDraftHasConstraints(removed))
     }
 
     @Test
@@ -86,16 +119,22 @@ class SearchRecoveryTest {
         assertEquals(draft.filters.excludedTags, swapped.filters.excludedTags)
         assertEquals(draft.filters.liveSort, swapped.filters.liveSort)
         assertEquals(draft.spec.sort, swapped.spec.sort)
+        assertEquals(AvailableTimeOption.TenMinutes, swapped.availableTimeOption)
         val blank = SearchDraftState("  ", draft.spec)
         assertEquals(blank, swapQueryToAuthor(blank))
     }
 
     @Test
     fun exactPhraseAndBroadDraftToggleOnlyPhraseFlag() {
-        val broad = SearchDraftState(query = "slow night", spec = SearchSpec(query = "slow night"))
+        val broad = SearchDraftState(
+            query = "slow night",
+            spec = SearchSpec(query = "slow night"),
+            availableTimeOption = AvailableTimeOption.TwentyMinutes,
+        )
         val exact = exactPhraseDraft(broad)
         assertTrue(exact.filters.exactPhrase)
         assertEquals("slow night", exact.query)
+        assertEquals(AvailableTimeOption.TwentyMinutes, exact.availableTimeOption)
         val back = broadDraft(exact)
         assertFalse(back.filters.exactPhrase)
         assertEquals(broad, back)
@@ -146,8 +185,13 @@ class SearchRecoveryTest {
                     SearchConstraintKind.ExcludedCategories,
                     SearchConstraintKind.Flags,
                     SearchConstraintKind.Sort,
+                    SearchConstraintKind.TimeLimit,
                 ),
             ),
+        )
+        assertEquals(
+            SearchConstraintKind.TimeLimit to "time limit",
+            activeSearchConstraints(richDraft()).last(),
         )
     }
 }

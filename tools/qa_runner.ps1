@@ -255,12 +255,28 @@ if ($null -eq $expectedApk) {
 $expectedDigest = (Get-FileHash -LiteralPath $expectedApk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $dump = Invoke-AdbRaw @("shell", "dumpsys", "package", "com.litapp")
-$versionCode = "0"; $versionName = ""; $firstInstall = ""
+$installedPackage = ""; $versionCode = ""; $versionName = ""; $firstInstall = ""
 if ($null -ne $dump.ExitCode -and $dump.ExitCode -eq 0) {
     $dumpText = $dump.Output -join "`n"
-    if ($dumpText -match 'versionCode=(\d+)') { $versionCode = $Matches[1] }
-    if ($dumpText -match 'versionName=([^\s]+)') { $versionName = $Matches[1] }
-    if ($dumpText -match 'firstInstallTime=([^\r\n]+)') { $firstInstall = $Matches[1].Trim() }
+    $packageBlock = ""
+    if ($dumpText -match '(?ms)^\s*Package \[([^\]]+)\][^\r\n]*\r?\n(.*?)(?=^\s*Package \[|\z)') {
+        $installedPackage = $Matches[1].Trim()
+        $packageBlock = $Matches[2]
+    }
+    if (-not [string]::IsNullOrEmpty($packageBlock)) {
+        if ($packageBlock -match '(?m)\bversionCode=(\d+)') { $versionCode = $Matches[1] }
+        if ($packageBlock -match '(?m)\bversionName=([^\s]+)') { $versionName = $Matches[1] }
+        if ($packageBlock -match 'firstInstallTime=([^\r\n]+)') { $firstInstall = $Matches[1].Trim() }
+    }
+}
+$parsedVersionCode = 0
+$metadataValid = ($null -ne $dump.ExitCode -and $dump.ExitCode -eq 0 -and
+    $installedPackage -ceq "com.litapp" -and
+    [int]::TryParse($versionCode, [ref]$parsedVersionCode) -and $parsedVersionCode -gt 0 -and
+    -not [string]::IsNullOrWhiteSpace($versionName))
+if (-not $metadataValid) {
+    Add-Scenario "INSTALLED_IDENTITY" "FAIL"
+    Complete-Run 1 "installedApp" "" "" "" "QA: FAIL - installed package metadata unavailable or invalid (expected com.litapp with versionCode/versionName)"
 }
 $pathOut = Invoke-AdbRaw @("shell", "pm", "path", "com.litapp")
 $apkRemote = ($pathOut.Output | Where-Object { $_ -match '^package:' } | Select-Object -First 1)

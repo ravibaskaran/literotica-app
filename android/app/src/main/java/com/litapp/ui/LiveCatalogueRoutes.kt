@@ -138,12 +138,12 @@ internal fun LiveCatalogueScreen(
                 onMore = { scope.launch { state.loadMoreLiveFeed() } },
                 onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
                 onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
-                onOpenSubmission = { sub -> scope.launch { state.openStoryFromSubmission(sub) } },
+                onOpenSubmission = { sub -> state.launchUiLoad { state.openStoryFromSubmission(sub) } },
                 onDismissReaderError = state::dismissLiveReaderError,
-                onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetryReader = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
                 onSpinStory = if (state.isLiveEnabled && liveCat.id > 0) {
-                    { scope.launch { state.spinRandomStory(liveCat) } }
+                    { state.launchUiLoad { state.spinRandomStory(liveCat) } }
                 } else null,
                 spinnerBusy = state.spinnerBusy,
                 mixedLanguageCaveat = state.language != LitLanguage.English,
@@ -179,7 +179,7 @@ internal fun BrowseHomeScreen(
             BrowseSearchRow(
                 palette = palette,
                 onSearchStories = { state.openSearch(fromBrowse = true) },
-                onOpenFilters = state::openSearchFilters,
+                onOpenFilters = { state.openSearchFilters(Route.Browse) },
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             )
             EditorialTabRow(
@@ -211,7 +211,7 @@ internal fun BrowseHomeScreen(
                     challengeUrl = state.liveReaderChallengeUrl,
                     palette = palette,
                     onDismiss = state::dismissLiveReaderError,
-                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                     onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
                 )
             }
@@ -357,12 +357,12 @@ private fun BrowseTopStoriesSurface(
         onMore = { scope.launch { state.loadMoreLiveFeed() } },
         onRetry = { scope.launch { state.reloadLiveFeedInPlace() } },
         onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.reloadLiveFeedInPlace() } },
-        onOpenSubmission = { sub -> scope.launch { state.openStoryFromSubmission(sub) } },
+        onOpenSubmission = { sub -> state.launchUiLoad { state.openStoryFromSubmission(sub) } },
         onDismissReaderError = state::dismissLiveReaderError,
-        onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
+        onRetryReader = { state.launchUiLoad { state.retryLastLiveSubmission() } },
         onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
         onSpinStory = if (state.isLiveEnabled && liveCat.id > 0) {
-            { scope.launch { state.spinRandomStory(liveCat) } }
+            { state.launchUiLoad { state.spinRandomStory(liveCat) } }
         } else null,
         spinnerBusy = state.spinnerBusy,
         mixedLanguageCaveat = state.language != LitLanguage.English,
@@ -431,7 +431,7 @@ private fun AllHubsDialog(
                         palette = palette,
                         onClick = {
                             onDismiss()
-                            scope.launch { state.openAuthorsHub() }
+                            state.launchUiLoad { state.openAuthorsHub() }
                         },
                     )
                     GroupedRow(
@@ -441,7 +441,7 @@ private fun AllHubsDialog(
                         palette = palette,
                         onClick = {
                             onDismiss()
-                            scope.launch { state.openContests() }
+                            state.launchUiLoad { state.openContests() }
                         },
                     )
                     GroupedRow(
@@ -462,7 +462,7 @@ private fun AllHubsDialog(
                         showDivider = false,
                         onClick = {
                             onDismiss()
-                            scope.launch { state.spinRandomStoryFromBrowse() }
+                            state.launchUiLoad { state.spinRandomStoryFromBrowse() }
                         },
                     )
                 }
@@ -519,7 +519,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
             LiveStatusBanner(
@@ -580,7 +580,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                             next != null && progress.nextUnreadPartNumber != null -> {
                                 val saved = seriesWorkId(next) in state.downloadedIds
                                 OutlinedButton(
-                                    onClick = { scope.launch { state.openSeriesItem(next) } },
+                                    onClick = { state.launchUiLoad { state.openSeriesItem(next) } },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     Text(
@@ -656,7 +656,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
                             primaryLabel = state.storyPrimaryLabel(sub.workId),
                             onToggleInfo = { state.toggleStoryInfo(seriesInfoKey, sub.workId) },
                         ) {
-                            scope.launch { state.openStoryFromSubmission(sub) }
+                            state.launchUiLoad { state.openStoryFromSubmission(sub) }
                         }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -869,7 +869,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
             LiveStatusBanner(
@@ -1037,7 +1037,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 primaryLabel = state.storyPrimaryLabel(sub.workId),
                 onToggleInfo = { state.toggleStoryInfo(authorInfoKey, sub.workId) },
             ) {
-                scope.launch { state.openStoryFromSubmission(sub) }
+                state.launchUiLoad { state.openStoryFromSubmission(sub) }
             }
         }
         if (state.liveAuthorPage < state.liveAuthorTotalPages) {

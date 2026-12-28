@@ -187,7 +187,9 @@ internal fun AuthorsHubScreen(
             key = { it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode() },
         ) { author ->
             AuthorDirectoryRow(author, palette) {
-                scope.launch { state.openLiveAuthor(author.userId, author.username, from = Route.AuthorsHub) }
+                state.launchUiLoad {
+                    state.openLiveAuthor(author.userId, author.username, from = Route.AuthorsHub)
+                }
             }
         }
         if (state.authorsHubTab == AuthorsHubTab.Random) {

@@ -26,6 +26,24 @@ class ThemeTest {
     }
 
     @Test
+    fun palette_hash_selection_handles_int_min_value_without_crashing() {
+        val key = "polygenelubricants"
+        assertEquals(Int.MIN_VALUE, key.lowercase().hashCode())
+        // floorMod(Int.MIN_VALUE, 5) = 2: light spine, dark spine and avatar fill index 2.
+        assertEquals(Color(0xFF334C5C), ChickletPalettes.spineColorForKey(key, dark = false))
+        assertEquals(Color(0xFF7A98AA), ChickletPalettes.spineColorForKey(key, dark = true))
+        assertEquals(Color(0xFF384B58), ChickletPalettes.avatarFillForKey(key))
+        for (sample in listOf("", "a", "zz", "Category", "Ångström", "polygenelubricants")) {
+            val light = ChickletPalettes.spineColorForKey(sample, dark = false)
+            val dark = ChickletPalettes.spineColorForKey(sample, dark = true)
+            val avatar = ChickletPalettes.avatarFillForKey(sample)
+            assertEquals(light, ChickletPalettes.spineColorForKey(sample.uppercase(), dark = false))
+            assertEquals(dark, ChickletPalettes.spineColorForKey(sample.uppercase(), dark = true))
+            assertEquals(avatar, ChickletPalettes.avatarFillForKey(sample.uppercase()))
+        }
+    }
+
+    @Test
     fun materialColorSchemeMapsLitAppRolesInBothThemes() {
         for ((palette, dark) in listOf(LightPalette to false, DarkPalette to true)) {
             val scheme = materialColorScheme(palette, dark)

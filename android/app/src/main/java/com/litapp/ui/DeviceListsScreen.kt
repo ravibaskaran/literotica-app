@@ -58,6 +58,11 @@ import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import kotlinx.coroutines.launch
 
+private data class DeviceListBannerError(
+    val message: String,
+    val retry: (() -> Unit)? = null,
+)
+
 /**
  * Route 18. The host supplies the wordmark bar and the bottom navigation, so
  * this composable starts at the page title. Every list here is local to the
@@ -73,7 +78,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     var addingTo by remember { mutableStateOf<LocalList?>(null) }
     // Set by a tap so its works are brought into view once the list loads.
     var reveal by remember { mutableStateOf<Long?>(null) }
-    var listError by remember { mutableStateOf<String?>(null) }
+    var listError by remember { mutableStateOf<DeviceListBannerError?>(null) }
     var retry by remember { mutableStateOf(0) }
     val selected = state.selectedList
     val visibleListItems = remember(state.listItems) { state.listItems.filterNot(Work::isDeferredMedia) }
@@ -82,10 +87,72 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
         listError = null
         try {
             state.refreshLists()
+            listError = null
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            listError = "Couldn't load reading lists on this device."
+            listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Load)) { retry++ }
+        }
+    }
+
+    fun openList(list: LocalList) {
+        scope.launch {
+            try {
+                state.openList(list)
+                listError = null
+                reveal = list.id
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Open)) {
+                    openList(list)
+                }
+            }
+        }
+    }
+
+    fun moveList(list: LocalList, position: Long) {
+        scope.launch {
+            try {
+                state.moveList(list.id, position)
+                listError = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Move)) {
+                    moveList(list, position)
+                }
+            }
+        }
+    }
+
+    fun removeWork(listId: Long, workId: String) {
+        scope.launch {
+            try {
+                state.removeFromList(listId, workId)
+                listError = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Remove)) {
+                    removeWork(listId, workId)
+                }
+            }
+        }
+    }
+
+    fun deleteList(list: LocalList) {
+        scope.launch {
+            try {
+                state.deleteList(list.id)
+                listError = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Delete)) {
+                    deleteList(list)
+                }
+            }
         }
     }
 
@@ -119,17 +186,19 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             CreateListButton(palette) { creating = true }
         }
 
-        listError?.let { message ->
+        listError?.let { error ->
             item(key = "list-error") {
                 AccentStatusBanner(
                     isChallenge = false,
                     title = "Reading lists",
-                    body = message,
+                    body = error.message,
                     palette = palette,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 ) {
-                    TextButton(onClick = { retry++ }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Retry", color = palette.act, fontWeight = FontWeight.Bold)
+                    error.retry?.let { onRetry ->
+                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Retry", color = palette.act, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -157,19 +226,16 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 canMoveUp = index > 0,
                 canMoveDown = index >= 0 && index < state.lists.lastIndex,
                 palette = palette,
-                onOpen = {
-                    reveal = list.id
-                    scope.launch { state.openList(list) }
-                },
+                onOpen = { openList(list) },
                 onRename = { renaming = list },
                 onMoveUp = {
                     state.lists.getOrNull(index - 1)?.let { above ->
-                        scope.launch { state.moveList(list.id, above.position) }
+                        moveList(list, above.position)
                     }
                 },
                 onMoveDown = {
                     state.lists.getOrNull(index + 1)?.let { below ->
-                        scope.launch { state.moveList(list.id, below.position) }
+                        moveList(list, below.position)
                     }
                 },
                 onDelete = { deleting = list },
@@ -211,17 +277,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                     primaryLabel = state.storyPrimaryLabel(work.id),
                     expanded = state.storyInfoOpen(listInfoKey, work.id),
                     onToggleInfo = { state.toggleStoryInfo(listInfoKey, work.id) },
-                    onRemove = {
-                    scope.launch {
-                        try {
-                            state.removeFromList(selected.id, work.id)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            listError = "Couldn't remove the work from this list."
-                        }
-                    }
-                },
+                    onRemove = { removeWork(selected.id, work.id) },
                 )
             }
 
@@ -239,12 +295,21 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             palette = palette,
             onSubmit = { name ->
                 try {
-                    state.createList(name)
+                    val saved = state.createList(name)
+                    if (saved) listError = null
+                    deviceListNameDialogMessage(
+                        accepted = saved,
+                        failed = false,
+                        action = DeviceListFailureAction.Create,
+                    )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    listError = "Couldn't create the list."
-                    false
+                    deviceListNameDialogMessage(
+                        accepted = false,
+                        failed = true,
+                        action = DeviceListFailureAction.Create,
+                    )
                 }
             },
             onDismiss = { creating = false },
@@ -259,12 +324,21 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             palette = palette,
             onSubmit = { name ->
                 try {
-                    state.renameList(list.id, name)
+                    val saved = state.renameList(list.id, name)
+                    if (saved) listError = null
+                    deviceListNameDialogMessage(
+                        accepted = saved,
+                        failed = false,
+                        action = DeviceListFailureAction.Rename,
+                    )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    listError = "Couldn't rename the list."
-                    false
+                    deviceListNameDialogMessage(
+                        accepted = false,
+                        failed = true,
+                        action = DeviceListFailureAction.Rename,
+                    )
                 }
             },
             onDismiss = { renaming = null },
@@ -276,15 +350,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             list = list,
             palette = palette,
             onConfirm = {
-                scope.launch {
-                    try {
-                        state.deleteList(list.id)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        listError = "Couldn't delete the list."
-                    }
-                }
+                deleteList(list)
                 deleting = null
             },
             onDismiss = { deleting = null },
@@ -299,12 +365,13 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             palette = palette,
             onAdd = { workId ->
                 try {
-                    state.addToList(list.id, workId)
+                    val added = state.addToList(list.id, workId)
+                    listError = null
+                    deviceListAddDialogMessage(added = added, failed = false)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    listError = "Couldn't add the work to this list."
-                    false
+                    deviceListAddDialogMessage(added = false, failed = true)
                 }
             },
             onDismiss = { addingTo = null },
@@ -561,7 +628,7 @@ private fun NameDialog(
     initial: String,
     palette: Palette,
     body: String = "",
-    onSubmit: suspend (String) -> Boolean,
+    onSubmit: suspend (String) -> String?,
     onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(initial) }
@@ -618,7 +685,8 @@ private fun NameDialog(
                         error = refuse
                     } else {
                         scope.launch {
-                            if (onSubmit(name)) onDismiss() else error = refuse
+                            val outcome = onSubmit(name)
+                            if (outcome == null) onDismiss() else error = outcome
                         }
                     }
                 },
@@ -675,7 +743,7 @@ private fun AddWorkDialog(
     works: List<Work>,
     memberIds: Set<String>,
     palette: Palette,
-    onAdd: suspend (String) -> Boolean,
+    onAdd: suspend (String) -> String?,
     onDismiss: () -> Unit,
 ) {
     var message by remember { mutableStateOf<String?>(null) }
@@ -727,7 +795,7 @@ private fun AddWorkDialog(
                                 .heightIn(min = 56.dp)
                                 .clickable {
                                     scope.launch {
-                                        message = if (onAdd(work.id)) null else "Already in this list"
+                                        message = onAdd(work.id)
                                     }
                                 }
                                 .semantics(mergeDescendants = true) {
@@ -768,3 +836,32 @@ private fun AddWorkDialog(
 
 private fun workCount(count: Long): String =
     if (count == 1L) "1 work" else "$count works"
+
+internal enum class DeviceListFailureAction { Load, Open, Move, Remove, Create, Rename, Add, Delete }
+
+internal fun deviceListFailureMessage(action: DeviceListFailureAction): String = when (action) {
+    DeviceListFailureAction.Load -> "Couldn't load reading lists on this device."
+    DeviceListFailureAction.Open -> "Couldn't open this reading list."
+    DeviceListFailureAction.Move -> "Couldn't move the list."
+    DeviceListFailureAction.Remove -> "Couldn't remove the work from this list."
+    DeviceListFailureAction.Create -> "Couldn't create the list."
+    DeviceListFailureAction.Rename -> "Couldn't rename the list."
+    DeviceListFailureAction.Add -> "Couldn't add the work to this list."
+    DeviceListFailureAction.Delete -> "Couldn't delete the list."
+}
+
+internal fun deviceListAddDialogMessage(added: Boolean, failed: Boolean): String? = when {
+    failed -> deviceListFailureMessage(DeviceListFailureAction.Add)
+    added -> null
+    else -> "Already in this list."
+}
+
+internal fun deviceListNameDialogMessage(
+    accepted: Boolean,
+    failed: Boolean,
+    action: DeviceListFailureAction,
+): String? = when {
+    failed -> deviceListFailureMessage(action)
+    accepted -> null
+    else -> deviceListFailureMessage(action)
+}

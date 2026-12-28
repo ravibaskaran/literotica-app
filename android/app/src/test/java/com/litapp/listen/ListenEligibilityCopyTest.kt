@@ -8,7 +8,10 @@ import com.litapp.ui.listenCanAddNarrativeRoute
 import com.litapp.ui.listenDisplayMessage
 import com.litapp.ui.listenEngineDetail
 import com.litapp.ui.listenNarrationSummary
+import com.litapp.ui.listenNeedsConsentSaveRetry
 import com.litapp.ui.listenRouteEligibility
+import com.litapp.ui.listenVisiblePreviewMessage
+import com.litapp.ui.listenVoiceOrderControls
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -352,5 +355,99 @@ class ListenEligibilityCopyTest {
         assertEquals(LISTEN_PREVIEW_ONLY_DETAIL, listenDisplayMessage("Narration for Google isn't allowed for this source yet. Only neutral voice preview is available."))
         assertEquals("Preparing narration.", listenDisplayMessage("Preparing narration."))
         assertNull(listenDisplayMessage(null))
+    }
+
+    @Test
+    fun consentSaveFailuresShowRetryButOtherSaveErrorsDoNot() {
+        assertTrue(
+            listenNeedsConsentSaveRetry(
+                "Consent couldn't be saved. Your previous permission was kept. Check storage and try again.",
+            ),
+        )
+        assertTrue(
+            listenNeedsConsentSaveRetry(
+                "Speech consent was revoked for this session, but the revocation couldn't be saved. Broader permission stays blocked; retry saving.",
+            ),
+        )
+        assertTrue(
+            listenNeedsConsentSaveRetry(
+                "Speech consent couldn't be saved. Broader permission stays blocked; check storage and retry saving.",
+            ),
+        )
+        assertTrue(
+            listenNeedsConsentSaveRetry(
+                "Consent couldn't be saved. Check storage and try again.",
+            ),
+        )
+        assertFalse(listenNeedsConsentSaveRetry("Voice order couldn't be saved. Check storage and try again."))
+        assertFalse(listenNeedsConsentSaveRetry("Voice order couldn't be reset. Check storage and try again."))
+        assertFalse(listenNeedsConsentSaveRetry("Listening settings couldn't be saved. Check storage and try again."))
+        assertFalse(listenNeedsConsentSaveRetry("Voice consent saved. Tap Listen to start narration."))
+        assertFalse(listenNeedsConsentSaveRetry(null))
+    }
+
+    @Test
+    fun staleConsentSaveMessageIsHiddenAfterControllerClearsFailure() {
+        val failure = "Consent couldn't be saved. Your previous permission was kept. Check storage and try again."
+        assertEquals(failure, listenVisiblePreviewMessage(failure, failure))
+        assertNull(listenVisiblePreviewMessage(failure, null))
+        assertEquals(failure, listenVisiblePreviewMessage(failure, "Preparing narration."))
+        assertEquals(
+            "Voice consent saved. Tap Listen to start narration.",
+            listenVisiblePreviewMessage("Voice consent saved. Tap Listen to start narration.", null),
+        )
+        assertEquals(
+            "Narration isn't available right now.",
+            listenVisiblePreviewMessage("Narration isn't available right now.", null),
+        )
+        assertNull(listenVisiblePreviewMessage("  ", null))
+    }
+
+    @Test
+    fun voiceOrderControlsHideBoundaryNoOpsAndMarkFirstEntryPreferred() {
+        val entries = List(3) { ListenPreferenceEntry(localVoice.toRoute()) }
+        val engines = listOf(engine(voices = listOf(localVoice)))
+        val resolved = candidates(engines, localConsent, entries)
+        val eligibility = listenRouteEligibility(localVoice.toRoute(), resolved.first(), localConsent)
+
+        val first = listenVoiceOrderControls(entries, 0, eligibility)
+        assertFalse(first.canMoveUp)
+        assertTrue(first.canMoveDown)
+        assertFalse(first.canMakePreferred)
+        assertTrue(first.isPreferred)
+
+        val middle = listenVoiceOrderControls(entries, 1, eligibility)
+        assertTrue(middle.canMoveUp)
+        assertTrue(middle.canMoveDown)
+        assertTrue(middle.canMakePreferred)
+        assertFalse(middle.isPreferred)
+
+        val last = listenVoiceOrderControls(entries, 2, eligibility)
+        assertTrue(last.canMoveUp)
+        assertFalse(last.canMoveDown)
+        assertTrue(last.canMakePreferred)
+        assertFalse(last.isPreferred)
+
+        val single = listenVoiceOrderControls(entries.take(1), 0, eligibility)
+        assertFalse(single.canMoveUp)
+        assertFalse(single.canMoveDown)
+        assertFalse(single.canMakePreferred)
+        assertTrue(single.isPreferred)
+    }
+
+    @Test
+    fun voiceOrderControlsStayHiddenForPreviewOnlyVoices() {
+        val entries = List(2) { ListenPreferenceEntry(onlineVoice.toRoute()) }
+        val engines = listOf(engine(voices = listOf(onlineVoice, localVoice)))
+        val resolved = candidates(engines, onlineConsent, entries)
+        val eligibility = listenRouteEligibility(onlineVoice.toRoute(), resolved.first(), onlineConsent)
+
+        for (index in entries.indices) {
+            val controls = listenVoiceOrderControls(entries, index, eligibility)
+            assertFalse(controls.canMoveUp)
+            assertFalse(controls.canMoveDown)
+            assertFalse(controls.canMakePreferred)
+            assertFalse(controls.isPreferred)
+        }
     }
 }

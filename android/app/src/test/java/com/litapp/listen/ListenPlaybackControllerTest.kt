@@ -1,6 +1,7 @@
 package com.litapp.listen
 
 import com.litapp.data.Block
+import com.litapp.data.Chapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,7 @@ private class FakeEngine(
     var initResult: SpeechEngineInitResult = SpeechEngineInitResult.Ready,
     var providerConstraint: ProviderRecipientConstraint = ProviderRecipientConstraint.SystemDefaultRequested,
     var autoSpeak: Boolean = true,
+    var stopUncertainUnlessSpeechAccepted: Boolean = false,
 ) : ListenSpeechEngine {
     private var initializedPackage: String? = null
     override val recipientConstraint: ProviderRecipientConstraint
@@ -49,6 +51,7 @@ private class FakeEngine(
 
     override fun stop(): SpeechStopOutcome {
         stopCount += 1
+        if (stopUncertainUnlessSpeechAccepted && speakRequests.isEmpty()) return SpeechStopOutcome.Stopped
         return stopOutcome
     }
 
@@ -240,6 +243,7 @@ class ListenPlaybackControllerTest {
         partial: Boolean = false,
         pagesDone: Int = 0,
         pagesTotal: Int = 0,
+        chapters: List<Chapter> = emptyList(),
     ): ListenDocument = ListenDocument(
         workId = "lit:test",
         revisionId = 11L,
@@ -250,6 +254,7 @@ class ListenPlaybackControllerTest {
         loadedBlocks = loadedBlocks ?: blocks.mapIndexed { index, text ->
             Block(index.toLong(), 0L, text)
         }.associateBy { it.ordinal },
+        chapters = chapters,
         languageTag = "en-US",
         readerEpoch = readerEpoch,
         sourcePolicy = sourcePolicy,
@@ -1355,6 +1360,390 @@ class ListenPlaybackControllerTest {
         listener.onDone(request.utteranceId)
         listener.onError(request.utteranceId, SpeechEngineError.SpeakFailed)
         assertEquals(false, result?.first)
+        controller.release()
+    }
+
+    @Test
+    fun initFailureBeforeSpeechFailsOverWithoutStopUncertaintyLock() {
+        val failingOnline = FakeEngine(
+            initResult = SpeechEngineInitResult.Failed,
+            stopUncertainUnlessSpeechAccepted = true,
+        ).apply {
+            stopOutcome = SpeechStopOutcome.Uncertain
+        }
+        val local = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            online = true,
+            installedEngines = listOf(googleBothInstall),
+            consent = googleOnlineConsent,
+        ).also {
+            it.enqueueEngine(failingOnline)
+            it.enqueueEngine(local)
+        }
+        val controller = controller(platform)
+        controller.start(document(listOf("One."), sourcePolicy = sourceAllowsOffDevice), ListenAnchor(0L, 0L))
+
+        assertEquals(1, failingOnline.shutdownCount)
+        assertTrue(failingOnline.speakRequests.isEmpty())
+        assertEquals(listOf("One."), local.speakRequests.map { it.text })
+        assertTrue(controller.state.value.isActive)
+        assertFalse(controller.state.value.message.orEmpty().contains("couldn't be stopped"))
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun previousSentenceCrossesStartingBlockBoundaryAndLoadsPriorBlock() {
+        val first = FakeEngine(autoSpeak = false)
+        val second = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also {
+            it.enqueueEngine(first)
+            it.enqueueEngine(second)
+        }
+        val controller = controller(platform)
+        controller.start(document(listOf("Zero. One.", "Two.")), ListenAnchor(1L, 0L))
+        assertEquals(listOf("Two."), first.speakRequests.map { it.text })
+
+        controller.previousSentence()
+
+        assertEquals(listOf("One."), second.speakRequests.map { it.text })
+        assertEquals(0L, controller.state.value.segmentOrdinal)
+        assertEquals(6, controller.state.value.segmentOffset)
+        assertTrue(controller.state.value.isActive)
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun previousParagraphCrossesStartingBlockBoundaryToLastParagraphStart() {
+        val first = FakeEngine(autoSpeak = false)
+        val second = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also {
+            it.enqueueEngine(first)
+            it.enqueueEngine(second)
+        }
+        val controller = controller(platform)
+        controller.start(document(listOf("Alpha.", "Beta. Gamma.", "Delta.")), ListenAnchor(2L, 0L))
+        assertEquals(listOf("Delta."), first.speakRequests.map { it.text })
+
+        controller.previousParagraph()
+
+        assertEquals(listOf("Beta."), second.speakRequests.map { it.text })
+        assertEquals(1L, controller.state.value.segmentOrdinal)
+        assertEquals(0, controller.state.value.segmentOffset)
+        assertTrue(controller.state.value.isActive)
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun previousSentenceSkipsEmptyBlocksWhileLoadingBackward() {
+        val first = FakeEngine(autoSpeak = false)
+        val second = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also {
+            it.enqueueEngine(first)
+            it.enqueueEngine(second)
+        }
+        val controller = controller(platform)
+        controller.start(document(listOf("Zero.", "   ", "Two.")), ListenAnchor(2L, 0L))
+
+        controller.previousSentence()
+
+        assertEquals(listOf("Zero."), second.speakRequests.map { it.text })
+        assertEquals(0L, controller.state.value.segmentOrdinal)
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun chapterAndPageTimerStopsOnlyAfterFinalSegmentOfFinalChapterBlock() {
+        for (option in listOf(ListenTimerOption.EndOfChapter, ListenTimerOption.EndOfPage)) {
+            val engine = FakeEngine(autoSpeak = false)
+            val platform = FakePlatform(
+                installedEngines = listOf(googleLocalInstall),
+                consent = localOnlyConsent,
+            ).also { it.enqueueEngine(engine) }
+            val controller = controller(platform)
+            controller.start(
+                document(
+                    listOf("First. Second."),
+                    chapters = listOf(Chapter(index = 0L, title = "Page 1", firstOrdinal = 0L, blockCount = 1L)),
+                ),
+                ListenAnchor(0L, 0L),
+            )
+            controller.setTimer(option)
+
+            val first = engine.speakRequests.single()
+            engine.listener!!.onDone(first.utteranceId)
+            assertEquals(listOf("First.", "Second."), engine.speakRequests.map { it.text })
+            assertTrue(controller.state.value.isActive)
+            assertEquals(1, engine.initializeCount)
+
+            val second = engine.speakRequests.last()
+            engine.listener!!.onDone(second.utteranceId)
+            assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+            assertEquals(ListenPauseReason.Timer, controller.state.value.pauseReason)
+            controller.release()
+        }
+    }
+
+    @Test
+    fun resumeAfterTimerAtFinalCompleteSegmentCompletesInsteadOfGap() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("First. Second.")), ListenAnchor(0L, 0L))
+        controller.setTimer(ListenTimerOption.EndOfParagraph)
+        val first = engine.speakRequests.single()
+        engine.listener!!.onDone(first.utteranceId)
+        val second = engine.speakRequests.last()
+        engine.listener!!.onDone(second.utteranceId)
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(ListenPauseReason.Timer, controller.state.value.pauseReason)
+
+        controller.resume()
+
+        assertEquals(ListenPlaybackStatus.Completed, controller.state.value.status)
+        assertNull(controller.state.value.pauseReason)
+        assertEquals(0L, controller.state.value.segmentOrdinal)
+        assertEquals(14, controller.state.value.segmentOffset)
+        controller.release()
+    }
+
+    @Test
+    fun retryAfterTimerAtFinalCompleteSegmentCompletesInsteadOfGap() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("First. Second.")), ListenAnchor(0L, 0L))
+        controller.setTimer(ListenTimerOption.EndOfParagraph)
+        val first = engine.speakRequests.single()
+        engine.listener!!.onDone(first.utteranceId)
+        val second = engine.speakRequests.last()
+        engine.listener!!.onDone(second.utteranceId)
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+
+        controller.retry()
+
+        assertEquals(ListenPlaybackStatus.Completed, controller.state.value.status)
+        assertNull(controller.state.value.pauseReason)
+        assertEquals(0L, controller.state.value.segmentOrdinal)
+        assertEquals(14, controller.state.value.segmentOffset)
+        controller.release()
+    }
+
+    @Test
+    fun resumeAndRetryAtIncompleteLoadedEndStayGap() {
+        for (useRetry in listOf(false, true)) {
+            val engine = FakeEngine(autoSpeak = false)
+            val platform = FakePlatform(
+                installedEngines = listOf(googleLocalInstall),
+                consent = localOnlyConsent,
+            ).also { it.enqueueEngine(engine) }
+            val controller = controller(platform)
+            controller.start(
+                document(
+                    blocks = emptyList(),
+                    loadedBlocks = mapOf(0L to Block(0L, 0L, "Zero.")),
+                    blockCount = 2L,
+                    partial = true,
+                    pagesDone = 1,
+                    pagesTotal = 2,
+                ),
+                ListenAnchor(0L, 0L),
+            )
+            controller.setTimer(ListenTimerOption.EndOfParagraph)
+            val request = engine.speakRequests.single()
+            engine.listener!!.onDone(request.utteranceId)
+            assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+            assertEquals(ListenPauseReason.Timer, controller.state.value.pauseReason)
+
+            if (useRetry) controller.retry() else controller.resume()
+
+            assertEquals(ListenPlaybackStatus.Gap, controller.state.value.status)
+            assertTrue(controller.state.value.message.orEmpty().contains("next passage"))
+            controller.release()
+        }
+    }
+
+    @Test
+    fun sleepTimerDoesNotTickOnCompletedSession() {
+        val engine = FakeEngine(autoSpeak = true)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        assertEquals(ListenPlaybackStatus.Completed, controller.state.value.status)
+
+        controller.setTimer(ListenTimerOption.Minutes5)
+        assertEquals(ListenTimerOption.Minutes5, controller.timer.value.option)
+        assertNull(controller.timer.value.deadlineElapsedMs)
+        assertNull(controller.timerRemainingMs.value)
+        platform.now += 10 * 60_000L
+        assertEquals(ListenPlaybackStatus.Completed, controller.state.value.status)
+        assertNull(controller.timerRemainingMs.value)
+
+        val nextEngine = platform.enqueueEngine(FakeEngine(autoSpeak = false))
+        platform.now = 2_000L
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        assertEquals(302_000L, controller.timer.value.deadlineElapsedMs)
+        assertEquals(listOf("One."), nextEngine.speakRequests.map { it.text })
+        controller.stop()
+        controller.release()
+    }
+
+    @Test
+    fun sleepTimerDoesNotTickOnConsentRevokedClearedSession() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        assertTrue(controller.state.value.isActive)
+
+        controller.revokeEngine(GOOGLE_TTS_PACKAGE)
+        assertEquals(ListenPlaybackStatus.Idle, controller.state.value.status)
+        assertEquals(ListenPauseReason.ConsentRevoked, controller.state.value.pauseReason)
+        assertEquals("lit:test", controller.state.value.workId)
+
+        controller.setTimer(ListenTimerOption.Minutes5)
+        assertEquals(ListenTimerOption.Minutes5, controller.timer.value.option)
+        assertNull(controller.timer.value.deadlineElapsedMs)
+        assertNull(controller.timerRemainingMs.value)
+        platform.now += 10 * 60_000L
+        assertEquals(ListenPlaybackStatus.Idle, controller.state.value.status)
+        assertEquals(ListenPauseReason.ConsentRevoked, controller.state.value.pauseReason)
+        assertNull(controller.timerRemainingMs.value)
+        controller.release()
+    }
+
+    @Test
+    fun sleepTimerOnIdleSessionStoresPreStartChoiceWithoutTicking() {
+        val platform = FakePlatform()
+        val controller = controller(platform)
+        assertEquals(ListenPlaybackStatus.Idle, controller.state.value.status)
+
+        controller.setTimer(ListenTimerOption.Minutes5)
+        assertEquals(ListenTimerOption.Minutes5, controller.timer.value.option)
+        assertNull(controller.timer.value.deadlineElapsedMs)
+        assertNull(controller.timerRemainingMs.value)
+        platform.now += 10 * 60_000L
+        assertEquals(ListenPlaybackStatus.Idle, controller.state.value.status)
+        assertNull(controller.timerRemainingMs.value)
+        controller.release()
+    }
+
+    @Test
+    fun followSaveFailureKeepsRuntimeStateAndReportsSaveError() {
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(follow = false),
+            failPreferenceSave = true,
+        )
+        val controller = controller(platform)
+
+        controller.setFollow(true)
+
+        assertFalse(controller.preferences.value.follow)
+        assertFalse(controller.state.value.follow)
+        assertTrue(controller.state.value.message.orEmpty().contains("couldn't be saved"))
+
+        platform.failPreferenceSave = false
+        controller.setFollow(true)
+        assertTrue(controller.preferences.value.follow)
+        assertTrue(controller.state.value.follow)
+        assertNull(controller.state.value.message)
+        controller.release()
+    }
+
+    @Test
+    fun updateRouteEntriesNoOpDoesNotSaveOrPauseActiveNarration() {
+        val engine = FakeEngine(autoSpeak = false)
+        val entries = listOf(ListenPreferenceEntry(localVoice.toRoute()))
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("One.")), ListenAnchor(0L, 0L))
+        assertTrue(controller.state.value.isActive)
+        val messageBefore = controller.state.value.message
+
+        controller.updateRouteEntries("en_us", entries)
+
+        assertEquals(0, platform.preferenceSaves)
+        assertTrue(controller.state.value.isActive)
+        assertEquals(messageBefore, controller.state.value.message)
+
+        val changed = entries + ListenPreferenceEntry(localVoice.toRoute().copy(voiceName = "en-us-local-2"))
+        controller.updateRouteEntries("en-US", changed)
+        assertEquals(1, platform.preferenceSaves)
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(ListenPauseReason.User, controller.state.value.pauseReason)
+        controller.release()
+    }
+
+    @Test
+    fun updateRouteEntriesSavesExplicitEmptyListInsteadOfEarlyReturning() {
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        )
+        val controller = controller(platform)
+
+        controller.updateRouteEntries("en_us", emptyList())
+
+        assertEquals(1, platform.preferenceSaves)
+        assertEquals(
+            mapOf("en-US" to emptyList<ListenPreferenceEntry>()),
+            controller.preferences.value.routesByLanguage,
+        )
+        controller.updateRouteEntries("en-US", emptyList())
+        assertEquals(1, platform.preferenceSaves)
+        controller.release()
+    }
+
+    @Test
+    fun consentSaveErrorTracksFailedConsentSaveAndClearsAfterRetrySuccess() {
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+            failConsentSave = true,
+        )
+        val controller = controller(platform)
+        assertNull(controller.consentSaveError.value)
+
+        assertFalse(controller.setLocalOnly(false))
+        val failure = controller.consentSaveError.value
+        assertNotNull(failure)
+        assertTrue(failure.orEmpty().contains("couldn't be saved"))
+        assertEquals(failure, controller.state.value.message)
+
+        platform.failConsentSave = false
+        assertTrue(controller.retryPendingConsentSave())
+        assertNull(controller.consentSaveError.value)
+        assertNull(controller.state.value.message)
         controller.release()
     }
 }

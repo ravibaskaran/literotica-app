@@ -417,3 +417,170 @@ fn local_search_finds_a_word_and_ignores_an_empty_query() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn local_writes_enforce_backup_snapshot_bounds_and_keep_export_working() {
+    let (mut store, path) = seeded("write-bounds");
+    let long_name = "n".repeat(257);
+    assert!(store.create_list(&long_name).is_err());
+    let boundary_name = "n".repeat(256);
+    let list_id = store.create_list(&boundary_name).unwrap();
+    assert!(store.rename_list(list_id, &long_name).is_err());
+    assert_eq!(store.list_lists().unwrap()[0].name, boundary_name);
+
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    let block = store.read_blocks(manifest.revision_id, 0, 1, 1024).unwrap()[0].clone();
+    let anchor = anchor_for(manifest.revision_id, 0, &block.text, 2);
+    let too_long_note = "x".repeat(16 * 1024 + 1);
+    assert!(store
+        .add_bookmark("work:21", &anchor, Some(&too_long_note))
+        .is_err());
+    let bookmark_id = store.add_bookmark("work:21", &anchor, Some("ok")).unwrap();
+    assert!(store
+        .update_bookmark(bookmark_id, Some(&too_long_note))
+        .is_err());
+    assert_eq!(
+        store.list_bookmarks("work:21").unwrap()[0].note.as_deref(),
+        Some("ok")
+    );
+    let boundary_note = "y".repeat(16 * 1024);
+    store
+        .update_bookmark(bookmark_id, Some(&boundary_note))
+        .unwrap();
+    assert!(store.export_local_metadata_backup().is_ok());
+
+    let (mut count_store, _) = seeded("count-bounds");
+    for index in 0..256 {
+        count_store.create_list(&format!("List {index}")).unwrap();
+    }
+    assert!(count_store.create_list("One too many").is_err());
+    assert_eq!(count_store.list_lists().unwrap().len(), 256);
+    assert!(count_store.export_local_metadata_backup().is_ok());
+
+    // A store already at the bookmark count limit still exports, but rejects
+    // newly exceeding rows.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let tx = conn.unchecked_transaction().unwrap();
+    for index in 0..9_999 {
+        tx.execute(
+            "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
+             VALUES ('work:21', ?1, 0, ?2, 0, '', NULL, 0)",
+            rusqlite::params![manifest.revision_id, format!("{index:016x}")],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    assert!(store.add_bookmark("work:21", &anchor, None).is_err());
+    assert_eq!(store.storage_stats().unwrap().bookmarks, 10_000);
+    assert!(store.export_local_metadata_backup().is_ok());
+    drop(conn);
+}
+
+#[test]
+fn anchor_writes_reject_malformed_inputs_and_lead_matching_is_literal() {
+    let (store, _) = seeded("anchor-writes");
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    let other = store.open_reader("work:6").unwrap().unwrap();
+    let block = store.read_blocks(manifest.revision_id, 0, 1, 1024).unwrap()[0].clone();
+    let good = anchor_for(manifest.revision_id, 0, &block.text, 2);
+    store.save_position("work:21", &good).unwrap();
+
+    let mut bad_ordinal = good.clone();
+    bad_ordinal.ordinal = -1;
+    assert!(store.save_position("work:21", &bad_ordinal).is_err());
+    let mut bad_offset = good.clone();
+    bad_offset.utf16_offset = -1;
+    assert!(store.add_bookmark("work:21", &bad_offset, None).is_err());
+    let mut bad_hash = good.clone();
+    bad_hash.text_hash = "not-a-hash".into();
+    assert!(store.save_position("work:21", &bad_hash).is_err());
+    let mut upper_hash = good.clone();
+    upper_hash.text_hash = good.text_hash.to_uppercase();
+    assert!(store.add_bookmark("work:21", &upper_hash, None).is_err());
+    let mut long_lead = good.clone();
+    long_lead.lead = "l".repeat(49);
+    assert!(store.add_bookmark("work:21", &long_lead, None).is_err());
+    let mut zero_revision = good.clone();
+    zero_revision.revision_id = 0;
+    assert!(store.save_position("work:21", &zero_revision).is_err());
+    let mut other_revision = good.clone();
+    other_revision.revision_id = other.revision_id;
+    assert!(store.save_position("work:21", &other_revision).is_err());
+    let mut missing_revision = good.clone();
+    missing_revision.revision_id = 9_999_999;
+    assert!(store.save_position("work:21", &missing_revision).is_err());
+    assert!(store
+        .add_bookmark("work:21", &missing_revision, None)
+        .is_err());
+    assert_eq!(store.get_position("work:21").unwrap(), Some(good));
+
+    let payload: SeedPayload = serde_json::from_value(serde_json::json!({
+        "version": "wildcard-lead-fixture",
+        "works": [{
+            "key": "work:wild",
+            "title": "Wildcard",
+            "author": "A. Reed",
+            "category": "FICTION",
+            "contentType": "story",
+            "chapters": [{"title": "One", "paragraphs": [
+                "AxB decoy paragraph.",
+                "A_B literal paragraph.",
+                "1000 almost sure.",
+                "100% literal sure."
+            ]}]
+        }]
+    }))
+    .unwrap();
+    let mut wild = Store::open(&temp_db("wildcard-lead")).unwrap();
+    wild.seed(&payload).unwrap();
+    let wild_manifest = wild.open_reader("work:wild").unwrap().unwrap();
+    let underscore = Anchor {
+        revision_id: wild_manifest.revision_id,
+        ordinal: 0,
+        text_hash: "ffffffffffffffff".into(),
+        utf16_offset: 0,
+        lead: "A_B".into(),
+    };
+    let located = wild.locate("work:wild", &underscore).unwrap();
+    assert_eq!(located.resolution, Resolution::Moved);
+    assert_eq!(located.ordinal, 1);
+    let percent = Anchor {
+        ordinal: 2,
+        lead: "100%".into(),
+        ..underscore
+    };
+    let located = wild.locate("work:wild", &percent).unwrap();
+    assert_eq!(located.resolution, Resolution::Moved);
+    assert_eq!(located.ordinal, 3);
+}
+
+#[test]
+fn api_search_and_window_limits_are_bounded() {
+    let (store, _) = seeded("api-limits");
+    let manifest = store.open_reader("work:21").unwrap().unwrap();
+    assert!(store.search_local("work:21", "lighthouse", -1).is_err());
+    assert!(store.search_all("lighthouse", -1).is_err());
+    assert!(store
+        .search_local("work:21", "lighthouse", 0)
+        .unwrap()
+        .is_empty());
+    let local = store
+        .search_local("work:21", "lighthouse", i64::MAX)
+        .unwrap();
+    assert!(local.len() <= 200);
+    let all = store.search_all("lighthouse", i64::MAX).unwrap();
+    assert!(all.len() <= 200);
+    assert!(store
+        .read_blocks(manifest.revision_id, -1, 10, 1024)
+        .is_err());
+    assert!(store
+        .read_blocks(manifest.revision_id, 0, -1, 1024)
+        .is_err());
+    assert!(store.read_blocks(manifest.revision_id, 0, 10, -1).is_err());
+    assert!(store.read_blocks(0, 0, 10, 1024).is_err());
+    let blocks = store
+        .read_blocks(manifest.revision_id, 0, i64::MAX, i64::MAX)
+        .unwrap();
+    assert!(!blocks.is_empty());
+    assert!(blocks.len() <= 256);
+}

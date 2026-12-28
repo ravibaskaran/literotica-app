@@ -1,6 +1,8 @@
-# Deterministic negative/positive checks for tools/test_host.ps1 and tools/qa_runner.ps1.
-# All scratch files live under project-local .cache\qa-selftest\<timestamp>\.
-# Nothing here touches credentials, cookies, network services or app state.
+# Deterministic negative/positive checks for tools/test_host.ps1, tools/qa_runner.ps1,
+# tools/sign_release.ps1 and tools/release_preflight.ps1 (stub tools only).
+# All scratch files live under project-local .cache\qa-selftest\<timestamp>\ and are
+# removed at the end. Nothing here touches credentials, cookies, network services,
+# real signing keys, or app state.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test_qa_scripts.ps1
 #   pwsh -NoProfile -File .\tools\test_qa_scripts.ps1
@@ -57,6 +59,232 @@ function New-FakeRepo([string]$caseDir) {
 
 function New-StubCmd([string]$path, [string[]]$lines) {
     Set-Content -LiteralPath $path -Value (@("@echo off") + $lines) -Encoding ASCII
+}
+
+function Invoke-ChildEnv([string]$exe, [string[]]$arguments, [hashtable]$envVars) {
+    $previous = @{}
+    foreach ($key in $envVars.Keys) {
+        $previous[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
+        [Environment]::SetEnvironmentVariable($key, [string]$envVars[$key], "Process")
+    }
+    try {
+        return (Invoke-Child $exe $arguments)
+    } finally {
+        foreach ($key in $envVars.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $previous[$key], "Process")
+        }
+    }
+}
+
+function Get-FileSha256([string]$path) {
+    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+}
+
+function Get-BytesSha256([byte[]]$bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "") } finally { $sha.Dispose() }
+}
+
+function Get-AdbStub {
+    $stub = Join-Path $root "adb-stub.cmd"
+    if (-not (Test-Path -LiteralPath $stub -PathType Leaf)) {
+        $lines = @(
+            '@echo off',
+            'if "%3"=="devices" goto devices',
+            'if "%3"=="pull" goto pull',
+            'if "%3"=="shell" if "%4"=="dumpsys" if "%5"=="package" goto package',
+            'if "%3"=="shell" if "%4"=="pm" if "%5"=="path" goto pmpath',
+            'if "%3"=="shell" if "%4"=="am" if "%5"=="start" goto amstart',
+            'if "%3"=="shell" if "%4"=="pidof" goto pidof',
+            'if "%3"=="shell" if "%4"=="dumpsys" if "%5"=="window" goto window',
+            'exit /b 0',
+            ':devices',
+            'echo List of devices attached',
+            'if "%QA_STUB_DEVICE_STATE%"=="none" exit /b 0',
+            'echo %QA_STUB_SERIAL% device',
+            'exit /b 0',
+            ':pull',
+            'if "%QA_STUB_PULL_FAIL%"=="1" exit /b 1',
+            'if "%QA_STUB_INSTALLED_APK%"=="" exit /b 1',
+            'copy /y "%QA_STUB_INSTALLED_APK%" "%~5" >nul',
+            'exit /b %errorlevel%',
+            ':package',
+            'if "%QA_STUB_DUMP_FAIL%"=="1" exit /b 1',
+            'if "%QA_STUB_DUMP_MODE%"=="missing" goto dump_missing',
+            'if "%QA_STUB_DUMP_MODE%"=="wrong-package" goto dump_wrong',
+            'echo Packages:',
+            'echo   Package [com.litapp]:',
+            'echo     versionCode=1 minSdk=26 targetSdk=36',
+            'echo     versionName=0.0.1',
+            'exit /b 0',
+            ':dump_missing',
+            'echo Packages:',
+            'echo   Package [com.litapp]:',
+            'echo     versionCode=1 minSdk=26 targetSdk=36',
+            'exit /b 0',
+            ':dump_wrong',
+            'echo Packages:',
+            'echo   Package [com.other]:',
+            'echo     versionCode=1 minSdk=26 targetSdk=36',
+            'echo     versionName=0.0.1',
+            'exit /b 0',
+            ':pmpath',
+            'echo package:/data/app/com.litapp/base.apk',
+            'exit /b 0',
+            ':amstart',
+            'echo Starting: Intent',
+            'exit /b 0',
+            ':pidof',
+            'if "%QA_STUB_PROCESS_ALIVE%"=="1" echo 12345',
+            'exit /b 0',
+            ':window',
+            'echo mCurrentFocus=Window{123 u0 com.litapp/com.litapp.MainActivity}',
+            'exit /b 0'
+        )
+        Set-Content -LiteralPath $stub -Value $lines -Encoding ASCII
+    }
+    return $stub
+}
+
+function Invoke-QaDeviceCase([string]$caseDir, [string]$mode, [string]$apkPath, [hashtable]$envVars) {
+    $qa = Join-Path $caseDir "qa"
+    $argsList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $qaRunner, "-Mode", $mode, "-ApproveDevice",
+        "-Serial", "TESTDEVICE000", "-QaDir", $qa, "-AdbPath", (Get-AdbStub))
+    if ($apkPath -ne "") { $argsList += @("-ApkPath", $apkPath) }
+    $env = @{ "QA_STUB_SERIAL" = "TESTDEVICE000" }
+    foreach ($key in $envVars.Keys) { $env[$key] = $envVars[$key] }
+    $res = Invoke-ChildEnv $winPs $argsList $env
+    return [pscustomobject]@{ Exit = $res.Exit; Output = $res.Output; QaDir = $qa; Ledger = (Read-Ledger $qa) }
+}
+
+function Get-StubToolExe {
+    $exe = Join-Path $root "stub-tool.exe"
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        $code = @'
+using System;
+using System.IO;
+using System.Reflection;
+class StubTool {
+    static int Main(string[] args) {
+        string name = Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location).ToLowerInvariant();
+        string log = Environment.GetEnvironmentVariable("QA_STUB_TOOL_LOG");
+        if (!string.IsNullOrEmpty(log)) {
+            try { File.AppendAllText(log, name + " " + string.Join(" ", args) + Environment.NewLine); } catch { }
+        }
+        string exitText = Environment.GetEnvironmentVariable("QA_STUB_" + name.ToUpperInvariant() + "_EXIT");
+        int code = 0;
+        if (!string.IsNullOrEmpty(exitText)) int.TryParse(exitText, out code);
+        if (name == "aapt2") {
+            string badging = Environment.GetEnvironmentVariable("QA_STUB_BADGING");
+            if (!string.IsNullOrEmpty(badging)) Console.WriteLine(badging);
+        }
+        return code;
+    }
+}
+'@
+        # pwsh 7 does not support Add-Type -OutputType ConsoleApplication; compile in Windows PowerShell.
+        $cs = Join-Path $root "stub-tool.cs"
+        $compileScript = Join-Path $root "compile-stub.ps1"
+        Set-Content -LiteralPath $cs -Value $code -Encoding ASCII
+        $escapedCs = $cs.Replace("'", "''")
+        $escapedExe = $exe.Replace("'", "''")
+        $compileCode = "`$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition (Get-Content -LiteralPath '$escapedCs' -Raw) -OutputAssembly '$escapedExe' -OutputType ConsoleApplication"
+        Set-Content -LiteralPath $compileScript -Value $compileCode -Encoding ASCII
+        $compile = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $compileScript)
+        if ($compile.Exit -ne 0 -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "stub tool compile failed (exit $($compile.Exit)): $($compile.Output)"
+        }
+    }
+    return $exe
+}
+
+function New-FakeApkZip([string]$path, [string]$mappingId, [byte[]]$libBytes, [string]$extraEntry, [string]$extraText) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $entry = $zip.CreateEntry("classes.dex")
+        $stream = $entry.Open()
+        try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes("R8 pg-map-id $mappingId")
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+        $entry = $zip.CreateEntry("lib/arm64-v8a/liblitapp_ffi.so")
+        $stream = $entry.Open()
+        try { $stream.Write($libBytes, 0, $libBytes.Length) } finally { $stream.Dispose() }
+        if ($extraEntry -ne "") {
+            $entry = $zip.CreateEntry($extraEntry)
+            $stream = $entry.Open()
+            try {
+                $bytes = [Text.Encoding]::ASCII.GetBytes($extraText)
+                $stream.Write($bytes, 0, $bytes.Length)
+            } finally { $stream.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+}
+
+function New-FakeReleaseRepo([string]$caseDir, [string]$mappingId) {
+    $r = Join-Path $caseDir "repo"
+    New-Item -ItemType Directory -Force -Path (Join-Path $r "tools") | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "sign_release.ps1") -Destination (Join-Path $r "tools\sign_release.ps1")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "build_env.ps1") -Destination (Join-Path $r "tools\build_env.ps1")
+
+    $fakeJdk = Join-Path $caseDir "fake-jdk"
+    New-Item -ItemType Directory -Force -Path (Join-Path $fakeJdk "bin") | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeJdk "bin\javac.exe") -Value "stub" -Encoding ASCII
+    $stubExe = Get-StubToolExe
+    Copy-Item -LiteralPath $stubExe -Destination (Join-Path $fakeJdk "bin\keytool.exe")
+
+    $fakeSdk = Join-Path $caseDir "fake-sdk"
+    $buildTools = Join-Path $fakeSdk "build-tools\36.0.0"
+    New-Item -ItemType Directory -Force -Path $buildTools | Out-Null
+    Copy-Item -LiteralPath $stubExe -Destination (Join-Path $buildTools "zipalign.exe")
+    Copy-Item -LiteralPath $stubExe -Destination (Join-Path $buildTools "aapt2.exe")
+    $signer = "a" * 64
+    New-StubCmd (Join-Path $buildTools "apksigner.bat") @("echo Signer #1 certificate SHA-256 digest: $signer", "exit /b 0")
+
+    $release = Join-Path $r ".cache\release"
+    New-Item -ItemType Directory -Force -Path $release | Out-Null
+    $apkName = "litapp-0.0.1-arm64-v8a-signed.apk"
+    $apkPath = Join-Path $release $apkName
+    $libBytes = [Text.Encoding]::ASCII.GetBytes("fake-native-lib-bytes")
+    New-FakeApkZip $apkPath $mappingId $libBytes "" ""
+
+    $mappingTxt = Join-Path $release "litapp-0.0.1-mapping.txt"
+    $mappingPrt = Join-Path $release "litapp-0.0.1-mapping.prt"
+    $seeds = Join-Path $release "litapp-0.0.1-seeds.txt"
+    Set-Content -LiteralPath $mappingTxt -Value ("# pg_map_id: $mappingId`ncom.litapp.Main -> a:`n") -Encoding ASCII
+    Set-Content -LiteralPath $mappingPrt -Value "R8 proguard mapping" -Encoding ASCII
+    Set-Content -LiteralPath $seeds -Value "com.litapp.Main" -Encoding ASCII
+    $idsigPath = $apkPath + ".idsig"
+    Set-Content -LiteralPath $idsigPath -Value "fake-idsig" -Encoding ASCII
+
+    $manifestPath = Join-Path $release "litapp-0.0.1-checksums.txt"
+    $manifestLines = @()
+    $manifestLines += ("{0}  {1}  {2} bytes" -f $apkName, (Get-FileSha256 $apkPath), (Get-Item -LiteralPath $apkPath).Length)
+    $manifestLines += ("liblitapp_ffi.so  {0}  {1} bytes" -f (Get-BytesSha256 $libBytes), $libBytes.Length)
+    foreach ($sideName in @("mapping.txt", "mapping.prt", "seeds.txt")) {
+        $sidePath = Join-Path $release ("litapp-0.0.1-" + $sideName)
+        $manifestLines += ("{0}  {1}  {2} bytes" -f $sideName, (Get-FileSha256 $sidePath), (Get-Item -LiteralPath $sidePath).Length)
+    }
+    $manifestLines += ("idsig  {0}  {1} bytes" -f (Get-FileSha256 $idsigPath), (Get-Item -LiteralPath $idsigPath).Length)
+    $manifestLines += "signer $signer"
+    $manifestLines += "package com.litapp"
+    $manifestLines += "versionCode 1"
+    $manifestLines += "versionName 0.0.1"
+    $manifestLines += "abi arm64-v8a"
+    Set-Content -LiteralPath $manifestPath -Value $manifestLines -Encoding ASCII
+    return [pscustomobject]@{
+        Repo = $r; Release = $release; Apk = $apkPath; MappingId = $mappingId;
+        FakeJdk = $fakeJdk; FakeSdk = $fakeSdk; Signer = $signer
+    }
+}
+
+function Invoke-SignCase($fx, [string[]]$extraArgs) {
+    $badging = "package: name='com.litapp' versionCode='1' versionName='0.0.1'`nnative-code: 'arm64-v8a'"
+    $env = @{ "JAVA_HOME" = $fx.FakeJdk; "ANDROID_HOME" = $fx.FakeSdk; "QA_STUB_BADGING" = $badging }
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $fx.Repo "tools\sign_release.ps1"), "-OutApk", $fx.Apk) + $extraArgs
+    return Invoke-ChildEnv $winPs $args $env
 }
 
 function Write-XmlPayload([string]$path, [int]$tests, [int]$failures = 0, [int]$errors = 0, [int]$skipped = 0) {
@@ -129,41 +357,91 @@ if (Should-Run "r5-device-not-approved") {
     Add-Check "r5-device-not-approved" $ok ("exit=$($res.Exit)")
 }
 
-# ---- R6: no device -> WAITING_FOR_DEVICE exit 3 + ledger ----
+# ---- R6: no device (stub adb) -> WAITING_FOR_DEVICE exit 3 + ledger ----
 if (Should-Run "r6-no-device") {
     $case = New-CaseDir "r6-no-device"
-    $qa = Join-Path $case "qa"
-    $adbReal = "C:\Users\Ravi Baskaran\AppData\Local\Android\Sdk\platform-tools\adb.exe"
-    if (Test-Path -LiteralPath $adbReal -PathType Leaf) {
-        $res = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $qaRunner, "-Mode", "guest-device", "-ApproveDevice", "-Serial", "NOSUCHDEVICE000", "-QaDir", $qa)
-        $ledger = Read-Ledger $qa
-        $ok = ($res.Exit -eq 3) -and ($null -ne $ledger) -and ($ledger.exitCode -eq 3) -and ((Get-Scenario $ledger "DEVICE_CONNECTION") -eq "WAITING_FOR_DEVICE")
-        Add-Check "r6-no-device" $ok ("exit=$($res.Exit) ledgerExit=$($ledger.exitCode) conn=$(Get-Scenario $ledger 'DEVICE_CONNECTION')")
-    } else {
-        Add-Check "r6-no-device" $true "SKIPPED: adb not installed on this host"
-    }
+    $r = Invoke-QaDeviceCase $case "guest-device" "" @{ "QA_STUB_DEVICE_STATE" = "none" }
+    $ledger = $r.Ledger
+    $ok = ($r.Exit -eq 3) -and ($null -ne $ledger) -and ($ledger.schema -eq 2) -and ($ledger.exitCode -eq 3) -and ((Get-Scenario $ledger "DEVICE_CONNECTION") -eq "WAITING_FOR_DEVICE")
+    Add-Check "r6-no-device" $ok ("exit=$($r.Exit) ledgerExit=$($ledger.exitCode) conn=$(Get-Scenario $ledger 'DEVICE_CONNECTION')")
 }
 
-# ---- R7: mismatched APK on connected device -> exit 1 + FAIL ledger (or WAITING_FOR_DEVICE if absent) ----
+# ---- R7: mismatched APK on connected device (stub adb) -> exit 1 + FAIL ledger ----
 if (Should-Run "r7-apk-mismatch") {
     $case = New-CaseDir "r7-apk-mismatch"
-    $qa = Join-Path $case "qa"
     $fakeApk = Join-Path $case "wrong-apk.bin"
+    $installedApk = Join-Path $case "installed-apk.bin"
     Set-Content -LiteralPath $fakeApk -Value "not a real apk" -Encoding ASCII
-    $adbReal = "C:\Users\Ravi Baskaran\AppData\Local\Android\Sdk\platform-tools\adb.exe"
-    $connected = $false
-    if (Test-Path -LiteralPath $adbReal -PathType Leaf) {
-        $devOut = (& $adbReal devices 2>&1) -join "`n"
-        $connected = ($devOut -match "(?m)^KRTCNJXCR4JZ55OV\s+device$")
+    Set-Content -LiteralPath $installedApk -Value "different installed apk" -Encoding ASCII
+    $r = Invoke-QaDeviceCase $case "guest-device" $fakeApk @{
+        "QA_STUB_DEVICE_STATE" = "connected"; "QA_STUB_DUMP_MODE" = "valid"; "QA_STUB_INSTALLED_APK" = $installedApk
     }
-    $res = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $qaRunner, "-Mode", "guest-device", "-ApproveDevice", "-ApkPath", $fakeApk, "-QaDir", $qa)
-    $ledger = Read-Ledger $qa
-    if ($connected) {
-        $ok = ($res.Exit -eq 1) -and ($null -ne $ledger) -and ($ledger.exitCode -eq 1) -and ((Get-Scenario $ledger "INSTALLED_DIGEST_MATCH") -eq "FAIL")
-    } else {
-        $ok = ($res.Exit -eq 3) -and ($null -ne $ledger) -and ($ledger.exitCode -eq 3) -and ((Get-Scenario $ledger "DEVICE_CONNECTION") -eq "WAITING_FOR_DEVICE")
+    $ledger = $r.Ledger
+    $ok = ($r.Exit -eq 1) -and ($null -ne $ledger) -and ($ledger.schema -eq 2) -and ($ledger.exitCode -eq 1) -and
+        ((Get-Scenario $ledger "INSTALLED_IDENTITY") -eq "PASS") -and
+        ((Get-Scenario $ledger "INSTALLED_DIGEST_MATCH") -eq "FAIL") -and
+        ([string]$ledger.installedVersionCode -eq "1") -and ([string]$ledger.installedVersionName -eq "0.0.1")
+    Add-Check "r7-apk-mismatch" $ok ("exit=$($r.Exit) ledgerExit=$($ledger.exitCode) digest=$(Get-Scenario $ledger 'INSTALLED_DIGEST_MATCH') identity=$(Get-Scenario $ledger 'INSTALLED_IDENTITY')")
+}
+
+# ---- R8: missing installed metadata fails closed (never PASS with 0/empty) ----
+if (Should-Run "r8-missing-installed-metadata") {
+    $case = New-CaseDir "r8-missing-installed-metadata"
+    $fakeApk = Join-Path $case "expected-apk.bin"
+    $installedApk = Join-Path $case "installed-apk.bin"
+    Set-Content -LiteralPath $fakeApk -Value "expected apk" -Encoding ASCII
+    Set-Content -LiteralPath $installedApk -Value "installed apk" -Encoding ASCII
+    $r = Invoke-QaDeviceCase $case "guest-device" $fakeApk @{
+        "QA_STUB_DEVICE_STATE" = "connected"; "QA_STUB_DUMP_MODE" = "missing"; "QA_STUB_INSTALLED_APK" = $installedApk
     }
-    Add-Check "r7-apk-mismatch" $ok ("connected=$connected exit=$($res.Exit) ledgerExit=$($ledger.exitCode) digest=$(Get-Scenario $ledger 'INSTALLED_DIGEST_MATCH') conn=$(Get-Scenario $ledger 'DEVICE_CONNECTION')")
+    $ledger = $r.Ledger
+    $ok = ($r.Exit -eq 1) -and ($null -ne $ledger) -and ($ledger.schema -eq 2) -and ($ledger.exitCode -eq 1) -and
+        ((Get-Scenario $ledger "INSTALLED_IDENTITY") -eq "FAIL") -and
+        ((Get-Scenario $ledger "INSTALLED_DIGEST_MATCH") -eq "") -and
+        ([string]$ledger.installedVersionCode -eq "") -and ([string]$ledger.installedVersionName -eq "")
+    Add-Check "r8-missing-installed-metadata" $ok ("exit=$($r.Exit) ledgerExit=$($ledger.exitCode) identity=$(Get-Scenario $ledger 'INSTALLED_IDENTITY') vc=$($ledger.installedVersionCode) vn=$($ledger.installedVersionName)")
+}
+
+# ---- R9: guest-device preflight with valid stub identity and matching digest ----
+if (Should-Run "r9-guest-device-stub") {
+    $case = New-CaseDir "r9-guest-device-stub"
+    $expectedApk = Join-Path $case "expected-apk.bin"
+    $installedApk = Join-Path $case "installed-apk.bin"
+    Set-Content -LiteralPath $expectedApk -Value "matching installed apk bytes" -Encoding ASCII
+    Copy-Item -LiteralPath $expectedApk -Destination $installedApk -Force
+    $r = Invoke-QaDeviceCase $case "guest-device" $expectedApk @{
+        "QA_STUB_DEVICE_STATE" = "connected"; "QA_STUB_DUMP_MODE" = "valid";
+        "QA_STUB_INSTALLED_APK" = $installedApk; "QA_STUB_PROCESS_ALIVE" = "1"
+    }
+    $ledger = $r.Ledger
+    $ok = ($r.Exit -eq 0) -and ($null -ne $ledger) -and ($ledger.schema -eq 2) -and ($ledger.exitCode -eq 0) -and
+        ((Get-Scenario $ledger "DEVICE_CONNECTION") -eq "PASS") -and
+        ((Get-Scenario $ledger "INSTALLED_IDENTITY") -eq "PASS") -and
+        ((Get-Scenario $ledger "INSTALLED_DIGEST_MATCH") -eq "PASS") -and
+        ((Get-Scenario $ledger "APP_LAUNCH_PROCESS_ALIVE") -eq "PASS") -and
+        ((Get-Scenario $ledger "APP_LAUNCH_ACTIVITY_FOREGROUND") -eq "PASS") -and
+        ((Get-Scenario $ledger "GUEST_ACCOUNT_COPY_UI") -eq "OPEN")
+    Add-Check "r9-guest-device-stub" $ok ("exit=$($r.Exit) ledgerExit=$($ledger.exitCode) digest=$(Get-Scenario $ledger 'INSTALLED_DIGEST_MATCH') foreground=$(Get-Scenario $ledger 'APP_LAUNCH_ACTIVITY_FOREGROUND')")
+}
+
+# ---- R10: resume-signed-in preflight with stub adb keeps acceptance cases OPEN ----
+if (Should-Run "r10-resume-signed-in-stub") {
+    $case = New-CaseDir "r10-resume-signed-in-stub"
+    $expectedApk = Join-Path $case "expected-apk.bin"
+    $installedApk = Join-Path $case "installed-apk.bin"
+    Set-Content -LiteralPath $expectedApk -Value "matching installed apk bytes" -Encoding ASCII
+    Copy-Item -LiteralPath $expectedApk -Destination $installedApk -Force
+    $r = Invoke-QaDeviceCase $case "resume-signed-in" $expectedApk @{
+        "QA_STUB_DEVICE_STATE" = "connected"; "QA_STUB_DUMP_MODE" = "valid";
+        "QA_STUB_INSTALLED_APK" = $installedApk; "QA_STUB_PROCESS_ALIVE" = "1"
+    }
+    $ledger = $r.Ledger
+    $ok = ($r.Exit -eq 0) -and ($null -ne $ledger) -and ($ledger.schema -eq 2) -and ($ledger.exitCode -eq 0) -and
+        ((Get-Scenario $ledger "INSTALLED_IDENTITY") -eq "PASS") -and
+        ((Get-Scenario $ledger "APP_PROCESS_PRESENT") -eq "PASS") -and
+        ((Get-Scenario $ledger "SIGNED_IN_SESSION_CONFIRMED") -eq "OPEN") -and
+        ([string]$ledger.installedVersionCode -eq "1")
+    Add-Check "r10-resume-signed-in-stub" $ok ("exit=$($r.Exit) ledgerExit=$($ledger.exitCode) process=$(Get-Scenario $ledger 'APP_PROCESS_PRESENT') session=$(Get-Scenario $ledger 'SIGNED_IN_SESSION_CONFIRMED')")
 }
 
 # ---- T1-T7: direct test_host.ps1 stub checks (fake repo, no Rust) ----
@@ -272,7 +550,114 @@ if (Should-Run "t12-cargo-malformed-output") {
     Add-Check "t12-cargo-malformed-output" ($res.Exit -eq 1 -and $res.Output -match "malformed output") ("exit=$($res.Exit)")
 }
 
+# ---- S1-S3: sign_release.ps1 fast-path reuse refusal/verification (stub tools) ----
+if (Should-Run "s1-sign-reuse-mapping-mismatch") {
+    $case = New-CaseDir "s1-sign-reuse-mapping-mismatch"
+    $fx = New-FakeReleaseRepo $case ("1" * 64)
+    $mappingDir = Join-Path $fx.Repo "android\app\build\outputs\mapping\release"
+    New-Item -ItemType Directory -Force -Path $mappingDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $mappingDir "mapping.txt") -Value ("# pg_map_id: " + ("2" * 64) + "`ncom.litapp.Other -> b:`n") -Encoding ASCII
+    $beforeHash = Get-FileSha256 $fx.Apk
+    $res = Invoke-SignCase $fx @()
+    $afterHash = Get-FileSha256 $fx.Apk
+    $ok = ($res.Exit -eq 1) -and ($res.Output -match "Refusing to reuse existing signed APK") -and
+        ($res.Output -match "-Force") -and ($res.Output -match "current build mapping\.txt") -and ($beforeHash -eq $afterHash)
+    Add-Check "s1-sign-reuse-mapping-mismatch" $ok ("exit=$($res.Exit) unchanged=$($beforeHash -eq $afterHash)")
+}
+
+if (Should-Run "s2-sign-reuse-no-current-build") {
+    $case = New-CaseDir "s2-sign-reuse-no-current-build"
+    $fx = New-FakeReleaseRepo $case ("3" * 64)
+    $res = Invoke-SignCase $fx @()
+    $ok = ($res.Exit -eq 0) -and ($res.Output -match "No current release build outputs found") -and
+        ($res.Output -match "Existing release sidecar hashes")
+    Add-Check "s2-sign-reuse-no-current-build" $ok ("exit=$($res.Exit)")
+}
+
+if (Should-Run "s3-sign-reuse-staging-mismatch") {
+    $case = New-CaseDir "s3-sign-reuse-staging-mismatch"
+    $fx = New-FakeReleaseRepo $case ("4" * 64)
+    $mappingDir = Join-Path $fx.Repo "android\app\build\outputs\mapping\release"
+    New-Item -ItemType Directory -Force -Path $mappingDir | Out-Null
+    foreach ($sideName in @("mapping.txt", "mapping.prt", "seeds.txt")) {
+        Copy-Item -LiteralPath (Join-Path $fx.Release ("litapp-0.0.1-" + $sideName)) -Destination (Join-Path $mappingDir $sideName) -Force
+    }
+    $stagingDir = Join-Path $fx.Repo "android\app\src\main\jniLibs\arm64-v8a"
+    New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $stagingDir "liblitapp_ffi.so") -Value "different staging native lib" -Encoding ASCII
+    $res = Invoke-SignCase $fx @()
+    $ok = ($res.Exit -eq 1) -and ($res.Output -match "Refusing to reuse existing signed APK") -and
+        ($res.Output -match "current staged jniLibs library") -and ($res.Output -match "-Force")
+    Add-Check "s3-sign-reuse-staging-mismatch" $ok ("exit=$($res.Exit)")
+}
+
+if (Should-Run "s5-sign-reuse-current-apk-payload-mismatch") {
+    $case = New-CaseDir "s5-sign-reuse-current-apk-payload-mismatch"
+    $fx = New-FakeReleaseRepo $case ("5" * 64)
+    $currentApk = Join-Path $case "current-release.apk"
+    New-FakeApkZip $currentApk $fx.MappingId ([Text.Encoding]::ASCII.GetBytes("fake-native-lib-bytes")) "res/raw/extra.txt" "different resource"
+    $res = Invoke-SignCase $fx @("-ApkPath", $currentApk)
+    $ok = ($res.Exit -eq 1) -and ($res.Output -match "Refusing to reuse existing signed APK") -and
+        ($res.Output -match "current build APK entr") -and ($res.Output -match "-Force")
+    Add-Check "s5-sign-reuse-current-apk-payload-mismatch" $ok ("exit=$($res.Exit)")
+}
+
+# ---- S4: release_preflight.ps1 forwards absolute cargo path and fails closed on stale staging ----
+if (Should-Run "s4-release-preflight-cargo-forward-stale-staging") {
+    $case = New-CaseDir "s4-release-preflight-cargo-forward-stale-staging"
+    $r = Join-Path $case "repo"
+    New-Item -ItemType Directory -Force -Path (Join-Path $r "tools") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $r ".git") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $r "android\app\src\main\jniLibs\arm64-v8a") | Out-Null
+    Set-Content -LiteralPath (Join-Path $r "Cargo.toml") -Value "[workspace]" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $r "android\app\build.gradle.kts") -Value "// stub" -Encoding ASCII
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "release_preflight.ps1") -Destination (Join-Path $r "tools\release_preflight.ps1")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "build_env.ps1") -Destination (Join-Path $r "tools\build_env.ps1")
+    Set-Content -LiteralPath (Join-Path $r "android\app\src\main\jniLibs\arm64-v8a\liblitapp_ffi.so") -Value "staging-lib" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $r "fresh-lib.bin") -Value "fresh-lib-different" -Encoding ASCII
+    $stubBuildNative = @'
+param([string]$Abi, [string]$Api, [string]$OutputDir, [string]$CargoPath)
+$repo = Split-Path -Parent $PSScriptRoot
+Set-Content -LiteralPath (Join-Path $repo "cargo-forwarded.txt") -Value $CargoPath -Encoding ASCII
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo "fresh-lib.bin") -Destination (Join-Path $OutputDir "liblitapp_ffi.so") -Force
+'@
+    Set-Content -LiteralPath (Join-Path $r "tools\build_native.ps1") -Value $stubBuildNative -Encoding ASCII
+    $apkPath = Join-Path $case "dummy.apk"
+    Set-Content -LiteralPath $apkPath -Value "dummy apk placeholder" -Encoding ASCII
+    $fakeSdk = Join-Path $case "fake-sdk"
+    $buildTools = Join-Path $fakeSdk "build-tools\36.0.0"
+    New-Item -ItemType Directory -Force -Path $buildTools | Out-Null
+    Set-Content -LiteralPath (Join-Path $buildTools "aapt2.exe") -Value "stub" -Encoding ASCII
+    $fakeCargo = Join-Path $case "cargo.exe"
+    Set-Content -LiteralPath $fakeCargo -Value "stub" -Encoding ASCII
+    $res = Invoke-ChildEnv $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $r "tools\release_preflight.ps1"), "-ApkPath", $apkPath, "-CargoPath", $fakeCargo) @{ "ANDROID_HOME" = $fakeSdk }
+    $marker = Join-Path $r "cargo-forwarded.txt"
+    $expectedCargo = (Resolve-Path -LiteralPath $fakeCargo).Path
+    $forwarded = if (Test-Path -LiteralPath $marker -PathType Leaf) { (Get-Content -LiteralPath $marker -Raw).Trim() } else { "" }
+    $ok = ($res.Exit -eq 1) -and ($res.Output -match "FAIL: staging native library is stale or differs") -and ($forwarded -eq $expectedCargo)
+    Add-Check "s4-release-preflight-cargo-forward-stale-staging" $ok ("exit=$($res.Exit) forwarded=$forwarded")
+}
+
+$cleanupOk = $false
+$cleanupDetail = ""
+try {
+    if (Test-Path -LiteralPath $root) {
+        [IO.Directory]::Delete($root, $true)
+    }
+    $cleanupOk = -not (Test-Path -LiteralPath $root)
+    if ($cleanupOk) {
+        $parent = Split-Path -Parent $root
+        if ((Test-Path -LiteralPath $parent) -and @(Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+            [IO.Directory]::Delete($parent, $false)
+        }
+    }
+} catch {
+    $cleanupDetail = $_.Exception.Message
+}
+Add-Check "scratch-cleanup" $cleanupOk $cleanupDetail
+
 $failedCount = @($script:results | Where-Object { -not $_.Passed }).Count
-Write-Output ("QA SELFTEST: {0} checks, {1} failed (scratch: {2})" -f $script:results.Count, $failedCount, $root)
+Write-Output ("QA SELFTEST: {0} checks, {1} failed (scratch cleaned: {2})" -f $script:results.Count, $failedCount, $cleanupOk)
 if ($failedCount -gt 0) { exit 1 }
 exit 0

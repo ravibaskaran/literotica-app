@@ -139,7 +139,7 @@ internal fun NewStoriesFeed(
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
             LiveStatusBanner(
@@ -159,7 +159,7 @@ internal fun NewStoriesFeed(
                 val leadDuration = StoryDurationPolicy.label(story.wordsCount)
                 val leadExpanded = state.storyInfoOpen(newStoriesInfoKey, story.workId)
                 val leadPrimaryLabel = state.storyPrimaryLabel(story.workId)
-                val openLead: () -> Unit = { scope.launch { state.openStoryFromSubmission(story) } }
+                val openLead: () -> Unit = { state.launchUiLoad { state.openStoryFromSubmission(story) } }
                 val leadMeta = StorySelectorPolicy.leadMeta(story.authorName, leadDuration)
                 Column(
                     modifier = Modifier
@@ -298,7 +298,7 @@ internal fun NewStoriesFeed(
                 submission = sub,
                 palette = palette,
                 isSaved = sub.workId in state.downloadedIds,
-                onOpen = { scope.launch { state.openStoryFromSubmission(sub) } },
+                onOpen = { state.launchUiLoad { state.openStoryFromSubmission(sub) } },
                 expanded = state.storyInfoOpen(newStoriesInfoKey, sub.workId),
                 withInfo = true,
                 primaryLabel = state.storyPrimaryLabel(sub.workId),

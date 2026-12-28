@@ -98,7 +98,10 @@ private fun sortDescription(spec: SearchSpec): String? {
 }
 
 /** Human-readable restrictions without the language entry. */
-internal fun describeSearchFilters(spec: SearchSpec): List<String> = buildList {
+internal fun describeSearchFilters(
+    spec: SearchSpec,
+    availableTimeOption: AvailableTimeOption? = null,
+): List<String> = buildList {
     val query = cleanedQueryTerms(spec.query)
     if (query.isNotEmpty()) add("Query: $query")
     if (spec.filters.exactPhrase) add("Exact phrase")
@@ -119,15 +122,24 @@ internal fun describeSearchFilters(spec: SearchSpec): List<String> = buildList {
     if (spec.filters.popular) add("Popular")
     if (spec.filters.winner) add("Contest winner")
     if (spec.filters.editorsChoice) add("Editor's choice")
+    availableTimeOption?.let { add("Time limit: ${it.label}") }
     sortDescription(spec)?.let { add("Sort: $it") }
 }
 
-internal fun describeSearchRestrictions(spec: SearchSpec, languageId: Int): List<String> =
-    describeSearchFilters(spec) + "Language: ${LitLanguage.fromId(languageId).englishName}"
+internal fun describeSearchRestrictions(
+    spec: SearchSpec,
+    languageId: Int,
+    availableTimeOption: AvailableTimeOption? = null,
+): List<String> =
+    describeSearchFilters(spec, availableTimeOption) + "Language: ${LitLanguage.fromId(languageId).englishName}"
 
-internal fun describeSearchSummary(spec: SearchSpec, languageId: Int): String =
-    if (describeSearchFilters(spec).isEmpty() && cleanedQueryTerms(spec.query).isEmpty()) {
+internal fun describeSearchSummary(
+    spec: SearchSpec,
+    languageId: Int,
+    availableTimeOption: AvailableTimeOption? = null,
+): String =
+    if (describeSearchFilters(spec, availableTimeOption).isEmpty() && cleanedQueryTerms(spec.query).isEmpty()) {
         "No filters"
     } else {
-        describeSearchRestrictions(spec, languageId).joinToString(" · ")
+        describeSearchRestrictions(spec, languageId, availableTimeOption).joinToString(" · ")
     }

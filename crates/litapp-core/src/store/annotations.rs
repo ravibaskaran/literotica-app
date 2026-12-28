@@ -2,16 +2,25 @@
 //! active reading sessions. Nothing here stores story prose, credentials,
 //! private website responses or analytics; ranges hold offsets and user notes.
 
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use super::{now_seconds, Store};
-use crate::anchor::Anchor;
+use super::{now_seconds, revision_owner, Store};
+use crate::anchor::{utf16_len, Anchor};
+use crate::backup::{MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES};
 
 pub const MAX_READING_JUMPS_PER_WORK: i64 = 20;
-pub const MAX_HIGHLIGHT_NOTE_BYTES: usize = 4000;
+pub const MAX_HIGHLIGHT_NOTE_CHARS: usize = 4000;
 pub const MAX_HIGHLIGHT_COLOR_BYTES: usize = 32;
 pub const MAX_SESSION_ID_BYTES: usize = 80;
+
+const MAX_ANCHOR_LEAD_CHARS: usize = 48;
+const MAX_ANCHOR_ORDINAL: i64 = crate::backup::MAX_WORK_BLOCKS as i64;
+const MAX_ANCHOR_OFFSET: i64 = crate::backup::MAX_BLOCK_TEXT_BYTES as i64;
+const MAX_SESSION_ACTIVE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const MAX_SESSION_WORDS_ESTIMATE: i64 = 10_000_000;
+const MAX_SESSION_TIMESTAMP: i64 = 253_402_300_799_999;
+const MAX_JUMP_LABEL_BYTES: usize = 120;
 
 pub(super) const MIGRATION_10: &str = r#"
 CREATE TABLE reading_jump(
@@ -68,6 +77,55 @@ fn trimmed_limit(
         return Err(format!("{field} is too long"));
     }
     Ok(Some(trimmed.to_string()))
+}
+
+fn trimmed_note(value: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = value else { return Ok(None) };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > MAX_HIGHLIGHT_NOTE_CHARS {
+        return Err("highlight note is too long".into());
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> &str {
+    if value.len() <= max_bytes {
+        return value;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+fn jump_label(value: Option<&str>) -> Option<String> {
+    let trimmed = value?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let truncated = truncate_utf8(trimmed, MAX_JUMP_LABEL_BYTES).trim_end();
+    if truncated.is_empty() {
+        None
+    } else {
+        Some(truncated.to_string())
+    }
+}
+
+fn block_utf16_len(conn: &Connection, revision_id: i64, ordinal: i64) -> Result<i64, String> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT text FROM block WHERE revision_id = ?1 AND ordinal = ?2",
+            params![revision_id, ordinal],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("read highlight block: {e}"))?;
+    text.map(|value| utf16_len(&value))
+        .ok_or_else(|| "highlight range is outside stored blocks".to_string())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -176,7 +234,7 @@ impl Store {
         input: &ReadingJumpInput,
     ) -> Result<ReadingJumpRow, String> {
         let work_id = input.work_id.trim();
-        if work_id.is_empty() {
+        if work_id.is_empty() || work_id.len() > MAX_WORK_ID_BYTES {
             return Err("work id is required for reading jump".into());
         }
         let kind = input.kind.trim();
@@ -185,11 +243,23 @@ impl Store {
         }
         if input.anchor.revision_id <= 0
             || input.anchor.ordinal < 0
+            || input.anchor.ordinal > MAX_ANCHOR_ORDINAL
             || input.anchor.utf16_offset < 0
+            || input.anchor.utf16_offset > MAX_ANCHOR_OFFSET
+            || input.anchor.text_hash.is_empty()
+            || input.anchor.text_hash.len() > MAX_TEXT_HASH_BYTES
+            || input.anchor.lead.chars().count() > MAX_ANCHOR_LEAD_CHARS
         {
             return Err("reading jump anchor is invalid".into());
         }
-        let label = trimmed_limit(input.label.as_deref(), 120, "reading jump label")?;
+        match revision_owner(&self.conn, input.anchor.revision_id)?.as_deref() {
+            Some(owner) if owner == work_id => {}
+            Some(_) => return Err("revision does not belong to this work".into()),
+            None => return Err("revision does not exist".into()),
+        }
+        // Jumps are navigation hints: locate() clamps missing blocks, so only
+        // revision ownership and numeric bounds are enforced here.
+        let label = jump_label(input.label.as_deref());
         let anchor_json = serde_json::to_string(&input.anchor)
             .map_err(|_| "reading jump anchor is invalid".to_string())?;
         let tx = self
@@ -307,13 +377,17 @@ impl Store {
 
     pub fn add_highlight(&mut self, input: &HighlightInput) -> Result<HighlightRow, String> {
         let work_id = input.work_id.trim();
-        if work_id.is_empty() || input.revision_id <= 0 {
+        if work_id.is_empty() || work_id.len() > MAX_WORK_ID_BYTES || input.revision_id <= 0 {
             return Err("highlight work and revision are required".into());
         }
         if input.start_ordinal < 0
             || input.end_ordinal < 0
+            || input.start_ordinal > MAX_ANCHOR_ORDINAL
+            || input.end_ordinal > MAX_ANCHOR_ORDINAL
             || input.start_offset < 0
             || input.end_offset < 0
+            || input.start_offset > MAX_ANCHOR_OFFSET
+            || input.end_offset > MAX_ANCHOR_OFFSET
             || input.end_ordinal < input.start_ordinal
             || (input.end_ordinal == input.start_ordinal && input.end_offset < input.start_offset)
         {
@@ -324,15 +398,33 @@ impl Store {
             MAX_HIGHLIGHT_COLOR_BYTES,
             "highlight color",
         )?;
-        let note = trimmed_limit(
-            input.note.as_deref(),
-            MAX_HIGHLIGHT_NOTE_BYTES,
-            "highlight note",
-        )?;
+        let note = trimmed_note(input.note.as_deref())?;
         let empty_range =
             input.end_ordinal == input.start_ordinal && input.end_offset == input.start_offset;
         if empty_range && note.is_none() {
             return Err("highlight needs a range or a note".into());
+        }
+        match revision_owner(&self.conn, input.revision_id)?.as_deref() {
+            Some(owner) if owner == work_id => {}
+            Some(_) => return Err("revision does not belong to this work".into()),
+            None => return Err("revision does not exist".into()),
+        }
+        // A superseded revision keeps its row after cleanup_inactive_work_bodies
+        // removes its blocks; allow highlights there rather than failing a live read.
+        let stored_blocks: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM block WHERE revision_id = ?1",
+                params![input.revision_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("count highlight blocks: {e}"))?;
+        if stored_blocks > 0 {
+            let start_len = block_utf16_len(&self.conn, input.revision_id, input.start_ordinal)?;
+            let end_len = block_utf16_len(&self.conn, input.revision_id, input.end_ordinal)?;
+            if input.start_offset > start_len || input.end_offset > end_len {
+                return Err("highlight range exceeds block length".into());
+            }
         }
         let now = now_seconds();
         self.conn
@@ -384,25 +476,46 @@ impl Store {
             .map_err(|e| format!("read highlights: {e}"))
     }
 
+    /// Applies only fields supplied by the caller. Empty strings clear a field.
     pub fn update_highlight(
         &mut self,
         id: i64,
         color: Option<&str>,
         note: Option<&str>,
     ) -> Result<Option<HighlightRow>, String> {
-        let color = trimmed_limit(color, MAX_HIGHLIGHT_COLOR_BYTES, "highlight color")?;
-        let note = trimmed_limit(note, MAX_HIGHLIGHT_NOTE_BYTES, "highlight note")?;
+        let color_update = match color {
+            Some(value) => Some(trimmed_limit(
+                Some(value),
+                MAX_HIGHLIGHT_COLOR_BYTES,
+                "highlight color",
+            )?),
+            None => None,
+        };
+        let note_update = match note {
+            Some(value) => Some(trimmed_note(Some(value))?),
+            None => None,
+        };
+        let Some(existing) = self.highlight_by_id(id)? else {
+            return Ok(None);
+        };
+        if color_update.is_none() && note_update.is_none() {
+            return Ok(Some(existing));
+        }
+        let color = match color_update {
+            Some(value) => value,
+            None => existing.color,
+        };
+        let note = match note_update {
+            Some(value) => value,
+            None => existing.note,
+        };
         let now = now_seconds();
-        let updated = self
-            .conn
+        self.conn
             .execute(
                 "UPDATE highlight SET color = ?1, note = ?2, updated_at = ?3 WHERE id = ?4",
                 params![color, note, now, id],
             )
             .map_err(|e| format!("update highlight: {e}"))?;
-        if updated == 0 {
-            return Ok(None);
-        }
         self.highlight_by_id(id)
     }
 
@@ -459,19 +572,33 @@ impl Store {
     ) -> Result<ReadingSessionRow, String> {
         let work_id = input.work_id.trim();
         let client_id = input.client_session_id.trim();
-        if work_id.is_empty() || input.revision_id <= 0 {
+        if work_id.is_empty() || work_id.len() > MAX_WORK_ID_BYTES || input.revision_id <= 0 {
             return Err("reading session work and revision are required".into());
         }
         if client_id.is_empty() || client_id.len() > MAX_SESSION_ID_BYTES {
             return Err("reading session id is invalid".into());
         }
-        if input.started_at < 0 || input.ended_at < input.started_at {
+        if input.started_at < 0
+            || input.ended_at < input.started_at
+            || input.ended_at > MAX_SESSION_TIMESTAMP
+        {
             return Err("reading session times are invalid".into());
         }
-        if input.active_ms <= 0 {
-            return Err("reading session active time must be positive".into());
+        if input.active_ms <= 0 || input.active_ms > MAX_SESSION_ACTIVE_MS {
+            return Err("reading session active time is invalid".into());
         }
-        let words = input.words_estimate.max(0);
+        if input.active_ms > input.ended_at - input.started_at {
+            return Err("reading session active time exceeds duration".into());
+        }
+        if input.words_estimate < 0 || input.words_estimate > MAX_SESSION_WORDS_ESTIMATE {
+            return Err("reading session word estimate is invalid".into());
+        }
+        match revision_owner(&self.conn, input.revision_id)?.as_deref() {
+            Some(owner) if owner == work_id => {}
+            Some(_) => return Err("revision does not belong to this work".into()),
+            None => return Err("revision does not exist".into()),
+        }
+        let words = input.words_estimate;
         let now = now_seconds();
         let inserted = self
             .conn
@@ -746,14 +873,40 @@ mod tests {
     }
 
     #[test]
+    fn highlights_on_pruned_revision_skip_block_bounds() {
+        let (mut store, revision_id) = seeded_store("highlight-pruned");
+        store
+            .conn
+            .execute(
+                "DELETE FROM block WHERE revision_id = ?1",
+                params![revision_id],
+            )
+            .unwrap();
+        let row = store
+            .add_highlight(&HighlightInput {
+                work_id: "work:notes".into(),
+                revision_id,
+                start_ordinal: 0,
+                start_offset: 0,
+                end_ordinal: 0,
+                end_offset: 12,
+                color: Some("amber".into()),
+                note: Some("Saved after download refresh".into()),
+            })
+            .unwrap();
+        assert_eq!(row.revision_id, revision_id);
+        assert!(store.delete_highlight(row.id).unwrap());
+    }
+
+    #[test]
     fn reading_sessions_dedupe_and_clear() {
         let (mut store, revision_id) = seeded_store("sessions");
         let input = ReadingSessionInput {
             work_id: "work:notes".into(),
             revision_id,
             client_session_id: "session-1".into(),
-            started_at: 100,
-            ended_at: 130,
+            started_at: 100_000,
+            ended_at: 130_000,
             active_ms: 20_000,
             words_estimate: 120,
         };

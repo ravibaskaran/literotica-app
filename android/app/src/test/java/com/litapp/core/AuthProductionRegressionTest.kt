@@ -162,4 +162,21 @@ class AuthProductionRegressionTest {
         attempt.close()
         apiClient.clearCloudflareClearance()
     }
+
+    @Test
+    fun clearanceSeedingReplacesSameIdentityDomainScopedCookie() {
+        val jar = AuthAttemptCookieJar()
+        val stale = Cookie.Builder()
+            .name("cf_clearance")
+            .value("stale")
+            .domain(authUrl.host)
+            .path("/")
+            .expiresAt(Long.MAX_VALUE)
+            .build()
+        jar.saveFromResponse(authUrl, listOf(stale))
+        jar.seedClearance(authUrl, mapOf("cf_clearance" to "fresh"))
+        val clearance = jar.loadForRequest(authUrl).filter { it.name == "cf_clearance" }
+        assertEquals(1, clearance.size)
+        assertEquals("fresh", clearance.single().value)
+    }
 }

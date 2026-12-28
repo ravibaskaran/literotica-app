@@ -14,7 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -160,7 +159,7 @@ object ChickletPalettes {
 
     fun spineColorForKey(key: String, dark: Boolean): Color {
         val list = if (dark) DarkSpines else LightSpines
-        return list[abs(key.lowercase().hashCode()) % list.size]
+        return list[Math.floorMod(key.lowercase().hashCode(), list.size)]
     }
 
     fun avatarFillForKey(key: String): Color {
@@ -171,7 +170,7 @@ object ChickletPalettes {
             Color(0xFF564262),
             Color(0xFF5F6242),
         )
-        return fills[abs(key.lowercase().hashCode()) % fills.size]
+        return fills[Math.floorMod(key.lowercase().hashCode(), fills.size)]
     }
 
     fun goldText(dark: Boolean): Color = if (dark) GoldDark else GoldLight

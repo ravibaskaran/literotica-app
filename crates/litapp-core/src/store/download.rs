@@ -1856,11 +1856,14 @@ mod tests {
                     allow_download, state, pages_done, pages_total, last_error, generation,
                     created_at, updated_at)
                  VALUES (?1, 'live-story', 'Live Story', 'Author', 'STORY', 'story',
-                    ?2, ?3, 0, 0, NULL, ?4, 0, 0)
+                    ?2, ?3, 0, 1, NULL, ?4, 0, 0)
                  ON CONFLICT(work_id) DO UPDATE SET
                     generation = excluded.generation,
                     state = excluded.state,
-                    allow_download = excluded.allow_download",
+                    allow_download = excluded.allow_download,
+                    pages_done = 0,
+                    pages_total = 1,
+                    last_error = NULL",
                 params![work_id, allow_download, state, generation],
             )
             .unwrap();
@@ -1947,12 +1950,13 @@ mod tests {
     fn generation_guarded_publication_requires_running_job_and_preserves_old_copy() {
         let (_db, mut store) = db();
         let id = "lit:guarded";
+        insert_job_row(&mut store, id, 1, "running", 1);
         store
             .upsert_live_work(&live_payload(
                 id,
                 vec![("Page 1", vec!["Original saved passage."])],
                 true,
-                None,
+                Some(1),
             ))
             .unwrap();
         let original_revision = store.current_revision(id).unwrap().unwrap();
@@ -2017,6 +2021,7 @@ mod tests {
         assert_eq!(store.current_revision(id).unwrap(), Some(original_revision));
 
         insert_job_row(&mut store, id, 5, "running", 1);
+        store.set_download_job_progress(id, 5, 2, 2).unwrap();
         store
             .upsert_live_work(&live_payload(
                 id,
@@ -2052,12 +2057,13 @@ mod tests {
     fn ordinary_reading_does_not_replace_downloaded_copy() {
         let (_db, mut store) = db();
         let id = "lit:ordinary";
+        insert_job_row(&mut store, id, 1, "running", 1);
         store
             .upsert_live_work(&live_payload(
                 id,
                 vec![("Page 1", vec!["Saved passage stays."])],
                 true,
-                None,
+                Some(1),
             ))
             .unwrap();
         let saved_revision = store.current_revision(id).unwrap().unwrap();
@@ -2256,6 +2262,9 @@ mod tests {
         assert_eq!(resumed_two.generation, 7);
         store.start_download_job("lit:job-two", 7).unwrap();
         store
+            .set_download_job_progress("lit:job-two", 7, 1, 1)
+            .unwrap();
+        store
             .upsert_live_work(&live_payload(
                 "lit:job-two",
                 vec![("Page 1", vec!["Completed job text."])],
@@ -2332,12 +2341,13 @@ mod tests {
     fn permission_denied_and_invalid_refresh_keep_last_good_offline_copy() {
         let (_db, mut store) = db();
         let id = "lit:refresh-guard";
+        insert_job_row(&mut store, id, 2, "running", 1);
         store
             .upsert_live_work(&live_payload(
                 id,
                 vec![("Page 1", vec!["Original offline passage."])],
                 true,
-                None,
+                Some(2),
             ))
             .unwrap();
         let original_revision = store.current_revision(id).unwrap().unwrap();
@@ -2427,16 +2437,74 @@ mod tests {
     }
 
     #[test]
+    fn mark_downloaded_requires_active_allowed_job_and_matching_page_total() {
+        let (_db, mut store) = db();
+        let id = "lit:requires-job";
+        let mut payload = live_payload(
+            id,
+            vec![("Page 1", vec!["Saved without a job."])],
+            true,
+            None,
+        );
+        assert_eq!(
+            store.upsert_live_work(&payload).unwrap_err(),
+            "download job is no longer active"
+        );
+        assert!(store.open_work(id).unwrap().is_none());
+
+        insert_job_row(&mut store, id, 4, "running", 0);
+        assert_eq!(
+            store.upsert_live_work(&payload).unwrap_err(),
+            "download job is no longer active"
+        );
+        assert!(store.open_work(id).unwrap().is_none());
+
+        insert_job_row(&mut store, id, 4, "running", 1);
+        store.set_download_job_progress(id, 4, 0, 0).unwrap();
+        payload.download_generation = Some(4);
+        assert_eq!(
+            store.upsert_live_work(&payload).unwrap_err(),
+            "download job page count does not match chapters"
+        );
+        assert!(store.open_work(id).unwrap().is_none());
+        store.set_download_job_progress(id, 4, 1, 3).unwrap();
+        payload.chapters = vec![
+            crate::store::SeedChapter {
+                title: "Page 1".into(),
+                paragraphs: vec!["First chapter.".into()],
+            },
+            crate::store::SeedChapter {
+                title: "Page 2".into(),
+                paragraphs: vec!["Second chapter.".into()],
+            },
+        ];
+        assert!(store.upsert_live_work(&payload).is_err());
+        assert!(store.open_work(id).unwrap().is_none());
+        assert_eq!(
+            store.get_download_job(id).unwrap().unwrap().state,
+            "running"
+        );
+
+        store.set_download_job_progress(id, 4, 2, 2).unwrap();
+        store.upsert_live_work(&payload).unwrap();
+        assert!(store.has_downloaded_copy(id).unwrap());
+        let job = store.get_download_job(id).unwrap().unwrap();
+        assert_eq!(job.state, "completed");
+        assert_eq!((job.pages_done, job.pages_total), (2, 2));
+    }
+
+    #[test]
     fn download_storage_separates_saved_and_temporary_cache_bytes() {
         let (_db, mut store) = db();
         let saved_text = "Saved copy text.";
         let cache_text = "Temporary reading cache text.";
+        insert_job_row(&mut store, "lit:saved-storage", 1, "running", 1);
         store
             .upsert_live_work(&live_payload(
                 "lit:saved-storage",
                 vec![("Page 1", vec![saved_text])],
                 true,
-                None,
+                Some(1),
             ))
             .unwrap();
         store

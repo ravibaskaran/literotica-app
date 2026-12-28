@@ -222,7 +222,7 @@ internal fun ContestsScreen(
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
             LiveStatusBanner(
@@ -258,7 +258,7 @@ internal fun ContestsScreen(
                 primaryLabel = state.storyPrimaryLabel(winner.workId),
                 onToggleInfo = { state.toggleStoryInfo(contestsInfoKey, winner.workId) },
             ) {
-                scope.launch { state.openStoryFromSubmission(winner) }
+                state.launchUiLoad { state.openStoryFromSubmission(winner) }
             }
         }
         if (state.contestsPage < state.contestsTotalPages) {

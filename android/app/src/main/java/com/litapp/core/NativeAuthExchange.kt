@@ -14,7 +14,11 @@ internal const val DEFAULT_AUTH_ORIGIN = "https://auth.literotica.com"
 internal const val MAX_AUTH_RESPONSE_BYTES = 64 * 1024
 internal const val MAX_MEMBER_READ_BODY_BYTES = 4 * 1024 * 1024
 
-internal fun authOriginOf(url: HttpUrl): String = "${url.scheme}://${url.host}"
+internal fun authOriginOf(url: HttpUrl): String {
+    val defaultPort = if (url.isHttps) 443 else 80
+    val portSuffix = if (url.port == defaultPort) "" else ":${url.port}"
+    return "${url.scheme}://${url.host}$portSuffix"
+}
 
 internal class FreshAuthAttemptToken internal constructor(
     internal val attemptId: Long,

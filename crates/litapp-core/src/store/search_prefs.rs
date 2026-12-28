@@ -49,6 +49,9 @@ pub struct ReadingStateRow {
 }
 
 const MAX_SEARCH_NAME_CHARS: usize = 80;
+const MAX_SAVED_SEARCH_BYTES: usize = 16 * 1024;
+const MAX_SEARCH_PREF_KEY_BYTES: usize = 128;
+const MAX_SEARCH_PREF_VALUE_BYTES: usize = 16 * 1024;
 
 fn validate_search_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
@@ -56,6 +59,29 @@ fn validate_search_name(name: &str) -> Result<&str, String> {
         return Err("search name must be between 1 and 80 characters".into());
     }
     Ok(trimmed)
+}
+
+fn validate_search_payload(payload: &str) -> Result<(), String> {
+    if payload.trim().is_empty() {
+        return Err("search payload is empty".into());
+    }
+    if payload.len() > MAX_SAVED_SEARCH_BYTES {
+        return Err("search payload exceeds maximum size".into());
+    }
+    match serde_json::from_str::<serde_json::Value>(payload) {
+        Ok(serde_json::Value::Object(_)) => Ok(()),
+        _ => Err("search payload must be a JSON object".into()),
+    }
+}
+
+fn validate_search_pref_key(key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("search preference key is empty".into());
+    }
+    if key.len() > MAX_SEARCH_PREF_KEY_BYTES {
+        return Err("search preference key is too long".into());
+    }
+    Ok(())
 }
 
 fn saved_search_by_id(conn: &rusqlite::Connection, id: i64) -> Result<SavedSearchRow, String> {
@@ -116,9 +142,7 @@ fn reading_state_query(
 impl Store {
     pub fn save_search(&mut self, name: &str, payload: &str) -> Result<SavedSearchRow, String> {
         let name = validate_search_name(name)?;
-        if payload.trim().is_empty() {
-            return Err("search payload is empty".into());
-        }
+        validate_search_payload(payload)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -232,6 +256,7 @@ impl Store {
     }
 
     pub fn get_search_pref(&self, key: &str) -> Result<Option<String>, String> {
+        validate_search_pref_key(key)?;
         self.conn
             .query_row(
                 "SELECT value FROM search_pref WHERE key = ?1",
@@ -243,12 +268,13 @@ impl Store {
     }
 
     pub fn set_search_pref(&mut self, key: &str, value: &str) -> Result<(), String> {
-        if key.trim().is_empty() {
-            return Err("search preference key is empty".into());
-        }
+        validate_search_pref_key(key)?;
         let trimmed = value.trim();
         if trimmed.is_empty() {
             return self.clear_search_pref(key);
+        }
+        if trimmed.len() > MAX_SEARCH_PREF_VALUE_BYTES {
+            return Err("search preference value is too long".into());
         }
         self.conn
             .execute(
@@ -261,6 +287,7 @@ impl Store {
     }
 
     pub fn clear_search_pref(&mut self, key: &str) -> Result<(), String> {
+        validate_search_pref_key(key)?;
         self.conn
             .execute("DELETE FROM search_pref WHERE key = ?1", params![key])
             .map_err(|e| format!("clear search pref: {e}"))?;
@@ -553,6 +580,28 @@ mod tests {
         assert_eq!(state.position_ordinal, Some(0));
         assert_eq!(reopened.list_reading_states().unwrap().len(), 1);
         assert!(reopened.get_reading_state("work:absent").unwrap().is_none());
+    }
+
+    #[test]
+    fn saved_search_and_preference_bounds_are_enforced() {
+        let mut store = temp_store();
+        assert!(store.save_search("Malformed", "not json").is_err());
+        assert!(store.save_search("Array", "[]").is_err());
+        let huge_payload = format!("{{\"version\":1,\"pad\":\"{}\"}}", "x".repeat(16 * 1024));
+        assert!(store.save_search("Huge", &huge_payload).is_err());
+        assert!(store.list_saved_searches().unwrap().is_empty());
+
+        assert!(store.set_search_pref(&"k".repeat(129), "v").is_err());
+        assert!(store
+            .set_search_pref("k", &"v".repeat(16 * 1024 + 1))
+            .is_err());
+        assert!(store.get_search_pref("k").unwrap().is_none());
+        assert!(store.get_search_pref(&"k".repeat(129)).is_err());
+        store.set_search_pref(&"k".repeat(128), "v").unwrap();
+        assert_eq!(
+            store.get_search_pref(&"k".repeat(128)).unwrap(),
+            Some("v".to_string())
+        );
     }
 
     #[test]

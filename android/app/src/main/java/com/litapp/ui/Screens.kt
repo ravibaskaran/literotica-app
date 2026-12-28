@@ -204,13 +204,7 @@ fun AppRoot(state: AppState) {
         state.closeMemberList()
     }
     // NX-12/NX-04: only the list actually hosting the open panel consumes Back for it.
-    val storyInfoBackTarget = (
-        state.tab in liveCatalogueRoutes ||
-            state.tab in setOf(
-                Route.Browse, Route.Search, Route.LiveAccount, Route.Library, Route.History,
-                Route.DeviceLists, Route.Offline, Route.Details,
-            )
-        ) && state.storyInfoPanelOnTab(state.tab)
+    val storyInfoBackTarget = state.storyInfoPanelOnTab(state.tab)
     BackHandler(
         enabled = storyInfoBackTarget ||
             state.tab in liveCatalogueRoutes ||
@@ -323,7 +317,7 @@ fun AppRoot(state: AppState) {
                     palette = palette,
                     onSelect = { lang ->
                         showLanguageSheet = false
-                        scope.launch { state.chooseLanguage(lang) }
+                        state.launchUiLoad { state.chooseLanguage(lang) }
                     },
                     onDismiss = { showLanguageSheet = false },
                 )
@@ -389,14 +383,14 @@ private fun ColumnScope.AppRootContent(
                 CloudflareVerifyScreen(
                     challengeUrl = verifyUrl,
                     palette = palette,
-                    onVerified = { ua, cookies -> scope.launch { state.finishCloudflareVerify(ua, cookies) } },
+                    onVerified = { ua, cookies -> state.launchUiLoad { state.finishCloudflareVerify(ua, cookies) } },
                     onCancel = state::cancelCloudflareVerify,
                 )
             }
             state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
             state.failure != null -> Column(Modifier.padding(22.dp)) {
                 Text("Couldn’t load stories.", color = palette.ink)
-                TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
+                TextButton(onClick = { state.launchUiLoad { state.load() } }) { Text("Retry", color = palette.act) }
             }
             !state.ready -> Message("Loading…", palette)
             state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(
@@ -771,7 +765,7 @@ private fun DetailsScreen(
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
@@ -793,7 +787,7 @@ private fun DetailsScreen(
                             PrimaryButton(
                                 label = if (work.progressPercent != null) "Resume reading" else "Read",
                                 palette = palette,
-                                onClick = { scope.launch { state.openReader(work) } },
+                                onClick = { state.launchUiLoad { state.openReader(work) } },
                             )
                         }
                     } else if (canReadLive && liveSub != null) {
@@ -802,7 +796,7 @@ private fun DetailsScreen(
                                 label = "Read",
                                 palette = palette,
                                 enabled = !state.liveReaderLoading,
-                                onClick = { scope.launch { state.openLiveSubmission(liveSub) } },
+                                onClick = { state.launchUiLoad { state.openLiveSubmission(liveSub) } },
                             )
                         }
                     } else if (actionStates.read.visible) {
@@ -889,7 +883,7 @@ private fun DetailsScreen(
                         ) {
                             AppButton(
                                 label = if (state.detailsAvailabilityChecking) "Checking…" else "Check availability",
-                                onClick = { scope.launch { state.checkDownloadAvailability() } },
+                                onClick = { state.launchUiLoad { state.checkDownloadAvailability() } },
                                 palette = palette,
                                 enabled = !state.detailsAvailabilityChecking && !state.detailsDownloadBusy,
                                 style = AppButtonStyle.Secondary,
@@ -986,14 +980,14 @@ private fun DetailsScreen(
                                     (it.category == DownloadFailureCategory.Challenge && detailsChallengeUrl == null)
                             }?.let {
                                 {
-                                    scope.launch { state.retryDetailsRecovery(work.id) }
+                                    state.launchUiLoad { state.retryDetailsRecovery(work.id) }
                                 }
                             }
                         },
                         onVerifyInApp = { url ->
                             val workId = work.id
                             state.openCloudflareVerify(url) {
-                                scope.launch { state.retryDetailsRecovery(workId) }
+                                state.launchUiLoad { state.retryDetailsRecovery(workId) }
                             }
                         },
                         modifier = Modifier.padding(top = 6.dp),
@@ -1082,7 +1076,7 @@ private fun DetailsScreen(
                         showDivider = hasSeries,
                         onClick = {
                             if (actionStates.openAuthor.enabled) {
-                                scope.launch { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) }
+                                state.launchUiLoad { state.openLiveAuthor(liveSub.authorId, liveSub.authorName.ifBlank { work.author }) }
                             }
                         },
                     )
@@ -1097,7 +1091,7 @@ private fun DetailsScreen(
                         showDivider = false,
                         onClick = {
                             if (actionStates.openSeries.enabled) {
-                                scope.launch { state.openLiveSeries(series.id, series.title) }
+                                state.launchUiLoad { state.openLiveSeries(series.id, series.title) }
                             }
                         },
                     )
@@ -1116,7 +1110,7 @@ private fun DetailsScreen(
                         error = state.similarError,
                         challengeUrl = state.similarChallengeUrl,
                         palette = palette,
-                        onRetry = { scope.launch { state.loadDetailsSimilarIfNeeded() } },
+                        onRetry = { state.launchUiLoad { state.loadDetailsSimilarIfNeeded() } },
                         onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadDetailsSimilarIfNeeded() } },
                     )
                 }
@@ -1312,7 +1306,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             StoredRow(
                 work = work,
                 palette = palette,
-                onOpen = { scope.launch { state.openReader(work) } },
+                onOpen = { state.launchUiLoad { state.openReader(work) } },
                 savedBytes = savedBytes,
                 // Removing the local copy must not depend on storage-usage reporting being available.
                 onRemove = { scope.launch { state.removeDownloadedCopy(work.id) } },
@@ -1393,7 +1387,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
             }
             items(continueEntries, key = { "continue:${it.workId}" }) { entry ->
                 ContinueReadingRow(
-                    entry, state, palette, scope,
+                    entry, state, palette,
+                    work = entry.work ?: hubWorksById[entry.workId],
                     expanded = state.storyInfoOpen(continueInfoKey, entry.workId),
                     onToggleInfo = { state.toggleStoryInfo(continueInfoKey, entry.workId) },
                 )
@@ -1436,6 +1431,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     state = state,
                     palette = palette,
                     scope = scope,
+                    work = hubWorksById[item.workId],
                     estimate = state.readingEstimateFor(
                         item.workId,
                         hubWorksById[item.workId]?.wordCount ?: 0L,
@@ -1511,7 +1507,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     val work = (state.works + state.saved + state.offline + state.history)
                         .firstOrNull { it.id == item.workId }
                     val openShelfItem = {
-                        scope.launch {
+                        state.launchUiLoad {
                             when {
                                 work != null -> state.openStoryFromWork(work)
                                 else -> state.readingQueue
@@ -1690,7 +1686,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .clickable {
-                                        if (work != null) scope.launch { state.openStoryFromWork(work) }
+                                        if (work != null) state.launchUiLoad { state.openStoryFromWork(work) }
                                     }
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = "${suggestion.title} by ${suggestion.author}. ${suggestion.reason}. Open."
@@ -1728,7 +1724,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 },
                                 synopsis = work?.let { state.synopsisForWork(it) }.orEmpty(),
                                 primaryLabel = state.storyPrimaryLabel(suggestion.workId),
-                                onPrimary = { work?.let { w -> scope.launch { state.openStoryFromWork(w) } } },
+                                onPrimary = { work?.let { w -> state.launchUiLoad { state.openStoryFromWork(w) } } },
                                 onCollapse = { state.toggleStoryInfo(discoveryInfoKey, suggestion.workId) },
                                 palette = palette,
                             )
@@ -1770,7 +1766,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     palette = palette,
                     showDivider = true,
                     onClick = {
-                        scope.launch {
+                        state.launchUiLoad {
                             state.loadJournal()
                             state.openJournal()
                         }
@@ -1811,7 +1807,7 @@ private fun ContinueReadingRow(
     entry: ContinueReadingEntry,
     state: AppState,
     palette: Palette,
-    scope: kotlinx.coroutines.CoroutineScope,
+    work: Work? = null,
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
 ) {
@@ -1826,7 +1822,7 @@ private fun ContinueReadingRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable { scope.launch { state.openContinueEntry(entry) } }
+                    .clickable { state.launchUiLoad { state.openContinueEntry(entry) } }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${entry.title}. ${entry.author}. $detail. Resume."
                     },
@@ -1858,12 +1854,18 @@ private fun ContinueReadingRow(
             }
         }
         if (expanded && onToggleInfo != null) {
+            val infoWork = work ?: entry.work
             StoryInfoPanel(
-                category = "",
-                duration = detail,
-                synopsis = "",
+                category = infoWork?.category.orEmpty(),
+                duration = entry.estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
+                    ?: infoWork?.let {
+                        StoryDurationPolicy.label(
+                            it.wordCount.takeIf { words -> words in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0,
+                        )
+                    },
+                synopsis = infoWork?.let { state.synopsisForWork(it) }.orEmpty(),
                 primaryLabel = StorySelectorPolicy.primaryActionLabel(entry.status == ReadingStatus.InProgress),
-                onPrimary = { scope.launch { state.openContinueEntry(entry) } },
+                onPrimary = { state.launchUiLoad { state.openContinueEntry(entry) } },
                 onCollapse = onToggleInfo,
                 palette = palette,
             )
@@ -1877,7 +1879,7 @@ private fun ContinueReadingRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 TextButton(
-                    onClick = { scope.launch { state.openSeriesItem(nextUnread) } },
+                    onClick = { state.launchUiLoad { state.openSeriesItem(nextUnread) } },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .semantics {
@@ -1983,6 +1985,7 @@ private fun ReadingQueueRow(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
+    work: Work? = null,
     estimate: ReadingEstimate? = null,
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
@@ -1999,7 +2002,7 @@ private fun ReadingQueueRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable { scope.launch { state.openReadingQueueItem(item) } }
+                    .clickable { state.launchUiLoad { state.openReadingQueueItem(item) } }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${item.title}. ${item.author}. ${readingStatusLabel(status)}. Resume."
                     },
@@ -2039,11 +2042,17 @@ private fun ReadingQueueRow(
         }
         if (expanded && onToggleInfo != null) {
             StoryInfoPanel(
-                category = "",
-                duration = readingStatusLabel(status),
-                synopsis = "",
+                category = work?.category ?: item.category,
+                duration = estimate?.takeIf { it.totalMinutes > 0 }?.let { "about ${it.totalMinutes} min" }
+                    ?: work?.let {
+                        StoryDurationPolicy.label(
+                            it.wordCount.takeIf { words -> words in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0,
+                        )
+                    },
+                synopsis = work?.let { state.synopsisForWork(it) }
+                    ?: state.liveSubmissions[item.workId]?.description.orEmpty(),
                 primaryLabel = StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress),
-                onPrimary = { scope.launch { state.openReadingQueueItem(item) } },
+                onPrimary = { state.launchUiLoad { state.openReadingQueueItem(item) } },
                 onCollapse = onToggleInfo,
                 palette = palette,
             )
@@ -2055,7 +2064,7 @@ private fun ReadingQueueRow(
         ) {
             AppButton(
                 label = "Resume",
-                onClick = { scope.launch { state.openReadingQueueItem(item) } },
+                onClick = { state.launchUiLoad { state.openReadingQueueItem(item) } },
                 palette = palette,
                 style = AppButtonStyle.Text,
                 modifier = Modifier.semantics { contentDescription = "Resume ${item.title}" },
@@ -2455,17 +2464,59 @@ private fun ReaderScreen(
     var highlightTarget by remember(reader.epoch) { mutableStateOf<Pair<Long, Int>?>(null) }
     var highlightNoteDraft by remember(reader.epoch) { mutableStateOf("") }
     val activity = LocalActivity.current
+    val noPendingListenStart = Long.MIN_VALUE
+    val currentPassagePendingStart = Long.MIN_VALUE + 1
+    var pendingListenOrdinal by rememberSaveable(reader.epoch) { mutableStateOf(noPendingListenStart) }
+    var pendingListenOffset by rememberSaveable(reader.epoch) { mutableStateOf(0L) }
+    var pendingListenEpoch by rememberSaveable(reader.epoch) { mutableStateOf(Long.MIN_VALUE) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
-    val requestListenNotificationPermission = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activity != null &&
-            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    ) {
+        val pendingOrdinal = pendingListenOrdinal
+        val pendingOffset = pendingListenOffset
+        val pendingEpoch = pendingListenEpoch
+        pendingListenOrdinal = noPendingListenStart
+        pendingListenOffset = 0L
+        pendingListenEpoch = Long.MIN_VALUE
+        if (pendingOrdinal != noPendingListenStart && state.reader?.epoch == pendingEpoch) {
+            if (pendingOrdinal == currentPassagePendingStart) {
+                state.requestListenAtCurrentPassage()
+            } else {
+                state.requestListenAtParagraph(
+                    pendingOrdinal,
+                    pendingOffset.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                )
+            }
         }
     }
+    val listenNotificationPermissionNeeded = {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            (activity != null &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED)
+        requiresListenNotificationPermission(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasActivity = activity != null,
+            permissionGranted = granted,
+        )
+    }
+    val requestListenStart: (Long?, Long) -> Unit = { ordinal, offset ->
+        if (listenNotificationPermissionNeeded()) {
+            pendingListenOrdinal = ordinal ?: currentPassagePendingStart
+            pendingListenOffset = offset
+            pendingListenEpoch = reader.epoch
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (ordinal == null) {
+            state.requestListenAtCurrentPassage()
+        } else {
+            state.requestListenAtParagraph(
+                ordinal,
+                offset.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            )
+        }
+    }
+    // ListenCompactBar routes through requestListenStart so the first-run permission prompt
+    // resolves before playback starts.
     val baseReaderPalette = remember(settings.palette, palette) { readerPalette(settings.palette, palette) }
     val readerPalette = remember(baseReaderPalette, settings.customBackgroundArgb, settings.customTextArgb) {
         baseReaderPalette.copy(
@@ -2475,17 +2526,14 @@ private fun ReaderScreen(
     }
     val listState = rememberLazyListState()
     val readerDragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(readerDragged, state.listenState.isActive) {
-        if (readerDragged && state.listenState.isActive) state.suspendListenFollow()
+    val liveListenSession = listenFollowSessionIsLive(state.listenState.workId, state.listenState.status)
+    LaunchedEffect(readerDragged, liveListenSession) {
+        if (readerDragged && liveListenSession) state.suspendListenFollow()
     }
     val layoutByOrdinal = remember(reader.epoch, settings) { mutableStateMapOf<Long, TextLayoutResult>() }
     var firstBlockReported by remember(reader.epoch) { mutableStateOf(false) }
     val restoreOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
     val focusOrdinal = readerResumeOrdinal(reader.passivePosition, reader.focusOrdinal, reader.restored?.ordinal)
-    val focusIndex = focusOrdinal?.let { ordinal ->
-        if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
-        else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
-    }
     val restoreIndex = restoreOrdinal?.let { ordinal ->
         if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
         else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
@@ -2521,15 +2569,48 @@ private fun ReaderScreen(
         }
     }
     var displayPageIndex by remember(reader.epoch, paginatedLayout) {
-        val layout = paginatedLayout
-        val initial = layout?.let { current ->
-            resolveDisplayPage(
+        val initial = paginatedLayout?.let { current ->
+            resolveReaderDisplayPageIndex(
                 current,
-                focusOrdinal ?: current.pages.firstOrNull()?.startAnchor?.ordinal?.let { it } ?: 0L,
-                readerResumeOffset(reader.passivePosition, reader.selectedOffset),
-            ).pageIndex ?: 0
+                focusOrdinal,
+                reader.selectedOrdinal,
+                reader.selectedOffset,
+                reader.passivePosition,
+                reader.hasExplicitSelection,
+                reader.passiveSinceSelection,
+            )
         } ?: 0
         mutableStateOf(initial)
+    }
+    var manualPageTurnTarget by remember(reader.epoch, paginatedLayout) {
+        mutableStateOf<Int?>(null)
+    }
+    LaunchedEffect(
+        reader.epoch,
+        focusOrdinal,
+        reader.selectedOrdinal,
+        reader.selectedOffset,
+        reader.passivePosition,
+        reader.hasExplicitSelection,
+        reader.passiveSinceSelection,
+        paginatedLayout,
+        displayPageIndex,
+    ) {
+        val layout = paginatedLayout ?: return@LaunchedEffect
+        if (manualPageTurnTarget == displayPageIndex) {
+            manualPageTurnTarget = null
+            return@LaunchedEffect
+        }
+        val target = resolveReaderDisplayPageIndex(
+            layout,
+            focusOrdinal,
+            reader.selectedOrdinal,
+            reader.selectedOffset,
+            reader.passivePosition,
+            reader.hasExplicitSelection,
+            reader.passiveSinceSelection,
+        )
+        if (target != displayPageIndex) displayPageIndex = target
     }
     val chapter = remember(reader.manifest, focusOrdinal) {
         reader.manifest.chapters.lastOrNull { it.firstOrdinal <= (focusOrdinal ?: 0L) }
@@ -2608,6 +2689,7 @@ private fun ReaderScreen(
     var lastCommittedCandidate by remember(reader.epoch) {
         mutableStateOf<ProseViewportCandidate?>(null)
     }
+    val restoreTriggerTracker = remember(reader.epoch) { ReaderRestoreTriggerTracker() }
     fun flushCandidate(
         workId: String,
         revisionId: Long,
@@ -2633,18 +2715,58 @@ private fun ReaderScreen(
             )
         ) lastCommittedCandidate = candidate
     }
-    LaunchedEffect(reader.epoch, restoreIndex, settings) {
-        if (focusIndex != null) {
-            listState.scrollToItem(focusIndex + 1)
-            val ordinal = focusOrdinal
-            val layout = ordinal?.let { target ->
-                snapshotFlow { layoutByOrdinal[target] }.filterNotNull().first()
+    DisposableEffect(reader.epoch) {
+        onDispose {
+            // Rotation/route exit disposes this reader composition before the
+            // replacement restore runs; persist its accepted pending scroll
+            // synchronously so the replacement reads the post-flush position.
+            latestCandidate?.let { candidate ->
+                flushCandidate(
+                    reader.work.id,
+                    reader.manifest.revisionId,
+                    reader.epoch,
+                    candidate,
+                    latestCandidateSelectionGeneration,
+                )
             }
-            if (layout != null) {
-                val requestedOffset = readerResumeOffset(reader.passivePosition, reader.selectedOffset)
-                val offset = requestedOffset.coerceIn(0L, layout.layoutInput.text.text.length.toLong()).toInt()
+        }
+    }
+    LaunchedEffect(reader.epoch, restoreIndex, settings) {
+        // Settings changes cancel the old sampler; commit its accepted pending
+        // scroll before choosing the restore target so the reader restores to
+        // the same position that was just persisted.
+        if (restoreTriggerTracker.shouldFlushPendingCandidate(settings)) {
+            latestCandidate?.let { candidate ->
+                flushCandidate(
+                    reader.work.id,
+                    reader.manifest.revisionId,
+                    reader.epoch,
+                    candidate,
+                    latestCandidateSelectionGeneration,
+                )
+            }
+        }
+        val liveReader = state.reader?.takeIf { it.epoch == reader.epoch } ?: reader
+        val target = resolveProseRestoreTarget(
+            liveReader.passivePosition,
+            liveReader.focusOrdinal,
+            liveReader.restored?.ordinal,
+            liveReader.selectedOffset,
+        )
+        if (target != null) {
+            val targetIndex = target.ordinal.let { ordinal ->
+                if (liveReader.window != null) {
+                    ordinal.takeIf { it in 0 until liveReader.manifest.blockCount }?.toInt()
+                } else {
+                    liveReader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
+                }
+            }
+            if (targetIndex != null) {
+                listState.scrollToItem(targetIndex + 1)
+                val layout = snapshotFlow { layoutByOrdinal[target.ordinal] }.filterNotNull().first()
+                val offset = target.utf16Offset.coerceIn(0L, layout.layoutInput.text.text.length.toLong()).toInt()
                 val y = layout.getCursorRect(offset).top.roundToInt().coerceAtLeast(0)
-                if (y > 0) listState.scrollToItem(focusIndex + 1, y)
+                if (y > 0) listState.scrollToItem(targetIndex + 1, y)
             }
         }
         resumeReady = true
@@ -2659,8 +2781,6 @@ private fun ReaderScreen(
             val revisionId = reader.manifest.revisionId
             val epoch = reader.epoch
             val selectionGeneration = reader.selectionGeneration
-            latestCandidate = null
-            latestCandidateSelectionGeneration = selectionGeneration
             var localLatestCandidate: ProseViewportCandidate? = null
             val sampleGate = ProseViewportSampleGate()
             try {
@@ -2693,35 +2813,35 @@ private fun ReaderScreen(
             } finally {
                 // A route, selection or settings change cancels this effect;
                 // commit only the sample this effect accepted, never a shared
-                // candidate a replacement effect may already have reset.
+                // candidate accepted by another sampler.
                 withContext(NonCancellable) {
                     flushCandidate(workId, revisionId, epoch, localLatestCandidate, selectionGeneration)
                 }
             }
         }
-        DisposableEffect(activity, reader.epoch) {
-            val workId = reader.work.id
-            val revisionId = reader.manifest.revisionId
-            val epoch = reader.epoch
-            val callbacks = object : Application.ActivityLifecycleCallbacks {
-                override fun onActivityPaused(paused: Activity) {
-                    if (paused === activity) {
-                        flushCandidate(workId, revisionId, epoch, latestCandidate, latestCandidateSelectionGeneration)
-                        state.pauseReaderInsightsForBackground()
-                    }
+    }
+    DisposableEffect(activity, reader.epoch) {
+        val workId = reader.work.id
+        val revisionId = reader.manifest.revisionId
+        val epoch = reader.epoch
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPaused(paused: Activity) {
+                if (paused === activity) {
+                    flushCandidate(workId, revisionId, epoch, latestCandidate, latestCandidateSelectionGeneration)
+                    state.pauseReaderInsightsForBackground()
                 }
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-                override fun onActivityStarted(activity: Activity) = Unit
-                override fun onActivityResumed(resumed: Activity) {
-                    if (resumed === activity) state.resumeReaderInsightsFromBackground()
-                }
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-                override fun onActivityStopped(activity: Activity) = Unit
-                override fun onActivityDestroyed(activity: Activity) = Unit
             }
-            activity?.application?.registerActivityLifecycleCallbacks(callbacks)
-            onDispose { activity?.application?.unregisterActivityLifecycleCallbacks(callbacks) }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(resumed: Activity) {
+                if (resumed === activity) state.resumeReaderInsightsFromBackground()
+            }
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
         }
+        activity?.application?.registerActivityLifecycleCallbacks(callbacks)
+        onDispose { activity?.application?.unregisterActivityLifecycleCallbacks(callbacks) }
     }
 
     LaunchedEffect(showQuickSheet, submission?.authorId) {
@@ -2809,17 +2929,14 @@ private fun ReaderScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.canReturnReaderJump) {
                     TextButton(
-                        onClick = { scope.launch { state.returnReaderJump() } },
+                        onClick = { state.launchUiLoad { state.returnReaderJump() } },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text("Return", color = readerPalette.accent, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 IconButton(
-                    onClick = {
-                        requestListenNotificationPermission()
-                        state.requestListenAtCurrentPassage()
-                    },
+                    onClick = { requestListenStart(null, 0L) },
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
@@ -2835,7 +2952,7 @@ private fun ReaderScreen(
                     Icon(Icons.Filled.Info, contentDescription = "Story info", tint = readerPalette.text)
                 }
                 IconButton(
-                    onClick = { scope.launch { state.openContents(reader.work) } },
+                    onClick = { state.launchUiLoad { state.openContents(reader.work) } },
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Contents", tint = readerPalette.text)
@@ -2956,7 +3073,7 @@ private fun ReaderScreen(
                     error = state.liveReaderError,
                     challengeUrl = state.liveReaderChallengeUrl,
                     palette = palette,
-                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                     onVerifyInApp = { url ->
                         state.openCloudflareVerify(url) { state.retryLastLiveSubmission() }
                     },
@@ -3041,6 +3158,7 @@ private fun ReaderScreen(
                             val next = (displayPageIndex - 1).coerceAtLeast(0)
                             if (next != displayPageIndex) {
                                 displayPageIndex = next
+                                manualPageTurnTarget = next
                                 anchorForDisplayPage(layout, next)?.let { anchor ->
                                     state.select(anchor.ordinal, anchor.utf16Offset.toLong())
                                     state.saveProsePosition(
@@ -3067,6 +3185,7 @@ private fun ReaderScreen(
                             val next = (displayPageIndex + 1).coerceAtMost((layout.displayPageCount - 1).coerceAtLeast(0))
                             if (next != displayPageIndex) {
                                 displayPageIndex = next
+                                manualPageTurnTarget = next
                                 anchorForDisplayPage(layout, next)?.let { anchor ->
                                     state.select(anchor.ordinal, anchor.utf16Offset.toLong())
                                     state.saveProsePosition(
@@ -3105,7 +3224,7 @@ private fun ReaderScreen(
                         ) {
                             if (fetchState?.failedPage != null) {
                                 TextButton(
-                                    onClick = { scope.launch { state.retryPartialReaderFetch() } },
+                                    onClick = { state.launchUiLoad { state.retryPartialReaderFetch() } },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) { Text("Retry", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
                             }
@@ -3124,7 +3243,7 @@ private fun ReaderScreen(
                 }
                 state.readerSeriesEndOffer()?.takeIf { it.offer && it.target != null }?.let { offer ->
                     SeriesEndOfferCard(offer, readerPalette, palette) {
-                        offer.target?.let { target -> scope.launch { state.openSeriesEndTarget(target) } }
+                        offer.target?.let { target -> state.launchUiLoad { state.openSeriesEndTarget(target) } }
                     }
                 }
             }
@@ -3214,7 +3333,7 @@ private fun ReaderScreen(
             state.readerSeriesEndOffer()?.takeIf { it.offer && it.target != null }?.let { offer ->
                 item(key = "reader-series-end-offer") {
                     SeriesEndOfferCard(offer, readerPalette, palette) {
-                        offer.target?.let { target -> scope.launch { state.openSeriesEndTarget(target) } }
+                        offer.target?.let { target -> state.launchUiLoad { state.openSeriesEndTarget(target) } }
                     }
                 }
             }
@@ -3245,7 +3364,7 @@ private fun ReaderScreen(
                             ) {
                                 if (failedPage != null) {
                                     TextButton(
-                                        onClick = { scope.launch { state.retryPartialReaderFetch() } },
+                                        onClick = { state.launchUiLoad { state.retryPartialReaderFetch() } },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Text(
@@ -3285,7 +3404,7 @@ private fun ReaderScreen(
                 palette = palette,
                 readerPalette = readerPalette,
                 modifier = Modifier.padding(bottom = 8.dp),
-                onRequestNotificationPermission = requestListenNotificationPermission,
+                onRequestListen = { requestListenStart(null, 0L) },
             )
             if (!partialIncomplete) {
                 Box(
@@ -3346,9 +3465,8 @@ private fun ReaderScreen(
             },
             onListenFromHere = {
                 highlightTarget = null
-                requestListenNotificationPermission()
                 state.select(ordinal, offset.toLong())
-                state.requestListenAtParagraph(ordinal, offset)
+                requestListenStart(ordinal, offset.toLong())
             },
         )
     }
@@ -3381,14 +3499,14 @@ private fun ReaderScreen(
             },
             onJumpToPage = { index ->
                 showQuickSheet = false
-                scope.launch {
+                state.launchUiLoad {
                     state.recordReaderJumpFor(reader.work.id, "contents", "Website page ${index + 1}")
                     state.openReaderPage(reader.work, index + 1)
                 }
             },
             onOpenSeries = { series ->
                 showQuickSheet = false
-                scope.launch {
+                state.launchUiLoad {
                     state.openLiveSeries(
                         series.id,
                         series.title,
@@ -3401,7 +3519,7 @@ private fun ReaderScreen(
                 showQuickSheet = false
                 val base = submission
                 if (base != null) {
-                    scope.launch {
+                    state.launchUiLoad {
                         state.openStoryFromSubmission(
                             base.copy(id = part.id, title = part.title, slug = part.slug),
                             cacheBeforeFetch = false,
@@ -3411,12 +3529,12 @@ private fun ReaderScreen(
             },
             onOpenAuthor = { id, name ->
                 showQuickSheet = false
-                scope.launch { state.openLiveAuthor(id, name, from = Route.Reader) }
+                state.launchUiLoad { state.openLiveAuthor(id, name, from = Route.Reader) }
             },
             onOpenComments = if (quickSheetSlug.isNotBlank()) {
                 {
                     showQuickSheet = false
-                    scope.launch {
+                    state.launchUiLoad {
                         state.openStoryComments(
                             slug = quickSheetSlug,
                             storyTitle = submission?.title ?: reader.work.title,
@@ -3433,13 +3551,13 @@ private fun ReaderScreen(
             savedOfflineIds = state.downloadedIds,
             statusForWorkId = { workId -> state.readingStatusFor(workId) },
             onLoadSeries = { series ->
-                scope.launch { state.loadSeriesInfo(series.id, series.title, seed = series) }
+                state.launchUiLoad { state.loadSeriesInfo(series.id, series.title, seed = series) }
             },
             onRetrySeries = { series ->
-                scope.launch { state.loadSeriesInfo(series.id, series.title, seed = series, force = true) }
+                state.launchUiLoad { state.loadSeriesInfo(series.id, series.title, seed = series, force = true) }
             },
             onVerifySeries = { series, url ->
-                scope.launch {
+                state.launchUiLoad {
                     state.openCloudflareVerify(url) {
                         state.loadSeriesInfo(series.id, series.title, seed = series, force = true)
                     }
@@ -3449,7 +3567,7 @@ private fun ReaderScreen(
                 showQuickSheet = false
                 val base = submission
                 if (base != null) {
-                    scope.launch {
+                    state.launchUiLoad {
                         state.openStoryFromSubmission(
                             base.copy(id = part.id, title = part.title, slug = part.slug),
                             cacheBeforeFetch = false,
@@ -3473,6 +3591,58 @@ private fun ReaderScreen(
         )
     }
 }
+
+internal data class ProseRestoreTarget(val ordinal: Long, val utf16Offset: Long)
+
+/** Distinguishes a settings/reflow restore from programmatic focus restores. */
+internal class ReaderRestoreTriggerTracker {
+    private var initialized = false
+    private var lastSettings: ReaderSettings? = null
+
+    fun shouldFlushPendingCandidate(settings: ReaderSettings): Boolean {
+        val settingsChanged = initialized && lastSettings != settings
+        initialized = true
+        lastSettings = settings
+        return settingsChanged
+    }
+}
+
+internal fun resolveProseRestoreTarget(
+    passivePosition: ReaderPositionTarget?,
+    focusOrdinal: Long?,
+    restoredOrdinal: Long?,
+    selectedOffset: Long,
+): ProseRestoreTarget? {
+    val ordinal = readerResumeOrdinal(passivePosition, focusOrdinal, restoredOrdinal) ?: return null
+    return ProseRestoreTarget(ordinal, readerResumeOffset(passivePosition, selectedOffset))
+}
+
+internal fun resolveReaderDisplayPageIndex(
+    layout: PaginatedReadingLayout,
+    focusOrdinal: Long?,
+    selectedOrdinal: Long?,
+    selectedOffset: Long,
+    passivePosition: ReaderPositionTarget?,
+    hasExplicitSelection: Boolean,
+    passiveSinceSelection: Boolean,
+): Int {
+    if (layout.pages.isEmpty()) return 0
+    val useSelection = hasExplicitSelection && !passiveSinceSelection && selectedOrdinal != null
+    val ordinal = if (useSelection) {
+        selectedOrdinal!!
+    } else {
+        focusOrdinal ?: layout.pages.first().startAnchor.ordinal
+    }
+    val offset = if (useSelection) selectedOffset else readerResumeOffset(passivePosition, selectedOffset)
+    return (resolveDisplayPage(layout, ordinal, offset).pageIndex ?: 0)
+        .coerceIn(0, layout.pages.lastIndex)
+}
+
+internal fun requiresListenNotificationPermission(
+    sdkInt: Int,
+    hasActivity: Boolean,
+    permissionGranted: Boolean,
+): Boolean = sdkInt >= Build.VERSION_CODES.TIRAMISU && hasActivity && !permissionGranted
 
 @Composable
 private fun BlockText(

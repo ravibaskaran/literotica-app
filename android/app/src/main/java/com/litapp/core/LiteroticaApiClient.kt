@@ -931,7 +931,7 @@ class LiteroticaApiClient(
         ) {
             return MemberReadAcceptance.Rejected(MemberReadIssue.InvalidToken, "Sign in again.")
         }
-        val params = JSONObject().put("chunked", 1).put("limit", 25).toString()
+        val params = "{\"chunked\":1,\"limit\":25}"
         val url = "${config.apiV3BaseUrl}activity/wall?params=${encodeParam(params)}"
         val httpUrl = url.toHttpUrlOrNull()
             ?: return MemberReadAcceptance.Unavailable("Could not verify this session.")
@@ -1104,7 +1104,7 @@ class LiteroticaApiClient(
     }
 
     private fun executeAuthRequest(client: OkHttpClient, request: Request): LiveResult<String> {
-        if (!request.url.isHttps || request.url.host != config.authBaseUrl.host) {
+        if (!isExactPinnedOrigin(request.url, config.authBaseUrl)) {
             return LiveResult.Unavailable("Blocked unpinned origin.")
         }
         return executeRequest(
@@ -1115,8 +1115,14 @@ class LiteroticaApiClient(
         )
     }
 
+    private fun isExactPinnedOrigin(url: HttpUrl, base: HttpUrl): Boolean =
+        EndpointConfig.isPinnedOrigin(url) &&
+            EndpointConfig.isPinnedOrigin(base) &&
+            url.host == base.host &&
+            url.port == base.port
+
     private fun isExactAuthEndpoint(url: HttpUrl, endpoint: String): Boolean {
-        if (!url.isHttps || url.host != config.authBaseUrl.host) return false
+        if (!isExactPinnedOrigin(url, config.authBaseUrl)) return false
         val basePath = config.authBaseUrl.encodedPath.trimEnd('/')
         val expectedPath = if (endpoint == "login") {
             if (basePath.isEmpty()) "/login" else "$basePath/login"
@@ -1133,7 +1139,7 @@ class LiteroticaApiClient(
     }
 
     private fun isExactMemberReadEndpoint(url: HttpUrl): Boolean {
-        if (!url.isHttps || url.host != config.apiV3BaseUrl.host) return false
+        if (!isExactPinnedOrigin(url, config.apiV3BaseUrl)) return false
         val basePath = config.apiV3BaseUrl.encodedPath.trimEnd('/')
         val expectedPath = if (basePath.isEmpty()) "/activity/wall" else "$basePath/activity/wall"
         return url.encodedPath == expectedPath &&
@@ -1141,8 +1147,8 @@ class LiteroticaApiClient(
     }
 
     private fun challengeTargetFor(url: HttpUrl): String =
-        if (url.host == config.authBaseUrl.host) {
-            "https://${config.authBaseUrl.host}/"
+        if (isExactPinnedOrigin(url, config.authBaseUrl)) {
+            "${authOriginOf(config.authBaseUrl)}/"
         } else {
             config.siteOrigin.toString()
         }
@@ -1189,7 +1195,7 @@ class LiteroticaApiClient(
         }
     }
 
-    private fun isPinnedOrigin(url: HttpUrl): Boolean = url.isHttps &&
+    private fun isPinnedOrigin(url: HttpUrl): Boolean = EndpointConfig.isPinnedOrigin(url) &&
         (url.host == config.apiV3BaseUrl.host ||
             url.host == config.apiV1BaseUrl.host ||
             url.host == config.authBaseUrl.host ||

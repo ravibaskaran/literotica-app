@@ -676,8 +676,19 @@ class NativeAuthOrchestratorTest {
     }
 
     @Test
-    fun coldRestoreAndFreshRecheckRemainFailClosedWithoutMemberRead() = runBlocking {
-        listOf(approved(NativeAuthMode.SessionOnly), approved(NativeAuthMode.Persistent)).forEach { gate ->
+    fun coldRestoreAndFreshRecheckFailClosedWhenPolicyDoesNotApprove() = runBlocking {
+        val unavailableGate: () -> MemberLoginPolicy = {
+            memberLoginGate(IdentityContractAvailability.Unavailable(), verifierInstalled = false)
+        }
+        val persistentWithoutRestore: () -> MemberLoginPolicy = {
+            approved(NativeAuthMode.Persistent)().copy(canRestoreToVerified = false)
+        }
+        val gates = listOf(
+            approved(NativeAuthMode.SessionOnly) to IdentityUnconfirmedReason.RestartProofNotApproved,
+            persistentWithoutRestore to IdentityUnconfirmedReason.RestartProofNotApproved,
+            unavailableGate to IdentityUnconfirmedReason.NoApprovedContract,
+        )
+        gates.forEach { (gate, expectedReason) ->
             val transport = FakeTransport(
                 fresh = { _, _, _ -> error("fresh login must not be called") },
                 read = { MemberReadAcceptance.Accepted(0) },
@@ -695,7 +706,7 @@ class NativeAuthOrchestratorTest {
             )
             assertTrue(cold is NativeMemberRecheckOutcome.Unconfirmed)
             assertEquals(
-                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestartProofNotApproved),
+                IdentityConfirmationOutcome.Unconfirmed(expectedReason),
                 (cold as NativeMemberRecheckOutcome.Unconfirmed).decision.outcome,
             )
             val fresh = orchestrator.recheckHeldSession(
@@ -708,6 +719,50 @@ class NativeAuthOrchestratorTest {
             assertEquals(0, transport.exchangeCalls)
             assertEquals(0, transport.readCalls)
         }
+    }
+
+    @Test
+    fun persistentApprovedColdRestoreRechecksViaMemberReadAndUsesPolicyDecision() = runBlocking {
+        val verifiedTransport = FakeTransport(
+            fresh = { _, _, _ -> error("fresh login must not be called") },
+            read = { MemberReadAcceptance.Accepted(0) },
+        )
+        val verifiedOrchestrator = NativeAuthOrchestrator(
+            transport = verifiedTransport,
+            gate = approved(NativeAuthMode.Persistent),
+            nowEpochSeconds = { now },
+        )
+        val verified = verifiedOrchestrator.recheckHeldSession(
+            candidate,
+            5L,
+            MemberVerificationOrigin.ColdRestore,
+            isCurrent = { true },
+        )
+        assertEquals(NativeMemberRecheckOutcome.Verified(candidate), verified)
+        assertEquals(0, verifiedTransport.exchangeCalls)
+        assertEquals(1, verifiedTransport.readCalls)
+
+        val rejectedTransport = FakeTransport(
+            fresh = { _, _, _ -> error("fresh login must not be called") },
+            read = { MemberReadAcceptance.Unauthorized("denied") },
+        )
+        val rejected = NativeAuthOrchestrator(
+            transport = rejectedTransport,
+            gate = approved(NativeAuthMode.Persistent),
+            nowEpochSeconds = { now },
+        ).recheckHeldSession(
+            candidate,
+            5L,
+            MemberVerificationOrigin.ColdRestore,
+            isCurrent = { true },
+        )
+        assertTrue(rejected is NativeMemberRecheckOutcome.Rejected)
+        assertEquals(
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials),
+            (rejected as NativeMemberRecheckOutcome.Rejected).decision.outcome,
+        )
+        assertEquals(0, rejectedTransport.exchangeCalls)
+        assertEquals(1, rejectedTransport.readCalls)
     }
 
     @Test

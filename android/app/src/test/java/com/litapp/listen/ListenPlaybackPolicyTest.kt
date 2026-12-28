@@ -1,5 +1,7 @@
 package com.litapp.listen
 
+import com.litapp.data.Block
+import com.litapp.data.Chapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -127,6 +129,41 @@ class ListenPlaybackPolicyTest {
         assertEquals(ListenTimerOption.Off, stopped.option)
         assertNull(stopped.deadlineElapsedMs)
         assertFalse(stopped.running)
+    }
+
+    @Test
+    fun timerCanTickOnlyForRecoverableLiveStates() {
+        for (live in listOf(
+            ListenPlaybackStatus.Preparing,
+            ListenPlaybackStatus.Playing,
+            ListenPlaybackStatus.Paused,
+            ListenPlaybackStatus.PausedForPrivacy,
+            ListenPlaybackStatus.PausedForFocus,
+            ListenPlaybackStatus.Gap,
+            ListenPlaybackStatus.Exhausted,
+            ListenPlaybackStatus.Failed,
+        )) {
+            assertTrue(live.name, timerCanTick(live))
+        }
+        assertFalse(timerCanTick(ListenPlaybackStatus.Idle))
+        assertFalse(timerCanTick(ListenPlaybackStatus.Completed))
+    }
+
+    @Test
+    fun chapterBoundaryRequiresLastSegmentOfFinalChapterBlock() {
+        val chapter = Chapter(index = 0L, title = "Page 1", firstOrdinal = 0L, blockCount = 1L)
+        val segments = segmentBlock(Block(0L, 0L, "First. Second."))
+        assertEquals(2, segments.size)
+
+        assertFalse(isLastSegmentOfChapterOrPage(segments[0], listOf(chapter)))
+        assertTrue(isLastSegmentOfChapterOrPage(segments[1], listOf(chapter)))
+        assertFalse(isLastSegmentOfChapterOrPage(segments[1], emptyList()))
+        assertFalse(
+            isLastSegmentOfChapterOrPage(
+                segments[1],
+                listOf(Chapter(index = 0L, title = "Empty", firstOrdinal = 0L, blockCount = 0L)),
+            ),
+        )
     }
 
     @Test

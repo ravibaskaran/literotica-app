@@ -113,6 +113,29 @@ internal data class ListenRouteEligibility(
     val detail: String?,
 )
 
+internal data class ListenVoiceOrderControls(
+    val canMoveUp: Boolean,
+    val canMoveDown: Boolean,
+    val canMakePreferred: Boolean,
+    val isPreferred: Boolean,
+)
+
+// Preferred means first in the ordered voice list; boundary moves are withheld as no-ops.
+internal fun listenVoiceOrderControls(
+    entries: List<ListenPreferenceEntry>,
+    index: Int,
+    eligibility: ListenRouteEligibility,
+): ListenVoiceOrderControls {
+    val inRange = index in entries.indices
+    val isFirst = inRange && index == 0
+    return ListenVoiceOrderControls(
+        canMoveUp = eligibility.canReorder && inRange && index > 0,
+        canMoveDown = eligibility.canReorder && inRange && index < entries.lastIndex,
+        canMakePreferred = eligibility.canPrefer && inRange && !isFirst,
+        isPreferred = eligibility.canPrefer && isFirst,
+    )
+}
+
 internal fun listenRouteEligibility(
     route: SpeechRoute,
     candidate: ListenRouteCandidate?,
@@ -338,6 +361,22 @@ internal fun listenDisplayMessage(message: String?): String? {
     }
 }
 
+internal fun listenNeedsConsentSaveRetry(message: String?): Boolean {
+    val text = message ?: return false
+    if (text.contains("retry saving", ignoreCase = true)) return true
+    return text.contains("consent", ignoreCase = true) &&
+        (text.contains("couldn't be saved", ignoreCase = true) ||
+            text.contains("revocation couldn't be saved", ignoreCase = true))
+}
+
+// AppState owns clearing listenPreviewMessage; until it does, hide a consent save error when the
+// controller has cleared its own message after a later successful save.
+internal fun listenVisiblePreviewMessage(previewMessage: String?, playbackMessage: String?): String? {
+    val text = previewMessage?.takeIf { it.isNotBlank() } ?: return null
+    if (listenNeedsConsentSaveRetry(text) && playbackMessage == null) return null
+    return text
+}
+
 private fun listenDiscoveredCandidate(
     route: SpeechRoute,
     engines: List<SpeechEngineInstall>,
@@ -432,6 +471,7 @@ internal fun ListenCompactBar(
     readerPalette: ReaderPalette,
     modifier: Modifier = Modifier,
     onRequestNotificationPermission: () -> Unit = {},
+    onRequestListen: (() -> Unit)? = null,
 ) {
     val listen = state.listenState
     if (listen.status == ListenPlaybackStatus.Idle &&
@@ -448,7 +488,7 @@ internal fun ListenCompactBar(
         com.litapp.core.isPartialPageRevision(it.partial, it.pagesDone, it.pagesTotal)
     } == true
     val notice = listOfNotNull(
-        state.listenPreviewMessage?.takeIf { it.isNotBlank() },
+        listenVisiblePreviewMessage(state.listenPreviewMessage, listen.message),
         listenDisplayMessage(listen.message),
         listen.lastFallbackReason?.takeIf { it.isNotBlank() && it != listen.message },
     ).distinct().joinToString(" ").ifBlank { null }
@@ -460,8 +500,12 @@ internal fun ListenCompactBar(
         onPlayPause = {
             when {
                 listen.status == ListenPlaybackStatus.Idle -> {
-                    onRequestNotificationPermission()
-                    state.requestListenAtCurrentPassage()
+                    if (onRequestListen != null) {
+                        onRequestListen()
+                    } else {
+                        onRequestNotificationPermission()
+                        state.requestListenAtCurrentPassage()
+                    }
                 }
                 listen.status == ListenPlaybackStatus.Exhausted ||
                     listen.status == ListenPlaybackStatus.Failed ||
@@ -689,6 +733,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             val key = routeKey(entry.route)
             val candidate = candidateByKey[key]
             val eligibility = listenRouteEligibility(entry.route, candidate, consent)
+            val controls = listenVoiceOrderControls(entries, index, eligibility)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -716,7 +761,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (eligibility.canReorder) {
+                    if (controls.canMoveUp) {
                         FlowChip(
                             label = "Up",
                             selected = false,
@@ -726,6 +771,8 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                             role = Role.Button,
                             a11yLabel = "Move ${entry.route.voiceName} up",
                         )
+                    }
+                    if (controls.canMoveDown) {
                         FlowChip(
                             label = "Down",
                             selected = false,
@@ -736,15 +783,24 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                             a11yLabel = "Move ${entry.route.voiceName} down",
                         )
                     }
-                    if (eligibility.canPrefer) {
+                    if (controls.canMakePreferred) {
                         FlowChip(
                             label = "Preferred",
                             selected = false,
                             palette = palette,
                             onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, 0)) },
                             modifier = Modifier.heightIn(min = 48.dp),
-                            role = Role.Button,
                             a11yLabel = "Make ${entry.route.voiceName} preferred",
+                        )
+                    }
+                    if (controls.isPreferred) {
+                        FlowChip(
+                            label = "Preferred",
+                            selected = true,
+                            palette = palette,
+                            onClick = {},
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            a11yLabel = "${entry.route.voiceName} preferred",
                         )
                     }
                     if (eligibility.canToggleEnabled) {
@@ -845,14 +901,16 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 role = Role.Button,
             )
         }
-        listenDisplayMessage(state.listenPreviewMessage)?.let { message ->
+        listenDisplayMessage(
+            listenVisiblePreviewMessage(state.listenPreviewMessage, state.listenState.message),
+        )?.let { message ->
             Text(
                 message,
                 color = palette.mut,
                 style = AppType.supporting,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            if (message.contains("retry saving", ignoreCase = true)) {
+            if (listenNeedsConsentSaveRetry(message)) {
                 AppButton(
                     label = "Retry saving consent",
                     onClick = { state.retryPendingListenConsentSave() },

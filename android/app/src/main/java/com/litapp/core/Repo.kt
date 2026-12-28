@@ -39,7 +39,7 @@ class Repo(private val dbPath: String) {
         for ((key, value) in pairs) {
             request.put(key, value ?: JSONObject.NULL)
         }
-        val reply = JSONObject(Native.call(request.toString()))
+        val reply = JSONObject(Native.call(request.toString()) ?: error("core error in $method: reply unavailable"))
         val error = reply.optString("error", "")
         if (error.isNotEmpty()) error("core error in $method: $error")
         return reply
@@ -55,7 +55,7 @@ class Repo(private val dbPath: String) {
                     .put("dbPath", dbPath)
                     .put("payload", JSONObject(payload))
                     .toString(),
-            ),
+            ) ?: error("core error in seed: reply unavailable"),
         )
         val error = reply.optString("error", "")
         if (error.isNotEmpty()) error("core error in seed: $error")

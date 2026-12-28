@@ -22,8 +22,12 @@ use crate::transport::{CoreError, ResponseRecord, RESPONSE_BYTE_LIMIT};
 pub fn dispatch(request: &str) -> String {
     match handle(request) {
         Ok(value) => value,
-        Err(message) => json!({ "error": message }).to_string(),
+        Err(message) => error_reply(&message),
     }
+}
+
+pub fn error_reply(message: &str) -> String {
+    json!({ "error": message }).to_string()
 }
 
 fn handle(request: &str) -> Result<String, String> {
@@ -534,6 +538,13 @@ mod tests {
     fn malformed_request_is_reported() {
         assert!(dispatch("not json").contains("bad request"));
         assert!(dispatch(r#"{"method":"list_works"}"#).contains("missing dbPath"));
+    }
+
+    #[test]
+    fn error_reply_escapes_quotes_and_control_characters() {
+        let reply = error_reply("quote \" slash \\ line\nnext");
+        let parsed: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(parsed["error"], "quote \" slash \\ line\nnext");
     }
 
     #[test]

@@ -531,6 +531,40 @@ class MemberVaultOwnerTest {
     }
 
     @Test
+    fun synchronousSignInOrCancelInvalidationFencesInFlightSaveAndBlocksRestore() = runBlocking {
+        val fake = FakeVaultBackend()
+        fake.seed(session(1L))
+        val owner = MemberVaultOwner(fake)
+        val saveEntered = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
+        fake.onSave = {
+            saveEntered.countDown()
+            releaseSave.await()
+        }
+        val token = owner.beginAttempt()
+        val saveJob = async(Dispatchers.IO) { owner.save(session(2L), token) }
+        await(saveEntered)
+
+        // Sign-in start/cancel registers invalidation synchronously before any suspension.
+        val invalidation = owner.beginInvalidation()
+        releaseSave.countDown()
+
+        assertEquals(MemberVaultSaveResult.Skipped, saveJob.await())
+        assertTrue(owner.hasPendingClear())
+        assertEquals(
+            VaultReadOutcome.Absent,
+            owner.read(owner.beginAttempt()).freshOutcome(),
+        )
+        assertEquals(VaultClearOutcome.Cleared, owner.completeInvalidation(invalidation))
+        assertFalse(owner.hasPendingClear())
+        assertEquals(
+            VaultReadOutcome.Absent,
+            owner.read(owner.beginAttempt()).freshOutcome(),
+        )
+        assertFalse(fake.hasRecord())
+    }
+
+    @Test
     fun processRegistryReturnsSameOwnerAndResetIsolates() {
         MemberVaultOwnerRegistry.resetForTests()
         try {

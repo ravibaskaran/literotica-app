@@ -75,6 +75,9 @@ fn start_download_job_for(store: &mut Store, id: &str) -> i64 {
     store
         .start_download_job(&job.work_id, job.generation)
         .unwrap();
+    store
+        .set_download_job_progress(id, job.generation, 1, 1)
+        .unwrap();
     job.generation
 }
 
@@ -477,8 +480,9 @@ fn export_requires_explicit_permission_and_reimport_does_not_grant_it() {
 
     let legacy_id = "lit:legacy-unknown";
     let legacy_text = "LEGACY-MARKER prose stays readable only.";
+    let legacy_generation = start_download_job_for(&mut source, legacy_id);
     source
-        .upsert_live_work(&saved_work(legacy_id, legacy_text, None))
+        .upsert_live_work(&saved_work(legacy_id, legacy_text, Some(legacy_generation)))
         .unwrap();
     let legacy_manifest = source.open_reader(legacy_id).unwrap().unwrap();
     let legacy_anchor = anchor_for(legacy_manifest.revision_id, 0, legacy_text, 4);
@@ -653,8 +657,9 @@ fn upgrade_clears_inferred_export_permissions_and_keeps_legacy_data() {
         let mut store = Store::open(&path_str).unwrap();
         publish_saved_work(&mut store, inferred_id, inferred_text);
         publish_export_eligible_work(&mut store, explicit_id, explicit_text);
+        let legacy_generation = start_download_job_for(&mut store, legacy_id);
         store
-            .upsert_live_work(&saved_work(legacy_id, legacy_text, None))
+            .upsert_live_work(&saved_work(legacy_id, legacy_text, Some(legacy_generation)))
             .unwrap();
         let manifest = store.open_reader(legacy_id).unwrap().unwrap();
         let anchor = anchor_for(manifest.revision_id, 0, legacy_text, 5);
@@ -1261,6 +1266,9 @@ fn multi_chapter_published_download_does_not_claim_single_page_total() {
     source.seed(&seed_payload()).unwrap();
     let id = "lit:multi-page-saved";
     let generation = start_download_job_for(&mut source, id);
+    source
+        .set_download_job_progress(id, generation, 2, 2)
+        .unwrap();
     let mut payload = saved_work(id, "Unused single-page body.", Some(generation));
     payload.chapters = vec![
         SeedChapter {
@@ -1293,6 +1301,160 @@ fn multi_chapter_published_download_does_not_claim_single_page_total() {
     let restored = target.open_reader(id).unwrap().unwrap();
     assert_eq!((restored.pages_total, restored.pages_done), (0, 2));
     assert_eq!(restored.chapters.len(), 2);
+
+    drop(target);
+    drop(source);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn v2_restore_rejects_bundled_collisions_invalid_namespaces_and_blank_metadata() {
+    let folder = temp_folder("restore-target-validation");
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+    publish_export_eligible_work(&mut source, "lit:restore-safe", "Valid restore prose.");
+    let export = source.export_local_metadata_backup().unwrap();
+    let base: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    let local_id = "lit:local-cache";
+    target
+        .upsert_live_work(&LiveWorkPayload {
+            work_id: local_id.into(),
+            cover_key: local_id.into(),
+            title: "Local Cache".into(),
+            author: "A. Reed".into(),
+            category: "FICTION".into(),
+            content_type: "story".into(),
+            source_id: "local-cache".into(),
+            chapters: vec![SeedChapter {
+                title: "One".into(),
+                paragraphs: vec!["LOCAL-CACHE prose.".into()],
+            }],
+            mark_downloaded: false,
+            download_generation: None,
+        })
+        .unwrap();
+    let alpha = target.open_reader("work:alpha").unwrap().unwrap();
+    let alpha_text = target
+        .read_blocks(alpha.revision_id, 0, 1, i64::MAX)
+        .unwrap()[0]
+        .text
+        .clone();
+    let alpha_anchor = anchor_for(alpha.revision_id, 0, &alpha_text, 2);
+    target.save_position("work:alpha", &alpha_anchor).unwrap();
+    target
+        .add_bookmark("work:alpha", &alpha_anchor, Some("Keep"))
+        .unwrap();
+
+    fn mutated(base: &serde_json::Value, change: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        let mut value = base.clone();
+        change(&mut value);
+        serde_json::to_vec(&value).unwrap()
+    }
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "bundled_work_id",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["workId"] = serde_json::json!("work:alpha");
+            }),
+        ),
+        (
+            "invalid_namespace",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["workId"] = serde_json::json!("fixture:evil");
+            }),
+        ),
+        (
+            "local_nondownloaded_collision",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["workId"] = serde_json::json!(local_id);
+                value["downloadedWorks"][0]["coverKey"] = serde_json::json!(local_id);
+            }),
+        ),
+        (
+            "blank_title",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["title"] = serde_json::json!("   ")
+            }),
+        ),
+        (
+            "blank_author",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["author"] = serde_json::json!(" \t")
+            }),
+        ),
+        (
+            "blank_category",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["category"] = serde_json::json!("  ")
+            }),
+        ),
+        (
+            "blank_content_type",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["contentType"] = serde_json::json!(" ")
+            }),
+        ),
+        (
+            "blank_chapter_title",
+            mutated(&base, |value| {
+                value["downloadedWorks"][0]["chapters"][0]["title"] = serde_json::json!("  ")
+            }),
+        ),
+    ];
+    for (case, bytes) in cases {
+        assert!(
+            target.preview_local_metadata_restore(&bytes).is_err(),
+            "preview accepted {case}"
+        );
+        assert!(
+            target.restore_local_metadata_backup(&bytes).is_err(),
+            "restore accepted {case}"
+        );
+        assert_eq!(
+            target.open_work("work:alpha").unwrap().unwrap().title,
+            "Alpha Story",
+            "seeded title changed for {case}"
+        );
+        assert_eq!(
+            target
+                .open_reader("work:alpha")
+                .unwrap()
+                .unwrap()
+                .block_count,
+            1,
+            "seeded body changed for {case}"
+        );
+        assert_eq!(
+            target.open_work(local_id).unwrap().unwrap().title,
+            "Local Cache",
+            "local cache changed for {case}"
+        );
+        assert_eq!(
+            target.list_bookmarks("work:alpha").unwrap().len(),
+            1,
+            "metadata changed for {case}"
+        );
+        assert!(target.list_works("history").unwrap().is_empty());
+    }
+
+    let summary = target
+        .restore_local_metadata_backup(export.backup_json.as_bytes())
+        .unwrap();
+    assert_eq!(summary.restored_downloaded_work_count, 1);
+    assert_eq!(
+        target.open_work("work:alpha").unwrap().unwrap().title,
+        "Alpha Story"
+    );
+    assert_eq!(
+        target.open_work(local_id).unwrap().unwrap().title,
+        "Local Cache"
+    );
+    assert!(target.has_downloaded_copy("lit:restore-safe").unwrap());
 
     drop(target);
     drop(source);

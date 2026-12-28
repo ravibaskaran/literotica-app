@@ -14,9 +14,14 @@ enum class SearchConstraintKind {
     ExcludedCategories,
     Flags,
     Sort,
+    TimeLimit,
 }
 
-data class SearchDraftState(val query: String, val spec: SearchSpec) {
+data class SearchDraftState(
+    val query: String,
+    val spec: SearchSpec,
+    val availableTimeOption: AvailableTimeOption? = null,
+) {
     val filters: SearchFilters get() = spec.filters
 }
 
@@ -50,6 +55,8 @@ internal fun removeConstraint(draft: SearchDraftState, kind: SearchConstraintKin
             draft.withFilters(draft.filters.copy(popular = false, winner = false, editorsChoice = false))
         SearchConstraintKind.Sort ->
             draft.copy(spec = draft.spec.copy(sort = SearchSort.Title, filters = draft.filters.copy(liveSort = null)))
+        SearchConstraintKind.TimeLimit ->
+            draft.copy(availableTimeOption = null)
     }
 
 internal fun swapQueryToAuthor(draft: SearchDraftState): SearchDraftState {
@@ -100,6 +107,7 @@ internal fun activeSearchConstraints(draft: SearchDraftState): List<Pair<SearchC
         if (filters.excludedCategories.isNotEmpty()) add(SearchConstraintKind.ExcludedCategories to "excluded categories")
         if (filters.popular || filters.winner || filters.editorsChoice) add(SearchConstraintKind.Flags to "highlights")
         if (filters.liveSort != null || draft.spec.sort != SearchSort.Title) add(SearchConstraintKind.Sort to "sort")
+        if (draft.availableTimeOption != null) add(SearchConstraintKind.TimeLimit to "time limit")
     }
 }
 

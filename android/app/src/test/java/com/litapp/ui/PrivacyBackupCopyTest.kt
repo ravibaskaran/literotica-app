@@ -123,10 +123,41 @@ class PrivacyBackupCopyTest {
         listOf("reading progress", "history", "bookmarks", "notes", "saved items", "local lists").forEach { item ->
             assertTrue("missing $item", BACKUP_METADATA_ONLY_COPY.contains(item))
         }
-        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("don't include story text or sign-in details"))
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("bookmark notes"))
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("downloaded stories only when export is allowed"))
         assertTrue(restoreScopeCopy().contains("replaces reading progress"))
+        assertTrue(restoreScopeCopy().contains("bookmark notes"))
         assertTrue(restoreScopeCopy().contains("stay on this device"))
         assertTrue(restoreScopeCopy().contains("If restore fails"))
+    }
+
+    @Test
+    fun backupScopeCopyEnumeratesIncludedAndExcludedLocalData() {
+        val included = listOf(
+            "reading progress", "history", "bookmarks", "bookmark notes", "saved items", "local lists",
+            "downloaded stories",
+        )
+        val excluded = listOf(
+            "reading queue", "saved searches", "default preset", "discovery", "hidden-story settings",
+            "reading insights", "timers", "reader settings", "presets", "highlights", "journal notes",
+            "credentials", "tokens", "sign-in details", "browser data", "private member feeds", "anchor excerpts",
+        )
+        for (item in included) {
+            assertTrue("missing included item: $item", BACKUP_METADATA_ONLY_COPY.contains(item))
+        }
+        for (item in excluded) {
+            assertTrue("missing excluded item: $item", BACKUP_METADATA_ONLY_COPY.contains(item))
+        }
+        assertFalse(BACKUP_METADATA_ONLY_COPY.contains("story text is excluded"))
+    }
+
+    @Test
+    fun exportDoneMessageReportsActualDownloadedTextInclusion() {
+        val included = buildExportDoneMessage(export(included = 2))
+        assertTrue(included.contains("Backup saved"))
+        assertTrue(included.contains("Downloaded stories: 2 included, 0 excluded."))
+        assertFalse(included.contains("Metadata only"))
+        assertFalse(included.contains("story text is excluded"))
     }
 
     @Test

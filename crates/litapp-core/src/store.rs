@@ -50,6 +50,118 @@ fn export_permission_explicit(revision_id: i64) -> String {
     format!("{EXPORT_PERMISSION_EXPLICIT}{revision_id}")
 }
 
+const MAX_ANCHOR_LEAD_CHARS: usize = 48;
+const MAX_ANCHOR_ORDINAL: i64 = crate::backup::MAX_WORK_BLOCKS as i64;
+const MAX_ANCHOR_OFFSET: i64 = crate::backup::MAX_BLOCK_TEXT_BYTES as i64;
+const MAX_LOCAL_BACKUP_TEXT_BYTES: i64 = (MAX_BACKUP_BYTES / 8) as i64;
+const MAX_SEARCH_LIMIT: i64 = 200;
+const MAX_READ_BLOCKS_LIMIT: i64 = 256;
+const MAX_READ_BYTE_BUDGET: i64 = 1024 * 1024;
+
+fn validate_work_id(value: &str, field: &str) -> Result<(), String> {
+    if value.trim().is_empty() || value.len() > MAX_WORK_ID_BYTES {
+        return Err(format!("{field} is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_anchor_for_write(work_id: &str, anchor: &Anchor) -> Result<(), String> {
+    if anchor.revision_id <= 0
+        || anchor.ordinal > MAX_ANCHOR_ORDINAL
+        || anchor.utf16_offset > MAX_ANCHOR_OFFSET
+    {
+        return Err("anchor coordinates are invalid".into());
+    }
+    backup::validate_anchor(
+        work_id,
+        anchor.ordinal,
+        &anchor.text_hash,
+        anchor.utf16_offset,
+    )?;
+    if anchor.lead.chars().count() > MAX_ANCHOR_LEAD_CHARS {
+        return Err("anchor lead exceeds maximum size".into());
+    }
+    Ok(())
+}
+
+fn validate_bookmark_note(note: Option<&str>) -> Result<Option<String>, String> {
+    let Some(cleaned) = note.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if cleaned.len() > MAX_NOTE_BYTES {
+        return Err("bookmark note is too long".into());
+    }
+    Ok(Some(cleaned.to_string()))
+}
+
+fn validate_list_name(name: &str) -> Result<&str, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("a list needs a name".to_string());
+    }
+    if trimmed.len() > MAX_NAME_BYTES {
+        return Err("list name is too long".into());
+    }
+    Ok(trimmed)
+}
+
+fn row_count(conn: &Connection, table: &str) -> Result<i64, String> {
+    conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+        row.get(0)
+    })
+    .map_err(|e| format!("count {table}: {e}"))
+}
+
+fn ensure_table_has_room(
+    conn: &Connection,
+    table: &str,
+    maximum: usize,
+    message: &str,
+) -> Result<(), String> {
+    if row_count(conn, table)? >= maximum as i64 {
+        return Err(message.to_string());
+    }
+    Ok(())
+}
+
+pub(super) fn revision_owner(
+    conn: &Connection,
+    revision_id: i64,
+) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT work_id FROM revision WHERE id = ?1",
+        params![revision_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|_| "could not read revision ownership".to_string())
+}
+
+pub(super) fn ensure_revision_owner(
+    conn: &Connection,
+    work_id: &str,
+    revision_id: i64,
+) -> Result<(), String> {
+    match revision_owner(conn, revision_id)?.as_deref() {
+        Some(owner) if owner == work_id => Ok(()),
+        Some(_) => Err("revision does not belong to this work".into()),
+        None => Err("revision does not exist".into()),
+    }
+}
+
+fn validate_anchor_block(conn: &Connection, anchor: &Anchor) -> Result<(), String> {
+    if revision_owner(conn, anchor.revision_id)?.is_none() {
+        return Err("revision does not exist".into());
+    }
+    let Some((text, _)) = block_at_conn(conn, anchor.revision_id, anchor.ordinal)? else {
+        return Err("anchor block is missing".into());
+    };
+    if anchor.utf16_offset > utf16_len(&text) {
+        return Err("anchor offset exceeds block length".into());
+    }
+    Ok(())
+}
+
 /// Migration 9 removes export permissions inferred from download eligibility by
 /// 0.3.0. Download eligibility is not permission to export story text; only a
 /// later explicit eligibility record counts.
@@ -549,8 +661,8 @@ fn backup_column_size(
     Ok(())
 }
 
-fn backup_text_bytes(tx: &rusqlite::Transaction<'_>) -> Result<i64, String> {
-    let bytes: i64 = tx
+fn backup_text_bytes(conn: &Connection) -> Result<i64, String> {
+    let bytes: i64 = conn
         .query_row(
             "SELECT
                 COALESCE((SELECT SUM(length(CAST(work_id AS BLOB))) FROM history), 0) +
@@ -568,6 +680,37 @@ fn backup_text_bytes(tx: &rusqlite::Transaction<'_>) -> Result<i64, String> {
         return Err("local backup metadata exceeds size limit".into());
     }
     Ok(bytes)
+}
+
+fn ensure_metadata_text_budget(conn: &Connection, before: i64) -> Result<(), String> {
+    let after = backup_text_bytes(conn)?;
+    if after > MAX_LOCAL_BACKUP_TEXT_BYTES && after > before {
+        return Err("local backup metadata exceeds size limit".into());
+    }
+    Ok(())
+}
+
+fn validate_restore_download_collisions(
+    conn: &Connection,
+    backup: &LocalMetadataBackup,
+) -> Result<(), String> {
+    for work in &backup.downloaded_works {
+        let collision: bool = conn
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM work w
+                   WHERE w.id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM downloaded_revision d WHERE d.work_id = w.id)
+                 )",
+                params![work.work_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| "could not inspect local work state".to_string())?;
+        if collision {
+            return Err("backup downloaded work conflicts with an existing local work".into());
+        }
+    }
+    Ok(())
 }
 
 /// Maps the shared work projection: identity, counts, last access and the
@@ -1051,6 +1194,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(|_| "could not preview backup".to_string())?;
+        validate_restore_download_collisions(&tx, &backup)?;
         let (revisions, available_works, unavailable_works) =
             resolve_backup_work_revisions(&tx, &backup, true)?;
         let (
@@ -1089,6 +1233,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "could not restore local backup".to_string())?;
+        validate_restore_download_collisions(&tx, &backup)?;
 
         let backup_downloaded_ids: std::collections::HashSet<&str> = backup
             .downloaded_works
@@ -1699,22 +1844,29 @@ impl Store {
         }
 
         if payload.mark_downloaded {
-            if let Some(generation) = payload.download_generation {
-                let active: Option<(i64, String, i64)> = tx
-                    .query_row(
-                        "SELECT generation, state, allow_download FROM download_job WHERE work_id = ?1",
-                        params![payload.work_id],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )
-                    .optional()
-                    .map_err(|e| format!("check download job: {e}"))?;
-                match active {
-                    Some((job_generation, state, allow_download))
-                        if job_generation == generation
-                            && state == "running"
-                            && allow_download != 0 => {}
-                    _ => return Err("download job is no longer active".to_string()),
+            let generation = payload
+                .download_generation
+                .ok_or_else(|| "download job is no longer active".to_string())?;
+            let active: Option<(i64, String, i64, i64)> = tx
+                .query_row(
+                    "SELECT generation, state, allow_download, pages_total
+                     FROM download_job WHERE work_id = ?1",
+                    params![payload.work_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()
+                .map_err(|e| format!("check download job: {e}"))?;
+            match active {
+                Some((job_generation, state, allow_download, pages_total))
+                    if job_generation == generation
+                        && state == "running"
+                        && allow_download != 0 =>
+                {
+                    if pages_total != chapters.len() as i64 {
+                        return Err("download job page count does not match chapters".to_string());
+                    }
                 }
+                _ => return Err("download job is no longer active".to_string()),
             }
         }
 
@@ -2291,6 +2443,11 @@ impl Store {
         limit: i64,
         byte_budget: i64,
     ) -> Result<Vec<BlockRow>, String> {
+        if revision_id <= 0 || from < 0 || limit < 0 || byte_budget < 0 {
+            return Err("read_blocks request is invalid".into());
+        }
+        let limit = limit.min(MAX_READ_BLOCKS_LIMIT);
+        let byte_budget = byte_budget.min(MAX_READ_BYTE_BUDGET);
         let mut stmt = self
             .conn
             .prepare(
@@ -2343,29 +2500,53 @@ impl Store {
     }
 
     pub fn save_position(&self, work_id: &str, anchor: &Anchor) -> Result<(), String> {
-        self.conn
-            .execute(
-                "INSERT INTO reading_position(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(work_id) DO UPDATE SET
-                   revision_id = excluded.revision_id,
-                   ordinal = excluded.ordinal,
-                   text_hash = excluded.text_hash,
-                   utf16_offset = excluded.utf16_offset,
-                   lead = excluded.lead,
-                   updated_at = excluded.updated_at",
-                params![
-                    work_id,
-                    anchor.revision_id,
-                    anchor.ordinal,
-                    anchor.text_hash,
-                    anchor.utf16_offset,
-                    anchor.lead,
-                    now_seconds()
-                ],
+        validate_anchor_for_write(work_id, anchor)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin save position: {e}"))?;
+        ensure_revision_owner(&tx, work_id, anchor.revision_id)?;
+        validate_anchor_block(&tx, anchor)?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM reading_position WHERE work_id = ?1)",
+                params![work_id],
+                |r| r.get(0),
             )
-            .map_err(|e| format!("save position: {e}"))?;
-        Ok(())
+            .map_err(|e| format!("check reading position: {e}"))?;
+        if !exists {
+            ensure_table_has_room(
+                &tx,
+                "reading_position",
+                MAX_POSITIONS,
+                "too many reading positions",
+            )?;
+        }
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "INSERT INTO reading_position(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(work_id) DO UPDATE SET
+               revision_id = excluded.revision_id,
+               ordinal = excluded.ordinal,
+               text_hash = excluded.text_hash,
+               utf16_offset = excluded.utf16_offset,
+               lead = excluded.lead,
+               updated_at = excluded.updated_at",
+            params![
+                work_id,
+                anchor.revision_id,
+                anchor.ordinal,
+                anchor.text_hash,
+                anchor.utf16_offset,
+                anchor.lead,
+                now_seconds()
+            ],
+        )
+        .map_err(|e| format!("save position: {e}"))?;
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit save position: {e}"))
     }
 
     pub fn get_position(&self, work_id: &str) -> Result<Option<Anchor>, String> {
@@ -2394,23 +2575,36 @@ impl Store {
         anchor: &Anchor,
         note: Option<&str>,
     ) -> Result<i64, String> {
-        self.conn
-            .execute(
-                "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    work_id,
-                    anchor.revision_id,
-                    anchor.ordinal,
-                    anchor.text_hash,
-                    anchor.utf16_offset,
-                    anchor.lead,
-                    note,
-                    now_seconds()
-                ],
-            )
-            .map_err(|e| format!("add bookmark: {e}"))?;
-        Ok(self.conn.last_insert_rowid())
+        validate_anchor_for_write(work_id, anchor)?;
+        let note = validate_bookmark_note(note)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin add bookmark: {e}"))?;
+        ensure_revision_owner(&tx, work_id, anchor.revision_id)?;
+        validate_anchor_block(&tx, anchor)?;
+        ensure_table_has_room(&tx, "bookmark", MAX_BOOKMARKS, "too many bookmarks")?;
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                work_id,
+                anchor.revision_id,
+                anchor.ordinal,
+                anchor.text_hash,
+                anchor.utf16_offset,
+                anchor.lead,
+                note,
+                now_seconds()
+            ],
+        )
+        .map_err(|e| format!("add bookmark: {e}"))?;
+        let id = tx.last_insert_rowid();
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit add bookmark: {e}"))?;
+        Ok(id)
     }
 
     pub fn list_bookmarks(&self, work_id: &str) -> Result<Vec<BookmarkRow>, String> {
@@ -2535,14 +2729,20 @@ impl Store {
 
     /// Replaces a bookmark's note. An empty note clears it.
     pub fn update_bookmark(&self, id: i64, note: Option<&str>) -> Result<(), String> {
-        let cleaned = note.map(str::trim).filter(|text| !text.is_empty());
-        self.conn
-            .execute(
-                "UPDATE bookmark SET note = ?2 WHERE id = ?1",
-                params![id, cleaned],
-            )
-            .map_err(|e| format!("update bookmark: {e}"))?;
-        Ok(())
+        let cleaned = validate_bookmark_note(note)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin update bookmark: {e}"))?;
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "UPDATE bookmark SET note = ?2 WHERE id = ?1",
+            params![id, cleaned],
+        )
+        .map_err(|e| format!("update bookmark: {e}"))?;
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit update bookmark: {e}"))
     }
 
     /// Empties the reading history and returns how many entries were removed.
@@ -2580,14 +2780,31 @@ impl Store {
     }
 
     pub fn set_saved(&self, work_id: &str, saved: bool) -> Result<(), String> {
+        validate_work_id(work_id, "work id")?;
         if saved {
-            self.conn
-                .execute(
-                    "INSERT INTO saved(work_id, created_at) VALUES (?1, ?2)
-                     ON CONFLICT(work_id) DO NOTHING",
-                    params![work_id, now_seconds()],
+            let tx = self
+                .conn
+                .unchecked_transaction()
+                .map_err(|e| format!("begin save work: {e}"))?;
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM saved WHERE work_id = ?1)",
+                    params![work_id],
+                    |r| r.get(0),
                 )
-                .map_err(|e| format!("save work: {e}"))?;
+                .map_err(|e| format!("check saved work: {e}"))?;
+            if !exists {
+                ensure_table_has_room(&tx, "saved", MAX_SAVED, "too many saved works")?;
+            }
+            let before = backup_text_bytes(&tx)?;
+            tx.execute(
+                "INSERT INTO saved(work_id, created_at) VALUES (?1, ?2)
+                 ON CONFLICT(work_id) DO NOTHING",
+                params![work_id, now_seconds()],
+            )
+            .map_err(|e| format!("save work: {e}"))?;
+            ensure_metadata_text_budget(&tx, before)?;
+            tx.commit().map_err(|e| format!("commit save work: {e}"))?;
         } else {
             self.conn
                 .execute("DELETE FROM saved WHERE work_id = ?1", params![work_id])
@@ -2609,14 +2826,31 @@ impl Store {
     }
 
     pub fn touch_history(&self, work_id: &str) -> Result<(), String> {
-        self.conn
-            .execute(
-                "INSERT INTO history(work_id, last_access) VALUES (?1, ?2)
-                 ON CONFLICT(work_id) DO UPDATE SET last_access = excluded.last_access",
-                params![work_id, now_seconds()],
+        validate_work_id(work_id, "work id")?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin touch history: {e}"))?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM history WHERE work_id = ?1)",
+                params![work_id],
+                |r| r.get(0),
             )
-            .map_err(|e| format!("touch history: {e}"))?;
-        Ok(())
+            .map_err(|e| format!("check history: {e}"))?;
+        if !exists {
+            ensure_table_has_room(&tx, "history", MAX_HISTORY, "too many history entries")?;
+        }
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "INSERT INTO history(work_id, last_access) VALUES (?1, ?2)
+             ON CONFLICT(work_id) DO UPDATE SET last_access = excluded.last_access",
+            params![work_id, now_seconds()],
+        )
+        .map_err(|e| format!("touch history: {e}"))?;
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit touch history: {e}"))
     }
 
     pub fn search_local(
@@ -2625,6 +2859,10 @@ impl Store {
         query: &str,
         limit: i64,
     ) -> Result<Vec<SearchRow>, String> {
+        if limit < 0 {
+            return Err("search limit is invalid".into());
+        }
+        let limit = limit.min(MAX_SEARCH_LIMIT);
         let trimmed = query.trim().replace('"', "");
         if trimmed.is_empty() {
             return Ok(Vec::new());
@@ -2675,39 +2913,46 @@ impl Store {
     }
 
     pub fn create_list(&self, name: &str) -> Result<i64, String> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err("a list needs a name".to_string());
-        }
-        let next: i64 = self
+        let name = validate_list_name(name)?;
+        let tx = self
             .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin create list: {e}"))?;
+        ensure_table_has_room(&tx, "local_list", MAX_LISTS, "too many lists")?;
+        let next: i64 = tx
             .query_row(
                 "SELECT COALESCE(MAX(position), -1) + 1 FROM local_list",
                 [],
                 |r| r.get(0),
             )
             .map_err(|e| format!("read list position: {e}"))?;
-        self.conn
-            .execute(
-                "INSERT INTO local_list(name, position, created_at) VALUES (?1, ?2, ?3)",
-                params![name, next, now_seconds()],
-            )
-            .map_err(|e| format!("create list: {e}"))?;
-        Ok(self.conn.last_insert_rowid())
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "INSERT INTO local_list(name, position, created_at) VALUES (?1, ?2, ?3)",
+            params![name, next, now_seconds()],
+        )
+        .map_err(|e| format!("create list: {e}"))?;
+        let id = tx.last_insert_rowid();
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit create list: {e}"))?;
+        Ok(id)
     }
 
     pub fn rename_list(&self, id: i64, name: &str) -> Result<(), String> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err("a list needs a name".to_string());
-        }
-        self.conn
-            .execute(
-                "UPDATE local_list SET name = ?2 WHERE id = ?1",
-                params![id, name],
-            )
-            .map_err(|e| format!("rename list: {e}"))?;
-        Ok(())
+        let name = validate_list_name(name)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin rename list: {e}"))?;
+        let before = backup_text_bytes(&tx)?;
+        tx.execute(
+            "UPDATE local_list SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )
+        .map_err(|e| format!("rename list: {e}"))?;
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit().map_err(|e| format!("commit rename list: {e}"))
     }
 
     pub fn delete_list(&self, id: i64) -> Result<(), String> {
@@ -2752,22 +2997,49 @@ impl Store {
     /// Adds a work to a list. Returns false when the pair already exists, so a
     /// duplicate is rejected instead of being silently accepted.
     pub fn add_to_list(&self, list_id: i64, work_id: &str) -> Result<bool, String> {
-        let next: i64 = self
+        validate_work_id(work_id, "work id")?;
+        let tx = self
             .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("begin add to list: {e}"))?;
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM local_list_item WHERE list_id = ?1 AND work_id = ?2
+                 )",
+                params![list_id, work_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("check list item: {e}"))?;
+        if exists {
+            tx.commit()
+                .map_err(|e| format!("commit add to list: {e}"))?;
+            return Ok(false);
+        }
+        ensure_table_has_room(
+            &tx,
+            "local_list_item",
+            MAX_LIST_ITEMS,
+            "too many list items",
+        )?;
+        let next: i64 = tx
             .query_row(
                 "SELECT COALESCE(MAX(position), -1) + 1 FROM local_list_item WHERE list_id = ?1",
                 params![list_id],
                 |r| r.get(0),
             )
             .map_err(|e| format!("read item position: {e}"))?;
-        let inserted = self
-            .conn
+        let before = backup_text_bytes(&tx)?;
+        let inserted = tx
             .execute(
                 "INSERT INTO local_list_item(list_id, work_id, position, added_at)
                  VALUES (?1, ?2, ?3, ?4) ON CONFLICT(list_id, work_id) DO NOTHING",
                 params![list_id, work_id, next, now_seconds()],
             )
             .map_err(|e| format!("add to list: {e}"))?;
+        ensure_metadata_text_budget(&tx, before)?;
+        tx.commit()
+            .map_err(|e| format!("commit add to list: {e}"))?;
         Ok(inserted > 0)
     }
 
@@ -2792,6 +3064,10 @@ impl Store {
 
     /// Full-text search across every stored work, for the offline screen.
     pub fn search_all(&self, query: &str, limit: i64) -> Result<Vec<GlobalHit>, String> {
+        if limit < 0 {
+            return Err("search limit is invalid".into());
+        }
+        let limit = limit.min(MAX_SEARCH_LIMIT);
         let trimmed = query.trim().replace('"', "");
         if trimmed.is_empty() {
             return Ok(Vec::new());
@@ -2892,9 +3168,10 @@ fn locate_on_conn(conn: &Connection, revision_id: i64, anchor: &Anchor) -> Resul
     if !anchor.lead.is_empty() {
         let by_lead: Option<(i64, String)> = conn
             .query_row(
-                "SELECT ordinal, text FROM block WHERE revision_id = ?1 AND text LIKE ?2
+                "SELECT ordinal, text FROM block
+                 WHERE revision_id = ?1 AND substr(text, 1, length(?2)) = ?2
                  ORDER BY ABS(ordinal - ?3) LIMIT 1",
-                params![revision_id, format!("{}%", anchor.lead), anchor.ordinal],
+                params![revision_id, anchor.lead, anchor.ordinal],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()

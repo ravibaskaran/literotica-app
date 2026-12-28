@@ -14,9 +14,14 @@ internal class AuthAttemptCookieJar : CookieJar {
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val names = cookies.map { it.name }.toSet()
-        store.removeAll { it.name in names && it.domain == url.host }
-        store.addAll(cookies)
+        cookies.forEach { incoming ->
+            store.removeAll {
+                it.name == incoming.name &&
+                    it.domain == incoming.domain &&
+                    it.path == incoming.path
+            }
+            store.add(incoming)
+        }
     }
 
     @Synchronized
@@ -37,7 +42,7 @@ internal class AuthAttemptCookieJar : CookieJar {
     fun seedClearance(url: HttpUrl, cookies: Map<String, String>, nowMillis: Long = System.currentTimeMillis()) {
         cookies.forEach { (name, value) ->
             if (!isClearanceCookieName(name) || value.isBlank()) return@forEach
-            store.removeAll { it.name == name && it.domain == url.host }
+            store.removeAll { it.name == name && it.domain == url.host && it.path == "/" }
             store.add(
                 Cookie.Builder()
                     .name(name)

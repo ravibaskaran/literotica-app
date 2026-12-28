@@ -729,7 +729,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberLists.isEmpty() && !state.memberListsLoading && !state.memberListsAreLoaded() &&
             state.memberListsError == null && state.memberListsChallengeUrl == null
         ) {
-            scope.launch { state.loadMemberLists() }
+            state.launchUiLoad { state.loadMemberLists() }
         }
     }
     LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section) {
@@ -738,7 +738,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberHomeActivity.isEmpty() && !state.memberHomeActivityLoading && !state.memberHomeActivityLoaded &&
             state.memberHomeActivityError == null && state.memberHomeActivityChallengeUrl == null
         ) {
-            scope.launch { state.loadMemberHomeActivity() }
+            state.launchUiLoad { state.loadMemberHomeActivity() }
         }
     }
     LaunchedEffect(verifiedSession.userId, state.memberSessionStatus, section, state.memberActivityArchived) {
@@ -747,7 +747,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             state.memberActivity.isEmpty() && !state.memberActivityLoading && !state.memberActivityLoaded &&
             state.memberActivityError == null && state.memberActivityChallengeUrl == null
         ) {
-            scope.launch { state.loadMemberActivity(state.memberActivityArchived, loadMore = false) }
+            state.launchUiLoad { state.loadMemberActivity(state.memberActivityArchived, loadMore = false) }
         }
     }
     LaunchedEffect(
@@ -760,9 +760,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         state.memberListsAreLoaded(),
     ) {
         if (state.memberPendingCollectionKind != null) {
-            // Resolve and open in the composition scope so clearing the pending intent
+            // Resolve and open in the AppState UI load scope so clearing the pending intent
             // does not cancel the in-flight list-detail load (AC-03).
-            scope.launch { state.resolvePendingMemberCollectionShortcut() }
+            state.launchUiLoad { state.resolvePendingMemberCollectionShortcut() }
         }
     }
     var pendingListId by remember(verifiedSession.userId, state.memberSessionGeneration) { mutableStateOf<Int?>(null) }
@@ -788,18 +788,19 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         val list = state.memberLists.firstOrNull { it.id == resolvedId }
         if (list != null) {
             pendingListId = null
-            scope.launch { state.openMemberList(list) }
+            state.launchUiLoad { state.openMemberList(list) }
         }
     }
     val selectSection: (AccountSection) -> Unit = { target ->
         state.selectMemberSection(normalizeAccountSection(target))
     }
     val selectedList = state.memberSelectedList
-    BackHandler(enabled = selectedList != null || section != AccountSection.Home) {
-        if (selectedList != null) {
-            state.closeMemberList()
-        } else {
-            selectSection(AccountSection.Home)
+    val accountStoryPanelOpen = state.storyInfoPanelOnTab(Route.LiveAccount)
+    BackHandler(enabled = accountStoryPanelOpen || selectedList != null || section != AccountSection.Home) {
+        when {
+            accountStoryPanelOpen && state.collapseStoryInfo() -> Unit
+            selectedList != null -> state.closeMemberList()
+            else -> selectSection(AccountSection.Home)
         }
     }
 
@@ -912,7 +913,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     challengeUrl = state.liveReaderChallengeUrl,
                     palette = palette,
                     onDismiss = state::dismissLiveReaderError,
-                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                     onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
                 )
             }
@@ -1027,7 +1028,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 icon = LitIcons.BookOpen,
                                 palette = palette,
                                 showDivider = false,
-                                onClick = { scope.launch { state.openContinueEntry(continueEntry) } },
+                                onClick = { state.launchUiLoad { state.openContinueEntry(continueEntry) } },
                             )
                         }
                     }
@@ -1472,7 +1473,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                         val original = state.memberLists.firstOrNull { it.id == list.id }
                         if (original != null) {
                             MemberListRow(original, info, palette) {
-                                scope.launch { state.openMemberList(original) }
+                                state.launchUiLoad { state.openMemberList(original) }
                             }
                         }
                     }
@@ -1828,7 +1829,7 @@ private fun MemberListContentsView(
     val queryDraft = state.memberListQueryDraft
     val submitListSearch: () -> Unit = {
         val targetPage = resetPageOnQueryChange(state.memberListQuery, queryDraft, state.memberListPage)
-        scope.launch { state.openMemberList(list, queryDraft, targetPage) }
+        state.launchUiLoad { state.openMemberList(list, queryDraft, targetPage) }
     }
     val contextKey = Triple(list.id, state.memberListQuery, state.memberListPage)
     val listState = remember(contextKey) {
@@ -1982,7 +1983,7 @@ private fun MemberListContentsView(
                 challengeUrl = state.liveReaderChallengeUrl,
                 palette = palette,
                 onDismiss = state::dismissLiveReaderError,
-                onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
         }
@@ -2112,7 +2113,7 @@ private fun MemberListContentsView(
                             withInfo = true,
                             primaryLabel = state.storyPrimaryLabel(item.workId),
                             onToggleInfo = { state.toggleStoryInfo(listInfoKey, item.workId) },
-                            onOpen = { scope.launch { state.openStoryFromSubmission(item) } },
+                            onOpen = { state.launchUiLoad { state.openStoryFromSubmission(item) } },
                         )
                         MemberStoryActionRow(state, item, palette, scope)
                     }
@@ -2139,7 +2140,7 @@ private fun MemberListContentsView(
                     maxItemsInEachRow = 3,
                 ) {
                     OutlinedButton(
-                        onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage - 1) } },
+                        onClick = { state.launchUiLoad { state.openMemberList(list, state.memberListQuery, state.memberListPage - 1) } },
                         enabled = state.memberListPage > 1 && !state.memberListItemsLoading,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Previous", color = palette.act) }
@@ -2151,7 +2152,7 @@ private fun MemberListContentsView(
                         modifier = Modifier.heightIn(min = 48.dp).padding(top = 14.dp),
                     )
                     OutlinedButton(
-                        onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage + 1) } },
+                        onClick = { state.launchUiLoad { state.openMemberList(list, state.memberListQuery, state.memberListPage + 1) } },
                         enabled = state.memberListPage < state.memberListLastPage && !state.memberListItemsLoading,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Next", color = palette.act) }
@@ -2165,7 +2166,7 @@ private fun MemberListContentsView(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 TextButton(
-                    onClick = { scope.launch { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
+                    onClick = { state.launchUiLoad { state.openMemberList(list, state.memberListQuery, state.memberListPage) } },
                     enabled = !state.memberListItemsLoading,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Refresh list", color = palette.act) }
@@ -2242,10 +2243,10 @@ private fun MemberActivityItem(
             onToggleInfo = infoListKey?.let { key ->
                 { state.toggleStoryInfo(key, row.submission.workId) }
             },
-            onOpen = { scope.launch { state.openMemberActivityRow(row) } },
+            onOpen = { state.launchUiLoad { state.openMemberActivityRow(row) } },
             onOpenSeries = link?.let { seriesLink ->
                 {
-                    scope.launch {
+                    state.launchUiLoad {
                         state.openLiveSeries(
                             seriesId = seriesLink.seriesId,
                             seriesTitle = row.submission.series?.title.orEmpty(),
@@ -2256,7 +2257,7 @@ private fun MemberActivityItem(
                 }
             },
             onOpenNextUnread = nextItem?.let { item ->
-                { scope.launch { state.openSeriesItem(item) } }
+                { state.launchUiLoad { state.openSeriesItem(item) } }
             },
         )
         if (showActions) MemberStoryActionRow(state, row.submission, palette, scope)

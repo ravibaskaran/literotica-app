@@ -315,7 +315,9 @@ fn v3_pending_download_and_staged_part_survive_release_migration() {
 
 #[test]
 fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
-    use litapp_core::store::{BeginPartialLiveWorkPayload, LiveWorkPayload, SeedChapter};
+    use litapp_core::store::{
+        BeginPartialLiveWorkPayload, DownloadJobInput, LiveWorkPayload, SeedChapter,
+    };
 
     let folder = temp_folder("upgrade-v6-p5-04");
     fs::create_dir_all(folder.join("staging")).expect("make staging directory");
@@ -372,6 +374,23 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
             .unwrap();
 
         let saved_id = "lit:saved-copy";
+        let job = store
+            .enqueue_download(&DownloadJobInput {
+                work_id: saved_id.into(),
+                slug: "saved-copy".into(),
+                title: "Saved Copy".into(),
+                author: "A. Reed".into(),
+                category: "FICTION".into(),
+                content_type: "story".into(),
+                allow_download: true,
+            })
+            .unwrap();
+        store
+            .start_download_job(&job.work_id, job.generation)
+            .unwrap();
+        store
+            .set_download_job_progress(saved_id, job.generation, 1, 1)
+            .unwrap();
         store
             .upsert_live_work(&LiveWorkPayload {
                 work_id: saved_id.into(),
@@ -386,7 +405,7 @@ fn v6_storage_upgrades_with_partial_complete_and_saved_copies_distinguished() {
                     paragraphs: vec!["Saved copy paragraph.".into()],
                 }],
                 mark_downloaded: true,
-                download_generation: None,
+                download_generation: Some(job.generation),
             })
             .unwrap();
         (opened.manifest.revision_id, partial_anchor)
@@ -529,6 +548,9 @@ fn v8_inferred_export_permission_is_cleared_while_explicit_permission_survives()
                 .unwrap();
             store
                 .start_download_job(&job.work_id, job.generation)
+                .unwrap();
+            store
+                .set_download_job_progress(id, job.generation, 1, 1)
                 .unwrap();
             store
                 .upsert_live_work(&LiveWorkPayload {

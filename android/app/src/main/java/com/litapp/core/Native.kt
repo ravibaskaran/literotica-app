@@ -11,5 +11,5 @@ object Native {
     }
 
     @JvmStatic
-    external fun call(request: String): String
+    external fun call(request: String): String?
 }

@@ -273,9 +273,10 @@ internal class NativeAuthOrchestrator(
     }
 
     /**
-     * Foreground retry rechecks a held session through the session-dependent member read.
-     * It never performs fresh login or replays a password. Cold restore remains fail-closed
-     * because no approved restart proof exists, and FreshSignIn must use [attemptSignIn].
+     * Foreground retry and policy-approved cold restore recheck a held session through the
+     * session-dependent member read. Never performs fresh login or replays a password.
+     * Cold restore fails closed unless [memberVerificationCapability] approves it, and
+     * FreshSignIn must use [attemptSignIn].
      */
     suspend fun recheckHeldSession(
         session: MemberSession,
@@ -285,16 +286,7 @@ internal class NativeAuthOrchestrator(
     ): NativeMemberRecheckOutcome {
         val loginPolicy = gate()
         if (!isCurrent(generation)) return NativeMemberRecheckOutcome.Stale
-        if (origin == MemberVerificationOrigin.ColdRestore) {
-            val decision = decideMemberVerification(
-                origin,
-                IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestartProofNotApproved),
-                loginPolicy,
-                retryBound = 0,
-            )
-            return NativeMemberRecheckOutcome.Unconfirmed(decision)
-        }
-        if (origin != MemberVerificationOrigin.ForegroundRetry) {
+        if (origin == MemberVerificationOrigin.FreshSignIn) {
             val decision = decideMemberVerification(
                 origin,
                 IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.NoApprovedContract),

@@ -1,5 +1,7 @@
 package com.litapp.listen
 
+import com.litapp.data.Chapter
+
 // Pure Listen lifecycle policy for LS-04 and LS-08..LS-10. No Android imports.
 
 enum class ListenPlaybackStatus {
@@ -115,6 +117,33 @@ fun timerExpired(timer: ListenTimerState, nowElapsedMs: Long): Boolean {
 }
 
 fun stopTimer(timer: ListenTimerState): ListenTimerState = ListenTimerState()
+
+// Only a recoverable live narration session may run a timer countdown. Terminal or cleared states
+// keep a pre-start timer choice without ticking until the next narration session starts.
+fun timerCanTick(status: ListenPlaybackStatus): Boolean = when (status) {
+    ListenPlaybackStatus.Preparing,
+    ListenPlaybackStatus.Playing,
+    ListenPlaybackStatus.Paused,
+    ListenPlaybackStatus.PausedForPrivacy,
+    ListenPlaybackStatus.PausedForFocus,
+    ListenPlaybackStatus.Gap,
+    ListenPlaybackStatus.Exhausted,
+    ListenPlaybackStatus.Failed,
+    -> true
+    ListenPlaybackStatus.Idle,
+    ListenPlaybackStatus.Completed,
+    -> false
+}
+
+// ReaderTimeline.pageNumberForOrdinal maps chapters to pages one-to-one, so Listen treats the end
+// of a page and the end of a chapter as the same chapter boundary. Only the last segment of the
+// chapter's final block ends that boundary.
+fun isLastSegmentOfChapterOrPage(segment: SpeechSegment, chapters: List<Chapter>): Boolean {
+    val chapter = chapters.lastOrNull { it.firstOrdinal <= segment.ordinal } ?: return false
+    if (chapter.blockCount <= 0L) return false
+    val lastOrdinal = chapter.firstOrdinal + chapter.blockCount - 1
+    return segment.ordinal == lastOrdinal && segment.isParagraphEnd
+}
 
 const val ENGINE_INIT_TIMEOUT_MS = 8_000L
 const val FIRST_AUDIO_TIMEOUT_MS = 12_000L

@@ -35,6 +35,11 @@
     Optional output directory for the fresh native build, under
     <repo>\.cache\release-preflight. Default: <repo>\.cache\release-preflight\jniLibs
 
+.PARAMETER CargoPath
+    Optional explicit cargo executable. Default resolution uses the documented
+    user toolchain (%USERPROFILE%\.cargo\bin\cargo.exe, then CARGO_HOME), never
+    bare PATH, and the resolved absolute path is forwarded to build_native.ps1.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\release_preflight.ps1 `
       -ApkPath .\.cache\release\litapp-0.4.9-arm64-v8a-signed.apk `
@@ -50,10 +55,28 @@ param(
     [int]$ExpectedVersionCode = 0,
     [string]$ExpectedVersionName = "",
     [string]$FreshTargetDir = "",
-    [string]$FreshOutputDir = ""
+    [string]$FreshOutputDir = "",
+    [string]$CargoPath = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+function Resolve-CargoExecutable([string]$explicit) {
+    $candidates = @()
+    if ($explicit -ne "") {
+        $candidates += $explicit
+    } else {
+        if ($env:USERPROFILE) { $candidates += (Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe") }
+        if ($env:CARGO_HOME) { $candidates += (Join-Path $env:CARGO_HOME "bin\cargo.exe") }
+    }
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+    if ($explicit -ne "") { throw "cargo not found at -CargoPath: $explicit" }
+    throw "cargo not found under documented user toolchain (expected %USERPROFILE%\.cargo\bin\cargo.exe); pass -CargoPath"
+}
 
 function Get-Sha256([string]$path) {
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToUpperInvariant()
@@ -220,6 +243,8 @@ try {
     if (-not (Test-Path -LiteralPath $aapt2)) { throw "Required tool not found: $aapt2" }
     $buildNative = Join-Path $PSScriptRoot "build_native.ps1"
     if (-not (Test-Path -LiteralPath $buildNative)) { throw "Required tool not found: $buildNative" }
+    $resolvedCargo = Resolve-CargoExecutable $CargoPath
+    Write-Output "cargo=$resolvedCargo"
 
     Write-Output "Resetting fresh target/output directories under $preflightBase"
     Reset-FreshDirectory $targetFull "-FreshTargetDir"
@@ -229,7 +254,7 @@ try {
     try {
         $env:CARGO_TARGET_DIR = $targetFull
         Write-Output "Building fresh arm64-v8a release native library (CARGO_TARGET_DIR=$targetFull)..."
-        & $buildNative -Abi "arm64-v8a" -Api "26" -OutputDir $outputFull
+        & $buildNative -Abi "arm64-v8a" -Api "26" -OutputDir $outputFull -CargoPath $resolvedCargo
     } finally {
         if ($null -eq $previousCargoTarget) {
             Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue

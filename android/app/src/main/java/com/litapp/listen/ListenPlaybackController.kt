@@ -118,6 +118,7 @@ class ListenPlaybackController(
 ) {
     private val initialPreferences = platform.loadPreferences()
     val consent = MutableStateFlow(platform.loadConsent())
+    val consentSaveError = MutableStateFlow<String?>(null)
     val preferences = MutableStateFlow(initialPreferences)
     val engines = MutableStateFlow<List<SpeechEngineInstall>>(emptyList())
     val discovering = MutableStateFlow(false)
@@ -242,39 +243,43 @@ class ListenPlaybackController(
             cancelPreview("Speech consent changed.")
         }
         if (!platform.saveConsent(value)) {
-            if (narrowing) {
+            val message = if (narrowing) {
                 consent.value = failClosed
-                state.value = state.value.copy(
-                    message = "Speech consent was revoked for this session, but the revocation couldn't be saved. Broader permission stays blocked; retry saving.",
-                )
+                "Speech consent was revoked for this session, but the revocation couldn't be saved. Broader permission stays blocked; retry saving."
             } else {
-                state.value = state.value.copy(
-                    message = "Consent couldn't be saved. Your previous permission was kept. Check storage and try again.",
-                )
+                "Consent couldn't be saved. Your previous permission was kept. Check storage and try again."
             }
+            reportConsentSaveFailure(message)
             return false
         }
         consent.value = value
-        val currentMessage = state.value.message.orEmpty()
-        if (currentMessage.contains("couldn't be saved") || currentMessage.contains("revocation couldn't be saved")) {
-            state.value = state.value.copy(message = null)
-        }
+        clearConsentSaveError()
         return true
     }
 
     fun retryPendingConsentSave(): Boolean {
         val current = consent.value
         if (!platform.saveConsent(current)) {
-            state.value = state.value.copy(
-                message = "Speech consent couldn't be saved. Broader permission stays blocked; check storage and retry saving.",
+            reportConsentSaveFailure(
+                "Speech consent couldn't be saved. Broader permission stays blocked; check storage and retry saving.",
             )
             return false
         }
-        val cleared = state.value.message.orEmpty()
-        if (cleared.contains("couldn't be saved") || cleared.contains("revocation couldn't be saved")) {
+        clearConsentSaveError()
+        return true
+    }
+
+    private fun reportConsentSaveFailure(message: String) {
+        consentSaveError.value = message
+        state.value = state.value.copy(message = message)
+    }
+
+    private fun clearConsentSaveError() {
+        consentSaveError.value = null
+        val currentMessage = state.value.message.orEmpty()
+        if (currentMessage.contains("couldn't be saved") || currentMessage.contains("revocation couldn't be saved")) {
             state.value = state.value.copy(message = null)
         }
-        return true
     }
 
     fun approveEngine(enginePackage: String): Boolean = setConsent(approveEngine(consent.value, enginePackage))
@@ -300,6 +305,11 @@ class ListenPlaybackController(
 
     fun updateRouteEntries(localeTag: String, entries: List<ListenPreferenceEntry>) {
         val normalized = normalizeLocaleTag(localeTag)
+        if (hasStoredPreferenceEntries(preferences.value, normalized) &&
+            preferences.value.entriesFor(normalized) == entries
+        ) {
+            return
+        }
         val updated = preferences.value.copy(
             routesByLanguage = preferences.value.routesByLanguage + (normalized to entries),
         )
@@ -351,10 +361,11 @@ class ListenPlaybackController(
         if (updatePreferences(updated)) restartActiveSegmentIfSpeaking()
     }
 
-    fun setFollow(follow: Boolean) {
+    fun setFollow(follow: Boolean): Boolean {
         val updated = preferences.value.copy(follow = follow)
-        updatePreferences(updated)
+        if (!updatePreferences(updated)) return false
         updateState { it.copy(follow = follow) }
+        return true
     }
 
     fun setHeadphonesOnly(enabled: Boolean) {
@@ -384,8 +395,8 @@ class ListenPlaybackController(
     }
 
     fun setTimer(option: ListenTimerOption) {
-        val noSession = state.value.workId == null && !state.value.isActive
-        if (noSession) {
+        val liveSession = document != null && timerCanTick(state.value.status)
+        if (!liveSession) {
             // Store a pre-start choice without ticking until a story actually starts.
             timerState = if (option == ListenTimerOption.Off) {
                 stopTimerState()
@@ -1206,10 +1217,22 @@ class ListenPlaybackController(
                             segmentIndex = next.index
                             beginAttempt(preferred = currentRoute)
                         }
-                        else -> pauseSession(
+                        is NextIndex.End -> {
+                            if (doc.completeCoverage) {
+                                val lastAnchor = segments.getOrNull(confirmed)?.let { confirmedAnchorAfterSegment(it, null) }
+                                    ?: ListenAnchor(0L, 0L)
+                                completeSession(lastAnchor)
+                            } else {
+                                pauseSession(
+                                    ListenPauseReason.Gap,
+                                    "Paused while the next passage loads.",
+                                    stopService = true,
+                                )
+                            }
+                        }
+                        is NextIndex.Gap, null -> pauseSession(
                             ListenPauseReason.Gap,
-                            if (next is NextIndex.End && doc.completeCoverage) "End of story reached."
-                            else "Paused while the next passage loads.",
+                            "Paused while the next passage loads.",
                             stopService = true,
                         )
                     }
@@ -1248,10 +1271,22 @@ class ListenPlaybackController(
                             segmentIndex = next.index
                             beginAttempt(preferred = currentRoute)
                         }
-                        else -> pauseSession(
+                        is NextIndex.End -> {
+                            if (doc.completeCoverage) {
+                                val lastAnchor = segments.getOrNull(confirmed)?.let { confirmedAnchorAfterSegment(it, null) }
+                                    ?: ListenAnchor(0L, 0L)
+                                completeSession(lastAnchor)
+                            } else {
+                                pauseSession(
+                                    ListenPauseReason.Gap,
+                                    "Paused while the next passage loads.",
+                                    stopService = true,
+                                )
+                            }
+                        }
+                        is NextIndex.Gap, null -> pauseSession(
                             ListenPauseReason.Gap,
-                            if (next is NextIndex.End && doc.completeCoverage) "End of story reached."
-                            else "Paused while the next passage loads.",
+                            "Paused while the next passage loads.",
                             stopService = true,
                         )
                     }
@@ -1548,10 +1583,70 @@ class ListenPlaybackController(
                         }
                     }
                 }
+            } else {
+                val base = current
+                val firstOrdinal = segments.firstOrNull()?.ordinal ?: return
+                if (firstOrdinal <= 0L) return
+                val token = ++generation
+                cancelAttemptJobs()
+                shutdownCurrentEngine()
+                pendingUtteranceId = null
+                activeRange.value = null
+                state.value = state.value.copy(
+                    status = ListenPlaybackStatus.Preparing,
+                    message = "Loading the previous passage.",
+                )
+                scope.launch {
+                    val previousSegments = loadPreviousSegments(doc, firstOrdinal, token)
+                    if (token != generation) return@launch
+                    if (previousSegments == null) {
+                        pauseSession(
+                            ListenPauseReason.Gap,
+                            "Paused while the previous passage loads.",
+                            stopService = true,
+                        )
+                        return@launch
+                    }
+                    val shiftedCurrent = base + previousSegments.size
+                    segments = previousSegments + segments
+                    val previousTarget = if (paragraph) {
+                        previousParagraphStartIndex(segments, shiftedCurrent)
+                    } else {
+                        nextControlSegment(shiftedCurrent, -1, segments.size)
+                    }
+                    if (previousTarget == null) {
+                        pauseSession(
+                            ListenPauseReason.Gap,
+                            "Paused while the previous passage loads.",
+                            stopService = true,
+                        )
+                    } else {
+                        applySeek(doc, previousTarget)
+                    }
+                }
             }
             return
         }
         applySeek(doc, target)
+    }
+
+    private suspend fun loadPreviousSegments(
+        doc: ListenDocument,
+        beforeOrdinal: Long,
+        token: Long,
+    ): List<SpeechSegment>? {
+        var ordinal = beforeOrdinal - 1
+        var guard = 0
+        while (ordinal in 0 until doc.blockCount && guard < 16) {
+            guard += 1
+            val block = withContext(ioDispatcher) { runCatching { doc.blockAt(ordinal) }.getOrNull() }
+                ?: return null
+            if (token != generation) return null
+            val blockSegments = segmentBlock(block)
+            if (blockSegments.isNotEmpty()) return blockSegments
+            ordinal -= 1
+        }
+        return null
     }
 
     private fun resetFailureEpisode() {
@@ -1936,11 +2031,9 @@ class ListenPlaybackController(
         ListenActiveRange(segment.ordinal, segment.startOffset, segment.endOffset)
 
     private fun boundaryFlags(segment: SpeechSegment): Pair<Boolean, Boolean> {
-        val chapters = document?.chapters.orEmpty()
-        val chapter = chapters.lastOrNull { it.firstOrdinal <= segment.ordinal } ?: return false to false
-        val lastOrdinal = chapter.firstOrdinal + chapter.blockCount - 1
-        val isChapterEnd = chapter.blockCount > 0L && segment.ordinal == lastOrdinal
-        return isChapterEnd to isChapterEnd
+        // Each Chapter maps to one Reader page, so page and chapter ends share this boundary.
+        val end = isLastSegmentOfChapterOrPage(segment, document?.chapters.orEmpty())
+        return end to end
     }
 
     private fun exhaustedMessage(candidates: List<ListenRouteCandidate>): String {

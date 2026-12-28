@@ -4,7 +4,7 @@
 use litapp_core::anchor::{anchor_for, Resolution};
 use litapp_core::api::dispatch;
 use litapp_core::store::{
-    BeginPartialLiveWorkPayload, LiveWorkPayload, SeedChapter, Store,
+    BeginPartialLiveWorkPayload, DownloadJobInput, LiveWorkPayload, SeedChapter, Store,
     PARTIAL_SESSION_RETENTION_SECONDS,
 };
 use serde_json::{json, Value};
@@ -41,7 +41,13 @@ fn payload(work_id: &str, pages_total: i64, first: &[&str]) -> BeginPartialLiveW
     }
 }
 
-fn live_work(work_id: &str, slug: &str, text: &str, mark_downloaded: bool) -> LiveWorkPayload {
+fn live_work(
+    work_id: &str,
+    slug: &str,
+    text: &str,
+    mark_downloaded: bool,
+    download_generation: Option<i64>,
+) -> LiveWorkPayload {
     LiveWorkPayload {
         work_id: work_id.to_string(),
         cover_key: work_id.to_string(),
@@ -55,8 +61,29 @@ fn live_work(work_id: &str, slug: &str, text: &str, mark_downloaded: bool) -> Li
             paragraphs: vec![text.to_string()],
         }],
         mark_downloaded,
-        download_generation: None,
+        download_generation,
     }
+}
+
+fn start_download_job(store: &mut Store, work_id: &str, slug: &str) -> i64 {
+    let job = store
+        .enqueue_download(&DownloadJobInput {
+            work_id: work_id.into(),
+            slug: slug.into(),
+            title: "Saved Story".into(),
+            author: "A. Reed".into(),
+            category: "FICTION".into(),
+            content_type: "story".into(),
+            allow_download: true,
+        })
+        .unwrap();
+    store
+        .start_download_job(&job.work_id, job.generation)
+        .unwrap();
+    store
+        .set_download_job_progress(work_id, job.generation, 1, 1)
+        .unwrap();
+    job.generation
 }
 
 fn api(db: &str, mut request: Value) -> Value {
@@ -223,12 +250,14 @@ fn append_rejects_out_of_order_stale_blank_and_downloaded_atomically() {
     // A saved copy is never overwritten by begin_partial_live_work, and a
     // saved revision cannot be appended to.
     let saved_id = "lit:saved-copy";
+    let saved_generation = start_download_job(&mut store, saved_id, "saved-copy");
     store
         .upsert_live_work(&live_work(
             saved_id,
             "saved-copy",
             "Saved text stays.",
             true,
+            Some(saved_generation),
         ))
         .unwrap();
     let saved_manifest_before = store.open_reader(saved_id).unwrap().unwrap();
@@ -345,12 +374,14 @@ fn eviction_prunes_stale_inactive_partial_revisions_only() {
         .begin_partial_live_work(&payload(other_id, 2, &["Still current."]))
         .unwrap();
     let downloaded_id = "lit:downloaded-partial";
+    let downloaded_generation = start_download_job(&mut store, downloaded_id, "downloaded-partial");
     store
         .upsert_live_work(&live_work(
             downloaded_id,
             "downloaded-partial",
             "Saved stays saved.",
             true,
+            Some(downloaded_generation),
         ))
         .unwrap();
     let saved_text = "Saved stays saved.";

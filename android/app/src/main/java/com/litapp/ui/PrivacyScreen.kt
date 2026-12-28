@@ -43,7 +43,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val BACKUP_METADATA_ONLY_COPY =
-    "Backups include reading progress, history, bookmarks, notes, saved items and local lists. They don't include story text or sign-in details."
+    "Backups include reading progress, history, bookmarks with bookmark notes, saved items, local lists, " +
+        "and downloaded stories only when export is allowed for them. They don't include the reading queue, " +
+        "saved searches or the default preset, discovery or hidden-story settings, reading insights, listening " +
+        "timers, reader settings or presets, highlights or journal notes, credentials, tokens or sign-in details, " +
+        "browser data, private member feeds, or anchor excerpts."
 
 internal const val BACKUP_EXPORT_POLICY_NOTE =
     BACKUP_METADATA_ONLY_COPY + " Restoring replaces these on this device; existing local downloads not in the file stay."
@@ -253,7 +257,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                         style = AppType.supporting,
                     )
                     Text(
-                        "Excluded: account credentials, tokens, private member feeds, and anchor excerpts.",
+                        "Excluded: account credentials, tokens, browser data, private member feeds, and anchor excerpts.",
                         color = palette.mut,
                         style = AppType.supporting,
                     )
@@ -329,7 +333,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     busy = true
                     errorMessage = null
                     statusMessage = null
-                    scope.launch {
+                    state.launchUiLoad {
                         try {
                             val summary = state.restoreLocalMetadataBackup(restoreJson)
                             statusMessage = buildRestoreDoneMessage(summary)
@@ -411,14 +415,14 @@ internal fun backupExportExclusionDetail(export: BackupExportResult): String {
     return "Downloaded stories: ${p.downloadedWorkCount} included, $excluded excluded $details"
 }
 
-private fun buildExportDoneMessage(export: BackupExportResult): String {
+internal fun buildExportDoneMessage(export: BackupExportResult): String {
     val p = export.preview
-    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists). Metadata only; downloaded story text is excluded."
+    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists)."
     return "$base ${backupExportExclusionDetail(export)}"
 }
 
 internal fun restoreScopeCopy(): String =
-    "Restoring replaces reading progress, history, bookmarks, notes, saved items and local lists with the backup. " +
+    "Restoring replaces reading progress, history, bookmarks and bookmark notes, saved items and local lists with the backup. " +
         "Existing local downloads not in the file stay on this device. If restore fails, existing data stays intact."
 
 internal fun restoreSkippedDetail(preview: RestorePreview): String? {

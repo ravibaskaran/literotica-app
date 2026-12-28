@@ -54,11 +54,16 @@ data class EndpointConfig(
             }.getOrElse { defaults }
         }
 
-        private fun pinnedUrl(raw: String?, fallback: HttpUrl): HttpUrl {
+        internal fun isPinnedOrigin(url: HttpUrl): Boolean =
+            url.isHttps &&
+                url.port == 443 &&
+                url.username.isEmpty() &&
+                url.password.isEmpty() &&
+                url.host.lowercase() in allowedHosts
+
+        internal fun pinnedUrl(raw: String?, fallback: HttpUrl): HttpUrl {
             val candidate = raw?.takeIf { it.isNotBlank() }?.toHttpUrlOrNull() ?: return fallback
-            if (!candidate.isHttps) return fallback
-            if (candidate.host.lowercase() !in allowedHosts) return fallback
-            return candidate
+            return if (isPinnedOrigin(candidate)) candidate else fallback
         }
     }
 }

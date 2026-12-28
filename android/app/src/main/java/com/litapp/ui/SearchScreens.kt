@@ -1100,9 +1100,16 @@ private fun SearchRecoveryBlock(
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
     val spec = state.searchSpec
-    val draft = remember(spec) { SearchDraftState(query = spec.query, spec = spec.copy(query = spec.query)) }
-    val restrictions = remember(spec, state.languageId) {
-        describeSearchRestrictions(spec, state.languageId)
+    val availableTimeOption = state.availableTimeOption
+    val draft = remember(spec, availableTimeOption) {
+        SearchDraftState(
+            query = spec.query,
+            spec = spec.copy(query = spec.query),
+            availableTimeOption = availableTimeOption,
+        )
+    }
+    val restrictions = remember(spec, state.languageId, availableTimeOption) {
+        describeSearchRestrictions(spec, state.languageId, availableTimeOption)
     }
     val constraints = remember(draft) { activeSearchConstraints(draft) }
     val query = clearedQueryTerms(draft)

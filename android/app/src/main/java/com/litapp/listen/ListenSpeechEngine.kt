@@ -23,6 +23,20 @@ internal fun mapSpeechStopCall(stopCall: (() -> Int)?, successResult: Int): Spee
         .getOrDefault(SpeechStopOutcome.Uncertain)
 }
 
+// Before initialization completes or before any utterance was accepted there is no platform queue
+// to clear, so stopping is already confirmed even if TextToSpeech.stop() cannot report success yet.
+internal fun resolveSpeechStopOutcome(
+    hasEngine: Boolean,
+    initialized: Boolean,
+    speechAccepted: Boolean,
+    stopCall: (() -> Int)?,
+    successResult: Int,
+): SpeechStopOutcome = if (!hasEngine || !initialized || !speechAccepted) {
+    SpeechStopOutcome.Stopped
+} else {
+    mapSpeechStopCall(stopCall, successResult)
+}
+
 enum class SpeechEngineError {
     InitFailed,
     VoiceUnavailable,
@@ -83,6 +97,7 @@ class AndroidListenSpeechEngine(
     private var tts: TextToSpeech? = null
     private var listener: ListenSpeechEngine.Listener? = null
     private var initialized = false
+    private var speechAccepted = false
     private var session = 0
     private var requestedPackage: String? = null
     private var systemDefaultAtInit: String? = null
@@ -103,6 +118,7 @@ class AndroidListenSpeechEngine(
         this.listener = listener
         requestedPackage = requested.takeIf { it.isNotEmpty() }
         initialized = false
+        speechAccepted = false
         systemDefaultAtInit = null
         val previous = tts
         tts = null
@@ -252,18 +268,26 @@ class AndroidListenSpeechEngine(
         }.getOrDefault(TextToSpeech.ERROR)
         if (result != TextToSpeech.SUCCESS) {
             mainHandler.post { listener?.onError(request.utteranceId, SpeechEngineError.SpeakFailed) }
+        } else {
+            speechAccepted = true
         }
     }
 
     override fun stop(): SpeechStopOutcome {
-        // No created TextToSpeech instance means no queue can be speaking.
-        val engine = tts ?: return SpeechStopOutcome.Stopped
-        return mapSpeechStopCall({ engine.stop() }, TextToSpeech.SUCCESS)
+        val engine = tts
+        return resolveSpeechStopOutcome(
+            hasEngine = engine != null,
+            initialized = initialized,
+            speechAccepted = speechAccepted,
+            stopCall = { engine?.stop() ?: TextToSpeech.ERROR },
+            successResult = TextToSpeech.SUCCESS,
+        )
     }
 
     override fun shutdown() {
         session += 1
         initialized = false
+        speechAccepted = false
         requestedPackage = null
         systemDefaultAtInit = null
         val engine = tts

@@ -519,12 +519,12 @@ pub(crate) fn validate_metadata(backup: &LocalMetadataBackup) -> Result<(), Stri
 }
 
 pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<(), String> {
-    work_id(&work.work_id)?;
-    work_id(&work.cover_key)?;
-    bounded_string(&work.title, MAX_WORK_ID_BYTES, "work title")?;
-    bounded_string(&work.author, MAX_WORK_ID_BYTES, "work author")?;
-    bounded_string(&work.category, MAX_NAME_BYTES, "work category")?;
-    bounded_string(&work.content_type, MAX_NAME_BYTES, "work content type")?;
+    downloaded_work_id(&work.work_id)?;
+    downloaded_work_id(&work.cover_key)?;
+    bounded_nonblank(&work.title, MAX_WORK_ID_BYTES, "work title")?;
+    bounded_nonblank(&work.author, MAX_WORK_ID_BYTES, "work author")?;
+    bounded_nonblank(&work.category, MAX_NAME_BYTES, "work category")?;
+    bounded_nonblank(&work.content_type, MAX_NAME_BYTES, "work content type")?;
     if let Some(source_id) = &work.source_id {
         bounded_string(source_id, MAX_WORK_ID_BYTES, "work source id")?;
     }
@@ -547,7 +547,7 @@ pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<()
         if chapter.index != position as i64 {
             return Err("chapter indexes must be contiguous from zero".into());
         }
-        bounded_string(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
+        bounded_nonblank(&chapter.title, MAX_WORK_ID_BYTES, "chapter title")?;
         nonnegative(chapter.first_ordinal, "chapter first ordinal")?;
         nonnegative(chapter.block_count, "chapter block count")?;
         if chapter.block_count == 0 {
@@ -597,7 +597,12 @@ pub(crate) fn validate_downloaded_work(work: &DownloadedWorkBackup) -> Result<()
     Ok(())
 }
 
-fn validate_anchor(work: &str, ordinal: i64, hash: &str, offset: i64) -> Result<(), String> {
+pub(crate) fn validate_anchor(
+    work: &str,
+    ordinal: i64,
+    hash: &str,
+    offset: i64,
+) -> Result<(), String> {
     work_id(work)?;
     if ordinal < 0 || offset < 0 {
         return Err("invalid anchor coordinates".into());
@@ -624,9 +629,37 @@ fn work_id(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn downloaded_work_id(value: &str) -> Result<(), String> {
+    work_id(value)?;
+    // Downloaded works are live-site copies; bundled `work:` identities stay
+    // out of backup restore so restore cannot masquerade as a bundled work.
+    let valid = value.strip_prefix("lit:").is_some_and(|slug| {
+        !slug.trim().is_empty()
+            && slug == slug.trim()
+            && !slug.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    }) || value.strip_prefix("url:").is_some_and(|hash| {
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    });
+    if !valid {
+        return Err("invalid downloaded work identity".into());
+    }
+    Ok(())
+}
+
 fn bounded_string(value: &str, max: usize, name: &str) -> Result<(), String> {
     if value.len() > max {
         return Err(format!("{name} exceeds maximum size"));
+    }
+    Ok(())
+}
+
+fn bounded_nonblank(value: &str, max: usize, name: &str) -> Result<(), String> {
+    bounded_string(value, max, name)?;
+    if value.trim().is_empty() {
+        return Err(format!("{name} is blank"));
     }
     Ok(())
 }

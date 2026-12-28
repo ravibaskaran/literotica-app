@@ -440,7 +440,7 @@ internal fun BrowseCategoriesSurface(
             }
             items(group.items, key = { it.id }) { category ->
                 CatalogueCategoryRow(category, palette) { selected ->
-                    scope.launch { state.openLiveCategoryFeed(selected) }
+                    state.launchUiLoad { state.openLiveCategoryFeed(selected) }
                 }
             }
         }

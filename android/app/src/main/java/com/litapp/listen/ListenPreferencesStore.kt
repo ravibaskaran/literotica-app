@@ -55,11 +55,8 @@ class ListenPreferencesStore(context: Context) {
 
     fun loadPreferences(): ListenPreferences {
         val languages = prefs.getStringSet(KEY_LANGUAGES, emptySet()).orEmpty()
-        val routes = LinkedHashMap<String, List<ListenPreferenceEntry>>()
-        languages.forEach { tag ->
-            val raw = prefs.getString(routesKey(tag), null) ?: return@forEach
-            val entries = decodeEntries(raw)
-            if (entries.isNotEmpty()) routes[tag] = entries
+        val routes = decodeListenRoutes(languages) { tag ->
+            prefs.getString(listenRoutesPreferenceKey(tag), null)
         }
         return ListenPreferences(
             routesByLanguage = routes,
@@ -80,54 +77,10 @@ class ListenPreferencesStore(context: Context) {
                 .putBoolean(KEY_HEADPHONES_ONLY, preferences.headphonesOnly)
                 .putStringSet(KEY_LANGUAGES, preferences.routesByLanguage.keys.toSet())
             preferences.routesByLanguage.forEach { (tag, entries) ->
-                editor.putString(routesKey(tag), encodeEntries(entries))
+                editor.putString(listenRoutesPreferenceKey(tag), encodeListenPreferenceEntries(entries))
             }
             editor.commit()
         }.getOrDefault(false)
-
-    private fun routesKey(tag: String): String = "routes_${encodeField(tag)}"
-
-    private fun encodeEntries(entries: List<ListenPreferenceEntry>): String =
-        entries.joinToString("\n") { entry ->
-            val route = entry.route
-            listOf(
-                encodeField(route.enginePackage),
-                encodeField(route.engineLabel),
-                encodeField(route.voiceName),
-                encodeField(route.localeTag),
-                if (route.networkRequired) "1" else "0",
-                if (entry.enabled) "1" else "0",
-            ).joinToString("|")
-        }
-
-    private fun decodeEntries(raw: String): List<ListenPreferenceEntry> =
-        raw.split('\n').mapNotNull { line ->
-            val parts = line.split('|')
-            if (parts.size != 6) return@mapNotNull null
-            val enginePackage = decodeField(parts[0])
-            val engineLabel = decodeField(parts[1])
-            val voiceName = decodeField(parts[2])
-            val localeTag = decodeField(parts[3])
-            if (enginePackage.isBlank() || voiceName.isBlank() || localeTag.isBlank()) return@mapNotNull null
-            ListenPreferenceEntry(
-                route = SpeechRoute(
-                    enginePackage = enginePackage,
-                    engineLabel = engineLabel.ifBlank { enginePackage },
-                    voiceName = voiceName,
-                    localeTag = localeTag,
-                    networkRequired = parts[4] == "1",
-                ),
-                enabled = parts[5] == "1",
-            )
-        }
-
-    private fun encodeField(value: String): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
-
-    private fun decodeField(value: String): String =
-        runCatching {
-            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
-        }.getOrDefault("")
 
     private companion object {
         const val PREFS_NAME = "litapp_listen_controls"
@@ -142,3 +95,61 @@ class ListenPreferencesStore(context: Context) {
         const val KEY_HEADPHONES_ONLY = "headphones_only"
     }
 }
+
+internal fun listenRoutesPreferenceKey(tag: String): String = "routes_${encodeListenPreferenceField(tag)}"
+
+// A language key is stored only when its entry list is present. An explicit empty list is encoded
+// as an empty string so removed voices stay removed after restart instead of falling back to defaults.
+internal fun decodeListenRoutes(
+    languages: Set<String>,
+    readRaw: (String) -> String?,
+): Map<String, List<ListenPreferenceEntry>> {
+    val routes = LinkedHashMap<String, List<ListenPreferenceEntry>>()
+    languages.forEach { tag ->
+        val raw = readRaw(tag) ?: return@forEach
+        routes[tag] = decodeListenPreferenceEntries(raw)
+    }
+    return routes
+}
+
+internal fun encodeListenPreferenceEntries(entries: List<ListenPreferenceEntry>): String =
+    entries.joinToString("\n") { entry ->
+        val route = entry.route
+        listOf(
+            encodeListenPreferenceField(route.enginePackage),
+            encodeListenPreferenceField(route.engineLabel),
+            encodeListenPreferenceField(route.voiceName),
+            encodeListenPreferenceField(route.localeTag),
+            if (route.networkRequired) "1" else "0",
+            if (entry.enabled) "1" else "0",
+        ).joinToString("|")
+    }
+
+internal fun decodeListenPreferenceEntries(raw: String): List<ListenPreferenceEntry> =
+    raw.split('\n').mapNotNull { line ->
+        val parts = line.split('|')
+        if (parts.size != 6) return@mapNotNull null
+        val enginePackage = decodeListenPreferenceField(parts[0])
+        val engineLabel = decodeListenPreferenceField(parts[1])
+        val voiceName = decodeListenPreferenceField(parts[2])
+        val localeTag = decodeListenPreferenceField(parts[3])
+        if (enginePackage.isBlank() || voiceName.isBlank() || localeTag.isBlank()) return@mapNotNull null
+        ListenPreferenceEntry(
+            route = SpeechRoute(
+                enginePackage = enginePackage,
+                engineLabel = engineLabel.ifBlank { enginePackage },
+                voiceName = voiceName,
+                localeTag = localeTag,
+                networkRequired = parts[4] == "1",
+            ),
+            enabled = parts[5] == "1",
+        )
+    }
+
+private fun encodeListenPreferenceField(value: String): String =
+    Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
+
+private fun decodeListenPreferenceField(value: String): String =
+    runCatching {
+        String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+    }.getOrDefault("")

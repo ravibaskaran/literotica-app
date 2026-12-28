@@ -41,7 +41,10 @@ fun coverParams(coverKey: String): Triple<Int, Int, Int> {
     synchronized(coverCache) {
         coverCache[coverKey]?.let { return it }
     }
-    val reply = JSONObject(Native.call(JSONObject().put("method", "cover_params").put("coverKey", coverKey).toString()))
+    val reply = JSONObject(
+        Native.call(JSONObject().put("method", "cover_params").put("coverKey", coverKey).toString())
+            ?: error("core error in cover_params: reply unavailable"),
+    )
     val error = reply.optString("error", "")
     if (error.isNotEmpty()) error("core error in cover_params: $error")
     val params = Triple(reply.getInt("palette"), reply.getInt("motif"), reply.getInt("phase"))

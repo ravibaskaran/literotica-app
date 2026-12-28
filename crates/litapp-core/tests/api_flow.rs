@@ -226,6 +226,63 @@ fn replies_use_the_keys_the_app_reads() {
 }
 
 #[test]
+fn highlight_update_is_partial_and_live_download_requires_a_job_via_dispatch() {
+    let db = temp_db("partial-highlight");
+    call(&db, seed_request());
+    let manifest = call(&db, json!({"method": "open_reader", "workId": "work:21"}));
+    let revision_id = manifest["manifest"]["revisionId"].as_i64().unwrap();
+    let added = call(
+        &db,
+        json!({"method": "add_highlight", "input": {
+            "workId": "work:21",
+            "revisionId": revision_id,
+            "startOrdinal": 0,
+            "startOffset": 0,
+            "endOrdinal": 0,
+            "endOffset": 4,
+            "color": "amber",
+            "note": "original"
+        }}),
+    );
+    let id = added["highlight"]["id"].as_i64().unwrap();
+    let note_only = call(
+        &db,
+        json!({"method": "update_highlight", "id": id, "note": "edited"}),
+    );
+    assert_eq!(note_only["highlight"]["color"], json!("amber"));
+    assert_eq!(note_only["highlight"]["note"], json!("edited"));
+    let color_only = call(
+        &db,
+        json!({"method": "update_highlight", "id": id, "color": "slate"}),
+    );
+    assert_eq!(color_only["highlight"]["color"], json!("slate"));
+    assert_eq!(color_only["highlight"]["note"], json!("edited"));
+    let cleared = call(
+        &db,
+        json!({"method": "update_highlight", "id": id, "note": ""}),
+    );
+    assert_eq!(cleared["highlight"]["color"], json!("slate"));
+    assert!(cleared["highlight"]["note"].is_null());
+
+    let rejected = call(
+        &db,
+        json!({"method": "upsert_live_work", "payload": {
+            "workId": "lit:no-job",
+            "coverKey": "lit:no-job",
+            "title": "No Job",
+            "author": "A. Reed",
+            "category": "FICTION",
+            "contentType": "story",
+            "sourceId": "no-job",
+            "chapters": [{"title": "One", "paragraphs": ["Body."]}],
+            "markDownloaded": true
+        }}),
+    );
+    assert!(rejected["error"].as_str().unwrap().contains("download job"));
+    assert!(call(&db, json!({"method": "open_work", "workId": "lit:no-job"}))["work"].is_null());
+}
+
+#[test]
 fn errors_are_reported_as_json_not_panics() {
     let db = temp_db("errors");
     let missing_work = call(&db, json!({"method": "open_work", "workId": "work:404"}));

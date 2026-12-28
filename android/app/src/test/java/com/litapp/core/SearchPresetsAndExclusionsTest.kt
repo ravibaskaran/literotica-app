@@ -166,5 +166,37 @@ class SearchPresetsAndExclusionsTest {
         assertTrue(items.contains("Language: English"))
         val summary = describeSearchSummary(SearchSpec(), LitLanguage.English.id)
         assertEquals("No filters", summary)
+
+        val withTimeLimit = describeSearchRestrictions(
+            spec,
+            LitLanguage.English.id,
+            AvailableTimeOption.TenMinutes,
+        )
+        assertTrue(withTimeLimit.contains("Time limit: Up to 10 min"))
+    }
+
+    @Test
+    fun describeSearchRestrictionsIncludeActiveTimeLimit() {
+        val spec = SearchSpec(query = "slow night")
+        assertEquals(
+            listOf("Query: slow night", "Time limit: Up to 10 min"),
+            describeSearchFilters(spec, AvailableTimeOption.TenMinutes),
+        )
+        assertEquals(
+            listOf("Query: slow night", "Time limit: Up to 10 min", "Language: English"),
+            describeSearchRestrictions(spec, LitLanguage.English.id, AvailableTimeOption.TenMinutes),
+        )
+        assertEquals(
+            "Time limit: Long reads · Language: English",
+            describeSearchSummary(SearchSpec(), LitLanguage.English.id, AvailableTimeOption.LongReads),
+        )
+        assertEquals(
+            "Query: slow night · Time limit: Up to 20 min · Language: English",
+            describeSearchSummary(spec, LitLanguage.English.id, AvailableTimeOption.TwentyMinutes),
+        )
+        assertEquals(
+            "Query: slow night · Language: English",
+            describeSearchSummary(spec, LitLanguage.English.id),
+        )
     }
 }

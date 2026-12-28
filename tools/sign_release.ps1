@@ -123,12 +123,15 @@ function Write-ChecksumManifest([string]$path) {
         $tmpDir = Join-Path $repoRoot ".cache\tmp"
         New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
         $extracted = Join-Path $tmpDir ("checksum-liblitapp_ffi-" + [guid]::NewGuid().ToString("N") + ".so")
-        if (Test-Path -LiteralPath $extracted) { Remove-Item -LiteralPath $extracted -Force }
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $extracted, $true)
-        $libItem = Get-Item -LiteralPath $extracted
-        $libHash = (Get-FileHash -LiteralPath $extracted -Algorithm SHA256).Hash
-        $libLength = $libItem.Length
-        Remove-Item -LiteralPath $extracted -Force
+        try {
+            if (Test-Path -LiteralPath $extracted) { Remove-Item -LiteralPath $extracted -Force }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $extracted, $true)
+            $libItem = Get-Item -LiteralPath $extracted
+            $libHash = (Get-FileHash -LiteralPath $extracted -Algorithm SHA256).Hash
+            $libLength = $libItem.Length
+        } finally {
+            if (Test-Path -LiteralPath $extracted) { Remove-Item -LiteralPath $extracted -Force -ErrorAction SilentlyContinue }
+        }
     } finally {
         $zip.Dispose()
     }
@@ -197,6 +200,146 @@ function Get-ApkVersionName([string]$path) {
     return $Matches[1]
 }
 
+function Get-ApkNativeLibInfo([string]$path) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($path)
+    try {
+        $entries = @($zip.Entries | Where-Object { $_.FullName -like "lib/*/liblitapp_ffi.so" })
+        if ($entries.Count -ne 1) {
+            throw "Expected exactly one lib/*/liblitapp_ffi.so in $path (found $($entries.Count))"
+        }
+        $entry = $entries[0]
+        $ms = New-Object IO.MemoryStream
+        $stream = $entry.Open()
+        try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
+        $libBytes = $ms.ToArray()
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $libHash = ([BitConverter]::ToString($sha.ComputeHash($libBytes))).Replace("-", "") } finally { $sha.Dispose() }
+        return [pscustomobject]@{ EntryName = $entry.FullName; Hash = $libHash; Length = [long]$libBytes.Length }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+function Get-ReleaseManifestEntry([string]$manifestPath, [string]$entryName) {
+    if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Required checksum manifest missing: $manifestPath" }
+    $found = $null
+    foreach ($line in @(Get-Content -LiteralPath $manifestPath | Where-Object { $_.Trim() -ne "" })) {
+        if ($line -match '^(?<name>\S+)\s+(?<hash>[0-9A-Fa-f]{64})\s+(?<size>\d+)\s+bytes\s*$') {
+            if ($Matches['name'] -ceq $entryName) {
+                if ($null -ne $found) { throw "Duplicate checksum manifest entry '$entryName': $manifestPath" }
+                $found = [pscustomobject]@{ Hash = $Matches['hash'].ToUpperInvariant(); Size = [long]::Parse($Matches['size']) }
+            }
+        }
+    }
+    return $found
+}
+
+function Assert-ApkPayloadMatches([string]$currentPath, [string]$signedPath) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function Get-Fingerprints([string]$apkPath) {
+        $map = @{}
+        $zip = [IO.Compression.ZipFile]::OpenRead($apkPath)
+        try {
+            foreach ($entry in $zip.Entries) {
+                if ($entry.FullName -like "META-INF/*") { continue }
+                $stream = $entry.Open()
+                try {
+                    $sha = [Security.Cryptography.SHA256]::Create()
+                    try { $hashBytes = $sha.ComputeHash($stream) } finally { $sha.Dispose() }
+                } finally { $stream.Dispose() }
+                $hash = ([BitConverter]::ToString($hashBytes)).Replace("-", "")
+                if ($map.ContainsKey($entry.FullName)) { throw "Duplicate APK entry '$($entry.FullName)' in $apkPath" }
+                $map[$entry.FullName] = "$hash/$($entry.Length)"
+            }
+        } finally { $zip.Dispose() }
+        return [pscustomobject]@{ Map = $map }
+    }
+    $currentMap = (Get-Fingerprints $currentPath).Map
+    $signedMap = (Get-Fingerprints $signedPath).Map
+    if ($currentMap.Count -ne $signedMap.Count) {
+        throw "current build APK entries differ from existing signed APK ($($currentMap.Count) vs $($signedMap.Count) entries)"
+    }
+    foreach ($name in $signedMap.Keys) {
+        if (-not $currentMap.ContainsKey($name) -or $currentMap[$name] -cne $signedMap[$name]) {
+            throw "current build APK entry '$name' differs from existing signed APK"
+        }
+    }
+}
+
+function Assert-CurrentBuildMatchesRelease([string]$signedPath) {
+    $version = Get-ApkVersionName $signedPath
+    $manifest = Join-Path $outDir ("litapp-" + $version + "-checksums.txt")
+    $buildMappingDir = Join-Path $repoRoot "android\app\build\outputs\mapping\release"
+    $mappingNames = @("mapping.txt", "mapping.prt", "seeds.txt")
+    $hasCurrentBuild = $false
+    foreach ($name in $mappingNames) {
+        if (Test-Path -LiteralPath (Join-Path $buildMappingDir $name) -PathType Leaf) { $hasCurrentBuild = $true }
+    }
+    $currentApk = ""
+    $signedFull = [IO.Path]::GetFullPath($signedPath)
+    if (Test-Path -LiteralPath $ApkPath -PathType Leaf) {
+        $apkFull = [IO.Path]::GetFullPath($ApkPath)
+        if (-not $apkFull.Equals($signedFull, [StringComparison]::OrdinalIgnoreCase)) {
+            $hasCurrentBuild = $true
+            $currentApk = $apkFull
+        }
+    }
+    if (-not $hasCurrentBuild) {
+        Write-Output "No current release build outputs found; reusing internally verified release set for $signedPath."
+        return
+    }
+    $refusePrefix = "Refusing to reuse existing signed APK '$signedPath': "
+    $refuseHint = " Re-run with -Force to rebuild/re-sign from current build outputs."
+    foreach ($name in $mappingNames) {
+        $currentFile = Join-Path $buildMappingDir $name
+        if (-not (Test-Path -LiteralPath $currentFile -PathType Leaf)) { continue }
+        if ((Get-Item -LiteralPath $currentFile).Length -le 0) {
+            throw ($refusePrefix + "current build $name is empty ($currentFile)." + $refuseHint)
+        }
+        $sidecar = Join-Path $outDir ("litapp-" + $version + "-" + $name)
+        if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+            throw ($refusePrefix + "existing release sidecar for $name is missing ($sidecar)." + $refuseHint)
+        }
+        $currentHash = (Get-FileHash -LiteralPath $currentFile -Algorithm SHA256).Hash
+        $sidecarHash = (Get-FileHash -LiteralPath $sidecar -Algorithm SHA256).Hash
+        if ($currentHash -ne $sidecarHash) {
+            throw ($refusePrefix + "current build $name ($currentFile) differs from existing release sidecar ($sidecar)." + $refuseHint)
+        }
+    }
+    $libEntry = Get-ReleaseManifestEntry $manifest "liblitapp_ffi.so"
+    if ($null -eq $libEntry) {
+        throw ($refusePrefix + "existing release manifest is missing the packaged native library entry ($manifest)." + $refuseHint)
+    }
+    $stagingLib = Join-Path $repoRoot "android\app\src\main\jniLibs\arm64-v8a\liblitapp_ffi.so"
+    if (Test-Path -LiteralPath $stagingLib -PathType Leaf) {
+        $stagingHash = (Get-FileHash -LiteralPath $stagingLib -Algorithm SHA256).Hash
+        $stagingSize = (Get-Item -LiteralPath $stagingLib).Length
+        if ($stagingHash -cne $libEntry.Hash -or $stagingSize -ne $libEntry.Size) {
+            throw ($refusePrefix + "current staged jniLibs library ($stagingLib) differs from the packaged library recorded in the existing release manifest." + $refuseHint)
+        }
+    }
+    if ($currentApk -ne "") {
+        $currentVersion = ""
+        try { $currentVersion = Get-ApkVersionName $currentApk } catch {
+            throw ($refusePrefix + $_.Exception.Message + "." + $refuseHint)
+        }
+        if ($currentVersion -cne $version) {
+            throw ($refusePrefix + "current build APK versionName '$currentVersion' differs from existing signed APK versionName '$version'." + $refuseHint)
+        }
+        try {
+            $currentLib = Get-ApkNativeLibInfo $currentApk
+            if ($currentLib.Hash -cne $libEntry.Hash -or $currentLib.Length -ne $libEntry.Size) {
+                throw "current build APK packaged native library differs from the existing release manifest"
+            }
+            Assert-ApkPayloadMatches $currentApk $signedPath
+        } catch {
+            throw ($refusePrefix + $_.Exception.Message + "." + $refuseHint)
+        }
+    }
+    Write-Output "Current release build outputs match existing signed APK provenance for $signedPath"
+}
+
 function Verify-ExistingReleaseSet([string]$path) {
     $version = Get-ApkVersionName $path
     $mappingTxt = Join-Path $outDir ("litapp-" + $version + "-mapping.txt")
@@ -250,20 +393,8 @@ function Verify-ExistingReleaseSet([string]$path) {
         $entries["versionName"] -cne $actualName -or $entries["signer"].ToLowerInvariant() -cne $actualSigner) {
         throw "Existing checksum manifest identity entries do not match $path (reuse refused)"
     }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::OpenRead($path)
-    try {
-        $entry = $zip.Entries | Where-Object { $_.FullName -like "lib/*/liblitapp_ffi.so" } | Select-Object -First 1
-        if ($null -eq $entry) { throw "Missing liblitapp_ffi.so in $path for reuse verification" }
-        $ms = New-Object IO.MemoryStream
-        $stream = $entry.Open()
-        try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
-        $libBytes = $ms.ToArray()
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try { $libHash = ([BitConverter]::ToString($sha.ComputeHash($libBytes))).Replace("-", "") } finally { $sha.Dispose() }
-        $libLength = [long]$libBytes.Length
-    } finally { $zip.Dispose() }
-    if ($entries["liblitapp_ffi.so"].Hash -cne $libHash -or $entries["liblitapp_ffi.so"].Size -ne $libLength) {
+    $libInfo = Get-ApkNativeLibInfo $path
+    if ($entries["liblitapp_ffi.so"].Hash -cne $libInfo.Hash -or $entries["liblitapp_ffi.so"].Size -ne $libInfo.Length) {
         throw "Existing checksum manifest liblitapp_ffi.so entry does not match packaged library (reuse refused)"
     }
     foreach ($name in $sidecars.Keys) {
@@ -328,6 +459,7 @@ if (-not $Force -and (Test-Path -LiteralPath $OutApk)) {
     if ($LASTEXITCODE -eq 0) {
         Verify-Apk $OutApk
         Verify-ExistingReleaseSet $OutApk
+        Assert-CurrentBuildMatchesRelease $OutApk
         if ($WriteChecksums) { Write-ChecksumManifest $OutApk }
         exit 0
     }
@@ -382,6 +514,10 @@ $keyPass = if ($props["keyPassword"]) { $props["keyPassword"] }
     elseif ($env:LITAPP_KEY_PASSWORD) { $env:LITAPP_KEY_PASSWORD }
     else { $storePass }
 
+# Passwords are handed to tools via short-lived environment variables, never process argv.
+$storeEnvName = "LITAPP_SIGN_STORE_PASS_" + [guid]::NewGuid().ToString("N")
+$keyEnvName = "LITAPP_SIGN_KEY_PASS_" + [guid]::NewGuid().ToString("N")
+
 # Step 1: Create keystore only if missing (idempotent, never overwrites).
 if (-not (Test-Path -LiteralPath $KeystorePath)) {
     $confirmPass = Read-PlainSecret "Confirm new keystore password (hidden)"
@@ -389,18 +525,25 @@ if (-not (Test-Path -LiteralPath $KeystorePath)) {
         throw "Passwords did not match. Keystore was not created."
     }
     Write-Output "Creating new RSA-4096 PKCS12 keystore at $KeystorePath (alias: $Alias)..."
-    & $keytool -genkeypair -v `
-        -keystore $KeystorePath `
-        -storetype PKCS12 `
-        -alias $Alias `
-        -keyalg RSA `
-        -keysize 4096 `
-        -validity $ValidityDays `
-        -dname $DName `
-        -storepass $storePass `
-        -keypass $keyPass
-    if ($LASTEXITCODE -ne 0) {
-        throw "keytool failed to create keystore."
+    Set-Item -Path ("Env:" + $storeEnvName) -Value $storePass
+    Set-Item -Path ("Env:" + $keyEnvName) -Value $keyPass
+    try {
+        & $keytool -genkeypair -v `
+            -keystore $KeystorePath `
+            -storetype PKCS12 `
+            -alias $Alias `
+            -keyalg RSA `
+            -keysize 4096 `
+            -validity $ValidityDays `
+            -dname $DName `
+            -storepass:env $storeEnvName `
+            -keypass:env $keyEnvName
+        if ($LASTEXITCODE -ne 0) {
+            throw "keytool failed to create keystore."
+        }
+    } finally {
+        Remove-Item -Path ("Env:" + $storeEnvName) -ErrorAction SilentlyContinue
+        Remove-Item -Path ("Env:" + $keyEnvName) -ErrorAction SilentlyContinue
     }
     Write-Output "Back up $KeystorePath and its password offline. Future app updates require the exact same key."
 } else {
@@ -408,31 +551,37 @@ if (-not (Test-Path -LiteralPath $KeystorePath)) {
 }
 
 # Step 2: Zipalign to 16 KiB boundary inside .cache\tmp.
-$alignedApk = Join-Path $repoRoot ".cache\tmp\litapp-aligned.apk"
-if (Test-Path -LiteralPath $alignedApk) {
-    Remove-Item -LiteralPath $alignedApk -Force
-}
-Write-Output "Aligning APK to 16 KiB pages..."
-& $zipalign -f -P 16 4 $ApkPath $alignedApk
-if ($LASTEXITCODE -ne 0) {
-    throw "zipalign failed."
-}
+$alignedApk = Join-Path $repoRoot (".cache\tmp\litapp-aligned-" + [guid]::NewGuid().ToString("N") + ".apk")
+try {
+    Write-Output "Aligning APK to 16 KiB pages..."
+    & $zipalign -f -P 16 4 $ApkPath $alignedApk
+    if ($LASTEXITCODE -ne 0) {
+        throw "zipalign failed."
+    }
 
-# Step 3: Sign with apksigner (v2/v3 enabled by default for minSdk 26+).
-Write-Output "Signing APK..."
-& $apksigner sign `
-    --ks $KeystorePath `
-    --ks-key-alias $Alias `
-    --ks-pass "pass:$storePass" `
-    --key-pass "pass:$keyPass" `
-    --out $OutApk `
-    $alignedApk
-if ($LASTEXITCODE -ne 0) {
-    throw "apksigner sign failed."
-}
-
-if (Test-Path -LiteralPath $alignedApk) {
-    Remove-Item -LiteralPath $alignedApk -Force
+    # Step 3: Sign with apksigner (v2/v3 enabled by default for minSdk 26+).
+    Write-Output "Signing APK..."
+    Set-Item -Path ("Env:" + $storeEnvName) -Value $storePass
+    Set-Item -Path ("Env:" + $keyEnvName) -Value $keyPass
+    try {
+        & $apksigner sign `
+            --ks $KeystorePath `
+            --ks-key-alias $Alias `
+            --ks-pass ("env:" + $storeEnvName) `
+            --key-pass ("env:" + $keyEnvName) `
+            --out $OutApk `
+            $alignedApk
+        if ($LASTEXITCODE -ne 0) {
+            throw "apksigner sign failed."
+        }
+    } finally {
+        Remove-Item -Path ("Env:" + $storeEnvName) -ErrorAction SilentlyContinue
+        Remove-Item -Path ("Env:" + $keyEnvName) -ErrorAction SilentlyContinue
+    }
+} finally {
+    if (Test-Path -LiteralPath $alignedApk) {
+        Remove-Item -LiteralPath $alignedApk -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # Step 4: Optionally write gitignored android/keystore.properties for Gradle release signing.

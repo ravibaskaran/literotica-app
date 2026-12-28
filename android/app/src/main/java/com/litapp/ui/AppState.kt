@@ -34,6 +34,7 @@ import com.litapp.account.ActivationCandidateCheck
 import com.litapp.account.MemberLoginPolicy
 import com.litapp.account.NativeMemberRecheckOutcome
 import com.litapp.account.MemberVaultOwner
+import com.litapp.account.VaultInvalidationToken
 import com.litapp.account.NativeAuthMode
 import com.litapp.account.NativeAuthOrchestrator
 import com.litapp.account.NativeAuthOutcome
@@ -243,6 +244,7 @@ import com.litapp.data.SearchSort
 import com.litapp.data.SearchSourceCapabilities
 import com.litapp.data.SearchSpec
 import com.litapp.data.SearchPresetCodec
+import com.litapp.data.SearchPresetEncodeResult
 import com.litapp.data.StorySearchRequests
 import com.litapp.data.normalizeSearchTags
 import com.litapp.data.progressFraction
@@ -278,7 +280,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Route {
@@ -316,6 +321,85 @@ internal fun readerResumeOffset(passivePosition: ReaderPositionTarget?, explicit
 internal fun readerReturnRoute(origin: Route, previous: Route): Route = when (origin) {
     Route.Reader, Route.Contents, Route.Find, Route.ReaderSettings -> previous
     else -> origin
+}
+
+/** A paused live Listen session still owns a follow anchor, so manual moves must suspend follow. */
+internal fun listenFollowSessionIsLive(workId: String?, status: ListenPlaybackStatus): Boolean =
+    workId != null &&
+        status != ListenPlaybackStatus.Idle &&
+        status != ListenPlaybackStatus.Completed &&
+        status != ListenPlaybackStatus.Failed &&
+        status != ListenPlaybackStatus.Exhausted
+
+/** Explicit selection wins over an older passive sample; a newer passive sample wins over selection. */
+internal fun preferredReaderListenAnchor(
+    hasExplicitSelection: Boolean,
+    passiveSinceSelection: Boolean,
+    selectedOrdinal: Long?,
+    selectedOffset: Long,
+    passiveOrdinal: Long?,
+    passiveOffset: Long?,
+    focusOrdinal: Long?,
+    restoredOrdinal: Long?,
+    restoredOffset: Long?,
+): ListenAnchor {
+    fun selected(): ListenAnchor? = selectedOrdinal?.let {
+        ListenAnchor(it, selectedOffset.coerceAtLeast(0L))
+    }
+    fun passive(): ListenAnchor? = passiveOrdinal?.let {
+        ListenAnchor(it, (passiveOffset ?: 0L).coerceAtLeast(0L))
+    }
+    if (hasExplicitSelection && !passiveSinceSelection) {
+        selected()?.let { return it }
+    }
+    passive()?.let { return it }
+    selected()?.let { return it }
+    focusOrdinal?.let { return ListenAnchor(it, 0L) }
+    restoredOrdinal?.let { return ListenAnchor(it, (restoredOffset ?: 0L).coerceAtLeast(0L)) }
+    return ListenAnchor(0L, 0L)
+}
+
+/**
+ * A programmatic Listen follow restarts the prose sampler whenever the target position moves,
+ * including same-paragraph offset changes, so a pending prose candidate cannot overwrite it.
+ */
+internal fun nextListenFollowSelectionGeneration(
+    currentFocusOrdinal: Long?,
+    targetOrdinal: Long,
+    currentOffset: Long?,
+    targetOffset: Long,
+    currentSelectionGeneration: Long,
+): Long = if (currentFocusOrdinal != targetOrdinal || currentOffset != targetOffset) {
+    currentSelectionGeneration + 1
+} else {
+    currentSelectionGeneration
+}
+
+/** Persistent mode alone touches the vault; SessionOnly behavior must stay vault-free. */
+internal fun shouldFenceMemberVault(mode: NativeAuthMode, canSaveToken: Boolean): Boolean =
+    mode == NativeAuthMode.Persistent && canSaveToken
+
+/** Panels owned by the Browse home surfaces are replaced by mode changes; other list panels stay. */
+internal fun storyInfoPanelBelongsToBrowseHome(listKey: String): Boolean =
+    listKey.substringBefore('|') in setOf("BrowseHome", "Browse", "NewStories")
+
+/** Exact list-identity ownership, or visible-list ownership for local query lists. */
+internal fun storyInfoPanelOwnedBy(
+    tab: Route,
+    listKey: String,
+    expectedListKey: String?,
+    visibleListKey: String?,
+): Boolean {
+    if (listKey.isBlank()) return false
+    val route = listKey.substringBefore('|')
+    return when (tab) {
+        Route.Search, Route.Offline, Route.DeviceLists, Route.LiveAccount, Route.Details,
+        Route.Browse, Route.NewStories, Route.CategoryFeed, Route.Series, Route.Author, Route.Contests,
+        -> expectedListKey != null && listKey == expectedListKey
+        Route.History -> route == "History" && visibleListKey == listKey
+        Route.Library -> route == "Library" && visibleListKey == listKey
+        else -> false
+    }
 }
 
 data class ReaderState(
@@ -361,6 +445,7 @@ private data class ProgressiveOpenResult(
     val offline: Boolean = false,
     val challengeUrl: String? = null,
     val message: String? = null,
+    val cancelled: Boolean = false,
 )
 
 data class SeriesInfoLoadState(
@@ -409,7 +494,18 @@ class AppState(
     var history by mutableStateOf<List<Work>>(emptyList())
         private set
 
-    var tab by mutableStateOf(Route.Browse)
+    private var appearanceFrom by mutableStateOf(Route.Library)
+    private var filtersFrom by mutableStateOf(Route.Search)
+    private var tabState by mutableStateOf(Route.Browse)
+    var tab: Route
+        get() = tabState
+        set(value) {
+            val previous = tabState
+            if (value == Route.Appearance && previous != Route.Appearance) appearanceFrom = previous
+            if (value == Route.AdvancedFilters && previous != Route.AdvancedFilters) filtersFrom = previous
+            tabState = value
+            if (value != Route.Reader) invalidateReaderOpen()
+        }
     /** Reading Desk NX-11: Browse home opens on New; tabs switch in place. */
     var browseHomeMode by mutableStateOf(BrowseHomePolicy.initialMode())
         private set
@@ -518,12 +614,14 @@ class AppState(
 
     /** Reading Desk NX-12: at most one expanded Story info panel per active list. */
     private var storyDisclosure by mutableStateOf(StoryDisclosureState(""))
+    private var storyInfoVisibleListKey by mutableStateOf<String?>(null)
     val hasOpenStoryInfo: Boolean get() = storyDisclosure.openWorkId != null
 
     fun storyInfoOpen(listKey: String, workId: String): Boolean =
         storyDisclosure.listKey == listKey && storyDisclosure.isOpen(workId)
 
     fun toggleStoryInfo(listKey: String, workId: String) {
+        storyInfoVisibleListKey = listKey
         storyDisclosure = storyDisclosure.replacedBy(listKey).toggle(workId)
     }
 
@@ -534,27 +632,87 @@ class AppState(
         return true
     }
 
+    private fun expectedCategoryFeedInfoKey(): String? =
+        activeLiveCategory?.let { category ->
+            StoryDisclosureState.listKey(
+                "Browse",
+                "category-feed",
+                query = "${category.id}|${liveFeedOrder.name}|${liveFeedPeriod.name}",
+            )
+        }
+
+    private fun expectedStoryInfoListKey(tab: Route): String? = when (tab) {
+        Route.Search -> StoryDisclosureState.listKey("Search", "results", query = searchSpec.toString())
+        Route.Library, Route.History -> null
+        Route.Offline -> if (globalQuery.isBlank()) {
+            StoryDisclosureState.listKey("Offline", "works")
+        } else {
+            StoryDisclosureState.listKey("Offline", "hits", query = globalQuery)
+        }
+        Route.DeviceLists -> selectedList?.let { list ->
+            StoryDisclosureState.listKey("DeviceList", "list:${list.id}")
+        }
+        Route.LiveAccount -> memberSelectedList?.let { list ->
+            StoryDisclosureState.listKey(
+                "AccountList",
+                "list:${list.id}",
+                query = "${memberListSort}|${memberListQuery}",
+                sessionGeneration = memberSessionGeneration,
+            )
+        } ?: when (memberSection) {
+            AccountSection.Home -> StoryDisclosureState.listKey(
+                "AccountActivity",
+                "home",
+                sessionGeneration = memberSessionGeneration,
+            )
+            AccountSection.Activity -> StoryDisclosureState.listKey(
+                "AccountActivity",
+                if (memberActivityArchived) "archive" else "current",
+                sessionGeneration = memberSessionGeneration,
+            )
+            else -> null
+        }
+        Route.Details -> selected?.let { work ->
+            StoryDisclosureState.listKey("Details", "similar", query = work.id)
+        }
+        Route.Browse -> when (browseHomeMode) {
+            BrowseHomeMode.New -> StoryDisclosureState.listKey("BrowseHome", "new", page = newStoriesPage)
+            BrowseHomeMode.TopStories -> expectedCategoryFeedInfoKey()
+            BrowseHomeMode.Categories, BrowseHomeMode.Tags -> null
+        }
+        Route.NewStories -> StoryDisclosureState.listKey("NewStories", "new", page = newStoriesPage)
+        Route.CategoryFeed -> expectedCategoryFeedInfoKey()
+        Route.Series -> StoryDisclosureState.listKey("Series", "works:${liveSeriesId ?: liveSeriesTitle}")
+        Route.Author -> liveAuthorProfile?.let { profile ->
+            StoryDisclosureState.listKey(
+                "Author",
+                "works",
+                query = profile.userId.takeIf { it > 0 }?.toString() ?: profile.username,
+            )
+        }
+        Route.Contests -> StoryDisclosureState.listKey(
+            "Contests",
+            "winners",
+            query = "${contestsSort}:${contestsCategoryId}",
+        )
+        else -> null
+    }
+
     /** NX-12/NX-04: Back collapses only the panel hosted by the list currently on screen. */
     fun storyInfoPanelOnTab(tab: Route): Boolean {
         if (storyDisclosure.openWorkId == null) return false
-        val listKey = storyDisclosure.listKey
-        val route = listKey.substringBefore('|')
-        val identity = listKey.split('|').getOrElse(1) { "" }
-        return when (tab) {
-            Route.Search -> route == "Search"
-            Route.Library -> route == "Library"
-            Route.History -> route == "History"
-            Route.Offline -> route == "Offline"
-            Route.DeviceLists -> route == "DeviceList"
-            Route.LiveAccount -> route == "AccountList" || route == "AccountActivity"
-            Route.Details -> route == "Details"
-            Route.Browse -> route == "BrowseHome" || (route == "Browse" && identity == "category-feed")
-            Route.NewStories -> route == "NewStories"
-            Route.CategoryFeed -> route == "Browse" && identity == "category-feed"
-            Route.Series -> route == "Series"
-            Route.Author -> route == "Author"
-            Route.Contests -> route == "Contests"
-            else -> false
+        return storyInfoPanelOwnedBy(
+            tab = tab,
+            listKey = storyDisclosure.listKey,
+            expectedListKey = expectedStoryInfoListKey(tab),
+            visibleListKey = storyInfoVisibleListKey,
+        )
+    }
+
+    private fun collapseBrowseHomeStoryInfo() {
+        if (storyDisclosure.openWorkId == null) return
+        if (storyInfoPanelBelongsToBrowseHome(storyDisclosure.listKey)) {
+            storyDisclosure = storyDisclosure.collapse()
         }
     }
 
@@ -564,6 +722,7 @@ class AppState(
 
     /** Keeps the panel open across paging appends; closes it when the list key or work is gone. */
     fun syncStoryInfo(listKey: String, availableWorkIds: Collection<String>) {
+        storyInfoVisibleListKey = listKey
         val next = storyDisclosure.reconcile(listKey, availableWorkIds.toSet())
         if (next != storyDisclosure) storyDisclosure = next
     }
@@ -687,7 +846,10 @@ class AppState(
     private var lastAttemptedLiveSubmission: LiveSubmission? = null
     private var lastSeriesRetryItem: LiveSeriesItem? = null
     private var lastSharedStorySlug: String? = null
+    @Volatile
     private var persistedAppliedFilters: SearchFilters? = null
+    private val appliedFilterWriteMutex = Mutex()
+    private var appliedFilterWriteGeneration = 0L
 
     // Live public discovery, search, reading, details, and downloads (RR-02, RR-04, RR-05, RR-10, RR-12)
     val isLiveEnabled: Boolean get() = apiClient != null
@@ -786,9 +948,13 @@ class AppState(
         get() = offline.mapTo(mutableSetOf()) { it.id }
     fun downloadJobFor(workId: String): DownloadJob? = downloadJobs.firstOrNull { it.workId == workId }
     private val preferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var listenState by mutableStateOf(listenController?.state?.value ?: ListenPlaybackState())
         private set
+    var listenConsentSaveError by mutableStateOf(listenController?.consentSaveError?.value)
+        private set
+    val listenConsentRetryAvailable: Boolean get() = listenConsentSaveError != null
     var listenActiveRange by mutableStateOf<ListenActiveRange?>(null)
         private set
     var listenTimer by mutableStateOf(ListenTimerState())
@@ -814,6 +980,7 @@ class AppState(
     private var readerFetchJob: Job? = null
     private var readerFetchGeneration = 0L
     private var pendingReaderOpen: PendingReaderOpen? = null
+    private val readerOpenOwnership = ReaderOpenOwnership()
 
     init {
         listenController?.let(::bindListenController)
@@ -828,6 +995,16 @@ class AppState(
         listenScope.launch { controller.timerRemainingMs.collect { listenTimerRemainingMs = it } }
         listenScope.launch { controller.engines.collect { listenEngines = it } }
         listenScope.launch { controller.consent.collect { listenConsent = it } }
+        listenScope.launch {
+            controller.consentSaveError.collect { error ->
+                listenConsentSaveError = error
+                if (error != null) {
+                    listenPreviewMessage = error
+                } else if (listenNeedsConsentSaveRetry(listenPreviewMessage)) {
+                    listenPreviewMessage = null
+                }
+            }
+        }
         listenScope.launch { controller.preferences.collect { listenPreferences = it } }
         listenScope.launch { controller.discovering.collect { listenDiscovering = it } }
         listenScope.launch {
@@ -871,6 +1048,13 @@ class AppState(
         if (readerEpoch != 0L && latest.epoch != readerEpoch) return
         val offset = saved.utf16Offset.coerceAtLeast(0L)
         val shouldFollow = follow && listenState.follow && !listenFollowSuspended
+        val nextSelectionGeneration = nextListenFollowSelectionGeneration(
+            currentFocusOrdinal = latest.focusOrdinal ?: latest.selectedOrdinal,
+            targetOrdinal = saved.ordinal,
+            currentOffset = latest.passivePosition?.utf16Offset ?: latest.selectedOffset,
+            targetOffset = offset,
+            currentSelectionGeneration = latest.selectionGeneration,
+        )
         reader = if (shouldFollow) {
             latest.copy(
                 selectedOrdinal = saved.ordinal,
@@ -881,6 +1065,7 @@ class AppState(
                 restored = null,
                 restoredAnchor = null,
                 hasExplicitSelection = false,
+                selectionGeneration = nextSelectionGeneration,
             )
         } else {
             latest
@@ -915,14 +1100,23 @@ class AppState(
         )
     }
 
-    private fun currentReaderListenAnchor(): ListenAnchor {
-        val current = reader ?: return ListenAnchor(0L, 0L)
-        current.passivePosition?.let { return ListenAnchor(it.ordinal, it.utf16Offset) }
-        current.selectedOrdinal?.let { return ListenAnchor(it, current.selectedOffset.coerceAtLeast(0L)) }
-        current.focusOrdinal?.let { return ListenAnchor(it, 0L) }
-        current.restored?.let { return ListenAnchor(it.ordinal, it.offset.coerceAtLeast(0L)) }
-        return ListenAnchor(0L, 0L)
+    /** Shared explicit-vs-passive listener anchor for Reader toolbar callers. */
+    fun currentListenAnchor(readerState: ReaderState? = reader): ListenAnchor {
+        val current = readerState ?: return ListenAnchor(0L, 0L)
+        return preferredReaderListenAnchor(
+            hasExplicitSelection = current.hasExplicitSelection,
+            passiveSinceSelection = current.passiveSinceSelection,
+            selectedOrdinal = current.selectedOrdinal,
+            selectedOffset = current.selectedOffset,
+            passiveOrdinal = current.passivePosition?.ordinal,
+            passiveOffset = current.passivePosition?.utf16Offset,
+            focusOrdinal = current.focusOrdinal,
+            restoredOrdinal = current.restored?.ordinal,
+            restoredOffset = current.restored?.offset,
+        )
     }
+
+    private fun currentReaderListenAnchor(): ListenAnchor = currentListenAnchor()
 
     fun requestListenAtCurrentPassage() {
         val anchor = currentReaderListenAnchor()
@@ -955,11 +1149,13 @@ class AppState(
         val saved = controller.applyConsentChoice(choice)
         listenConsent = controller.consent.value
         if (!saved) {
-            listenPreviewMessage = controller.state.value.message ?: "Consent couldn't be saved. Check storage and try again."
+            listenPreviewMessage = controller.consentSaveError.value
+                ?: controller.state.value.message
+                ?: "Consent couldn't be saved. Check storage and try again."
             return
         }
         // Consent and playback are separate actions: the user must deliberately start narration next.
-        listenPreviewMessage = "Voice consent saved. Tap Listen to start narration."
+        listenPreviewMessage = null
     }
 
     fun dismissListenConsentPrompt() {
@@ -1000,9 +1196,16 @@ class AppState(
     }
 
     fun setListenFollow(follow: Boolean) {
-        listenController?.setFollow(follow)
-        listenPreferences = listenController?.preferences?.value ?: listenPreferences
-        if (follow) listenFollowSuspended = false
+        val controller = listenController
+        val saved = controller?.setFollow(follow) ?: true
+        listenPreferences = controller?.preferences?.value ?: listenPreferences
+        if (controller == null) {
+            if (follow) listenFollowSuspended = false
+            return
+        }
+        if (saved && follow && controller.preferences.value.follow == follow) {
+            listenFollowSuspended = false
+        }
     }
 
     fun setListenHeadphonesOnly(enabled: Boolean) {
@@ -1022,35 +1225,35 @@ class AppState(
         val controller = listenController ?: return
         val saved = controller.approveEngine(enginePackage)
         listenConsent = controller.consent.value
-        if (!saved) listenPreviewMessage = controller.state.value.message
+        listenPreviewMessage = if (saved) null else (controller.consentSaveError.value ?: controller.state.value.message)
     }
 
     fun revokeListenEngine(enginePackage: String) {
         val controller = listenController ?: return
         val saved = controller.revokeEngine(enginePackage)
         listenConsent = controller.consent.value
-        if (!saved) listenPreviewMessage = controller.state.value.message
+        listenPreviewMessage = if (saved) null else (controller.consentSaveError.value ?: controller.state.value.message)
     }
 
     fun setListenLocalOnly(localOnly: Boolean) {
         val controller = listenController ?: return
         val saved = controller.setLocalOnly(localOnly)
         listenConsent = controller.consent.value
-        if (!saved) listenPreviewMessage = controller.state.value.message
+        listenPreviewMessage = if (saved) null else (controller.consentSaveError.value ?: controller.state.value.message)
     }
 
     fun retryPendingListenConsentSave() {
         val controller = listenController ?: return
         val saved = controller.retryPendingConsentSave()
         listenConsent = controller.consent.value
-        listenPreviewMessage = if (saved) null else controller.state.value.message
+        listenPreviewMessage = if (saved) null else (controller.consentSaveError.value ?: controller.state.value.message)
     }
 
     fun setListenEngineOnline(enginePackage: String, approved: Boolean) {
         val controller = listenController ?: return
         val saved = controller.setEngineOnlineApproval(enginePackage, approved)
         listenConsent = controller.consent.value
-        if (!saved) listenPreviewMessage = controller.state.value.message
+        listenPreviewMessage = if (saved) null else (controller.consentSaveError.value ?: controller.state.value.message)
     }
 
     fun updateListenRouteEntries(localeTag: String, entries: List<ListenPreferenceEntry>) {
@@ -1098,7 +1301,7 @@ class AppState(
     }
 
     fun suspendListenFollow() {
-        if (!listenState.isActive) return
+        if (!listenFollowSessionIsLive(listenState.workId, listenState.status)) return
         listenFollowSuspended = true
     }
 
@@ -1117,6 +1320,8 @@ class AppState(
             restored = null,
             restoredAnchor = null,
             hasExplicitSelection = false,
+            // Explicit return to narration is a programmatic jump; reject older pending samples once.
+            selectionGeneration = current.selectionGeneration + 1,
         )
     }
 
@@ -1150,6 +1355,7 @@ class AppState(
         private set
     var seriesInfoStates by mutableStateOf<Map<Int, SeriesInfoLoadState>>(emptyMap())
         private set
+    private val seriesInfoGenerations = mutableMapOf<Int, Long>()
 
     fun seriesInfoFor(seriesId: Int): LiveSeriesInfo? = seriesInfoCache[seriesId]
 
@@ -1180,64 +1386,78 @@ class AppState(
             }
             return
         }
+        val requestGeneration = (seriesInfoGenerations[seriesId] ?: 0L) + 1L
+        seriesInfoGenerations[seriesId] = requestGeneration
+        val fallbackState = existingState?.takeIf { !it.loading } ?: SeriesInfoLoadState()
         seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loading = true))
-        val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
-        val base = seed?.takeIf { it.id == seriesId }
-            ?: cached
-            ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
-                sub.series?.takeIf { it.id == seriesId }
-            }
-        when (res) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value)
-                val worksItems = res.value.map { sub ->
-                    LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
+        try {
+            val res = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
+            if (seriesInfoGenerations[seriesId] != requestGeneration) return
+            val base = seed?.takeIf { it.id == seriesId }
+                ?: cached
+                ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
+                    sub.series?.takeIf { it.id == seriesId }
                 }
-                val items = (worksItems + base?.items.orEmpty())
-                    .filter { it.id > 0 && it.slug.isNotBlank() }
-                    .distinctBy { it.id }
-                val merged = LiveSeriesInfo(
-                    id = seriesId,
-                    title = title.ifBlank { base?.title.orEmpty() },
-                    url = base?.url.orEmpty(),
-                    order = base?.order.orEmpty(),
-                    items = items,
-                )
-                seriesInfoCache = seriesInfoCache + (seriesId to merged)
-                seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
-            }
-            is LiveResult.ChallengeRequired -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message, challengeUrl = res.verifyUrl)
-                )
-            }
-            is LiveResult.Offline -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(
-                        offline = true,
-                        error = if (cached == null) "Series details unavailable offline." else null,
+            when (res) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(res.value)
+                    val worksItems = res.value.map { sub ->
+                        LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
+                    }
+                    val items = (worksItems + base?.items.orEmpty())
+                        .filter { it.id > 0 && it.slug.isNotBlank() }
+                        .distinctBy { it.id }
+                    val merged = LiveSeriesInfo(
+                        id = seriesId,
+                        title = title.ifBlank { base?.title.orEmpty() },
+                        url = base?.url.orEmpty(),
+                        order = base?.order.orEmpty(),
+                        items = items,
                     )
-                )
+                    seriesInfoCache = seriesInfoCache + (seriesId to merged)
+                    seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
+                }
+                is LiveResult.ChallengeRequired -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(error = res.message, challengeUrl = res.verifyUrl)
+                    )
+                }
+                is LiveResult.Offline -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(
+                            offline = true,
+                            error = if (cached == null) "Series details unavailable offline." else null,
+                        )
+                    )
+                }
+                is LiveResult.Unauthorized -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(error = res.message)
+                    )
+                }
+                is LiveResult.RateLimited -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(error = res.message)
+                    )
+                }
+                is LiveResult.NotFound -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(error = res.message)
+                    )
+                }
+                is LiveResult.Unavailable -> {
+                    seriesInfoStates = seriesInfoStates + (
+                        seriesId to SeriesInfoLoadState(error = res.message)
+                    )
+                }
             }
-            is LiveResult.Unauthorized -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message)
-                )
-            }
-            is LiveResult.RateLimited -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message)
-                )
-            }
-            is LiveResult.NotFound -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message)
-                )
-            }
-            is LiveResult.Unavailable -> {
-                seriesInfoStates = seriesInfoStates + (
-                    seriesId to SeriesInfoLoadState(error = res.message)
-                )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (seriesInfoGenerations[seriesId] == requestGeneration &&
+                seriesInfoStates[seriesId]?.loading == true
+            ) {
+                seriesInfoStates = seriesInfoStates + (seriesId to fallbackState)
             }
         }
     }
@@ -1274,47 +1494,61 @@ class AppState(
     }
 
     suspend fun openSeriesItem(item: LiveSeriesItem) {
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        lastAttemptedLiveSubmission = null
-        lastSharedStorySlug = null
-        lastSeriesRetryItem = item
-        val workId = seriesWorkId(item)
-        liveSubmissions[workId]?.let { cachedSubmission ->
-            openStoryFromSubmission(cachedSubmission)
-            return
-        }
-        val localManifest = runCatching {
-            withContext(Dispatchers.IO) { repo.openReader(workId) }
-        }.getOrNull()
-        val localWork = runCatching {
-            withContext(Dispatchers.IO) { repo.openWork(workId) }
-        }.getOrNull()
-        if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+        val request = beginReaderOpen(loading = false)
+        try {
             liveReaderError = null
             liveReaderChallengeUrl = null
-            lastSeriesRetryItem = null
-            openStoryFromWork(localWork)
-            return
-        }
-        if (apiClient == null || item.slug.isBlank()) {
-            liveReaderChallengeUrl = null
-            liveReaderError = "This part isn't saved offline. Connect and try again."
-            return
-        }
-        startOpenTiming("series_part")
-        liveReaderLoading = true
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        val result = openLiveProgressive(null, item.slug, cacheBeforeFetch = false)
-        liveReaderLoading = false
-        if (!result.opened) {
-            liveReaderChallengeUrl = result.challengeUrl
-            liveReaderError = result.message ?: "Could not open this story."
-        } else {
+            lastAttemptedLiveSubmission = null
+            lastSharedStorySlug = null
+            lastSeriesRetryItem = item
+            val workId = seriesWorkId(item)
+            liveSubmissions[workId]?.let { cachedSubmission ->
+                openStoryFromSubmission(cachedSubmission)
+                return
+            }
+            val localManifest = runCatching {
+                withContext(Dispatchers.IO) { repo.openReader(workId) }
+            }.getOrNull()
+            if (!isReaderOpenCurrent(request)) return
+            val localWork = runCatching {
+                withContext(Dispatchers.IO) { repo.openWork(workId) }
+            }.getOrNull()
+            if (!isReaderOpenCurrent(request)) return
+            if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+                liveReaderError = null
+                liveReaderChallengeUrl = null
+                lastSeriesRetryItem = null
+                openStoryFromWork(localWork)
+                return
+            }
+            if (apiClient == null || item.slug.isBlank()) {
+                liveReaderChallengeUrl = null
+                liveReaderError = "This part isn't saved offline. Connect and try again."
+                return
+            }
+            startOpenTiming("series_part")
+            setReaderOpenLoading(request, true)
             liveReaderError = null
             liveReaderChallengeUrl = null
-            lastSeriesRetryItem = null
+            val result = openLiveProgressive(
+                submission = null,
+                slug = item.slug,
+                cacheBeforeFetch = false,
+                request = request,
+            )
+            if (!isReaderOpenCurrent(request) || result.cancelled) return
+            if (!result.opened) {
+                liveReaderChallengeUrl = result.challengeUrl
+                liveReaderError = result.message ?: "Could not open this story."
+            } else {
+                liveReaderError = null
+                liveReaderChallengeUrl = null
+                lastSeriesRetryItem = null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            finishReaderOpen(request)
         }
     }
 
@@ -1336,6 +1570,8 @@ class AppState(
     private var liveSeriesReturnTo by mutableStateOf(Route.Details)
     private var liveSeriesFallbackOrder: List<Int> = emptyList()
     private var liveSeriesGeneration = 0
+    private var liveAuthorGeneration = 0L
+    private var similarGeneration = 0L
     var quickSheetAuthor by mutableStateOf<LiveAuthorProfile?>(null)
         private set
 
@@ -1448,6 +1684,13 @@ class AppState(
         tab = Route.HelpEditorial
     }
 
+    fun openAppearance(from: Route = tab) {
+        appearanceFrom = from
+        tabState = Route.Appearance
+    }
+
+    fun appearanceOriginRoute(): Route = appearanceFrom
+    fun filtersOriginRoute(): Route = filtersFrom
     fun authorOriginRoute(): Route = authorFrom
     fun liveSeriesOriginRoute(): Route = liveSeriesReturnTo
 
@@ -1470,7 +1713,7 @@ class AppState(
         tab = Route.Browse
         if (browseHomeMode != BrowseHomeMode.New) {
             browseHomeMode = BrowseHomeMode.New
-            storyDisclosure = storyDisclosure.collapse()
+            collapseBrowseHomeStoryInfo()
         }
         loadNewStoriesPage(page)
     }
@@ -1479,7 +1722,7 @@ class AppState(
     suspend fun chooseBrowseHomeMode(mode: BrowseHomeMode) {
         if (browseHomeMode != mode) {
             browseHomeMode = mode
-            storyDisclosure = storyDisclosure.collapse()
+            collapseBrowseHomeStoryInfo()
         }
         when (mode) {
             BrowseHomeMode.New -> Unit
@@ -1524,7 +1767,7 @@ class AppState(
     fun returnBrowseHomeToNew(): Boolean {
         if (browseHomeMode == BrowseHomeMode.New) return false
         browseHomeMode = BrowseHomeMode.New
-        storyDisclosure = storyDisclosure.collapse()
+        collapseBrowseHomeStoryInfo()
         return true
     }
 
@@ -1568,9 +1811,10 @@ class AppState(
     suspend fun spinRandomStoryFromBrowse() {
         val category = liveCategories.filter { it.id > 0 }.randomOrNull()
         if (category == null) {
-            liveReaderLoading = false
+            val request = beginReaderOpen(loading = false)
             liveReaderChallengeUrl = null
             liveReaderError = "Open Categories and pick a category to spin a story."
+            finishReaderOpen(request)
             return
         }
         spinRandomStory(category)
@@ -1660,30 +1904,35 @@ class AppState(
         commentsLoading = true
         commentsError = null
         commentsChallengeUrl = null
-        val res = withContext(Dispatchers.IO) { client.fetchStoryComments(slug, safePage) }
-        if (gen != commentsGeneration) return
-        when (res) {
-            is LiveResult.Ok -> {
-                commentsItems = if (append) {
-                    (commentsItems + res.value.items).distinctBy { it.id }
-                } else {
-                    res.value.items
+        try {
+            val res = withContext(Dispatchers.IO) { client.fetchStoryComments(slug, safePage) }
+            if (gen != commentsGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    commentsItems = if (append) {
+                        (commentsItems + res.value.items).distinctBy { it.id }
+                    } else {
+                        res.value.items
+                    }
+                    commentsPage = res.value.page
+                    commentsLastPage = res.value.lastPage
+                    commentsTotal = res.value.total
                 }
-                commentsPage = res.value.page
-                commentsLastPage = res.value.lastPage
-                commentsTotal = res.value.total
+                is LiveResult.ChallengeRequired -> {
+                    commentsChallengeUrl = res.verifyUrl
+                    commentsError = res.message
+                }
+                is LiveResult.Offline -> commentsError = res.message
+                is LiveResult.Unauthorized -> commentsError = res.message
+                is LiveResult.RateLimited -> commentsError = res.message
+                is LiveResult.NotFound -> commentsError = res.message
+                is LiveResult.Unavailable -> commentsError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                commentsChallengeUrl = res.verifyUrl
-                commentsError = res.message
-            }
-            is LiveResult.Offline -> commentsError = res.message
-            is LiveResult.Unauthorized -> commentsError = res.message
-            is LiveResult.RateLimited -> commentsError = res.message
-            is LiveResult.NotFound -> commentsError = res.message
-            is LiveResult.Unavailable -> commentsError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == commentsGeneration) commentsLoading = false
         }
-        commentsLoading = false
     }
 
     suspend fun loadMoreStoryComments() {
@@ -1721,38 +1970,73 @@ class AppState(
         }
     }
 
-    suspend fun loadTagsHub(period: LivePeriod) {
-        val client = apiClient ?: return
+    suspend fun loadTagsHub(period: LivePeriod): Boolean {
+        val client = apiClient ?: return false
         val gen = ++tagsHubGeneration
         tagsHubPeriod = period
         tagsHubLoading = true
         tagsHubError = null
         tagsHubChallengeUrl = null
-        val res = withContext(Dispatchers.IO) {
-            client.fetchPopularTagsWithMeta(limit = 500, period = period, languageId = languageId)
-        }
-        if (gen != tagsHubGeneration) return
-        when (res) {
-            is LiveResult.Ok -> {
-                tagsHubTags = res.value.tags
-                tagsHubAvailablePeriods = res.value.availablePeriods
+        try {
+            val res = withContext(Dispatchers.IO) {
+                client.fetchPopularTagsWithMeta(limit = 500, period = period, languageId = languageId)
             }
-            is LiveResult.ChallengeRequired -> {
-                tagsHubChallengeUrl = res.verifyUrl
-                tagsHubError = res.message
+            if (gen != tagsHubGeneration) return false
+            return when (res) {
+                is LiveResult.Ok -> {
+                    tagsHubTags = res.value.tags
+                    tagsHubAvailablePeriods = res.value.availablePeriods
+                    true
+                }
+                is LiveResult.ChallengeRequired -> {
+                    tagsHubChallengeUrl = res.verifyUrl
+                    tagsHubError = res.message
+                    false
+                }
+                is LiveResult.Offline -> {
+                    tagsHubError = res.message
+                    false
+                }
+                is LiveResult.Unauthorized -> {
+                    tagsHubError = res.message
+                    false
+                }
+                is LiveResult.RateLimited -> {
+                    tagsHubError = res.message
+                    false
+                }
+                is LiveResult.NotFound -> {
+                    tagsHubTags = emptyList()
+                    true
+                }
+                is LiveResult.Unavailable -> {
+                    tagsHubError = res.message
+                    false
+                }
             }
-            is LiveResult.Offline -> tagsHubError = res.message
-            is LiveResult.Unauthorized -> tagsHubError = res.message
-            is LiveResult.RateLimited -> tagsHubError = res.message
-            is LiveResult.NotFound -> tagsHubTags = emptyList()
-            is LiveResult.Unavailable -> tagsHubError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == tagsHubGeneration) tagsHubLoading = false
         }
-        tagsHubLoading = false
     }
 
     suspend fun setTagsHubPeriod(period: LivePeriod) {
         if (period == tagsHubPeriod && tagsHubTags.isNotEmpty()) return
-        loadTagsHub(period)
+        val previousPeriod = tagsHubPeriod
+        val previousTags = tagsHubTags
+        fun revertIfRetained() {
+            if (tagsHubTags == previousTags && previousTags.isNotEmpty() && tagsHubPeriod == period) {
+                tagsHubPeriod = previousPeriod
+            }
+        }
+        try {
+            val loaded = loadTagsHub(period)
+            if (!loaded) revertIfRetained()
+        } catch (cancelled: CancellationException) {
+            revertIfRetained()
+            throw cancelled
+        }
     }
 
     fun editTagsHubQuery(value: String) {
@@ -1801,9 +2085,29 @@ class AppState(
     }
 
     suspend fun setAuthorsHubPeriod(period: LivePeriod) {
+        if (authorsHubTab != AuthorsHubTab.Top) {
+            authorsHubPeriod = period
+            return
+        }
+        if (period == authorsHubPeriod && authorsHubItems.isNotEmpty() &&
+            authorsHubError == null && authorsHubChallengeUrl == null
+        ) return
+        val previousPeriod = authorsHubPeriod
+        val previousItems = authorsHubItems
         authorsHubPeriod = period
-        if (authorsHubTab == AuthorsHubTab.Top) {
-            reloadAuthorsHub()
+        fun revertIfRetained() {
+            if (authorsHubItems == previousItems && previousItems.isNotEmpty() &&
+                authorsHubPeriod == period
+            ) {
+                authorsHubPeriod = previousPeriod
+            }
+        }
+        try {
+            val loaded = fetchAuthorsHubPage(page = 1, append = false)
+            if (!loaded) revertIfRetained()
+        } catch (cancelled: CancellationException) {
+            revertIfRetained()
+            throw cancelled
         }
     }
 
@@ -1826,9 +2130,7 @@ class AppState(
         fetchAuthorsHubPage(page = 1, append = false)
     }
 
-    suspend fun reloadAuthorsHub() {
-        fetchAuthorsHubPage(page = 1, append = false)
-    }
+    suspend fun reloadAuthorsHub(): Boolean = fetchAuthorsHubPage(page = 1, append = false)
 
     suspend fun loadMoreAuthorsHub() {
         if (authorsHubLoading || authorsHubPage >= authorsHubTotalPages) return
@@ -1840,72 +2142,94 @@ class AppState(
         fetchAuthorsHubPage(page = 1, append = true)
     }
 
-    private suspend fun fetchAuthorsHubPage(page: Int, append: Boolean) {
-        val client = apiClient ?: return
+    private suspend fun fetchAuthorsHubPage(page: Int, append: Boolean): Boolean {
+        val client = apiClient ?: return false
         if (authorsHubTab == AuthorsHubTab.Search && authorsHubQuery.isBlank()) {
             authorsHubItems = emptyList()
             authorsHubPage = 1
             authorsHubTotalPages = 1
             authorsHubError = null
-            return
+            return true
         }
         val gen = ++authorsHubGeneration
         authorsHubLoading = true
         authorsHubError = null
         authorsHubChallengeUrl = null
-        val res = withContext(Dispatchers.IO) {
-            when (authorsHubTab) {
-                AuthorsHubTab.Top -> client.fetchTopAuthors(authorsHubPeriod, page)
-                AuthorsHubTab.New -> client.fetchNewAuthors(page = page, limit = 25)
-                AuthorsHubTab.Random -> when (val res = client.fetchRandomAuthors()) {
-                    is LiveResult.Ok -> {
-                        val items = normalizeRandomAuthors(res.value)
-                        LiveResult.Ok(
-                            LivePagedAuthors(
-                                items = items,
-                                page = 1,
-                                totalPages = 1,
-                                total = items.size,
-                            ),
-                        )
+        try {
+            val res = withContext(Dispatchers.IO) {
+                when (authorsHubTab) {
+                    AuthorsHubTab.Top -> client.fetchTopAuthors(authorsHubPeriod, page)
+                    AuthorsHubTab.New -> client.fetchNewAuthors(page = page, limit = 25)
+                    AuthorsHubTab.Random -> when (val res = client.fetchRandomAuthors()) {
+                        is LiveResult.Ok -> {
+                            val items = normalizeRandomAuthors(res.value)
+                            LiveResult.Ok(
+                                LivePagedAuthors(
+                                    items = items,
+                                    page = 1,
+                                    totalPages = 1,
+                                    total = items.size,
+                                ),
+                            )
+                        }
+                        is LiveResult.ChallengeRequired -> res
+                        is LiveResult.Offline -> res
+                        is LiveResult.Unauthorized -> res
+                        is LiveResult.RateLimited -> res
+                        is LiveResult.NotFound -> res
+                        is LiveResult.Unavailable -> res
                     }
-                    is LiveResult.ChallengeRequired -> res
-                    is LiveResult.Offline -> res
-                    is LiveResult.Unauthorized -> res
-                    is LiveResult.RateLimited -> res
-                    is LiveResult.NotFound -> res
-                    is LiveResult.Unavailable -> res
+                    AuthorsHubTab.Search -> client.searchAuthors(
+                        query = authorsHubQuery,
+                        genders = authorsHubGender?.let(::setOf).orEmpty(),
+                        page = page,
+                        languageId = languageId,
+                    )
                 }
-                AuthorsHubTab.Search -> client.searchAuthors(
-                    query = authorsHubQuery,
-                    genders = authorsHubGender?.let(::setOf).orEmpty(),
-                    page = page,
-                    languageId = languageId,
-                )
             }
+            if (gen != authorsHubGeneration) return false
+            return when (res) {
+                is LiveResult.Ok -> {
+                    authorsHubItems = if (append) {
+                        (authorsHubItems + res.value.items).distinctBy {
+                            it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode()
+                        }
+                    } else res.value.items
+                    authorsHubPage = res.value.page
+                    authorsHubTotalPages = res.value.totalPages
+                    true
+                }
+                is LiveResult.ChallengeRequired -> {
+                    authorsHubChallengeUrl = res.verifyUrl
+                    authorsHubError = res.message
+                    false
+                }
+                is LiveResult.Offline -> {
+                    authorsHubError = res.message
+                    false
+                }
+                is LiveResult.Unauthorized -> {
+                    authorsHubError = res.message
+                    false
+                }
+                is LiveResult.RateLimited -> {
+                    authorsHubError = res.message
+                    false
+                }
+                is LiveResult.NotFound -> {
+                    authorsHubItems = emptyList()
+                    true
+                }
+                is LiveResult.Unavailable -> {
+                    authorsHubError = res.message
+                    false
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == authorsHubGeneration) authorsHubLoading = false
         }
-        if (gen != authorsHubGeneration) return
-        when (res) {
-            is LiveResult.Ok -> {
-                authorsHubItems = if (append) {
-                    (authorsHubItems + res.value.items).distinctBy {
-                        it.userId.takeIf { id -> id > 0 } ?: it.username.lowercase().hashCode()
-                    }
-                } else res.value.items
-                authorsHubPage = res.value.page
-                authorsHubTotalPages = res.value.totalPages
-            }
-            is LiveResult.ChallengeRequired -> {
-                authorsHubChallengeUrl = res.verifyUrl
-                authorsHubError = res.message
-            }
-            is LiveResult.Offline -> authorsHubError = res.message
-            is LiveResult.Unauthorized -> authorsHubError = res.message
-            is LiveResult.RateLimited -> authorsHubError = res.message
-            is LiveResult.NotFound -> authorsHubItems = emptyList()
-            is LiveResult.Unavailable -> authorsHubError = res.message
-        }
-        authorsHubLoading = false
     }
 
     suspend fun openContests() {
@@ -1943,35 +2267,40 @@ class AppState(
         contestsError = null
         contestsChallengeUrl = null
         val catIds = contestsCategoryId?.let(::listOf).orEmpty()
-        val res = withContext(Dispatchers.IO) {
-            client.searchStories(
-                query = "",
-                categoryIds = catIds,
-                sort = contestsSort,
-                winner = true,
-                page = nextPage,
-                languageId = languageId,
-            )
-        }
-        if (gen != contestsGeneration) return
-        when (res) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value.items)
-                contestsItems = if (reset) res.value.items else (contestsItems + res.value.items).distinctBy { it.workId }
-                contestsPage = res.value.page
-                contestsTotalPages = res.value.totalPages
+        try {
+            val res = withContext(Dispatchers.IO) {
+                client.searchStories(
+                    query = "",
+                    categoryIds = catIds,
+                    sort = contestsSort,
+                    winner = true,
+                    page = nextPage,
+                    languageId = languageId,
+                )
             }
-            is LiveResult.ChallengeRequired -> {
-                contestsChallengeUrl = res.verifyUrl
-                contestsError = res.message
+            if (gen != contestsGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(res.value.items)
+                    contestsItems = if (reset) res.value.items else (contestsItems + res.value.items).distinctBy { it.workId }
+                    contestsPage = res.value.page
+                    contestsTotalPages = res.value.totalPages
+                }
+                is LiveResult.ChallengeRequired -> {
+                    contestsChallengeUrl = res.verifyUrl
+                    contestsError = res.message
+                }
+                is LiveResult.Offline -> contestsError = res.message
+                is LiveResult.Unauthorized -> contestsError = res.message
+                is LiveResult.RateLimited -> contestsError = res.message
+                is LiveResult.NotFound -> contestsItems = emptyList()
+                is LiveResult.Unavailable -> contestsError = res.message
             }
-            is LiveResult.Offline -> contestsError = res.message
-            is LiveResult.Unauthorized -> contestsError = res.message
-            is LiveResult.RateLimited -> contestsError = res.message
-            is LiveResult.NotFound -> contestsItems = emptyList()
-            is LiveResult.Unavailable -> contestsError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == contestsGeneration) contestsLoading = false
         }
-        contestsLoading = false
     }
 
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
@@ -2277,8 +2606,8 @@ class AppState(
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
             if (apiClient != null) {
-                loadBrowseHome()
-                resumeEligibleDownloads()
+                launchUiLoad { loadBrowseHome() }
+                launchUiLoad { resumeEligibleDownloads() }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -2514,71 +2843,81 @@ class AppState(
         }
 
     suspend fun openContinueEntry(entry: ContinueReadingEntry) {
-        queueNotice = null
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        val queueItem = entry.queueItem
-        if (queueItem != null) {
-            openReadingQueueItem(queueItem)
-            return
-        }
-        val work = entry.work
-        val localManifest = work?.let { target ->
-            runCatching {
-                withContext(Dispatchers.IO) { repo.openReader(target.id) }
-            }.getOrNull()
-        }
-        val localWork = work?.let { target ->
-            runCatching {
-                withContext(Dispatchers.IO) { repo.openWork(target.id) }
-            }.getOrNull()
-        }
-        val hasLocalBlocks = localManifest != null && localManifest.blockCount > 0L && localWork != null
-        val hasSite = work != null && hasSiteIdentity(work)
-        when (continueOpenDecision(hasLocalBlocks, hasSite, apiClient != null)) {
-            ContinueOpenDecision.LocalCopy -> {
-                liveReaderError = null
-                liveReaderChallengeUrl = null
-                openReader(localWork ?: work ?: return)
+        val request = beginReaderOpen(loading = false)
+        try {
+            queueNotice = null
+            liveReaderError = null
+            liveReaderChallengeUrl = null
+            val queueItem = entry.queueItem
+            if (queueItem != null) {
+                openReadingQueueItem(queueItem)
                 return
             }
-            ContinueOpenDecision.LiveFetch -> {
-                val liveWork = work ?: return
-                val slug = liveSubmissions[liveWork.id]?.slug?.takeIf { it.isNotBlank() }
-                    ?: liveWork.id.removePrefix("lit:").takeIf { it.isNotBlank() }
-                if (slug.isNullOrBlank()) {
-                    queueNotice = "This story isn't saved offline. Connect and try again."
-                    return
-                }
-                val cachedSubmission = liveSubmissions[liveWork.id]
-                lastSeriesRetryItem = null
-                lastSharedStorySlug = null
-                lastAttemptedLiveSubmission = cachedSubmission
-                startOpenTiming("continue_open")
-                liveReaderLoading = true
-                val result = openLiveProgressive(
-                    submission = cachedSubmission,
-                    slug = slug,
-                    cacheBeforeFetch = false,
-                )
-                liveReaderLoading = false
-                if (result.opened) {
+            val work = entry.work
+            val localManifest = work?.let { target ->
+                runCatching {
+                    withContext(Dispatchers.IO) { repo.openReader(target.id) }
+                }.getOrNull()
+            }
+            if (!isReaderOpenCurrent(request)) return
+            val localWork = work?.let { target ->
+                runCatching {
+                    withContext(Dispatchers.IO) { repo.openWork(target.id) }
+                }.getOrNull()
+            }
+            if (!isReaderOpenCurrent(request)) return
+            val hasLocalBlocks = localManifest != null && localManifest.blockCount > 0L && localWork != null
+            val hasSite = work != null && hasSiteIdentity(work)
+            when (continueOpenDecision(hasLocalBlocks, hasSite, apiClient != null)) {
+                ContinueOpenDecision.LocalCopy -> {
                     liveReaderError = null
                     liveReaderChallengeUrl = null
-                } else {
-                    liveReaderChallengeUrl = result.challengeUrl
-                    liveReaderError = result.message ?: "Could not open this story."
-                    queueNotice = if (result.offline) {
-                        "This story isn't saved offline. Connect and try again."
-                    } else {
-                        result.message ?: "Could not open this story."
-                    }
+                    openReader(localWork ?: work ?: return, openRequest = request)
+                    return
                 }
-                return
+                ContinueOpenDecision.LiveFetch -> {
+                    val liveWork = work ?: return
+                    val slug = liveSubmissions[liveWork.id]?.slug?.takeIf { it.isNotBlank() }
+                        ?: liveWork.id.removePrefix("lit:").takeIf { it.isNotBlank() }
+                    if (slug.isNullOrBlank()) {
+                        queueNotice = "This story isn't saved offline. Connect and try again."
+                        return
+                    }
+                    val cachedSubmission = liveSubmissions[liveWork.id]
+                    lastSeriesRetryItem = null
+                    lastSharedStorySlug = null
+                    lastAttemptedLiveSubmission = cachedSubmission
+                    startOpenTiming("continue_open")
+                    setReaderOpenLoading(request, true)
+                    val result = openLiveProgressive(
+                        submission = cachedSubmission,
+                        slug = slug,
+                        cacheBeforeFetch = false,
+                        request = request,
+                    )
+                    if (!isReaderOpenCurrent(request) || result.cancelled) return
+                    if (result.opened) {
+                        liveReaderError = null
+                        liveReaderChallengeUrl = null
+                    } else {
+                        liveReaderChallengeUrl = result.challengeUrl
+                        liveReaderError = result.message ?: "Could not open this story."
+                        queueNotice = if (result.offline) {
+                            "This story isn't saved offline. Connect and try again."
+                        } else {
+                            result.message ?: "Could not open this story."
+                        }
+                    }
+                    return
+                }
+                ContinueOpenDecision.Unavailable -> {
+                    queueNotice = "This story isn't saved offline. Connect and try again."
+                }
             }
-            ContinueOpenDecision.Unavailable -> {
-                queueNotice = "This story isn't saved offline. Connect and try again."
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            finishReaderOpen(request)
         }
     }
 
@@ -2615,29 +2954,66 @@ class AppState(
 
     suspend fun chooseLanguage(lang: LitLanguage) {
         if (lang == language) return
+        invalidateReaderOpen()
+        spinnerGeneration++
+        spinnerBusy = false
+        spinnerRetryCategory = null
         stopListeningForContentChange()
         language = lang
         themeStore.language = lang
         apiClient?.discoveryCache?.clear()
         val hadTags = tagsHubTags.isNotEmpty() || tab == Route.TagsHub
         val hadContests = contestsItems.isNotEmpty() || tab == Route.Contests
+        clearLiveSeriesAndAuthor()
+        // AUD-16/20: fence every in-flight catalogue response before clearing state.
+        liveBrowseGeneration++
+        liveFeedGeneration++
+        tagsHubGeneration++
+        authorsHubGeneration++
+        contestsGeneration++
+        activeLiveCategory = null
         liveCategories = emptyList()
         popularTags = emptyList()
+        liveCategoriesLoading = false
+        popularTagsLoading = false
         liveCategoriesError = null
         liveBrowseChallengeUrl = null
         liveFeedRawPopularItems = emptyList()
         liveFeedItems = emptyList()
         liveFeedPage = 1
         liveFeedTotalPages = 1
+        liveFeedLoading = false
         liveFeedError = null
         liveFeedChallengeUrl = null
+        seriesInfoGenerations.clear()
+        seriesInfoCache = emptyMap()
+        seriesInfoStates = emptyMap()
+        similarGeneration++
+        similarStories = emptyList()
+        similarLoading = false
+        similarError = null
+        similarChallengeUrl = null
+        liveReaderLoading = false
+        liveReaderError = null
+        liveReaderChallengeUrl = null
+        lastAttemptedLiveSubmission = null
+        lastSeriesRetryItem = null
+        lastSharedStorySlug = null
+        pendingReaderOpen = null
+        readerFetchGeneration += 1
         tagsHubTags = emptyList()
         tagsHubSelectedTags = emptySet()
+        tagsHubLoading = false
         tagsHubError = null
         tagsHubChallengeUrl = null
         tagsHubAvailablePeriods = LivePeriod.entries.toSet()
+        authorsHubItems = emptyList()
+        authorsHubPage = 1
+        authorsHubTotalPages = 1
+        authorsHubLoading = false
+        authorsHubError = null
+        authorsHubChallengeUrl = null
         newStoriesPagination = NewStoriesPaginationPolicy.resetForLanguageChange(newStoriesPagination)
-        contestsGeneration++
         contestsItems = emptyList()
         contestsPage = 1
         contestsTotalPages = 1
@@ -2661,10 +3037,10 @@ class AppState(
         lastRemovedSearchConstraint = null
         storyDisclosure = storyDisclosure.collapse()
         if (apiClient != null) {
-            loadBrowseHome()
-            if (browseHomeMode == BrowseHomeMode.TopStories) openBrowseTopStories()
-            if (hadTags || browseHomeMode == BrowseHomeMode.Tags) loadTagsHub(tagsHubPeriod)
-            if (hadContests) loadContests(reset = true)
+            launchUiLoad { loadBrowseHome() }
+            if (browseHomeMode == BrowseHomeMode.TopStories) launchUiLoad { openBrowseTopStories() }
+            if (hadTags || browseHomeMode == BrowseHomeMode.Tags) launchUiLoad { loadTagsHub(tagsHubPeriod) }
+            if (hadContests) launchUiLoad { loadContests(reset = true) }
         }
     }
 
@@ -2702,6 +3078,7 @@ class AppState(
     }
 
     fun openDetails(work: Work) {
+        invalidateReaderOpen()
         if (tab == Route.Details && selected != null) {
             detailsStack.add(selected!! to detailsFrom)
         } else {
@@ -2709,6 +3086,8 @@ class AppState(
         }
         detailsFrom = tab
         selected = work
+        similarGeneration++
+        similarLoading = false
         similarStories = emptyList()
         similarError = null
         similarChallengeUrl = null
@@ -2736,25 +3115,33 @@ class AppState(
         if (!hasSiteIdentity(work) || apiClient == null) return
         val slug = liveSubmissions[work.id]?.slug ?: work.id.removePrefix("lit:")
         if (slug.isBlank()) return
+        val generation = ++similarGeneration
         similarLoading = true
         similarError = null
         similarChallengeUrl = null
-        when (val res = withContext(Dispatchers.IO) { apiClient.fetchSimilarStories(slug) }) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value)
-                similarStories = res.value
+        try {
+            val res = withContext(Dispatchers.IO) { apiClient.fetchSimilarStories(slug) }
+            if (generation != similarGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(res.value)
+                    similarStories = res.value
+                }
+                is LiveResult.ChallengeRequired -> {
+                    similarChallengeUrl = res.verifyUrl
+                    similarError = res.message
+                }
+                is LiveResult.Offline -> similarError = res.message
+                is LiveResult.Unauthorized -> similarError = res.message
+                is LiveResult.RateLimited -> similarError = res.message
+                is LiveResult.NotFound -> similarStories = emptyList()
+                is LiveResult.Unavailable -> similarError = res.message
             }
-            is LiveResult.ChallengeRequired -> {
-                similarChallengeUrl = res.verifyUrl
-                similarError = res.message
-            }
-            is LiveResult.Offline -> similarError = res.message
-            is LiveResult.Unauthorized -> similarError = res.message
-            is LiveResult.RateLimited -> similarError = res.message
-            is LiveResult.NotFound -> similarStories = emptyList()
-            is LiveResult.Unavailable -> similarError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (generation == similarGeneration) similarLoading = false
         }
-        similarLoading = false
     }
 
     private suspend fun refreshDownloadJobs() {
@@ -3355,35 +3742,44 @@ class AppState(
         popularTagsLoading = true
         liveCategoriesError = null
         liveBrowseChallengeUrl = null
-        val catsRes = withContext(Dispatchers.IO) { client.fetchCategories(requestedLanguage) }
-        if (gen != liveBrowseGeneration) return
-        when (catsRes) {
-            is LiveResult.Ok -> liveCategories = catsRes.value
-            is LiveResult.ChallengeRequired -> {
-                liveBrowseChallengeUrl = catsRes.verifyUrl
-                liveCategoriesError = catsRes.message
+        try {
+            val catsRes = withContext(Dispatchers.IO) { client.fetchCategories(requestedLanguage) }
+            if (gen != liveBrowseGeneration) return
+            when (catsRes) {
+                is LiveResult.Ok -> liveCategories = catsRes.value
+                is LiveResult.ChallengeRequired -> {
+                    liveBrowseChallengeUrl = catsRes.verifyUrl
+                    liveCategoriesError = catsRes.message
+                }
+                is LiveResult.Offline -> liveCategoriesError = catsRes.message
+                is LiveResult.Unauthorized -> liveCategoriesError = catsRes.message
+                is LiveResult.RateLimited -> liveCategoriesError = catsRes.message
+                is LiveResult.NotFound -> liveCategoriesError = catsRes.message
+                is LiveResult.Unavailable -> liveCategoriesError = catsRes.message
             }
-            is LiveResult.Offline -> liveCategoriesError = catsRes.message
-            is LiveResult.Unauthorized -> liveCategoriesError = catsRes.message
-            is LiveResult.RateLimited -> liveCategoriesError = catsRes.message
-            is LiveResult.NotFound -> liveCategoriesError = catsRes.message
-            is LiveResult.Unavailable -> liveCategoriesError = catsRes.message
-        }
-        liveCategoriesLoading = false
+            liveCategoriesLoading = false
 
-        val tagsRes = withContext(Dispatchers.IO) {
-            client.fetchPopularTags(limit = 60, languageId = requestedLanguage)
-        }
-        if (gen != liveBrowseGeneration) return
-        when (tagsRes) {
-            is LiveResult.Ok -> popularTags = tagsRes.value
-            is LiveResult.ChallengeRequired -> if (liveBrowseChallengeUrl == null) {
-                liveBrowseChallengeUrl = tagsRes.verifyUrl
-                liveCategoriesError = tagsRes.message
+            val tagsRes = withContext(Dispatchers.IO) {
+                client.fetchPopularTags(limit = 60, languageId = requestedLanguage)
             }
-            else -> Unit
+            if (gen != liveBrowseGeneration) return
+            when (tagsRes) {
+                is LiveResult.Ok -> popularTags = tagsRes.value
+                is LiveResult.ChallengeRequired -> if (liveBrowseChallengeUrl == null) {
+                    liveBrowseChallengeUrl = tagsRes.verifyUrl
+                    liveCategoriesError = tagsRes.message
+                }
+                else -> Unit
+            }
+            popularTagsLoading = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == liveBrowseGeneration) {
+                liveCategoriesLoading = false
+                popularTagsLoading = false
+            }
         }
-        popularTagsLoading = false
     }
 
     suspend fun openLiveCategoryFeed(
@@ -3453,41 +3849,46 @@ class AppState(
         liveFeedLoading = true
         liveFeedError = null
         liveFeedChallengeUrl = null
-        val res = withContext(Dispatchers.IO) {
-            if (order.isRanked) {
-                client.fetchPopularStories(category.id, period, page)
-            } else {
-                client.fetchCategoryFeed(category.id, order, page)
-            }
-        }
-        if (gen != liveFeedGeneration) return
-        when (res) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value.items)
+        try {
+            val res = withContext(Dispatchers.IO) {
                 if (order.isRanked) {
-                    val combined = if (append) {
-                        (liveFeedRawPopularItems + res.value.items).distinctBy { it.workId }
-                    } else res.value.items
-                    liveFeedRawPopularItems = combined
-                    liveFeedItems = sortPopularSubmissions(combined, order)
+                    client.fetchPopularStories(category.id, period, page)
                 } else {
-                    liveFeedRawPopularItems = emptyList()
-                    liveFeedItems = if (append) (liveFeedItems + res.value.items).distinctBy { it.workId } else res.value.items
+                    client.fetchCategoryFeed(category.id, order, page)
                 }
-                liveFeedPage = res.value.page
-                liveFeedTotalPages = res.value.totalPages
             }
-            is LiveResult.ChallengeRequired -> {
-                liveFeedChallengeUrl = res.verifyUrl
-                liveFeedError = res.message
+            if (gen != liveFeedGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(res.value.items)
+                    if (order.isRanked) {
+                        val combined = if (append) {
+                            (liveFeedRawPopularItems + res.value.items).distinctBy { it.workId }
+                        } else res.value.items
+                        liveFeedRawPopularItems = combined
+                        liveFeedItems = sortPopularSubmissions(combined, order)
+                    } else {
+                        liveFeedRawPopularItems = emptyList()
+                        liveFeedItems = if (append) (liveFeedItems + res.value.items).distinctBy { it.workId } else res.value.items
+                    }
+                    liveFeedPage = res.value.page
+                    liveFeedTotalPages = res.value.totalPages
+                }
+                is LiveResult.ChallengeRequired -> {
+                    liveFeedChallengeUrl = res.verifyUrl
+                    liveFeedError = res.message
+                }
+                is LiveResult.Offline -> liveFeedError = res.message
+                is LiveResult.Unauthorized -> liveFeedError = res.message
+                is LiveResult.RateLimited -> liveFeedError = res.message
+                is LiveResult.NotFound -> liveFeedError = res.message
+                is LiveResult.Unavailable -> liveFeedError = res.message
             }
-            is LiveResult.Offline -> liveFeedError = res.message
-            is LiveResult.Unauthorized -> liveFeedError = res.message
-            is LiveResult.RateLimited -> liveFeedError = res.message
-            is LiveResult.NotFound -> liveFeedError = res.message
-            is LiveResult.Unavailable -> liveFeedError = res.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == liveFeedGeneration) liveFeedLoading = false
         }
-        liveFeedLoading = false
     }
 
     fun openSearchFromPopularTag(tag: String) {
@@ -3510,6 +3911,8 @@ class AppState(
         searchAdvancedTagsText = clean.joinToString(", ")
         searchAdvancedExcludedTagsText = ""
         searchDraftError = null
+        availableTimeOption = null
+        searchDraftAvailableTimeOption = null
         searchDraftFilters = SearchFilters(tags = clean, liveSort = "vote desc")
         searchSpec = SearchSpec(query = "", filters = searchDraftFilters)
         searchHasSubmitted = true
@@ -3538,65 +3941,76 @@ class AppState(
         liveSeriesError = null
         liveSeriesChallengeUrl = null
         tab = Route.Series
-        val worksRes = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
-        if (generation != liveSeriesGeneration) return
-        when (worksRes) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(worksRes.value)
-                val selectedSeries = selected?.let { liveSubmissions[it.id]?.series }
-                    ?.takeIf { it.id == seriesId }
-                val base = seriesInfoCache[seriesId]
-                    ?: selectedSeries
-                    ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
-                        sub.series?.takeIf { it.id == seriesId }
+        try {
+            val worksRes = withContext(Dispatchers.IO) { client.fetchSeriesWorks(seriesId) }
+            if (generation != liveSeriesGeneration) return
+            when (worksRes) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(worksRes.value)
+                    val selectedSeries = selected?.let { liveSubmissions[it.id]?.series }
+                        ?.takeIf { it.id == seriesId }
+                    val base = seriesInfoCache[seriesId]
+                        ?: selectedSeries
+                        ?: liveSubmissions.values.firstNotNullOfOrNull { sub ->
+                            sub.series?.takeIf { it.id == seriesId }
+                        }
+                    val order = selectedSeries?.order.orEmpty()
+                        .ifEmpty { effectiveFallback }
+                        .ifEmpty { base?.order.orEmpty() }
+                    val worksItems = worksRes.value.map { sub ->
+                        LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
                     }
-                val order = selectedSeries?.order.orEmpty()
-                    .ifEmpty { effectiveFallback }
-                    .ifEmpty { base?.order.orEmpty() }
-                val worksItems = worksRes.value.map { sub ->
-                    LiveSeriesItem(id = sub.id, title = sub.title, slug = sub.slug)
-                }
-                val mergedItems = (worksItems + base?.items.orEmpty())
-                    .filter { it.id > 0 && it.slug.isNotBlank() }
-                    .distinctBy { it.id }
-                seriesInfoCache = seriesInfoCache + (
-                    seriesId to LiveSeriesInfo(
-                        id = seriesId,
-                        title = seriesTitle.ifBlank { base?.title.orEmpty() },
-                        url = base?.url.orEmpty(),
-                        order = order,
-                        items = mergedItems,
+                    val mergedItems = (worksItems + base?.items.orEmpty())
+                        .filter { it.id > 0 && it.slug.isNotBlank() }
+                        .distinctBy { it.id }
+                    seriesInfoCache = seriesInfoCache + (
+                        seriesId to LiveSeriesInfo(
+                            id = seriesId,
+                            title = seriesTitle.ifBlank { base?.title.orEmpty() },
+                            url = base?.url.orEmpty(),
+                            order = order,
+                            items = mergedItems,
+                        )
                     )
-                )
-                seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
-                liveSeriesWorks = if (order.isNotEmpty()) {
-                    worksRes.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
-                } else worksRes.value
+                    seriesInfoStates = seriesInfoStates + (seriesId to SeriesInfoLoadState(loaded = true))
+                    liveSeriesWorks = if (order.isNotEmpty()) {
+                        worksRes.value.sortedBy { sub -> order.indexOf(sub.id).let { if (it >= 0) it else Int.MAX_VALUE } }
+                    } else worksRes.value
+                }
+                is LiveResult.ChallengeRequired -> {
+                    liveSeriesChallengeUrl = worksRes.verifyUrl
+                    liveSeriesError = worksRes.message
+                }
+                is LiveResult.Offline -> liveSeriesError = worksRes.message
+                is LiveResult.Unauthorized -> liveSeriesError = worksRes.message
+                is LiveResult.RateLimited -> liveSeriesError = worksRes.message
+                is LiveResult.NotFound -> liveSeriesError = worksRes.message
+                is LiveResult.Unavailable -> liveSeriesError = worksRes.message
             }
-            is LiveResult.ChallengeRequired -> {
-                liveSeriesChallengeUrl = worksRes.verifyUrl
-                liveSeriesError = worksRes.message
+            liveSeriesLoading = false
+            val metaRes = try {
+                withContext(Dispatchers.IO) { client.fetchSeriesMeta(seriesId) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
-            is LiveResult.Offline -> liveSeriesError = worksRes.message
-            is LiveResult.Unauthorized -> liveSeriesError = worksRes.message
-            is LiveResult.RateLimited -> liveSeriesError = worksRes.message
-            is LiveResult.NotFound -> liveSeriesError = worksRes.message
-            is LiveResult.Unavailable -> liveSeriesError = worksRes.message
-        }
-        liveSeriesLoading = false
-        val metaRes = runCatching {
-            withContext(Dispatchers.IO) { client.fetchSeriesMeta(seriesId) }
-        }.getOrNull()
-        when (metaRes) {
-            is LiveResult.Ok -> if (generation == liveSeriesGeneration && liveSeriesId == seriesId) {
-                liveSeriesMeta = metaRes.value
+            when (metaRes) {
+                is LiveResult.Ok -> if (generation == liveSeriesGeneration && liveSeriesId == seriesId) {
+                    liveSeriesMeta = metaRes.value
+                }
+                else -> Unit
             }
-            else -> Unit
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (generation == liveSeriesGeneration) liveSeriesLoading = false
         }
     }
 
     suspend fun openLiveAuthor(authorId: Int, authorName: String, from: Route = Route.Details) {
         val client = apiClient ?: return
+        val generation = ++liveAuthorGeneration
         authorFrom = from
         liveAuthorProfile = LiveAuthorProfile(authorId, authorName, "", 0, 0)
         liveAuthorWorks = emptyList()
@@ -3606,105 +4020,131 @@ class AppState(
         liveAuthorError = null
         liveAuthorChallengeUrl = null
         tab = Route.Author
-        if (authorId > 0) {
-            when (val profileRes = withContext(Dispatchers.IO) { client.fetchAuthorProfile(authorId) }) {
-                is LiveResult.Ok -> liveAuthorProfile = profileRes.value
-                is LiveResult.ChallengeRequired -> {
-                    liveAuthorChallengeUrl = profileRes.verifyUrl
-                    liveAuthorError = profileRes.message
+        try {
+            if (authorId > 0) {
+                val profileRes = withContext(Dispatchers.IO) { client.fetchAuthorProfile(authorId) }
+                if (generation != liveAuthorGeneration) return
+                when (profileRes) {
+                    is LiveResult.Ok -> liveAuthorProfile = profileRes.value
+                    is LiveResult.ChallengeRequired -> {
+                        liveAuthorChallengeUrl = profileRes.verifyUrl
+                        liveAuthorError = profileRes.message
+                    }
+                    else -> Unit
                 }
-                else -> Unit
             }
-        }
-        val queryAuthor = liveAuthorProfile?.username?.takeIf { it.isNotBlank() } ?: authorName
-        if (queryAuthor.isNotBlank()) {
-            when (val worksRes = withContext(Dispatchers.IO) {
-                client.searchStories("", author = queryAuthor, page = 1, languageId = languageId)
-            }) {
-                is LiveResult.Ok -> {
-                    cacheLiveSubmissions(worksRes.value.items)
-                    liveAuthorWorks = worksRes.value.items
-                    liveAuthorPage = worksRes.value.page
-                    liveAuthorTotalPages = worksRes.value.totalPages
+            val queryAuthor = liveAuthorProfile?.username?.takeIf { it.isNotBlank() } ?: authorName
+            if (queryAuthor.isNotBlank()) {
+                val worksRes = withContext(Dispatchers.IO) {
+                    client.searchStories("", author = queryAuthor, page = 1, languageId = languageId)
                 }
-                is LiveResult.ChallengeRequired -> {
-                    liveAuthorChallengeUrl = worksRes.verifyUrl
-                    liveAuthorError = worksRes.message
+                if (generation != liveAuthorGeneration) return
+                when (worksRes) {
+                    is LiveResult.Ok -> {
+                        cacheLiveSubmissions(worksRes.value.items)
+                        liveAuthorWorks = worksRes.value.items
+                        liveAuthorPage = worksRes.value.page
+                        liveAuthorTotalPages = worksRes.value.totalPages
+                    }
+                    is LiveResult.ChallengeRequired -> {
+                        liveAuthorChallengeUrl = worksRes.verifyUrl
+                        liveAuthorError = worksRes.message
+                    }
+                    is LiveResult.Offline -> liveAuthorError = worksRes.message
+                    is LiveResult.Unauthorized -> liveAuthorError = worksRes.message
+                    is LiveResult.RateLimited -> liveAuthorError = worksRes.message
+                    is LiveResult.NotFound -> liveAuthorError = worksRes.message
+                    is LiveResult.Unavailable -> liveAuthorError = worksRes.message
                 }
-                is LiveResult.Offline -> liveAuthorError = worksRes.message
-                is LiveResult.Unauthorized -> liveAuthorError = worksRes.message
-                is LiveResult.RateLimited -> liveAuthorError = worksRes.message
-                is LiveResult.NotFound -> liveAuthorError = worksRes.message
-                is LiveResult.Unavailable -> liveAuthorError = worksRes.message
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (generation == liveAuthorGeneration) liveAuthorLoading = false
         }
-        liveAuthorLoading = false
     }
 
     suspend fun loadMoreLiveAuthorWorks() {
         val client = apiClient ?: return
         val authorName = liveAuthorProfile?.username?.takeIf { it.isNotBlank() } ?: return
         if (liveAuthorLoading || liveAuthorPage >= liveAuthorTotalPages) return
+        val generation = ++liveAuthorGeneration
         liveAuthorLoading = true
-        when (val res = withContext(Dispatchers.IO) {
-            client.searchStories("", author = authorName, page = liveAuthorPage + 1, languageId = languageId)
-        }) {
-            is LiveResult.Ok -> {
-                cacheLiveSubmissions(res.value.items)
-                liveAuthorWorks = (liveAuthorWorks + res.value.items).distinctBy { it.workId }
-                liveAuthorPage = res.value.page
-                liveAuthorTotalPages = res.value.totalPages
+        try {
+            val res = withContext(Dispatchers.IO) {
+                client.searchStories("", author = authorName, page = liveAuthorPage + 1, languageId = languageId)
             }
-            is LiveResult.ChallengeRequired -> {
-                liveAuthorChallengeUrl = res.verifyUrl
-                liveAuthorError = res.message
+            if (generation != liveAuthorGeneration) return
+            when (res) {
+                is LiveResult.Ok -> {
+                    cacheLiveSubmissions(res.value.items)
+                    liveAuthorWorks = (liveAuthorWorks + res.value.items).distinctBy { it.workId }
+                    liveAuthorPage = res.value.page
+                    liveAuthorTotalPages = res.value.totalPages
+                }
+                is LiveResult.ChallengeRequired -> {
+                    liveAuthorChallengeUrl = res.verifyUrl
+                    liveAuthorError = res.message
+                }
+                is LiveResult.Offline -> liveAuthorError = res.message
+                is LiveResult.RateLimited -> liveAuthorError = res.message
+                is LiveResult.Unavailable -> liveAuthorError = res.message
+                else -> Unit
             }
-            is LiveResult.Offline -> liveAuthorError = res.message
-            is LiveResult.RateLimited -> liveAuthorError = res.message
-            is LiveResult.Unavailable -> liveAuthorError = res.message
-            else -> Unit
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (generation == liveAuthorGeneration) liveAuthorLoading = false
         }
-        liveAuthorLoading = false
     }
 
     fun clearLiveSeriesAndAuthor() {
         liveSeriesGeneration++
+        liveAuthorGeneration++
         liveSeriesId = null
         liveSeriesReturnTo = Route.Details
         liveSeriesFallbackOrder = emptyList()
         liveSeriesWorks = emptyList()
         liveSeriesMeta = null
+        liveSeriesLoading = false
         liveSeriesError = null
         liveSeriesChallengeUrl = null
         liveAuthorProfile = null
         liveAuthorWorks = emptyList()
+        liveAuthorLoading = false
         liveAuthorError = null
         liveAuthorChallengeUrl = null
     }
 
     suspend fun openLiveSubmission(submission: LiveSubmission, cacheBeforeFetch: Boolean = true) {
-        lastSeriesRetryItem = null
-        lastSharedStorySlug = null
-        lastAttemptedLiveSubmission = submission
-        startOpenTiming("progressive_page1")
-        liveReaderLoading = true
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        if (cacheBeforeFetch) cacheLiveSubmissions(listOf(submission))
-        val result = openLiveProgressive(submission, submission.slug, cacheBeforeFetch)
-        liveReaderLoading = false
-        if (result.opened) {
-            liveReaderChallengeUrl = null
+        val request = beginReaderOpen(loading = true)
+        try {
+            lastSeriesRetryItem = null
+            lastSharedStorySlug = null
+            lastAttemptedLiveSubmission = submission
+            startOpenTiming("progressive_page1")
             liveReaderError = null
-            return
+            liveReaderChallengeUrl = null
+            if (cacheBeforeFetch) cacheLiveSubmissions(listOf(submission))
+            val result = openLiveProgressive(submission, submission.slug, cacheBeforeFetch, request)
+            if (!isReaderOpenCurrent(request) || result.cancelled) return
+            if (result.opened) {
+                liveReaderChallengeUrl = null
+                liveReaderError = null
+                return
+            }
+            if (apiClient == null) {
+                pendingReaderOpen = null
+                openLiveDetails(submission)
+                return
+            }
+            liveReaderChallengeUrl = result.challengeUrl
+            liveReaderError = result.message ?: "Could not open this story."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            finishReaderOpen(request)
         }
-        if (apiClient == null) {
-            pendingReaderOpen = null
-            openLiveDetails(submission)
-            return
-        }
-        liveReaderChallengeUrl = result.challengeUrl
-        liveReaderError = result.message ?: "Could not open this story."
     }
 
     private suspend fun fetchStoryPage(
@@ -3722,7 +4162,9 @@ class AppState(
         submission: LiveSubmission?,
         slug: String,
         cacheBeforeFetch: Boolean,
+        request: ReaderOpenRequest,
     ): ProgressiveOpenResult {
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
         val cleanSlug = LiteroticaApiClient.normalizeStorySlug(slug)
         if (cleanSlug.isEmpty()) {
             return ProgressiveOpenResult(false, message = "Story link is missing a story slug.")
@@ -3732,9 +4174,11 @@ class AppState(
         val localManifest = runCatching {
             withContext(Dispatchers.IO) { repo.openReader(workId) }
         }.getOrNull()
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
         val localWork = runCatching {
             withContext(Dispatchers.IO) { repo.openWork(workId) }
         }.getOrNull()
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
         if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
             val partialResume = isPartialPageRevision(
                 localManifest.partial,
@@ -3751,7 +4195,7 @@ class AppState(
                 pagesTotal = localManifest.pagesTotal.coerceAtLeast(0),
                 pagesFetched = 0,
             )
-            openReader(localWork, preserveTiming = true)
+            openReader(localWork, preserveTiming = true, openRequest = request)
             return if (reader?.work?.id == workId) {
                 ProgressiveOpenResult(true)
             } else {
@@ -3760,7 +4204,9 @@ class AppState(
         }
         val client = apiClient
             ?: return ProgressiveOpenResult(false, message = "Live reading needs a connection.")
-        val page = when (val res = fetchStoryPage(client, cleanSlug, 1)) {
+        val res = fetchStoryPage(client, cleanSlug, 1)
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
+        val page = when (res) {
             is LiveResult.Ok -> {
                 val fetched = res.value
                 val problem = validateFetchedPage(cleanSlug, 1, fetched)
@@ -3811,13 +4257,17 @@ class AppState(
                 )
             }
         }.getOrElse { error ->
+            if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
             return ProgressiveOpenResult(
                 false,
                 message = error.message ?: "Could not prepare this story for reading.",
             )
         }
-        works = withContext(Dispatchers.IO) { repo.listWorks("all") }
-        openReader(opened.work, preserveTiming = true)
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
+        val updatedWorks = withContext(Dispatchers.IO) { repo.listWorks("all") }
+        if (!isReaderOpenCurrent(request)) return ProgressiveOpenResult(false, cancelled = true)
+        works = updatedWorks
+        openReader(opened.work, preserveTiming = true, openRequest = request)
         return if (reader?.work?.id == opened.work.id) {
             ProgressiveOpenResult(true)
         } else {
@@ -3907,9 +4357,41 @@ class AppState(
         liveReaderChallengeUrl = null
     }
 
+    private fun beginReaderOpen(loading: Boolean): ReaderOpenRequest {
+        val request = readerOpenOwnership.begin(loading)
+        liveReaderLoading = readerOpenOwnership.loading
+        sharedStoryOpening = false
+        sharedStoryOpenSlug = null
+        return request
+    }
+
+    private fun isReaderOpenCurrent(request: ReaderOpenRequest): Boolean =
+        readerOpenOwnership.isCurrent(request)
+
+    private fun setReaderOpenLoading(request: ReaderOpenRequest, loading: Boolean) {
+        if (readerOpenOwnership.setLoading(request, loading)) {
+            liveReaderLoading = loading
+        }
+    }
+
+    private fun finishReaderOpen(request: ReaderOpenRequest): Boolean {
+        val cleared = readerOpenOwnership.finish(request)
+        if (cleared) liveReaderLoading = false
+        return cleared
+    }
+
+    private fun invalidateReaderOpen() {
+        readerOpenOwnership.invalidate()
+        liveReaderLoading = false
+        sharedStoryOpening = false
+        sharedStoryOpenSlug = null
+        pendingReaderOpen = null
+    }
+
     private fun clearMemberContentOnly() {
         // NX-12: never restore a different or expired account's open panel.
         storyDisclosure = StoryDisclosureState("")
+        storyInfoVisibleListKey = null
         memberActivity = emptyList()
         memberActivityArchived = false
         memberActivityLoading = false
@@ -4000,6 +4482,39 @@ class AppState(
     }
 
     private suspend fun invalidateMemberVault(): VaultClearOutcome? = vaultOwner?.invalidate()
+
+    /**
+     * AUD-06: Persistent-mode cancel/sign-in start advances the vault ordering generation before
+     * any suspension, so an older in-flight save token cannot commit. SessionOnly never touches
+     * the vault owner.
+     */
+    private fun beginMemberVaultFence(policy: MemberLoginPolicy): VaultInvalidationToken? {
+        if (!shouldFenceMemberVault(policy.mode, policy.canSaveToken)) return null
+        val owner = vaultOwner ?: return null
+        val invalidation = owner.beginInvalidation()
+        memberVaultClearPending = true
+        return invalidation
+    }
+
+    private fun completeMemberVaultFence(
+        invalidation: VaultInvalidationToken?,
+        priorPresence: MemberCredentialPresence,
+        generation: Long,
+    ) {
+        if (invalidation == null) return
+        val owner = vaultOwner ?: return
+        memberScope.launch {
+            val outcome = owner.completeInvalidation(invalidation)
+            memberVaultClearPending = owner.hasPendingClear()
+            if (outcome != null && memberSession == null && memberCoordinator.generation == generation) {
+                if (outcome.isDurableSuccess()) {
+                    memberCredentialPresence = credentialPresenceAfterClearAttempt(outcome, priorPresence)
+                    memberCredentialFailureReason = null
+                }
+                memberPersistenceWarning = logoutWarningForClear(outcome)
+            }
+        }
+    }
 
     suspend fun retryMemberVaultClear() {
         if (memberRemovalBusy || memberSignOutBusy) return
@@ -4611,11 +5126,12 @@ class AppState(
             memberAuthError = loginPolicy.explanation
             return
         }
+        val priorPresence = memberCredentialPresence
+        val vaultFence = beginMemberVaultFence(loginPolicy)
         memberSessionState.onAccountSwitch()
         val authOp = memberAuthOps.begin()
         val generation = memberCoordinator.beginSignIn()
         clearMemberContentOnly()
-        val priorPresence = memberCredentialPresence
         memberAuthBusy = true
         memberAuthError = null
         memberChallengeUrl = null
@@ -4628,6 +5144,7 @@ class AppState(
         memberSessionSavedForCurrentAccount = false
         if (!memberVaultClearPending) memberPersistenceWarning = null
         memberResumedRoute = null
+        completeMemberVaultFence(vaultFence, priorPresence, generation)
         try {
             val outcome = nativeAuthOrchestrator.attemptSignIn(
                 username = username.trim(),
@@ -4761,13 +5278,16 @@ class AppState(
         }
     }
 
-    /** Explicit sign-in cancel: drops the in-flight attempt and returns to guest without touching the vault or Library. */
+    /** Explicit sign-in cancel: drops the in-flight attempt, fences a Persistent-mode vault save, and keeps Library. */
     fun cancelMemberSignIn() {
         nativeAuthOrchestrator.cancelPendingAttempt()
+        val priorPresence = memberCredentialPresence
+        val vaultFence = beginMemberVaultFence(memberLoginPolicy)
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
         memberAuthBusy = false
         memberAccountNotice = null
         memberPersistenceWarning = null
+        completeMemberVaultFence(vaultFence, priorPresence, memberCoordinator.generation)
     }
 
     /** Local-only removal: never contacts the site and never touches local Library data. */
@@ -5314,6 +5834,8 @@ class AppState(
 
     fun selectAvailableTimeOption(option: AvailableTimeOption?) {
         availableTimeOption = option
+        searchDraftAvailableTimeOption = option
+        lastRemovedSearchConstraint = null
     }
 
     /** DS-02/IN-02: uses the same calibrated or fallback estimate as Library and Details. */
@@ -5397,11 +5919,17 @@ class AppState(
             return false
         }
         val spec = SearchSpec(query = query, scope = searchSpec.scope, sort = sort, filters = filters)
-        val payload = SearchPresetCodec.encode(query, spec, languageId)
+        val payload = when (val encoded = SearchPresetCodec.encodeOrError(query, spec, languageId)) {
+            is SearchPresetEncodeResult.Encoded -> encoded.payload
+            is SearchPresetEncodeResult.Rejected -> {
+                searchPresetMessage = encoded.message
+                return false
+            }
+        }
         val saved = withContext(Dispatchers.IO) {
             runCatching { repo.saveSearch(clean, payload) }.getOrNull()
         }
-        if (saved == null) {
+        if (saved == null || SearchPresetCodec.decode(saved.payload) == null) {
             searchPresetMessage = "Couldn't save search."
             return false
         }
@@ -5487,6 +6015,8 @@ class AppState(
         searchDraftError = null
         searchDraftSort = spec.sort
         searchSpec = spec
+        availableTimeOption = null
+        searchDraftAvailableTimeOption = null
         searchHasSubmitted = true
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
@@ -5511,6 +6041,10 @@ class AppState(
     }
 
     fun openSearchFilters() {
+        openSearchFilters(null)
+    }
+
+    fun openSearchFilters(origin: Route?) {
         searchAdvancedQuery = searchDraftQuery
         searchDraftFilters = searchSpec.filters
         searchDraftAvailableTimeOption = availableTimeOption
@@ -5518,7 +6052,9 @@ class AppState(
         searchAdvancedExcludedTagsText = searchDraftFilters.excludedTags.sorted().joinToString(", ")
         searchDraftSort = searchSpec.sort
         searchDraftError = null
+        val returnTo = origin ?: tab
         tab = Route.AdvancedFilters
+        filtersFrom = returnTo
     }
 
     fun editSearchFilters(filters: SearchFilters) {
@@ -5585,7 +6121,11 @@ class AppState(
 
     private fun currentSearchDraftState(): SearchDraftState {
         val query = cleanedQueryTerms(searchSpec.query)
-        return SearchDraftState(query = query, spec = searchSpec.copy(query = query))
+        return SearchDraftState(
+            query = query,
+            spec = searchSpec.copy(query = query),
+            availableTimeOption = availableTimeOption,
+        )
     }
 
     private fun applySearchDraftState(draft: SearchDraftState, keepUndo: Boolean) {
@@ -5598,6 +6138,8 @@ class AppState(
         searchAdvancedTagsText = draft.spec.filters.tags.sorted().joinToString(", ")
         searchAdvancedExcludedTagsText = draft.spec.filters.excludedTags.sorted().joinToString(", ")
         searchDraftSort = draft.spec.sort
+        searchDraftAvailableTimeOption = draft.availableTimeOption
+        availableTimeOption = draft.availableTimeOption
         searchDraftError = null
         searchSpec = draft.spec.copy(query = query)
         searchHasSubmitted = true
@@ -5626,6 +6168,8 @@ class AppState(
 
     fun clearAllSearchConstraints() {
         lastRemovedSearchConstraint = null
+        availableTimeOption = null
+        searchDraftAvailableTimeOption = null
         applySearchDraftState(SearchDraftState(query = "", spec = SearchSpec()), keepUndo = true)
     }
 
@@ -5635,12 +6179,21 @@ class AppState(
 
     private fun persistAppliedSearchFilters(filters: SearchFilters) {
         if (filters == persistedAppliedFilters) return
-        persistedAppliedFilters = filters
-        val payload = runCatching {
-            SearchPresetCodec.encode("", SearchSpec(filters = filters), languageId)
-        }.getOrNull() ?: return
+        val payload = when (val encoded = SearchPresetCodec.encodeOrError("", SearchSpec(filters = filters), languageId)) {
+            is SearchPresetEncodeResult.Encoded -> encoded.payload
+            is SearchPresetEncodeResult.Rejected -> return
+        }
+        val generation = ++appliedFilterWriteGeneration
         preferenceScope.launch {
-            runCatching { repo.setSearchPref(APPLIED_SEARCH_FILTERS_PREF_KEY, payload) }
+            appliedFilterWriteMutex.withLock {
+                if (generation != appliedFilterWriteGeneration) return@launch
+                val written = runCatching {
+                    repo.setSearchPref(APPLIED_SEARCH_FILTERS_PREF_KEY, payload)
+                }.isSuccess
+                if (written) {
+                    persistedAppliedFilters = filters
+                }
+            }
         }
     }
 
@@ -6169,7 +6722,7 @@ class AppState(
 
     suspend fun updateJournalHighlightNote(highlightId: Long, note: String?) {
         withContext(Dispatchers.IO) {
-            runCatching { repo.updateHighlight(highlightId, null, note) }
+            runCatching { repo.updateHighlight(highlightId, null, note ?: "") }
         }
         loadJournal()
     }
@@ -6332,50 +6885,60 @@ class AppState(
     }
 
     suspend fun openReadingQueueItem(item: ReadingQueueItem) {
-        queueNotice = null
-        val localManifest = runCatching {
-            withContext(Dispatchers.IO) { repo.openReader(item.workId) }
-        }.getOrNull()
-        val localWork = runCatching {
-            withContext(Dispatchers.IO) { repo.openWork(item.workId) }
-        }.getOrNull()
-        if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
-            openReader(localWork)
-            return
-        }
-        if (apiClient == null) {
-            queueNotice = "This story isn't saved offline. Connect and try again."
-            return
-        }
-        if (item.slug.isBlank()) {
-            queueNotice = "This story can't be opened yet."
-            return
-        }
-        val cachedSubmission = liveSubmissions[item.workId]
-        lastSeriesRetryItem = null
-        lastSharedStorySlug = null
-        lastAttemptedLiveSubmission = cachedSubmission
-        startOpenTiming("queue_open")
-        liveReaderLoading = true
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        val result = openLiveProgressive(
-            submission = cachedSubmission,
-            slug = item.slug,
-            cacheBeforeFetch = cachedSubmission != null,
-        )
-        liveReaderLoading = false
-        if (!result.opened) {
-            liveReaderChallengeUrl = result.challengeUrl
-            liveReaderError = result.message ?: "Could not open this story."
-            queueNotice = if (result.offline) {
-                "This story isn't saved offline. Connect and try again."
-            } else {
-                result.message ?: "Could not open this story."
+        val request = beginReaderOpen(loading = false)
+        try {
+            queueNotice = null
+            val localManifest = runCatching {
+                withContext(Dispatchers.IO) { repo.openReader(item.workId) }
+            }.getOrNull()
+            if (!isReaderOpenCurrent(request)) return
+            val localWork = runCatching {
+                withContext(Dispatchers.IO) { repo.openWork(item.workId) }
+            }.getOrNull()
+            if (!isReaderOpenCurrent(request)) return
+            if (localManifest != null && localManifest.blockCount > 0L && localWork != null) {
+                openReader(localWork, openRequest = request)
+                return
             }
-        } else {
+            if (apiClient == null) {
+                queueNotice = "This story isn't saved offline. Connect and try again."
+                return
+            }
+            if (item.slug.isBlank()) {
+                queueNotice = "This story can't be opened yet."
+                return
+            }
+            val cachedSubmission = liveSubmissions[item.workId]
+            lastSeriesRetryItem = null
+            lastSharedStorySlug = null
+            lastAttemptedLiveSubmission = cachedSubmission
+            startOpenTiming("queue_open")
+            setReaderOpenLoading(request, true)
             liveReaderError = null
             liveReaderChallengeUrl = null
+            val result = openLiveProgressive(
+                submission = cachedSubmission,
+                slug = item.slug,
+                cacheBeforeFetch = cachedSubmission != null,
+                request = request,
+            )
+            if (!isReaderOpenCurrent(request) || result.cancelled) return
+            if (!result.opened) {
+                liveReaderChallengeUrl = result.challengeUrl
+                liveReaderError = result.message ?: "Could not open this story."
+                queueNotice = if (result.offline) {
+                    "This story isn't saved offline. Connect and try again."
+                } else {
+                    result.message ?: "Could not open this story."
+                }
+            } else {
+                liveReaderError = null
+                liveReaderChallengeUrl = null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            finishReaderOpen(request)
         }
     }
 
@@ -6392,9 +6955,15 @@ class AppState(
 
     fun closeSearch() = searchRequests.close()
 
+    fun launchUiLoad(block: suspend AppState.() -> Unit) {
+        if (!uiScope.isActive) return
+        uiScope.launch { this@AppState.block() }
+    }
+
     fun close() {
         cancelReaderPageFetch()
         listenController?.let { ListenPlaybackRuntime.release(it) }
+        uiScope.cancel()
         listenScope.cancel()
         readerScope.cancel()
         downloadScope.cancel()
@@ -6416,12 +6985,15 @@ class AppState(
     }
 
     fun backToTab() {
+        invalidateReaderOpen()
         tab = when (tab) {
             Route.Details -> {
                 val previous = detailsStack.removeLastOrNull()
                 if (previous != null) {
                     selected = previous.first
                     detailsFrom = previous.second
+                    similarGeneration++
+                    similarLoading = false
                     similarStories = emptyList()
                     similarError = null
                     detailsDownloadMessage = null
@@ -6450,6 +7022,8 @@ class AppState(
                     detailsFrom = returnToDetails.from
                     detailsStack.clear()
                     detailsStack.addAll(returnToDetails.stack)
+                    similarGeneration++
+                    similarLoading = false
                     similarStories = emptyList()
                     similarError = null
                     detailsDownloadMessage = null
@@ -6465,10 +7039,10 @@ class AppState(
                 }
                 origin ?: Route.Search
             }
-            Route.AdvancedFilters -> Route.Search
+            Route.AdvancedFilters -> filtersFrom.takeIf { it != Route.AdvancedFilters } ?: Route.Search
             Route.Reader -> readerFrom
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights -> Route.Library
-            Route.Appearance -> Route.Library
+            Route.Appearance -> appearanceFrom.takeIf { it != Route.Appearance } ?: Route.Library
             Route.Contents, Route.Find, Route.ReaderSettings, Route.ListeningSettings -> Route.Reader
             Route.SaveDestination -> when {
                 saveFrom == Route.Details && selected == null -> Route.Browse
@@ -6513,22 +7087,25 @@ class AppState(
     }
 
     private suspend fun openSharedStorySlug(slug: String) {
-        sharedStoryNotice = null
-        liveReaderError = null
-        liveReaderChallengeUrl = null
-        lastSeriesRetryItem = null
-        lastAttemptedLiveSubmission = null
-        lastSharedStorySlug = slug
-        sharedStoryOpenSlug = slug
-        sharedStoryOpening = true
+        val request = beginReaderOpen(loading = false)
         try {
+            sharedStoryNotice = null
+            liveReaderError = null
+            liveReaderChallengeUrl = null
+            lastSeriesRetryItem = null
+            lastAttemptedLiveSubmission = null
+            lastSharedStorySlug = slug
+            sharedStoryOpenSlug = slug
+            sharedStoryOpening = true
             startOpenTiming("shared_link")
             val workId = "lit:$slug"
             val result = openLiveProgressive(
                 submission = null,
                 slug = slug,
                 cacheBeforeFetch = true,
+                request = request,
             )
+            if (!isReaderOpenCurrent(request) || result.cancelled) return
             if (result.opened && reader?.work?.id == workId) {
                 sharedStoryNotice = null
                 liveReaderError = null
@@ -6544,6 +7121,7 @@ class AppState(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            if (!isReaderOpenCurrent(request)) return
             if (tab == Route.Reader) {
                 liveReaderChallengeUrl = null
                 liveReaderError = SHARED_STORY_UNAVAILABLE
@@ -6551,8 +7129,10 @@ class AppState(
                 sharedStoryNotice = SHARED_STORY_UNAVAILABLE
             }
         } finally {
-            sharedStoryOpening = false
-            sharedStoryOpenSlug = null
+            if (finishReaderOpen(request)) {
+                sharedStoryOpening = false
+                sharedStoryOpenSlug = null
+            }
         }
     }
 
@@ -6560,70 +7140,77 @@ class AppState(
         val client = apiClient ?: return
         if (category.id <= 0 || spinnerBusy) return
         val gen = ++spinnerGeneration
+        val request = beginReaderOpen(loading = true)
         spinnerBusy = true
-        liveReaderLoading = true
         liveReaderError = null
         liveReaderChallengeUrl = null
         lastAttemptedLiveSubmission = null
         lastSeriesRetryItem = null
         lastSharedStorySlug = null
         spinnerRetryCategory = category
-        var chosen: LiveSubmission? = null
-        var challengeUrl: String? = null
-        var errorMessage: String? = null
-        var attempts = 0
-        while (attempts < 3 && chosen == null) {
-            attempts++
-            val res = withContext(Dispatchers.IO) {
-                client.fetchCategoryFeed(category.id, LiveFeedOrder.Random, page = 1, limit = 25)
-            }
-            if (gen != spinnerGeneration) return
-            when (res) {
-                is LiveResult.Ok -> {
-                    val openWorkId = reader?.work?.id
-                    chosen = res.value.items.firstOrNull { sub ->
-                        sub.workId !in spinnerSeenWorkIds && sub.workId != openWorkId
+        try {
+            var chosen: LiveSubmission? = null
+            var challengeUrl: String? = null
+            var errorMessage: String? = null
+            var attempts = 0
+            while (attempts < 3 && chosen == null) {
+                attempts++
+                val res = withContext(Dispatchers.IO) {
+                    client.fetchCategoryFeed(category.id, LiveFeedOrder.Random, page = 1, limit = 25)
+                }
+                if (gen != spinnerGeneration || !isReaderOpenCurrent(request)) return
+                when (res) {
+                    is LiveResult.Ok -> {
+                        val openWorkId = reader?.work?.id
+                        chosen = res.value.items.firstOrNull { sub ->
+                            sub.workId !in spinnerSeenWorkIds && sub.workId != openWorkId
+                        }
+                    }
+                    is LiveResult.ChallengeRequired -> {
+                        challengeUrl = res.verifyUrl
+                        errorMessage = res.message
+                        break
+                    }
+                    is LiveResult.Offline -> {
+                        errorMessage = res.message
+                        break
+                    }
+                    is LiveResult.Unauthorized -> {
+                        errorMessage = res.message
+                        break
+                    }
+                    is LiveResult.RateLimited -> {
+                        errorMessage = res.message
+                        break
+                    }
+                    is LiveResult.NotFound -> {
+                        errorMessage = res.message
+                        break
+                    }
+                    is LiveResult.Unavailable -> {
+                        errorMessage = res.message
+                        break
                     }
                 }
-                is LiveResult.ChallengeRequired -> {
-                    challengeUrl = res.verifyUrl
-                    errorMessage = res.message
-                    break
-                }
-                is LiveResult.Offline -> {
-                    errorMessage = res.message
-                    break
-                }
-                is LiveResult.Unauthorized -> {
-                    errorMessage = res.message
-                    break
-                }
-                is LiveResult.RateLimited -> {
-                    errorMessage = res.message
-                    break
-                }
-                is LiveResult.NotFound -> {
-                    errorMessage = res.message
-                    break
-                }
-                is LiveResult.Unavailable -> {
-                    errorMessage = res.message
-                    break
-                }
             }
-        }
-        if (gen != spinnerGeneration) return
-        spinnerBusy = false
-        liveReaderLoading = false
-        val pick = chosen
-        if (pick != null) {
-            spinnerSeenWorkIds += pick.workId
-            spinnerRetryCategory = null
-            openStoryFromSubmission(pick)
-        } else {
-            liveReaderChallengeUrl = challengeUrl
-            liveReaderError = errorMessage ?: "No fresh story found. Try the spinner again."
-            spinnerRetryCategory = category
+            if (gen != spinnerGeneration || !isReaderOpenCurrent(request)) return
+            spinnerBusy = false
+            val pick = chosen
+            if (pick != null) {
+                spinnerSeenWorkIds += pick.workId
+                spinnerRetryCategory = null
+                finishReaderOpen(request)
+                openStoryFromSubmission(pick)
+            } else {
+                liveReaderChallengeUrl = challengeUrl
+                liveReaderError = errorMessage ?: "No fresh story found. Try the spinner again."
+                spinnerRetryCategory = category
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            if (gen == spinnerGeneration) spinnerBusy = false
+            finishReaderOpen(request)
         }
     }
 
@@ -6653,12 +7240,18 @@ class AppState(
         retry?.invoke()
     }
 
-    suspend fun openReader(
+    internal suspend fun openReader(
         work: Work,
         startOrdinal: Long? = null,
         startOffset: Long = 0L,
         preserveTiming: Boolean = false,
+        openRequest: ReaderOpenRequest? = null,
     ) {
+        if (openRequest == null) {
+            invalidateReaderOpen()
+        } else if (!isReaderOpenCurrent(openRequest)) {
+            return
+        }
         if (!preserveTiming) startOpenTiming("local_cache")
         cancelReaderPageFetch()
         stopListeningForContentChange()
@@ -6706,6 +7299,7 @@ class AppState(
         // An explicit target wins over the stored position: opening a chapter or a
         // bookmark must land there, not on the last place the reader stopped.
         val focus = start.ordinal ?: located?.ordinal
+        if (openRequest != null && !isReaderOpenCurrent(openRequest)) return
         if (tab != origin || readerEpoch != epoch) return
         readerFrom = readerReturnRoute(origin, readerFrom)
         bookmarkFeedback = null
@@ -6815,60 +7409,69 @@ class AppState(
     /** Jumps to a 1-based page; loads missing pages sequentially with inline state. */
     suspend fun openReaderPage(work: Work, page: Int) {
         if (page < 1) return
-        if (listenState.isActive) suspendListenFollow()
-        val manifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(work.id) } }
-            .getOrNull() ?: return
-        if (!isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)) {
-            val chapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() } ?: return
-            openReader(work, chapter.firstOrdinal, 0L)
-            return
-        }
-        val loadedChapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() }
-        if (loadedChapter != null) {
+        val request = beginReaderOpen(loading = false)
+        try {
+            suspendListenFollow()
+            val manifest = runCatching { withContext(Dispatchers.IO) { repo.openReader(work.id) } }
+                .getOrNull() ?: return
+            if (!isReaderOpenCurrent(request)) return
+            if (!isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)) {
+                val chapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() } ?: return
+                openReader(work, chapter.firstOrdinal, 0L, openRequest = request)
+                return
+            }
+            val loadedChapter = manifest.chapters.firstOrNull { it.index == (page - 1).toLong() }
+            if (loadedChapter != null) {
+                val current = reader?.takeIf {
+                    it.work.id == work.id && it.manifest.revisionId == manifest.revisionId
+                }
+                if (current != null) {
+                    if (!isReaderOpenCurrent(request)) return
+                    reader = current.copy(
+                        selectedOrdinal = loadedChapter.firstOrdinal,
+                        selectedOffset = 0L,
+                        focusOrdinal = loadedChapter.firstOrdinal,
+                        restored = null,
+                        restoredAnchor = null,
+                        message = null,
+                        passivePosition = null,
+                        hasExplicitSelection = true,
+                        passiveSinceSelection = false,
+                        selectionGeneration = current.selectionGeneration + 1,
+                    )
+                } else {
+                    openReader(work, loadedChapter.firstOrdinal, 0L, openRequest = request)
+                }
+                return
+            }
+            if (page > manifest.pagesTotal) return
             val current = reader?.takeIf {
                 it.work.id == work.id && it.manifest.revisionId == manifest.revisionId
+            } ?: run {
+                openReader(work, openRequest = request)
+                reader
             }
-            if (current != null) {
-                reader = current.copy(
-                    selectedOrdinal = loadedChapter.firstOrdinal,
-                    selectedOffset = 0L,
-                    focusOrdinal = loadedChapter.firstOrdinal,
-                    restored = null,
-                    restoredAnchor = null,
-                    message = null,
-                    passivePosition = null,
-                    hasExplicitSelection = true,
-                    passiveSinceSelection = false,
-                    selectionGeneration = current.selectionGeneration + 1,
-                )
-            } else {
-                openReader(work, loadedChapter.firstOrdinal, 0L)
-            }
-            return
+            if (current == null || current.work.id != work.id || !isReaderOpenCurrent(request)) return
+            val state = readerFetchState ?: ReaderFetchStatus(
+                workId = current.work.id,
+                revisionId = current.manifest.revisionId,
+                pagesLoaded = current.manifest.pagesDone,
+                pagesTotal = current.manifest.pagesTotal,
+            )
+            if (state.loading || readerFetchJob?.isActive == true) return
+            val next = nextPageToFetch(current.manifest.pagesDone, current.manifest.pagesTotal) ?: return
+            startPartialPageFetch(
+                workId = current.work.id,
+                revisionId = current.manifest.revisionId,
+                epoch = current.epoch,
+                expectedPage = next,
+                targetPage = page,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            finishReaderOpen(request)
         }
-        if (page > manifest.pagesTotal) return
-        val current = reader?.takeIf {
-            it.work.id == work.id && it.manifest.revisionId == manifest.revisionId
-        } ?: run {
-            openReader(work)
-            reader
-        }
-        if (current == null || current.work.id != work.id) return
-        val state = readerFetchState ?: ReaderFetchStatus(
-            workId = current.work.id,
-            revisionId = current.manifest.revisionId,
-            pagesLoaded = current.manifest.pagesDone,
-            pagesTotal = current.manifest.pagesTotal,
-        )
-        if (state.loading || readerFetchJob?.isActive == true) return
-        val next = nextPageToFetch(current.manifest.pagesDone, current.manifest.pagesTotal) ?: return
-        startPartialPageFetch(
-            workId = current.work.id,
-            revisionId = current.manifest.revisionId,
-            epoch = current.epoch,
-            expectedPage = next,
-            targetPage = page,
-        )
     }
 
     private fun startPartialPageFetch(
@@ -7148,7 +7751,7 @@ class AppState(
 
     fun select(ordinal: Long, offset: Long) {
         val current = reader ?: return
-        if (listenState.isActive) suspendListenFollow()
+        suspendListenFollow()
         reader = current.copy(
             selectedOrdinal = ordinal,
             selectedOffset = offset,
@@ -7270,9 +7873,9 @@ class AppState(
     }
 
     fun closeReader() {
+        invalidateReaderOpen()
         cancelReaderPageFetch()
         stopListeningForContentChange()
-        pendingReaderOpen = null
         finishReaderInsightSession()
         reader?.work?.id?.let { workId ->
             runCatching { repo.getReadingState(workId) }.getOrNull()?.let { row ->
@@ -7361,12 +7964,46 @@ class AppState(
 
     suspend fun deleteBookmark(bookmark: Bookmark) {
         repo.deleteBookmark(bookmark.id)
-        contents = contents?.copy(bookmarks = repo.listBookmarks(bookmark.workId))
+        refreshBookmarksAfterChange(bookmark.workId)
     }
 
     suspend fun setBookmarkNote(bookmark: Bookmark, note: String?) {
         repo.updateBookmark(bookmark.id, note)
-        contents = contents?.copy(bookmarks = repo.listBookmarks(bookmark.workId))
+        refreshBookmarksAfterChange(bookmark.workId)
+    }
+
+    private suspend fun refreshBookmarksAfterChange(workId: String) {
+        val currentContents = contents?.takeIf { it.work.id == workId }
+        val currentTimeline = readerTimeline?.takeIf { it.workId == workId }
+        if (currentContents == null && currentTimeline == null) return
+        val updatedBookmarks = repo.listBookmarks(workId)
+        if (currentContents != null) {
+            contents = currentContents.copy(bookmarks = updatedBookmarks)
+        }
+        if (currentTimeline != null) {
+            val manifest = runCatching { repo.openReader(workId) }.getOrNull()
+            if (manifest == null) {
+                readerTimeline = null
+            } else {
+                val stored = repo.getPosition(workId)
+                val located = stored?.let { repo.locate(workId, it) }
+                val partialIncomplete = isPartialPageRevision(manifest.partial, manifest.pagesDone, manifest.pagesTotal)
+                readerTimeline = buildReaderTimeline(
+                    workId = workId,
+                    revisionId = manifest.revisionId,
+                    chapters = manifest.chapters,
+                    loadedBlocks = manifest.blockCount,
+                    bookmarks = updatedBookmarks,
+                    currentOrdinal = located?.ordinal ?: stored?.ordinal,
+                    currentOffset = located?.offset ?: stored?.utf16Offset ?: 0L,
+                    totalBlocks = manifest.blockCount.takeIf { it > 0L && !partialIncomplete },
+                    totalChapters = manifest.chapters.size.takeIf { it > 0 && !partialIncomplete },
+                    partial = manifest.partial,
+                    pagesLoaded = manifest.pagesDone,
+                    pagesTotal = manifest.pagesTotal,
+                )
+            }
+        }
     }
 
     val findStateCoverageKey: String get() = findState.coverageKey
@@ -7515,38 +8152,49 @@ class AppState(
     }
 
     suspend fun restoreLocalMetadataBackup(backupJson: String): RestoreSummary {
-        val summary = withContext(Dispatchers.IO) { repo.restoreLocalMetadataBackup(backupJson) }
-        val updatedWorks = withContext(Dispatchers.IO) { repo.listWorks("all") }
-        val updatedSaved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
-        val updatedHistory = withContext(Dispatchers.IO) { repo.listWorks("history") }
-        val updatedOffline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
-        val updatedLists = withContext(Dispatchers.IO) { repo.lists() }
-        val currentSelectedList = selectedList?.let { current ->
-            updatedLists.firstOrNull { it.id == current.id } ?: updatedLists.firstOrNull { it.name == current.name }
+        val summary = withContext(NonCancellable + Dispatchers.IO) {
+            repo.restoreLocalMetadataBackup(backupJson)
         }
-        val updatedListItems = currentSelectedList?.let { list ->
-            withContext(Dispatchers.IO) { repo.listItems(list.id) }
-        }.orEmpty()
-        val updatedStats = withContext(Dispatchers.IO) { repo.storageStats() }
-        reloadReadingStates()
-        works = updatedWorks
-        saved = updatedSaved
-        history = updatedHistory
-        offline = updatedOffline
-        lists = updatedLists
-        localListMemberWorkIds = withContext(Dispatchers.IO) {
-            runCatching {
-                updatedLists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
-            }.getOrDefault(localListMemberWorkIds)
+        withContext(NonCancellable) {
+            try {
+                val updatedWorks = withContext(Dispatchers.IO) { repo.listWorks("all") }
+                val updatedSaved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
+                val updatedHistory = withContext(Dispatchers.IO) { repo.listWorks("history") }
+                val updatedOffline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
+                val updatedLists = withContext(Dispatchers.IO) { repo.lists() }
+                val currentSelectedList = selectedList?.let { current ->
+                    updatedLists.firstOrNull { it.id == current.id } ?: updatedLists.firstOrNull { it.name == current.name }
+                }
+                val updatedListItems = currentSelectedList?.let { list ->
+                    withContext(Dispatchers.IO) { repo.listItems(list.id) }
+                }.orEmpty()
+                val updatedStats = withContext(Dispatchers.IO) { repo.storageStats() }
+                reloadReadingStates()
+                works = updatedWorks
+                saved = updatedSaved
+                history = updatedHistory
+                offline = updatedOffline
+                lists = updatedLists
+                localListMemberWorkIds = withContext(Dispatchers.IO) {
+                    runCatching {
+                        updatedLists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
+                    }.getOrDefault(localListMemberWorkIds)
+                }
+                selectedList = currentSelectedList
+                listItems = updatedListItems
+                storageStats = updatedStats
+                selected = selected?.let { current -> updatedWorks.firstOrNull { it.id == current.id } ?: current }
+                invalidateReaderOpen()
+                cancelReaderPageFetch()
+                reader = null
+                contents = null
+                readerTimeline = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The restore already committed; return its honest summary even if a refresh read fails.
+            }
         }
-        selectedList = currentSelectedList
-        listItems = updatedListItems
-        storageStats = updatedStats
-        selected = selected?.let { current -> updatedWorks.firstOrNull { it.id == current.id } ?: current }
-        cancelReaderPageFetch()
-        pendingReaderOpen = null
-        reader = null
-        contents = null
         return summary
     }
 

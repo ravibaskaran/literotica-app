@@ -261,7 +261,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{LiveWorkPayload, SeedChapter, SeedPayload};
+    use crate::store::{DownloadJobInput, LiveWorkPayload, SeedChapter, SeedPayload};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_path(prefix: &str) -> String {
@@ -387,6 +387,23 @@ mod tests {
     fn queue_is_independent_of_downloads_and_local_lists() {
         let path = temp_path("queue-independent");
         let mut store = Store::open(&path).unwrap();
+        let job = store
+            .enqueue_download(&DownloadJobInput {
+                work_id: "lit:qa".into(),
+                slug: "qa".into(),
+                title: "Queue A".into(),
+                author: "A. Reed".into(),
+                category: "FICTION".into(),
+                content_type: "story".into(),
+                allow_download: true,
+            })
+            .unwrap();
+        store
+            .start_download_job(&job.work_id, job.generation)
+            .unwrap();
+        store
+            .set_download_job_progress("lit:qa", job.generation, 1, 1)
+            .unwrap();
         store
             .upsert_live_work(&LiveWorkPayload {
                 work_id: "lit:qa".into(),
@@ -401,7 +418,7 @@ mod tests {
                     paragraphs: vec!["A saved copy paragraph.".into()],
                 }],
                 mark_downloaded: true,
-                download_generation: None,
+                download_generation: Some(job.generation),
             })
             .unwrap();
         store

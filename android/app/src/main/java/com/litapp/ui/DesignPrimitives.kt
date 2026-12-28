@@ -367,10 +367,8 @@ internal fun TagChip(
         .then(
             when {
                 variant == TagChipVariant.Static -> Modifier
-                variant == TagChipVariant.Selectable && onClick != null && (role == Role.Checkbox || role == Role.RadioButton) ->
-                    Modifier.selectable(selected = selected, role = role, onClick = onClick)
                 variant == TagChipVariant.Selectable && onClick != null ->
-                    Modifier.clickable(role = role, onClick = onClick)
+                    Modifier.selectable(selected = selected, role = role, onClick = onClick)
                 interactive && (onRemove ?: onClick) != null ->
                     Modifier.clickable(role = Role.Button) { (onRemove ?: onClick)?.invoke() }
                 else -> Modifier
