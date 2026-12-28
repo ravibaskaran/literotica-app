@@ -182,6 +182,61 @@ class ReadingDeskPolicyTest {
     }
 
     @Test
+    fun meta_text_preserves_coincidentally_equal_independent_fields() {
+        assertEquals(
+            "Author \u00b7 Author",
+            StorySelectorPolicy.metaText("Author", null, "Author"),
+        )
+        assertEquals(
+            "Author \u00b7 Author \u00b7 On this device \u00b7 Contest winner",
+            StorySelectorPolicy.metaText("Author", null, "Author", saved = true, winner = true),
+        )
+        assertEquals(
+            "Author \u00b7 about 106 min",
+            StorySelectorPolicy.metaText("Author", "about 106 min", "about 106 min"),
+        )
+    }
+
+    @Test
+    fun density_policy_uses_spine_in_compact_and_jacket_in_spacious() {
+        assertFalse(StoryRowDensityPolicy.usesJacket(LayoutDensity.Compact))
+        assertTrue(StoryRowDensityPolicy.usesSpine(LayoutDensity.Compact))
+        assertTrue(StoryRowDensityPolicy.usesJacket(LayoutDensity.Spacious))
+        assertFalse(StoryRowDensityPolicy.usesSpine(LayoutDensity.Spacious))
+    }
+
+    @Test
+    fun offline_hit_disclosure_keys_same_work_ordinals_separately_and_closes_on_query_change() {
+        val queryKey = StoryDisclosureState.listKey("Offline", "hits", query = "harbor lantern")
+        val workId = "lit:harbor-story"
+        val firstHit = "$workId:0"
+        val secondHit = "$workId:1"
+
+        val openFirst = StoryDisclosureState(queryKey).toggle(firstHit)
+        assertTrue(openFirst.isOpen(firstHit))
+        assertFalse(openFirst.isOpen(secondHit))
+        assertFalse(openFirst.isOpen(workId))
+
+        val openSecond = openFirst.toggle(secondHit)
+        assertFalse(openSecond.isOpen(firstHit))
+        assertTrue(openSecond.isOpen(secondHit))
+
+        val replacedKey = StoryDisclosureState.listKey("Offline", "hits", query = "quiet meadow")
+        assertTrue(replacedKey != queryKey)
+        assertNull(openSecond.reconcile(replacedKey, setOf(firstHit, secondHit)).openWorkId)
+    }
+
+    @Test
+    fun offline_hits_list_key_hashes_query_without_query_text() {
+        val key = StoryDisclosureState.listKey("Offline", "hits", query = "  Harbor Lantern  ")
+        assertTrue(Regex("Offline\\|hits\\|q\\d+\\|p0\\|s0").matches(key))
+        assertFalse(key.contains("Harbor", ignoreCase = true))
+        assertFalse(key.contains("Lantern", ignoreCase = true))
+        assertEquals(key, StoryDisclosureState.listKey("Offline", "hits", query = "harbor lantern"))
+        assertTrue(key != StoryDisclosureState.listKey("Offline", "hits", query = "quiet meadow"))
+    }
+
+    @Test
     fun reconcile_same_family_replacement_closes_but_append_keeps() {
         val state = StoryDisclosureState("Search|results|q1|p0|s0").toggle("w1")
         assertTrue(state.reconcile("Search|results|q1|p0|s0", setOf("w1", "w2")).isOpen("w1"))
@@ -189,5 +244,15 @@ class ReadingDeskPolicyTest {
         assertNull(state.reconcile("Search|results|q1|p0|s0", setOf("w2")).openWorkId)
         val library = StoryDisclosureState("Library|downloads").toggle("w1")
         assertNull(library.reconcile("Library|downloads", setOf("w2")).openWorkId)
+    }
+
+    @Test
+    fun extra_metric_omits_blank_and_duplicate_duration_only() {
+        assertNull(StorySelectorPolicy.extraMetric(null, "about 5 min"))
+        assertNull(StorySelectorPolicy.extraMetric("   ", "about 5 min"))
+        assertNull(StorySelectorPolicy.extraMetric("about 5 min", " about 5 min "))
+        assertEquals("Most read", StorySelectorPolicy.extraMetric("  Most read  ", "about 5 min"))
+        assertEquals("Author", StorySelectorPolicy.extraMetric("Author", null))
+        assertEquals("Completed", StorySelectorPolicy.extraMetric("Completed", "about 5 min"))
     }
 }

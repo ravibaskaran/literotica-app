@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.account.AccountRetryAction
@@ -2334,47 +2335,66 @@ private fun ActivityRowItem(
     onOpenNextUnread: (() -> Unit)? = null,
 ) {
     val duration = StoryDurationPolicy.label(row.submission.wordsCount)
+    val density = LocalDensityTokens.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClick = onOpen)
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = density.rowVerticalPad * 0.75f),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "${row.actorName} published",
-                        color = palette.acc,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                if (StoryRowDensityPolicy.usesSpine(density.density)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
                     )
-                    if (isNew) {
-                        Text(
-                            "New",
-                            color = palette.act,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(palette.soft, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
                 }
-                Text(row.submission.title, color = palette.ink, fontSize = 19.sp, fontFamily = FontFamily.Serif)
-                Text(
-                    buildList {
-                        add(row.submission.categoryName.ifBlank { "Story" })
-                        if (duration != null) add(duration)
-                    }.joinToString(" · "),
-                    color = palette.mut,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "${row.actorName} published",
+                            color = palette.acc,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (isNew) {
+                            Text(
+                                "New",
+                                color = palette.act,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(palette.soft, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        row.submission.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 18.sp, lineHeight = 23.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        buildList {
+                            add(row.submission.categoryName.ifBlank { "Story" })
+                            if (duration != null) add(duration)
+                        }.joinToString(" · "),
+                        color = palette.mut,
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
             if (onToggleInfo != null) {
                 StoryInfoButton(
@@ -2517,7 +2537,14 @@ internal fun LiveSubmissionRow(
 ) {
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
+    val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
     val duration = StoryDurationPolicy.label(submission.wordsCount)
+    val metric = StorySelectorPolicy.extraMetric(extraMetric, duration)
+    val meta = StorySelectorPolicy.metaText(
+        author = submission.authorName,
+        duration = duration,
+        extraMetric = null,
+    )
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -2526,53 +2553,73 @@ internal fun LiveSubmissionRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                    .heightIn(
+                        min = if (showJacket) density.jacketHeight + density.rowVerticalPad * 2 else 48.dp,
+                    )
                     .clickable(role = Role.Button, onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         val description = buildString {
                             append("${submission.title} by ${submission.authorName}")
-                            if (!extraMetric.isNullOrBlank()) append(", $extraMetric")
+                            if (duration != null) append(", $duration")
+                            if (metric != null) append(", $metric")
                             if (isSaved) append(", saved on this device")
                             if (submission.contestWinner) append(", contest winner")
                             append(". Open story.")
                         }
                         contentDescription = description
                     }
-                    .padding(vertical = density.rowVerticalPad),
+                    .padding(
+                        vertical = if (showJacket) density.rowVerticalPad else density.rowVerticalPad * 0.75f,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Jacket(
-                    coverKey = submission.workId,
-                    title = submission.title,
-                    category = submission.categoryName.ifBlank { "STORY" },
-                    surface = palette.bg,
-                    modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
-                    cornerRadius = 3.dp,
-                )
-                Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                if (showJacket) {
+                    Jacket(
+                        coverKey = submission.workId,
+                        title = submission.title,
+                        category = submission.categoryName.ifBlank { "STORY" },
+                        surface = palette.bg,
+                        modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                        cornerRadius = 3.dp,
+                    )
+                } else if (StoryRowDensityPolicy.usesSpine(density.density)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
+                    )
+                }
+                Column(
+                    Modifier.weight(1f).padding(
+                        start = if (showJacket) 12.dp else 0.dp,
+                        end = 8.dp,
+                    ),
+                ) {
                     Text(
                         submission.title,
                         color = palette.ink,
-                        style = AppType.storyTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+                        style = AppType.storyTitle.copy(fontSize = 18.sp, lineHeight = 23.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    val metaParts = buildList {
-                        add(submission.authorName)
-                        if (duration != null) add(duration)
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            meta,
+                            color = palette.mut,
+                            style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
-                    Text(
-                        metaParts.joinToString(" \u00b7 "),
-                        color = palette.mut,
-                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    if (!extraMetric.isNullOrBlank() || submission.contestWinner || isSaved) {
+                    if (metric != null || submission.contestWinner || isSaved) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
-                            if (!extraMetric.isNullOrBlank()) {
+                            if (metric != null) {
                                 Text(
-                                    extraMetric,
+                                    metric,
                                     color = palette.ink,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,

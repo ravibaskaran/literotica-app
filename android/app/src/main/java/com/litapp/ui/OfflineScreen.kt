@@ -271,6 +271,10 @@ private fun OfflineRow(
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
 ) {
+    val density = LocalDensityTokens.current
+    val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
+    val duration = StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0)
+    val meta = StorySelectorPolicy.metaText(author = work.author, duration = duration, extraMetric = null)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -279,24 +283,51 @@ private fun OfflineRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 72.dp)
+                    .heightIn(
+                        min = if (showJacket) density.jacketHeight + density.rowVerticalPad * 2 else 48.dp,
+                    )
                     .clickable(role = Role.Button, onClickLabel = "Open work", onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title}. ${work.author}. Open."
                     }
-                    .padding(vertical = 10.dp),
+                    .padding(
+                        vertical = if (showJacket) density.rowVerticalPad else density.rowVerticalPad * 0.75f,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Jacket(
-                    coverKey = work.coverKey,
-                    title = work.title,
-                    category = work.category,
-                    surface = palette.bg,
-                    modifier = Modifier.width(48.dp).height(64.dp),
-                )
-                Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text(work.title, color = palette.ink, style = AppType.storyTitle)
-                    Text(work.author, color = palette.mut, style = AppType.supporting)
+                if (showJacket) {
+                    Jacket(
+                        coverKey = work.coverKey,
+                        title = work.title,
+                        category = work.category,
+                        surface = palette.bg,
+                        modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                        cornerRadius = 3.dp,
+                    )
+                } else if (StoryRowDensityPolicy.usesSpine(density.density)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .padding(start = if (showJacket) 12.dp else 0.dp)
+                        .weight(1f),
+                ) {
+                    Text(
+                        work.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 18.sp, lineHeight = 23.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (meta.isNotEmpty()) {
+                        Text(meta, color = palette.mut, style = AppType.supporting)
+                    }
                 }
             }
             if (onToggleInfo != null) {
@@ -308,7 +339,7 @@ private fun OfflineRow(
         if (expanded && onToggleInfo != null) {
             StoryInfoPanel(
                 category = work.category,
-                duration = StoryDurationPolicy.label(work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+                duration = duration,
                 synopsis = synopsis.orEmpty(),
                 primaryLabel = primaryLabel,
                 onPrimary = onOpen,

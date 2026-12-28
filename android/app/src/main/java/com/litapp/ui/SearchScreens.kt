@@ -647,6 +647,7 @@ private fun SearchResultRow(
         title = work.title,
         author = work.author,
         category = work.category,
+        coverKey = work.coverKey.ifBlank { work.id },
         duration = duration,
         synopsis = synopsis,
         primaryLabel = StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress),

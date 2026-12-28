@@ -21,10 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -63,6 +66,7 @@ import com.litapp.core.seriesStateLabel
 import com.litapp.core.seriesWorkId
 import com.litapp.data.readingStatusLabel
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal val liveCatalogueRoutes = setOf(
@@ -81,6 +85,7 @@ internal class LiveCatalogueNavigation {
     val authorsHubList = LazyListState()
     val contestsList = LazyListState()
     val newStoriesList = LazyListState()
+    val browseTopStoriesList = LazyListState()
 
     fun back(state: AppState) {
         when (state.tab) {
@@ -93,7 +98,10 @@ internal class LiveCatalogueNavigation {
                 state.clearLiveSeriesAndAuthor()
                 state.tab = state.authorOriginRoute()
             }
-            Route.NewStories -> state.tab = Route.Browse
+            Route.NewStories -> {
+                state.returnBrowseHomeToNew()
+                state.tab = Route.Browse
+            }
             Route.CategoryFeed, Route.TagsHub, Route.Contests, Route.AuthorsHub -> state.tab = Route.Browse
             else -> state.tab = Route.Browse
         }
@@ -101,31 +109,15 @@ internal class LiveCatalogueNavigation {
 }
 
 @Composable
-internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, palette: Palette) {
+internal fun LiveCatalogueScreen(
+    state: AppState,
+    nav: LiveCatalogueNavigation,
+    palette: Palette,
+    onOpenLanguage: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     when (state.tab) {
-        Route.Browse -> {
-            CategoriesScreen(
-                categories = state.liveCategories,
-                onSearchStories = { state.openSearch(fromBrowse = true) },
-                onOpenCategory = { selected -> scope.launch { state.openLiveCategoryFeed(selected) } },
-                palette = palette,
-                listState = nav.categoryList,
-                popularTags = state.popularTags,
-                onOpenPopularTag = if (state.isLiveEnabled) state::openSearchFromPopularTag else null,
-                onOpenTopStories = if (state.isLiveEnabled) ({ scope.launch { state.openTopStories() } }) else null,
-                onOpenTagsHub = if (state.isLiveEnabled) ({ scope.launch { state.openTagsHub() } }) else null,
-                onOpenContests = if (state.isLiveEnabled) ({ scope.launch { state.openContests() } }) else null,
-                onOpenAuthorsHub = if (state.isLiveEnabled) ({ scope.launch { state.openAuthorsHub() } }) else null,
-                onOpenNewStories = if (state.isLiveEnabled) ({ scope.launch { state.openNewStories() } }) else null,
-                onOpenFilters = state::openSearchFilters,
-                browseLoading = state.liveCategoriesLoading,
-                browseError = state.liveCategoriesError,
-                browseChallengeUrl = state.liveBrowseChallengeUrl,
-                onRetryBrowse = { scope.launch { state.loadLiveBrowse() } },
-                onVerifyBrowse = { url -> state.openCloudflareVerify(url) { state.loadLiveBrowse() } },
-            )
-        }
+        Route.Browse -> BrowseHomeScreen(state, nav, palette, onOpenLanguage)
         Route.CategoryFeed -> {
             val liveCat = state.activeLiveCategory ?: return
             LiveCategoryFeedScreen(
@@ -167,6 +159,293 @@ internal fun LiveCatalogueScreen(state: AppState, nav: LiveCatalogueNavigation, 
         Route.NewStories -> NewStoriesScreen(state, palette, nav.newStoriesList)
         else -> Unit
     }
+}
+
+/** NX-11: Reading Desk Browse home host with one shared search row, mode tabs and All hubs. */
+@Composable
+internal fun BrowseHomeScreen(
+    state: AppState,
+    nav: LiveCatalogueNavigation,
+    palette: Palette,
+    onOpenLanguage: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensityTokens.current
+    var showAllHubs by rememberSaveable { mutableStateOf(false) }
+    val modes = BrowseHomePolicy.modes()
+    val surface = BrowseHomePolicy.surfaceFor(state.tab, state.browseHomeMode)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = density.gutter)) {
+            BrowseSearchRow(
+                palette = palette,
+                onSearchStories = { state.openSearch(fromBrowse = true) },
+                onOpenFilters = state::openSearchFilters,
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    EditorialTabRow(
+                        labels = modes.map { BrowseHomePolicy.modeLabel(it) },
+                        selectedIndex = modes.indexOf(state.browseHomeMode).coerceAtLeast(0),
+                        palette = palette,
+                        onSelect = { idx ->
+                            modes.getOrNull(idx)?.let { mode ->
+                                scope.launch { state.chooseBrowseHomeMode(mode) }
+                            }
+                        },
+                    )
+                }
+                TagChip(
+                    label = "All hubs",
+                    variant = TagChipVariant.Navigation,
+                    palette = palette,
+                    onClick = { showAllHubs = true },
+                    a11yLabel = "All hubs",
+                )
+            }
+        }
+        if (surface == BrowseHomeSurface.Categories || surface == BrowseHomeSurface.Tags) {
+            Box(modifier = Modifier.padding(horizontal = density.gutter)) {
+                LiveStoryLoadingNotice(
+                    loading = state.liveReaderLoading,
+                    error = state.liveReaderError,
+                    challengeUrl = state.liveReaderChallengeUrl,
+                    palette = palette,
+                    onDismiss = state::dismissLiveReaderError,
+                    onRetry = { scope.launch { state.retryLastLiveSubmission() } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
+                )
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (surface) {
+                BrowseHomeSurface.NewStories -> NewStoriesFeed(
+                    state = state,
+                    palette = palette,
+                    listState = nav.newStoriesList,
+                    disclosureRoute = "BrowseHome",
+                    showTitle = false,
+                )
+                BrowseHomeSurface.TopStories -> BrowseTopStoriesSurface(
+                    state = state,
+                    palette = palette,
+                    listState = nav.browseTopStoriesList,
+                )
+                BrowseHomeSurface.Categories -> BrowseCategoriesSurface(
+                    state = state,
+                    palette = palette,
+                    listState = nav.categoryList,
+                )
+                BrowseHomeSurface.Tags -> TagsHubScreen(state, palette, nav.tagsHubList)
+                null -> NewStoriesFeed(
+                    state = state,
+                    palette = palette,
+                    listState = nav.newStoriesList,
+                    disclosureRoute = "BrowseHome",
+                    showTitle = false,
+                )
+            }
+        }
+    }
+    if (showAllHubs) {
+        AllHubsDialog(
+            state = state,
+            palette = palette,
+            scope = scope,
+            onDismiss = { showAllHubs = false },
+            onOpenLanguage = onOpenLanguage,
+        )
+    }
+}
+
+@Composable
+private fun BrowseTopStoriesSurface(
+    state: AppState,
+    palette: Palette,
+    listState: LazyListState,
+) {
+    val scope = rememberCoroutineScope()
+    val liveCat = state.activeLiveCategory
+    if (liveCat == null) {
+        val density = LocalDensityTokens.current
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LiveStatusBanner(
+                error = state.liveFeedError,
+                challengeUrl = state.liveFeedChallengeUrl,
+                palette = palette,
+                onRetry = { scope.launch { state.chooseBrowseHomeMode(BrowseHomeMode.TopStories) } },
+                onVerifyInApp = { url ->
+                    state.openCloudflareVerify(url) { state.chooseBrowseHomeMode(BrowseHomeMode.TopStories) }
+                },
+            )
+            if (state.liveFeedError == null && state.liveFeedChallengeUrl == null) {
+                Text(
+                    if (state.liveFeedLoading) "Loading Top Stories…" else "No Top Stories loaded yet.",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                if (!state.liveFeedLoading) {
+                    OutlinedButton(
+                        onClick = { scope.launch { state.chooseBrowseHomeMode(BrowseHomeMode.TopStories) } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(
+                            "Load Top Stories",
+                            color = palette.act,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+    LiveCategoryFeedScreen(
+        category = liveCat,
+        items = state.liveFeedItems,
+        order = state.liveFeedOrder,
+        period = state.liveFeedPeriod,
+        loading = state.liveFeedLoading,
+        hasMore = state.liveFeedPage < state.liveFeedTotalPages,
+        error = state.liveFeedError,
+        challengeUrl = state.liveFeedChallengeUrl,
+        readerLoading = state.liveReaderLoading,
+        readerError = state.liveReaderError,
+        readerChallengeUrl = state.liveReaderChallengeUrl,
+        onOrderChange = { order -> scope.launch { state.setLiveFeedOrder(order) } },
+        onPeriodChange = { period -> scope.launch { state.setLiveFeedPeriod(period) } },
+        onMore = { scope.launch { state.loadMoreLiveFeed() } },
+        onRetry = { scope.launch { state.reloadLiveFeedInPlace() } },
+        onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.reloadLiveFeedInPlace() } },
+        onOpenSubmission = { sub -> scope.launch { state.openStoryFromSubmission(sub) } },
+        onDismissReaderError = state::dismissLiveReaderError,
+        onRetryReader = { scope.launch { state.retryLastLiveSubmission() } },
+        onVerifyReader = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
+        onSpinStory = if (state.isLiveEnabled && liveCat.id > 0) {
+            { scope.launch { state.spinRandomStory(liveCat) } }
+        } else null,
+        spinnerBusy = state.spinnerBusy,
+        mixedLanguageCaveat = state.language != LitLanguage.English,
+        savedIds = state.downloadedIds,
+        palette = palette,
+        listState = listState,
+        storyInfoState = state,
+    )
+}
+
+@Composable
+private fun AllHubsDialog(
+    state: AppState,
+    palette: Palette,
+    scope: CoroutineScope,
+    onDismiss: () -> Unit,
+    onOpenLanguage: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "All hubs",
+                color = palette.ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                GroupedCard(palette) {
+                    GroupedRow(
+                        title = "Top Stories",
+                        subtitle = "Ranked & trending",
+                        icon = Icons.Filled.Star,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.chooseBrowseHomeMode(BrowseHomeMode.TopStories) }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Categories",
+                        subtitle = "Browse A–Z with story counts",
+                        icon = LitIcons.BookOpen,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.chooseBrowseHomeMode(BrowseHomeMode.Categories) }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Tags",
+                        subtitle = "Top tags by period",
+                        icon = LitIcons.Hash,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.chooseBrowseHomeMode(BrowseHomeMode.Tags) }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Authors",
+                        subtitle = "Top, new & search",
+                        icon = Icons.Filled.Person,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.openAuthorsHub() }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Contests",
+                        subtitle = "Winners & awards",
+                        icon = LitIcons.Trophy,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.openContests() }
+                        },
+                    )
+                    GroupedRow(
+                        title = "Language",
+                        subtitle = "Catalogue language",
+                        icon = LitIcons.Globe,
+                        palette = palette,
+                        onClick = {
+                            onDismiss()
+                            onOpenLanguage()
+                        },
+                    )
+                    GroupedRow(
+                        title = "Story Spinner",
+                        subtitle = "Open a random story",
+                        icon = LitIcons.Play,
+                        palette = palette,
+                        showDivider = false,
+                        onClick = {
+                            onDismiss()
+                            scope.launch { state.spinRandomStoryFromBrowse() }
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Close", color = palette.act, fontSize = 15.sp)
+            }
+        },
+    )
 }
 
 @Composable

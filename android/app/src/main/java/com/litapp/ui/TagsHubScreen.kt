@@ -196,7 +196,7 @@ internal fun TagsHubScreen(
                                 if (state.tagsHubMultiSelect) {
                                     state.toggleTagSelection(tag.tag)
                                 } else {
-                                    state.openSearchFromTags(setOf(tag.tag), Route.TagsHub)
+                                    state.openSearchFromTags(setOf(tag.tag), state.tab)
                                 }
                             },
                             modifier = Modifier.weight(1f).then(
@@ -220,7 +220,7 @@ internal fun TagsHubScreen(
                 secondaryLabel = "Clear",
                 onSecondary = { state.clearSelectedTags() },
                 primaryLabel = "Search $count ${if (count == 1) "tag" else "tags"}",
-                onPrimary = { state.openSearchFromTags(state.tagsHubSelectedTags, Route.TagsHub) },
+                onPrimary = { state.openSearchFromTags(state.tagsHubSelectedTags, state.tab) },
             )
         }
     }

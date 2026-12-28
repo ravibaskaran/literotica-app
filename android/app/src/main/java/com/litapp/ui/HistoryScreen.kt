@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.data.ReadingEstimate
@@ -247,6 +248,8 @@ private fun HistoryRow(
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
 ) {
+    val density = LocalDensityTokens.current
+    val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -255,23 +258,48 @@ private fun HistoryRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 72.dp)
+                    .heightIn(
+                        min = if (showJacket) density.jacketHeight + density.rowVerticalPad * 2 else 48.dp,
+                    )
                     .clickable(onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title}. $detail. Open."
                     }
-                    .padding(vertical = 10.dp),
+                    .padding(
+                        vertical = if (showJacket) density.rowVerticalPad else density.rowVerticalPad * 0.75f,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Jacket(
-                    coverKey = work.coverKey,
-                    title = work.title,
-                    category = work.category,
-                    surface = palette.bg,
-                    modifier = Modifier.width(48.dp).height(64.dp),
-                )
-                Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text(work.title, color = palette.ink, style = AppType.storyTitle)
+                if (showJacket) {
+                    Jacket(
+                        coverKey = work.coverKey,
+                        title = work.title,
+                        category = work.category,
+                        surface = palette.bg,
+                        modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                        cornerRadius = 3.dp,
+                    )
+                } else if (StoryRowDensityPolicy.usesSpine(density.density)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .padding(start = if (showJacket) 12.dp else 0.dp)
+                        .weight(1f),
+                ) {
+                    Text(
+                        work.title,
+                        color = palette.ink,
+                        style = AppType.storyTitle.copy(fontSize = 18.sp, lineHeight = 23.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         detail,
                         color = palette.mut,

@@ -92,6 +92,11 @@ internal object StoryDurationPolicy {
     }
 }
 
+internal object StoryRowDensityPolicy {
+    fun usesJacket(density: LayoutDensity): Boolean = density == LayoutDensity.Spacious
+    fun usesSpine(density: LayoutDensity): Boolean = density == LayoutDensity.Compact
+}
+
 internal object StorySelectorPolicy {
     fun infoLabel(title: String, expanded: Boolean): String =
         "Story info, ${title.trim()}, ${if (expanded) "expanded" else "collapsed"}"
@@ -108,20 +113,31 @@ internal object StorySelectorPolicy {
     fun metadataLine(category: String, duration: String?): String =
         listOf(category.trim(), duration.orEmpty()).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
-    /** Compact row meta; identical parts (for example duration and an unread estimate) appear once. */
+    /** Compact row meta; only a duplicate reliable-duration metric is omitted. */
     fun metaText(
         author: String,
         duration: String?,
         extraMetric: String?,
         saved: Boolean = false,
         winner: Boolean = false,
-    ): String = buildList {
-        if (author.isNotBlank()) add(author.trim())
-        if (!duration.isNullOrBlank()) add(duration.trim())
-        if (!extraMetric.isNullOrBlank() && extraMetric.trim() != duration?.trim()) add(extraMetric.trim())
-        if (saved) add("On this device")
-        if (winner) add("Contest winner")
-    }.distinct().joinToString(" \u00b7 ")
+    ): String {
+        val cleanDuration = duration?.trim().orEmpty()
+        val cleanExtra = extraMetric?.trim().orEmpty()
+        return buildList {
+            if (author.isNotBlank()) add(author.trim())
+            if (cleanDuration.isNotEmpty()) add(cleanDuration)
+            if (cleanExtra.isNotEmpty() && cleanExtra != cleanDuration) add(cleanExtra)
+            if (saved) add("On this device")
+            if (winner) add("Contest winner")
+        }.joinToString(" \u00b7 ")
+    }
+
+    /** Extra metric chip value; omit blanks and the same reliable duration shown in meta. */
+    fun extraMetric(extraMetric: String?, duration: String?): String? {
+        val cleanExtra = extraMetric?.trim().orEmpty()
+        val cleanDuration = duration?.trim().orEmpty()
+        return cleanExtra.takeIf { it.isNotEmpty() && it != cleanDuration }
+    }
 
     fun primaryActionLabel(isResuming: Boolean): String = if (isResuming) "Resume" else "Read"
 }
@@ -308,6 +324,7 @@ internal fun StorySelectorRow(
     saved: Boolean = false,
     winner: Boolean = false,
     trailingSuppressed: Boolean = false,
+    coverKey: String = title,
 ) {
     val density = LocalDensityTokens.current
     val cleanedSynopsis = remember(synopsis) { StorySynopsisPolicy.clean(synopsis) }
@@ -327,13 +344,27 @@ internal fun StorySelectorRow(
                     .padding(vertical = density.rowVerticalPad * 0.75f, horizontal = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .width(3.dp)
-                        .heightIn(min = 30.dp)
-                        .background(palette.act, RoundedCornerShape(2.dp)),
-                )
+                if (StoryRowDensityPolicy.usesJacket(density.density)) {
+                    Jacket(
+                        coverKey = coverKey,
+                        title = title,
+                        category = category,
+                        surface = palette.bg,
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(density.jacketWidth)
+                            .height(density.jacketHeight),
+                        cornerRadius = 3.dp,
+                    )
+                } else if (StoryRowDensityPolicy.usesSpine(density.density)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         title,

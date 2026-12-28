@@ -275,7 +275,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -408,6 +410,9 @@ class AppState(
         private set
 
     var tab by mutableStateOf(Route.Browse)
+    /** Reading Desk NX-11: Browse home opens on New; tabs switch in place. */
+    var browseHomeMode by mutableStateOf(BrowseHomePolicy.initialMode())
+        private set
     var selected by mutableStateOf<Work?>(null)
     /** Where Back returns to from a work's details, so a list keeps its place. */
     private var detailsFrom by mutableStateOf(Route.Browse)
@@ -543,6 +548,7 @@ class AppState(
             Route.DeviceLists -> route == "DeviceList"
             Route.LiveAccount -> route == "AccountList" || route == "AccountActivity"
             Route.Details -> route == "Details"
+            Route.Browse -> route == "BrowseHome" || (route == "Browse" && identity == "category-feed")
             Route.NewStories -> route == "NewStories"
             Route.CategoryFeed -> route == "Browse" && identity == "category-feed"
             Route.Series -> route == "Series"
@@ -1467,8 +1473,113 @@ class AppState(
     }
 
     suspend fun openNewStories(page: Int = 1) {
-        tab = Route.NewStories
+        tab = Route.Browse
+        if (browseHomeMode != BrowseHomeMode.New) {
+            browseHomeMode = BrowseHomeMode.New
+            storyDisclosure = storyDisclosure.collapse()
+        }
         loadNewStoriesPage(page)
+    }
+
+    /** NX-11: switch the in-place Browse home tab; loads only when that surface has no data yet. */
+    suspend fun chooseBrowseHomeMode(mode: BrowseHomeMode) {
+        if (browseHomeMode != mode) {
+            browseHomeMode = mode
+            storyDisclosure = storyDisclosure.collapse()
+        }
+        when (mode) {
+            BrowseHomeMode.New -> Unit
+            BrowseHomeMode.TopStories -> {
+                if (BrowseHomePolicy.shouldLoadTopStories(
+                        activeLiveCategory?.id,
+                        liveFeedItems.isNotEmpty(),
+                        liveFeedLoading,
+                        liveFeedError,
+                        liveFeedChallengeUrl,
+                    )
+                ) {
+                    openBrowseTopStories()
+                }
+            }
+            BrowseHomeMode.Categories -> {
+                if (BrowseHomePolicy.shouldLoadCategories(
+                        liveCategories.isNotEmpty(),
+                        liveCategoriesLoading,
+                        liveCategoriesError,
+                        liveBrowseChallengeUrl,
+                    )
+                ) {
+                    loadLiveBrowse()
+                }
+            }
+            BrowseHomeMode.Tags -> {
+                if (BrowseHomePolicy.shouldLoadTags(
+                        tagsHubTags.isNotEmpty(),
+                        tagsHubLoading,
+                        tagsHubError,
+                        tagsHubChallengeUrl,
+                    )
+                ) {
+                    loadTagsHub(tagsHubPeriod)
+                }
+            }
+        }
+    }
+
+    /** Top-level Back: leave the selected home tab for New before exiting Browse. */
+    fun returnBrowseHomeToNew(): Boolean {
+        if (browseHomeMode == BrowseHomeMode.New) return false
+        browseHomeMode = BrowseHomeMode.New
+        storyDisclosure = storyDisclosure.collapse()
+        return true
+    }
+
+    /** Initial/language-change load for the Reading Desk home: New feed and categories/tags in parallel. */
+    suspend fun loadBrowseHome() {
+        if (apiClient == null) return
+        coroutineScope {
+            val newStoriesLoad = async { loadNewStoriesPage(newStoriesPage.coerceAtLeast(1)) }
+            val browseLoad = async { loadLiveBrowse() }
+            newStoriesLoad.await()
+            browseLoad.await()
+        }
+    }
+
+    private fun allCategoriesPlaceholder(): LiveCategory =
+        LiveCategory(id = 0, name = "All categories", pageUrl = "", submissionCount = 0, type = "story")
+
+    /** NX-11 Top Stories home tab loads in place without leaving the Browse root. */
+    suspend fun openBrowseTopStories() {
+        openLiveCategoryFeed(
+            allCategoriesPlaceholder(),
+            order = LiveFeedOrder.MostRead,
+            period = LivePeriod.Month,
+            navigate = false,
+        )
+    }
+
+    /** Retry the home Top Stories feed preserving its order/period while staying on Browse. */
+    suspend fun reloadLiveFeedInPlace() {
+        val category = activeLiveCategory ?: return
+        liveFeedRawPopularItems = emptyList()
+        liveFeedItems = emptyList()
+        liveFeedPage = 1
+        liveFeedTotalPages = 1
+        liveFeedError = null
+        liveFeedChallengeUrl = null
+        fetchLiveCategoryPage(category, liveFeedOrder, liveFeedPeriod, page = 1, append = false)
+    }
+
+    /** All hubs Story Spinner: use the existing random-in-category endpoint with a loaded category. */
+    suspend fun spinRandomStoryFromBrowse() {
+        val category = liveCategories.filter { it.id > 0 }.randomOrNull()
+        if (category == null) {
+            liveReaderLoading = false
+            liveReaderChallengeUrl = null
+            liveReaderError = "Open Categories and pick a category to spin a story."
+            return
+        }
+        spinRandomStory(category)
     }
 
     suspend fun loadNewStoriesPage(page: Int) {
@@ -2146,7 +2257,7 @@ class AppState(
             if (searchHasSubmitted) requestSearch(requestedSearchCursor)
             ready = true
             if (apiClient != null) {
-                loadLiveBrowse()
+                loadBrowseHome()
                 resumeEligibleDownloads()
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2535,9 +2646,11 @@ class AppState(
         searchListPosition = SearchListPosition()
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
+        storyDisclosure = storyDisclosure.collapse()
         if (apiClient != null) {
-            loadLiveBrowse()
-            if (hadTags) loadTagsHub(tagsHubPeriod)
+            loadBrowseHome()
+            if (browseHomeMode == BrowseHomeMode.TopStories) openBrowseTopStories()
+            if (hadTags || browseHomeMode == BrowseHomeMode.Tags) loadTagsHub(tagsHubPeriod)
             if (hadContests) loadContests(reset = true)
         }
     }
@@ -3264,6 +3377,7 @@ class AppState(
         category: LiveCategory,
         order: LiveFeedOrder = LiveFeedOrder.TopRated,
         period: LivePeriod = liveFeedPeriod,
+        navigate: Boolean = true,
     ) {
         activeLiveCategory = category
         liveFeedOrder = order
@@ -3274,7 +3388,7 @@ class AppState(
         liveFeedTotalPages = 1
         liveFeedError = null
         liveFeedChallengeUrl = null
-        tab = Route.CategoryFeed
+        if (navigate) tab = Route.CategoryFeed
         fetchLiveCategoryPage(category, order, period, page = 1, append = false)
     }
 

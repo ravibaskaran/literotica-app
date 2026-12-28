@@ -98,6 +98,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -235,13 +236,14 @@ fun AppRoot(state: AppState) {
     val storyInfoBackTarget = (
         state.tab in liveCatalogueRoutes ||
             state.tab in setOf(
-                Route.Search, Route.LiveAccount, Route.Library, Route.History,
+                Route.Browse, Route.Search, Route.LiveAccount, Route.Library, Route.History,
                 Route.DeviceLists, Route.Offline, Route.Details,
             )
         ) && state.storyInfoPanelOnTab(state.tab)
     BackHandler(
         enabled = storyInfoBackTarget ||
             state.tab in liveCatalogueRoutes ||
+            (state.tab == Route.Browse && state.browseHomeMode != BrowseHomeMode.New) ||
             (state.tab == Route.Search && state.searchFromBrowse) ||
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings, Route.ListeningSettings,
@@ -250,7 +252,11 @@ fun AppRoot(state: AppState) {
                 Route.Journal, Route.ReadingInsights,
             ) || state.tab in LIBRARY_CHILDREN,
         onBack = {
-            if (!(storyInfoBackTarget && state.collapseStoryInfo())) back()
+            when {
+                storyInfoBackTarget && state.collapseStoryInfo() -> Unit
+                state.tab == Route.Browse && state.returnBrowseHomeToNew() -> Unit
+                else -> back()
+            }
         },
     )
 
@@ -422,7 +428,12 @@ private fun ColumnScope.AppRootContent(
                 TextButton(onClick = { scope.launch { state.load() } }) { Text("Retry", color = palette.act) }
             }
             !state.ready -> Message("Loading…", palette)
-            state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(state, catalogue, palette)
+            state.tab == Route.Browse || state.tab in liveCatalogueRoutes -> LiveCatalogueScreen(
+                state,
+                catalogue,
+                palette,
+                onOpenLanguage = onOpenLanguage,
+            )
             state.tab == Route.Search -> SearchScreen(state, palette)
             state.tab == Route.AdvancedFilters -> SearchFiltersScreen(state, palette)
             state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
@@ -481,9 +492,6 @@ private fun WordmarkBar(state: AppState, palette: Palette, onOpenLanguage: () ->
             }
             IconButton(onClick = { state.tab = Route.Appearance }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Settings, contentDescription = "App appearance", tint = palette.act)
-            }
-            IconButton(onClick = { state.tab = Route.LiveAccount }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Person, contentDescription = "Account", tint = palette.act)
             }
         }
     }
@@ -2352,7 +2360,13 @@ internal fun StoredRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = density.jacketHeight + density.rowVerticalPad * 2)
+                    .heightIn(
+                        min = if (StoryRowDensityPolicy.usesJacket(density.density)) {
+                            density.jacketHeight + density.rowVerticalPad * 2
+                        } else {
+                            48.dp
+                        },
+                    )
                     .clickable(onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title}. ${work.author}. $detail. Open."
@@ -2360,27 +2374,36 @@ internal fun StoredRow(
                     .padding(vertical = density.rowVerticalPad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Jacket(
-                    coverKey = work.coverKey,
-                    title = work.title,
-                    category = work.category,
-                    surface = palette.bg,
-                    modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
-                    cornerRadius = 3.dp,
-                )
-                Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp).weight(1f)) {
+                if (StoryRowDensityPolicy.usesJacket(density.density)) {
+                    Jacket(
+                        coverKey = work.coverKey,
+                        title = work.title,
+                        category = work.category,
+                        surface = palette.bg,
+                        modifier = Modifier.width(density.jacketWidth).height(density.jacketHeight),
+                        cornerRadius = 3.dp,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .width(3.dp)
+                            .heightIn(min = 30.dp)
+                            .background(palette.act, RoundedCornerShape(2.dp)),
+                    )
+                }
+                Column(modifier = Modifier.padding(start = if (StoryRowDensityPolicy.usesJacket(density.density)) 12.dp else 0.dp, end = 8.dp).weight(1f)) {
                     Text(
                         work.title,
                         color = palette.ink,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        style = AppType.storyTitle.copy(fontSize = 18.sp, lineHeight = 23.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "${work.author} · $detail",
                         color = palette.mut,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
                         modifier = Modifier.padding(top = 2.dp),
                     )
                     Box(

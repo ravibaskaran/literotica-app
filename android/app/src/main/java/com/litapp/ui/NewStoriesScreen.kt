@@ -50,24 +50,40 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: LazyListState) {
+    NewStoriesFeed(
+        state = state,
+        palette = palette,
+        listState = listState,
+        disclosureRoute = "NewStories",
+        showTitle = true,
+    )
+}
+
+/**
+ * NX-11: bounded New Stories feed shared by the Reading Desk Browse home (New) and the
+ * legacy Route.NewStories wrapper, so lead promotion, paging and disclosure live in one place.
+ */
+@Composable
+internal fun NewStoriesFeed(
+    state: AppState,
+    palette: Palette,
+    listState: LazyListState,
+    disclosureRoute: String,
+    showTitle: Boolean,
+) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
     var jumpInput by rememberSaveable { mutableStateOf("") }
 
     // NX-12: one stable identity per loaded page (a page load replaces items, never appends).
-    val newStoriesInfoKey = StoryDisclosureState.listKey("NewStories", "new", page = state.newStoriesPage)
+    val newStoriesInfoKey = StoryDisclosureState.listKey(disclosureRoute, "new", page = state.newStoriesPage)
     val newStoriesIds = state.newStoriesItems.map { it.workId }
     LaunchedEffect(newStoriesInfoKey, newStoriesIds) {
         state.syncStoryInfo(newStoriesInfoKey, newStoriesIds)
     }
     // NX-11: first valid story in feed order becomes the lead, shown once and excluded below.
-    val leadIndex = state.newStoriesItems.indexOfFirst { it.title.isNotBlank() && it.slug.isNotBlank() }
-    val lead = if (leadIndex >= 0) state.newStoriesItems[leadIndex] else null
-    val rowItems = if (leadIndex >= 0) {
-        state.newStoriesItems.filterIndexed { idx, _ -> idx != leadIndex }
-    } else {
-        state.newStoriesItems
-    }
+    val lead = BrowseHomePolicy.leadFor(state.newStoriesItems)
+    val rowItems = BrowseHomePolicy.rowsAfterLead(state.newStoriesItems)
 
     LazyColumn(
         state = listState,
@@ -75,13 +91,15 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item {
-            FieldLabel("Latest", palette, modifier = Modifier.padding(top = 4.dp))
-            Text(
-                "New Stories",
-                color = palette.ink,
-                style = AppType.screenTitle,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            if (showTitle) {
+                FieldLabel("Latest", palette, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    "New Stories",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
 
             if (state.newStoriesTotal > 0) {
                 Text(
@@ -90,10 +108,13 @@ internal fun NewStoriesScreen(state: AppState, palette: Palette, listState: Lazy
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                    modifier = Modifier.padding(top = 2.dp, bottom = density.sectionGap),
+                    modifier = Modifier.padding(
+                        top = if (showTitle) 2.dp else 4.dp,
+                        bottom = density.sectionGap,
+                    ),
                 )
             } else {
-                Spacer(Modifier.height(density.sectionGap))
+                Spacer(Modifier.height(if (showTitle) density.sectionGap else 4.dp))
             }
             LiveStoryLoadingNotice(
                 loading = state.liveReaderLoading,
