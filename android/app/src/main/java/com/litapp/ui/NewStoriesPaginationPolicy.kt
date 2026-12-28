@@ -18,6 +18,7 @@ internal data class NewStoriesPaginationState(
 internal data class NewStoriesPaginationRequest(
     val page: Int,
     val generation: Long,
+    val previousFailedTargetPage: Int? = null,
 )
 
 internal data class NewStoriesVerificationSession(
@@ -47,13 +48,18 @@ internal object NewStoriesPaginationPolicy {
     ): Pair<NewStoriesPaginationState, NewStoriesPaginationRequest> {
         val safePage = requestedPage.coerceAtLeast(1)
         val generation = state.generation + 1L
+        val previousFailedTargetPage = state.failedTargetPage
         return state.copy(
             loading = true,
             error = null,
             challengeUrl = null,
             generation = generation,
             failedTargetPage = null,
-        ) to NewStoriesPaginationRequest(page = safePage, generation = generation)
+        ) to NewStoriesPaginationRequest(
+            page = safePage,
+            generation = generation,
+            previousFailedTargetPage = previousFailedTargetPage,
+        )
     }
 
     fun isCurrent(
@@ -66,7 +72,14 @@ internal object NewStoriesPaginationPolicy {
         request: NewStoriesPaginationRequest,
     ): NewStoriesPaginationState {
         if (!isCurrent(state, request)) return state
-        return state.copy(loading = false)
+        val previousFailedTargetPage = request.previousFailedTargetPage
+            ?: return state.copy(loading = false)
+        return state.copy(
+            loading = false,
+            error = "Could not read new stories.",
+            challengeUrl = null,
+            failedTargetPage = previousFailedTargetPage,
+        )
     }
 
     fun completeRequest(

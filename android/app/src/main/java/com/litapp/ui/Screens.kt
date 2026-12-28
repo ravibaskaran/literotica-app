@@ -2478,7 +2478,7 @@ private fun ReaderScreen(
     LaunchedEffect(readerDragged, state.listenState.isActive) {
         if (readerDragged && state.listenState.isActive) state.suspendListenFollow()
     }
-    val layoutByOrdinal = remember(reader.epoch) { mutableStateMapOf<Long, TextLayoutResult>() }
+    val layoutByOrdinal = remember(reader.epoch, settings) { mutableStateMapOf<Long, TextLayoutResult>() }
     var firstBlockReported by remember(reader.epoch) { mutableStateOf(false) }
     val restoreOrdinal = reader.focusOrdinal ?: reader.restored?.ordinal
     val focusOrdinal = readerResumeOrdinal(reader.passivePosition, reader.focusOrdinal, reader.restored?.ordinal)
@@ -2654,13 +2654,14 @@ private fun ReaderScreen(
     // prose. Ignore the initial/programmatic restoration viewport until its
     // scroll has completed, and only accept rows whose text has actually laid out.
     if (reader.work.contentType != "poetry") {
-        LaunchedEffect(reader.epoch, reader.selectionGeneration) {
+        LaunchedEffect(reader.epoch, reader.selectionGeneration, restoreIndex, settings) {
             val workId = reader.work.id
             val revisionId = reader.manifest.revisionId
             val epoch = reader.epoch
             val selectionGeneration = reader.selectionGeneration
             latestCandidate = null
             latestCandidateSelectionGeneration = selectionGeneration
+            var localLatestCandidate: ProseViewportCandidate? = null
             val sampleGate = ProseViewportSampleGate()
             try {
                 collectProseViewportSaves(
@@ -2681,6 +2682,7 @@ private fun ReaderScreen(
                     gate = sampleGate,
                     debounceMillis = 300L,
                     onAccepted = { candidate ->
+                        localLatestCandidate = candidate
                         latestCandidate = candidate
                         latestCandidateSelectionGeneration = selectionGeneration
                     },
@@ -2689,10 +2691,11 @@ private fun ReaderScreen(
                     },
                 )
             } finally {
-                // A route change cancels this effect; synchronously commit its
-                // last valid sample rather than losing the final pause/Back.
+                // A route, selection or settings change cancels this effect;
+                // commit only the sample this effect accepted, never a shared
+                // candidate a replacement effect may already have reset.
                 withContext(NonCancellable) {
-                    flushCandidate(workId, revisionId, epoch, latestCandidate, selectionGeneration)
+                    flushCandidate(workId, revisionId, epoch, localLatestCandidate, selectionGeneration)
                 }
             }
         }

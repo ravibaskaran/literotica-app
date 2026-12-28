@@ -24,8 +24,9 @@ private data class SavedProseSample(
 )
 
 /**
- * Mirrors Screens.kt's latestCandidate, flush, pause and finally behavior on
- * top of the production viewport pipeline and production commit decision.
+ * Mirrors Screens.kt's shared latestCandidate for pause, per-effect local
+ * accepted candidate for finally, and production commit decision on top of the
+ * production viewport pipeline.
  */
 private class ProseSaveSession(
     private val scope: CoroutineScope,
@@ -47,6 +48,7 @@ private class ProseSaveSession(
         latestCandidate = null
         latestCandidateSelectionGeneration = generation
         val gate = ProseViewportSampleGate()
+        var localLatestCandidate: ProseViewportCandidate? = null
         pipeline = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 collectProseViewportSaves(
@@ -54,6 +56,7 @@ private class ProseSaveSession(
                     gate = gate,
                     debounceMillis = debounceMillis,
                     onAccepted = { candidate ->
+                        localLatestCandidate = candidate
                         latestCandidate = candidate
                         latestCandidateSelectionGeneration = generation
                     },
@@ -63,7 +66,7 @@ private class ProseSaveSession(
                 )
             } finally {
                 withContext(NonCancellable) {
-                    flushCandidate(latestCandidate, generation)
+                    flushCandidate(localLatestCandidate, generation)
                 }
             }
         }
