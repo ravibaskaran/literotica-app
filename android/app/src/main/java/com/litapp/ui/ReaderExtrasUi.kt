@@ -2,7 +2,6 @@ package com.litapp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -36,8 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -132,7 +132,12 @@ internal fun SeriesEndOfferCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("End of Part ${offer.currentPartNumber ?: target.partNumber} of ${offer.totalParts ?: target.totalParts}", color = readerPalette.muted, style = AppType.supporting)
-        SectionHeading("Continue reading", palette)
+        Text(
+            "Continue reading",
+            color = readerPalette.text,
+            style = AppType.sectionTitle,
+            modifier = Modifier.semantics { heading() },
+        )
         Text(
             "Part ${target.partNumber}: ${target.title}",
             color = readerPalette.text,
@@ -179,11 +184,7 @@ internal fun ReaderTimelineDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .semantics {
-                                selected = isSelected
-                                contentDescription = item.label
-                            }
-                            .clickable(role = Role.Button) {
+                            .selectable(selected = isSelected, role = Role.RadioButton) {
                                 preview = if (!item.loaded || item.revisionId != timeline.revisionId) {
                                     TimelineJumpPreview(selectionId = selectionId, message = timelineUnavailableMessage(item.loaded, item.revisionId != timeline.revisionId))
                                 } else {
@@ -201,6 +202,7 @@ internal fun ReaderTimelineDialog(
                                     )
                                 }
                             }
+                            .semantics { contentDescription = item.label }
                             .padding(vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -267,27 +269,28 @@ internal fun JournalScreen(state: AppState, palette: Palette, modifier: Modifier
     val context = LocalContext.current
     var shareFailed by remember { mutableStateOf(false) }
     val query = state.journalQuery
-    val notes = state.journalNotes.filter { note ->
-        query.isBlank() ||
-            note.note.contains(query.trim(), ignoreCase = true) ||
-            note.workTitle.contains(query.trim(), ignoreCase = true) ||
-            note.author.contains(query.trim(), ignoreCase = true) ||
-            note.category.contains(query.trim(), ignoreCase = true)
+    val notes = remember(state.journalNotes, state.journalQuery) {
+        state.journalNotes.filter { note ->
+            query.isBlank() ||
+                note.note.contains(query.trim(), ignoreCase = true) ||
+                note.workTitle.contains(query.trim(), ignoreCase = true) ||
+                note.author.contains(query.trim(), ignoreCase = true) ||
+                note.category.contains(query.trim(), ignoreCase = true)
+        }
     }
     var editTarget by remember { mutableStateOf<ReadingNote?>(null) }
     var editDraft by remember { mutableStateOf("") }
     Column(modifier = modifier.fillMaxSize().background(palette.bg)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LocalDensityTokens.current.gutter, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = { state.backToTab() },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Back", color = palette.act, fontWeight = FontWeight.SemiBold)
-            }
-            Text("Reading journal", color = palette.ink, style = AppType.screenTitle, modifier = Modifier.padding(start = 4.dp))
+            Text(
+                "Reading journal",
+                color = palette.ink,
+                style = AppType.screenTitle,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
         }
         Column(modifier = Modifier.padding(horizontal = LocalDensityTokens.current.gutter)) {
             Text(
@@ -318,7 +321,10 @@ internal fun JournalScreen(state: AppState, palette: Palette, modifier: Modifier
             ) {
                 AppButton(
                     label = "Preview export",
-                    onClick = state::prepareJournalExport,
+                    onClick = {
+                        shareFailed = false
+                        state.prepareJournalExport()
+                    },
                     palette = palette,
                     enabled = notes.isNotEmpty(),
                     style = AppButtonStyle.Secondary,
@@ -362,7 +368,10 @@ internal fun JournalScreen(state: AppState, palette: Palette, modifier: Modifier
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Share notes", color = palette.act) }
                     TextButton(
-                        onClick = state::clearJournalNotice,
+                        onClick = {
+                            shareFailed = false
+                            state.clearJournalNotice()
+                        },
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text("Hide preview", color = palette.mut) }
                     if (shareFailed) {
@@ -490,11 +499,13 @@ internal fun ReadingInsightsScreen(state: AppState, palette: Palette, modifier: 
             .padding(horizontal = LocalDensityTokens.current.gutter, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { state.backToTab() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Back", color = palette.act, fontWeight = FontWeight.SemiBold)
-            }
-            Text("Reading insights", color = palette.ink, style = AppType.screenTitle)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Reading insights",
+                color = palette.ink,
+                style = AppType.screenTitle,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
         }
         Text(
             "Insights are off by default and stored on this device.",

@@ -25,41 +25,25 @@ class MemberCollectionLoadStateTest {
     )
 
     @Test
-    fun noSelectionIsNotRequested() {
+    fun collectionLoadStatePrecedenceCoversEveryOutcome() {
         assertEquals(MemberCollectionLoadState.NotRequested, state(hasSelectedList = false))
-    }
-
-    @Test
-    fun loadingWinsBeforeAnyFailureState() {
         assertEquals(
             MemberCollectionLoadState.Loading,
             state(loading = true, error = "offline", loaded = false),
         )
-    }
-
-    @Test
-    fun challengeAndRestrictedAreDistinct() {
         assertEquals(
             MemberCollectionLoadState.ChallengeRequired,
             state(challengeUrl = "https://www.literotica.com/verify", error = "verify"),
         )
         assertEquals(MemberCollectionLoadState.Restricted, state(restricted = true, error = "denied"))
-    }
-
-    @Test
-    fun interruptedRequestNeverLooksLikeAnEmptyList() {
-        val value = state(loaded = false, itemCount = 0, interrupted = true)
-        assertEquals(MemberCollectionLoadState.Interrupted, value)
-    }
-
-    @Test
-    fun failedRequestNeverLooksLikeAnEmptyList() {
-        val value = state(loaded = false, itemCount = 0, error = "Couldn't load these stories. Try again.")
-        assertEquals(MemberCollectionLoadState.Failed, value)
-    }
-
-    @Test
-    fun onlyACompletedLoadedResponseCanBeEmpty() {
+        assertEquals(
+            MemberCollectionLoadState.Interrupted,
+            state(loaded = false, itemCount = 0, interrupted = true),
+        )
+        assertEquals(
+            MemberCollectionLoadState.Failed,
+            state(loaded = false, itemCount = 0, error = "Couldn't load these stories. Try again."),
+        )
         assertEquals(MemberCollectionLoadState.NotRequested, state(loaded = false, itemCount = 0))
         assertEquals(MemberCollectionLoadState.Empty, state(loaded = true, itemCount = 0))
         assertEquals(MemberCollectionLoadState.Loaded, state(loaded = true, itemCount = 2))

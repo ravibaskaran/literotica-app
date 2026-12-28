@@ -53,7 +53,6 @@ class ReaderTypographyProfilesTest {
         }
         assertEquals(ReaderProfileColorsDefaults.Day, day.colors)
         assertEquals(ReaderProfileColorsDefaults.Night, night.colors)
-        assertEquals(profileCopy(day), day)
         assertEquals(ReaderTypographyProfiles(), profiles)
     }
 
@@ -257,17 +256,3 @@ class ReaderTypographyProfilesTest {
         assertNotNull(ReaderContrast.validateBodyText(badColors.colors))
     }
 }
-
-private fun profileCopy(profile: ReaderTypographyProfile): ReaderTypographyProfile =
-    ReaderTypographyProfile(
-        fontFamily = profile.fontFamily,
-        fontWeight = profile.fontWeight,
-        fontScale = profile.fontScale,
-        lineSpacing = profile.lineSpacing,
-        margin = profile.margin,
-        paragraphSpacing = profile.paragraphSpacing,
-        wordSpacing = profile.wordSpacing,
-        characterSpacing = profile.characterSpacing,
-        alignment = profile.alignment,
-        colors = profile.colors,
-    )

@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,17 +36,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LiteroticaApiClient
@@ -326,15 +324,15 @@ private fun QuickInfoTab(
         }
 
         if (onOpenComments != null) {
-            QuickActionButton(
+            AppButton(
                 label = "Comments (${formatQuickCount(sub?.commentCount ?: 0)})",
-                palette = palette,
-                primary = false,
                 onClick = {
                     onDismiss()
                     onOpenComments()
                 },
+                palette = palette,
                 modifier = Modifier.fillMaxWidth(),
+                style = AppButtonStyle.Secondary,
             )
         }
 
@@ -387,12 +385,13 @@ private fun QuickInfoTab(
                         a11yLabel = "Page number",
                         minHeight = 48.dp,
                     )
-                    QuickActionButton(
+                    AppButton(
                         label = "Go",
-                        palette = palette,
-                        enabled = parsed != null,
                         onClick = submit,
+                        palette = palette,
                         modifier = Modifier.widthIn(min = 64.dp),
+                        enabled = parsed != null,
+                        style = AppButtonStyle.Primary,
                     )
                 }
                 if (pageInput.isNotBlank() && parsed == null) {
@@ -400,6 +399,7 @@ private fun QuickInfoTab(
                         "Enter a page from 1 to $maxPage.",
                         color = palette.acc,
                         style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -519,17 +519,17 @@ private fun QuickSeriesTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!seriesChallengeUrl.isNullOrBlank()) {
-                    QuickActionButton(
+                    AppButton(
                         label = "Verify in app",
-                        palette = palette,
                         onClick = { onVerifySeries(series, seriesChallengeUrl) },
+                        palette = palette,
                     )
                 }
-                QuickActionButton(
+                AppButton(
                     label = "Retry",
-                    palette = palette,
-                    primary = false,
                     onClick = { onRetrySeries(series) },
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
                 )
             }
         }
@@ -596,25 +596,25 @@ private fun QuickSeriesTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickActionButton(
+            AppButton(
                 label = "Next Part →",
+                onClick = { next?.let(onOpenNextPart) },
                 palette = palette,
                 enabled = next != null,
-                onClick = { next?.let(onOpenNextPart) },
             )
             if (nextUnread != null && nextUnreadNumber != null) {
-                QuickActionButton(
+                AppButton(
                     label = "Next unread: Part $nextUnreadNumber",
-                    palette = palette,
-                    primary = false,
                     onClick = { onOpenNextUnread(nextUnread) },
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
                 )
             }
-            QuickActionButton(
+            AppButton(
                 label = "Series Info",
-                palette = palette,
-                primary = false,
                 onClick = { onOpenSeries(info) },
+                palette = palette,
+                style = AppButtonStyle.Secondary,
             )
         }
     }
@@ -650,10 +650,8 @@ private fun QuickShareTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickActionButton(
+            AppButton(
                 label = "Copy link",
-                palette = palette,
-                enabled = url != null,
                 onClick = {
                     if (url != null) {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -664,12 +662,11 @@ private fun QuickShareTab(
                         shareFailed = false
                     }
                 },
-            )
-            QuickActionButton(
-                label = "Share…",
                 palette = palette,
-                primary = false,
                 enabled = url != null,
+            )
+            AppButton(
+                label = "Share…",
                 onClick = {
                     if (url != null) {
                         val send = Intent(Intent.ACTION_SEND).apply {
@@ -684,13 +681,26 @@ private fun QuickShareTab(
                         copied = false
                     }
                 },
+                palette = palette,
+                enabled = url != null,
+                style = AppButtonStyle.Secondary,
             )
         }
         if (copied) {
-            Text("Link copied", color = palette.act, style = AppType.supporting.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                "Link copied",
+                color = palette.act,
+                style = AppType.supporting.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         if (shareFailed) {
-            Text("No app available to share this link.", color = palette.acc, style = AppType.supporting)
+            Text(
+                "No app available to share this link.",
+                color = palette.acc,
+                style = AppType.supporting,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }
@@ -712,50 +722,6 @@ private fun QuickStatPanel(label: String, value: String, palette: Palette) {
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = TABULAR_NUMS,
             ),
-        )
-    }
-}
-
-@Composable
-private fun QuickActionButton(
-    label: String,
-    palette: Palette,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    primary: Boolean = true,
-) {
-    val shape = RoundedCornerShape(11.dp)
-    val background = when {
-        !enabled -> palette.rule
-        primary -> palette.act
-        else -> palette.panel
-    }
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(background, shape)
-            .then(
-                if (primary || !enabled) Modifier
-                else Modifier.border(1.dp, palette.rule, shape),
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = when {
-                !enabled -> palette.mut
-                primary -> palette.on
-                else -> palette.ink
-            },
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -44,7 +44,7 @@ class MemberLoginGuardTest {
     }
 
     @Test
-    fun defaultProductionGateBlocksAllStagesAndKeepsGuest() {
+    fun unavailableGatesBlockAllStagesAndKeepGuest() {
         val gate = memberLoginGate(unavailable)
         assertEquals(NativeAuthMode.Unavailable, gate.mode)
         assertFalse(gate.canShowCredentialForm)
@@ -54,50 +54,43 @@ class MemberLoginGuardTest {
         assertEquals(memberStatusLabel(MemberSessionStatus.IdentityLocked), gate.headline)
         assertTrue(gate.explanation.contains("isn't available"))
         assertTrue(gate.preservesGuestAccess)
-    }
 
-    @Test
-    fun approvedContractWithoutInstalledVerifierStillBlocksEveryStage() {
-        val gate = memberLoginGate(approved)
-        assertEquals(NativeAuthMode.Unavailable, gate.mode)
-        assertFalse(gate.canShowCredentialForm)
-        assertFalse(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
-        assertTrue(gate.explanation.contains("isn't available"))
-    }
+        val approvedWithoutVerifier = memberLoginGate(approved)
+        assertEquals(NativeAuthMode.Unavailable, approvedWithoutVerifier.mode)
+        assertFalse(approvedWithoutVerifier.canShowCredentialForm)
+        assertFalse(approvedWithoutVerifier.canCallLoginNetwork)
+        assertFalse(approvedWithoutVerifier.canSaveToken)
+        assertFalse(approvedWithoutVerifier.canRestoreToVerified)
+        assertTrue(approvedWithoutVerifier.explanation.contains("isn't available"))
 
-    @Test
-    fun installedVerifierAloneWithoutApprovedContractStillBlocksEveryStage() {
-        val gate = memberLoginGate(unavailable, verifierInstalled = true)
-        assertEquals(NativeAuthMode.Unavailable, gate.mode)
-        assertFalse(gate.canShowCredentialForm)
-        assertFalse(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
+        val verifierAlone = memberLoginGate(unavailable, verifierInstalled = true)
+        assertEquals(NativeAuthMode.Unavailable, verifierAlone.mode)
+        assertFalse(verifierAlone.canShowCredentialForm)
+        assertFalse(verifierAlone.canCallLoginNetwork)
+        assertFalse(verifierAlone.canSaveToken)
+        assertFalse(verifierAlone.canRestoreToVerified)
+
+        val restartProofAlone = memberLoginGate(unavailable, verifierInstalled = false, restartProofApproved = true)
+        assertEquals(NativeAuthMode.Unavailable, restartProofAlone.mode)
+        assertFalse(restartProofAlone.canShowCredentialForm)
+        assertFalse(restartProofAlone.canCallLoginNetwork)
+        assertFalse(restartProofAlone.canSaveToken)
+        assertFalse(restartProofAlone.canRestoreToVerified)
     }
 
     @Test
     fun approvedContractAndVerifierWithoutRestartProofIsSessionOnly() {
-        val gate = memberLoginGate(approved, verifierInstalled = true)
-        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
-        assertTrue(gate.canShowCredentialForm)
-        assertTrue(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
-        assertFalse(gate.persistenceOptInRequired)
-        assertTrue(gate.preservesGuestAccess)
-        assertTrue(gate.explanation.contains("app session"))
-    }
-
-    @Test
-    fun restartProofAloneWithoutContractAndVerifierStaysUnavailable() {
-        val gate = memberLoginGate(unavailable, verifierInstalled = false, restartProofApproved = true)
-        assertEquals(NativeAuthMode.Unavailable, gate.mode)
-        assertFalse(gate.canShowCredentialForm)
-        assertFalse(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
+        val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
+        assertEquals(NativeAuthMode.SessionOnly, sessionOnly.mode)
+        assertTrue(sessionOnly.canShowCredentialForm)
+        assertTrue(sessionOnly.canCallLoginNetwork)
+        assertFalse(sessionOnly.canSaveToken)
+        assertFalse(sessionOnly.canRestoreToVerified)
+        assertFalse(sessionOnly.persistenceOptInRequired)
+        assertTrue(sessionOnly.preservesGuestAccess)
+        assertTrue(sessionOnly.explanation.contains("app session"))
+        assertEquals("Native sign-in available", sessionOnly.headline)
+        assertFalse(sessionOnly.headline == "Session confirmed")
     }
 
     @Test
@@ -136,7 +129,7 @@ class MemberLoginGuardTest {
             assertFalse(gate.canCallLoginNetwork)
             assertFalse(gate.canSaveToken)
             assertFalse(gate.canRestoreToVerified)
-                assertTrue(gate.showClearSavedLogin)
+            assertTrue(gate.showClearSavedLogin)
         }
     }
 
@@ -155,7 +148,7 @@ class MemberLoginGuardTest {
     }
 
     @Test
-    fun tokenSaveGuardDeniesUnavailableAndSessionOnly() {
+    fun tokenSaveAndSignInGuardsRequireApprovedContractAndInstalledVerifier() {
         assertFalse(memberTokenSaveAllowed(unavailable))
         assertFalse(memberTokenSaveAllowed(approved))
         assertFalse(memberTokenSaveAllowed(null))
@@ -164,24 +157,12 @@ class MemberLoginGuardTest {
         assertFalse(memberTokenSaveAllowed(approved, verifierInstalled = true, restartProofApproved = false))
         assertFalse(memberTokenSaveAllowed(unavailable, verifierInstalled = true, restartProofApproved = true))
         assertTrue(memberTokenSaveAllowed(approved, verifierInstalled = true, restartProofApproved = true))
-    }
 
-    @Test
-    fun signInGuardRequiresApprovedContractAndInstalledVerifierOnly() {
         assertFalse(memberSignInAllowed(unavailable))
         assertFalse(memberSignInAllowed(approved))
         assertFalse(memberSignInAllowed(approved, verifierInstalled = false))
         assertFalse(memberSignInAllowed(unavailable, verifierInstalled = true))
         assertTrue(memberSignInAllowed(approved, verifierInstalled = true))
         assertTrue(memberSignInAllowed(approved, verifierInstalled = true, restartProofApproved = true))
-    }
-
-    @Test
-    fun supportedGateDoesNotAssertIdentityOrColdRestore() {
-        val sessionOnly = memberLoginGate(approved, verifierInstalled = true)
-        assertFalse(sessionOnly.canRestoreToVerified)
-        assertEquals("Native sign-in available", sessionOnly.headline)
-        assertTrue(sessionOnly.explanation.contains("app session"))
-        assertFalse(sessionOnly.headline == "Session confirmed")
     }
 }

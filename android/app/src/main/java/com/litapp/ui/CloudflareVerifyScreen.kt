@@ -59,6 +59,7 @@ internal fun CloudflareVerifyScreen(
         if (isPinnedLiteroticaPage(Uri.parse(challengeUrl))) challengeUrl else "https://literotica.com/"
     }
     var clearanceReady by remember(initialUrl) { mutableStateOf(false) }
+    var missingClearance by remember(initialUrl) { mutableStateOf(false) }
     var currentUserAgent by remember(initialUrl) {
         mutableStateOf(runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault(""))
     }
@@ -157,6 +158,7 @@ internal fun CloudflareVerifyScreen(
                     "Security check",
                     color = palette.ink,
                     style = AppType.sectionTitle,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 TextButton(
                     onClick = {
@@ -170,10 +172,10 @@ internal fun CloudflareVerifyScreen(
                 }
             }
             Text(
-                if (clearanceReady) {
-                    "Tap Done & retry to continue."
-                } else {
-                    "Complete the security check below if prompted, then tap Done & retry."
+                when {
+                    clearanceReady -> "Tap Done & retry to continue."
+                    missingClearance -> "Still waiting for the security check. Complete it below, then tap Done & retry."
+                    else -> "Complete the security check below if prompted, then tap Done & retry."
                 },
                 color = if (clearanceReady) palette.act else palette.mut,
                 style = AppType.supporting,
@@ -188,7 +190,14 @@ internal fun CloudflareVerifyScreen(
                     onClick = {
                         if (gate.canVerify()) {
                             val (ua, cookies) = readClearance()
-                            dispatch(listOfNotNull(gate.requestVerify(ua, cookies)))
+                            if (cookies.containsKey("cf_clearance")) {
+                                clearanceReady = true
+                                missingClearance = false
+                                dispatch(listOfNotNull(gate.requestVerify(ua, cookies)))
+                            } else {
+                                clearanceReady = false
+                                missingClearance = true
+                            }
                         }
                     },
                     enabled = gateState == CloudflareCookieGate.State.Ready,
@@ -227,6 +236,7 @@ internal fun CloudflareVerifyScreen(
                                 if (gate.state != CloudflareCookieGate.State.Ready) return
                                 val (_, cookies) = readClearance()
                                 clearanceReady = cookies.containsKey("cf_clearance")
+                                if (clearanceReady) missingClearance = false
                             }
                         }
                         webViewRef = this

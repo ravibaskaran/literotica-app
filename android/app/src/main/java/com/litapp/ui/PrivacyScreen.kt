@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -135,9 +136,16 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
         Text(
+            "Privacy & storage",
+            color = palette.ink,
+            style = AppType.screenTitle,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
             "Backup files stay where you save them.",
             color = palette.mut,
             style = AppType.body,
+            modifier = Modifier.padding(top = 8.dp),
         )
 
         SectionHeading("Appearance", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
@@ -146,15 +154,34 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         InfoRow("Reader preferences", "Typeface, spacing and margins", palette)
 
         SectionHeading("On this device", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
-        InfoRow("Reading history", "Clear from the History screen", palette)
-        Hairline(palette)
         InfoRow("Storage", "Usage on this device", palette)
         when {
-            failed -> Note(
-                "The storage figures could not be read.",
-                palette,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            failed -> Column(modifier = Modifier.padding(bottom = 4.dp)) {
+                Note(
+                    "The storage figures could not be read.",
+                    palette,
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                AppButton(
+                    label = "Retry",
+                    onClick = {
+                        failed = false
+                        scope.launch {
+                            failed = try {
+                                state.refreshStorageStats()
+                                false
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                true
+                            }
+                        }
+                    },
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             stats == null -> Note(
                 "Reading storage figures…",
                 palette,
@@ -162,8 +189,6 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             )
             else -> StorageFigures(stats, palette)
         }
-        Hairline(palette)
-        InfoRow("Clear history", "Review before removing history, on the History screen", palette)
 
         SectionHeading("Backup & restore", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note(
@@ -253,11 +278,6 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     )
                     Text(
                         BACKUP_METADATA_ONLY_COPY,
-                        color = palette.mut,
-                        style = AppType.supporting,
-                    )
-                    Text(
-                        "Excluded: account credentials, tokens, browser data, private member feeds, and anchor excerpts.",
                         color = palette.mut,
                         style = AppType.supporting,
                     )

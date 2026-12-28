@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -101,9 +100,8 @@ internal fun ContestsScreen(
                 Text(
                     "Contests",
                     color = palette.ink,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
                     "WINNERS",
@@ -116,8 +114,8 @@ internal fun ContestsScreen(
 
             // Compact featured browser-handoff banner card
             val bannerShape = RoundedCornerShape(14.dp)
-            val bannerBg = if (dark) Color(0xFF2E2520) else Color(0xFFF4E9DF)
-            val bannerBorder = if (dark) Color(0x38DFC78F) else Color(0x3897452E)
+            val bannerBg = ChickletPalettes.alertWarmSurface(dark)
+            val bannerBorder = ChickletPalettes.accentBarGold(dark).copy(alpha = 0.22f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,12 +154,12 @@ internal fun ContestsScreen(
                         Icon(
                             LitIcons.Globe,
                             contentDescription = null,
-                            tint = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
+                            tint = palette.on,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
                             "Open site",
-                            color = if (dark) Color(0xFF1F1B12) else Color(0xFFFFF9E8),
+                            color = palette.on,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -236,7 +234,14 @@ internal fun ContestsScreen(
         }
         if (state.contestsLoading && state.contestsItems.isEmpty()) {
             item {
-                Text("Loading contest winners…", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(vertical = 18.dp))
+                Text(
+                    "Loading contest winners…",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .padding(vertical = 18.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         } else if (state.contestsItems.isEmpty() && state.contestsError == null && state.contestsChallengeUrl == null) {
             item {

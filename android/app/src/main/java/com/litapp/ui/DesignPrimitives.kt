@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -186,7 +187,7 @@ internal fun HubChickletCard(
                 if (subtitle.isNotBlank()) {
                     Text(
                         subtitle,
-                        color = tone.ink.copy(alpha = 0.86f),
+                        color = tone.ink,
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -212,6 +213,8 @@ internal fun TagChicklet(
     bordered: Boolean = true,
     fillWidth: Boolean = false,
     a11yLabel: String = label,
+    role: Role = Role.Button,
+    selected: Boolean? = null,
 ) {
     val dark = LocalIsDarkTheme.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -225,17 +228,28 @@ internal fun TagChicklet(
     )
     val shape = RoundedCornerShape(9.dp)
     val borderColor = if (bordered) ChickletPalettes.cardBorder(dark) else Color.Transparent
+    val interactionModifier = if (selected != null) {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interactionSource,
+            indication = null,
+            role = role,
+            onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            role = role,
+            onClick = onClick,
+        )
+    }
 
     // Outer tap container guarantees >= 48dp touch height without inflating keycap visually
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .then(interactionModifier)
             .semantics(mergeDescendants = true) { contentDescription = a11yLabel },
         contentAlignment = Alignment.Center,
     ) {
@@ -286,14 +300,15 @@ internal fun TagChicklet(
                 }
                 if (count != null && count > 0) {
                     val isInverted = tone.ink != (if (dark) Color(0xFFF2EEE0) else Color(0xFF182E2C))
+                    val hotAccent = if (dark) DarkPalette.acc else LightPalette.acc
                     val badgeBg = when {
                         isInverted -> Color(0x33FFF9E8)
-                        countHot -> if (dark) Color(0x28F0A382) else Color(0x2297452E)
+                        countHot -> hotAccent.copy(alpha = if (dark) 0.16f else 0.13f)
                         else -> if (dark) Color(0x26C4DDC2) else Color(0x18183D35)
                     }
                     val badgeFg = when {
                         isInverted -> tone.ink
-                        countHot -> if (dark) Color(0xFFF0A382) else Color(0xFF97452E)
+                        countHot -> hotAccent
                         else -> if (dark) Color(0xFFBAC7BA) else Color(0xFF52635E)
                     }
                     Text(
@@ -367,6 +382,8 @@ internal fun TagChip(
         .then(
             when {
                 variant == TagChipVariant.Static -> Modifier
+                variant == TagChipVariant.Selectable && onClick != null && role == Role.Button ->
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
                 variant == TagChipVariant.Selectable && onClick != null ->
                     Modifier.selectable(selected = selected, role = role, onClick = onClick)
                 interactive && (onRemove ?: onClick) != null ->
@@ -466,7 +483,7 @@ internal fun SourceBadge(
             tint = fg,
             modifier = Modifier.size(12.dp),
         )
-        Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2)
     }
 }
 
@@ -626,7 +643,7 @@ internal fun SegmentedPeriodBar(
                     color = if (selected) palette.act else palette.mut,
                     fontSize = 11.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -675,6 +692,7 @@ internal fun TonalField(
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
             BasicTextField(
@@ -731,6 +749,7 @@ internal fun MonogramAvatar(
     size: Dp = 44.dp,
 ) {
     val fill = ChickletPalettes.avatarFillForKey(name)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Box(
         modifier = modifier
             .size(size)
@@ -743,7 +762,10 @@ internal fun MonogramAvatar(
             color = Color(0xFFFFF1D6),
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.36f).sp,
+            fontSize = (size.value * 0.36f / fontScale).sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
         )
     }
 }
@@ -817,7 +839,7 @@ internal fun StickyActionBar(
                         color = if (primaryEnabled) palette.on else palette.mut,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -858,7 +880,7 @@ internal fun GroupedRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
                 .padding(vertical = 8.dp)
                 .semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically,

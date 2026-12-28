@@ -1,7 +1,6 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -35,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,7 +40,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,47 +179,25 @@ private fun OfflineSearchField(
     palette: Palette,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .background(palette.panel, shape)
-            .border(1.dp, palette.rule, shape)
-            .padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Search,
-            contentDescription = null,
-            tint = palette.mut,
-            modifier = Modifier.size(22.dp),
-        )
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(color = palette.ink, fontSize = 16.sp),
-            cursorBrush = SolidColor(palette.act),
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp)
-                .semantics { contentDescription = "Search downloaded works" },
-            decorationBox = { inner ->
-                Box {
-                    if (query.isEmpty()) {
-                        Text("Search downloaded works", color = palette.mut, fontSize = 16.sp)
-                    }
-                    inner()
-                }
-            },
-        )
-        if (query.isNotEmpty()) {
+    val clearAction: (@Composable () -> Unit)? = if (query.isNotEmpty()) {
+        {
             IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = palette.mut)
             }
         }
+    } else {
+        null
     }
+    TonalField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = "Search downloaded works",
+        palette = palette,
+        modifier = modifier,
+        leadingIcon = Icons.Filled.Search,
+        trailing = clearAction,
+        a11yLabel = "Search downloaded works",
+    )
 }
 
 @Composable

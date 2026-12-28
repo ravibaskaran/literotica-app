@@ -149,20 +149,12 @@ class BrowserDestinationTest {
     }
 
     @Test
-    fun mx03UnavailableBrowserCopyIsActionableAndNamedDestinationsResolve() {
+    fun resolverReturnsOnlyNamedDisplayDestinationsAndNeverGenericAccountRoot() {
         val copy = com.litapp.ui.BROWSER_UNAVAILABLE_MESSAGE
         assertTrue(copy.contains("No browser"))
         assertTrue(copy.contains("retry", ignoreCase = true))
-        BrowserDestination.entries.filter { it != BrowserDestination.Account }.forEach { destination ->
-            assertTrue(isApprovedBrowserDestination(destination.url))
-            assertEquals(destination, resolveBrowserDestination(destination.url))
-        }
-        assertNull(resolveBrowserDestination(BrowserDestination.Account.url))
-    }
-
-    @Test
-    fun resolverReturnsOnlyNamedDisplayDestinationsAndNeverGenericAccountRoot() {
         BrowserDestination.entries.forEach { destination ->
+            assertTrue(isApprovedBrowserDestination(destination.url))
             assertEquals(destination, browserDestinationFor(destination.url))
             assertNotNull(browserDestinationFor(destination.url))
             if (destination == BrowserDestination.Account) {

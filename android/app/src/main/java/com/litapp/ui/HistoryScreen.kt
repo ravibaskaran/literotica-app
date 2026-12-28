@@ -34,7 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +50,7 @@ import com.litapp.data.ReadingStatus
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
 import com.litapp.data.readingStatusDetail
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -60,6 +65,8 @@ import java.time.format.DateTimeFormatter
 fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var clearError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
     val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm") }
@@ -87,7 +94,7 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 "Reading history",
                 color = palette.ink,
                 style = AppType.screenTitle,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
             SourceBadge("On this device", SourceKind.Local, palette)
         }
@@ -148,7 +155,13 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 }
                 item(key = "history-settings") {
                     Column {
-                        HistorySettingsRow(palette = palette, onClick = { confirming = true })
+                        HistorySettingsRow(
+                            palette = palette,
+                            onClick = {
+                                clearError = null
+                                confirming = true
+                            },
+                        )
                         Hairline(palette)
                     }
                 }
@@ -158,7 +171,7 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
 
     if (confirming) {
         AlertDialog(
-            onDismissRequest = { confirming = false },
+            onDismissRequest = { if (!clearing) confirming = false },
             title = {
                 Text(
                     "Clear reading history?",
@@ -167,27 +180,58 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 )
             },
             text = {
-                Text(
-                    "This removes your reading history only. Saved works, bookmarks and reading positions stay on this device.",
-                    color = palette.mut,
-                    style = AppType.body,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This removes your reading history only. Saved works, bookmarks and reading positions stay on this device.",
+                        color = palette.mut,
+                        style = AppType.body,
+                    )
+                    clearError?.let { message ->
+                        Text(
+                            message,
+                            color = palette.acc,
+                            style = AppType.supporting,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        scope.launch {
-                            state.clearHistory()
-                            confirming = false
+                        if (!clearing) {
+                            clearing = true
+                            clearError = null
+                            scope.launch {
+                                try {
+                                    state.clearHistory()
+                                    confirming = false
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    clearError = "Couldn't clear reading history. Try again."
+                                } finally {
+                                    clearing = false
+                                }
+                            }
                         }
                     },
+                    enabled = !clearing,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Clear history", color = palette.acc, fontSize = 14.sp)
+                    Text(
+                        if (clearing) "Clearing…" else "Clear history",
+                        color = if (clearing) palette.mut else palette.acc,
+                        fontSize = 14.sp,
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(
+                    onClick = { confirming = false },
+                    enabled = !clearing,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("Cancel", color = palette.act, fontSize = 14.sp)
                 }
             },
@@ -261,7 +305,7 @@ private fun HistoryRow(
                     .heightIn(
                         min = if (showJacket) density.jacketHeight + density.rowVerticalPad * 2 else 48.dp,
                     )
-                    .clickable(onClick = onOpen)
+                    .clickable(role = Role.Button, onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title}. $detail. Open."
                     }
@@ -333,7 +377,7 @@ private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Clear reading history"
             }

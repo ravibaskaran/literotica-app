@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -72,12 +73,14 @@ private data class DeviceListBannerError(
 fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val motionEnabled = rememberMotionEnabled()
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<LocalList?>(null) }
     var deleting by remember { mutableStateOf<LocalList?>(null) }
     var addingTo by remember { mutableStateOf<LocalList?>(null) }
     // Set by a tap so its works are brought into view once the list loads.
     var reveal by remember { mutableStateOf<Long?>(null) }
+    var openingListId by remember { mutableStateOf<Long?>(null) }
     var listError by remember { mutableStateOf<DeviceListBannerError?>(null) }
     var retry by remember { mutableStateOf(0) }
     val selected = state.selectedList
@@ -96,6 +99,8 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     }
 
     fun openList(list: LocalList) {
+        if (openingListId != null) return
+        openingListId = list.id
         scope.launch {
             try {
                 state.openList(list)
@@ -107,6 +112,8 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Open)) {
                     openList(list)
                 }
+            } finally {
+                openingListId = null
             }
         }
     }
@@ -156,11 +163,15 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
         }
     }
 
-    LaunchedEffect(reveal, selected?.id) {
+    LaunchedEffect(reveal, selected?.id, motionEnabled) {
         val id = reveal ?: return@LaunchedEffect
         if (selected?.id != id) return@LaunchedEffect
         if (state.lists.any { it.id == id }) {
-            listState.animateScrollToItem(3 + state.lists.size)
+            if (motionEnabled) {
+                listState.animateScrollToItem(3 + state.lists.size)
+            } else {
+                listState.scrollToItem(3 + state.lists.size)
+            }
             reveal = null
         }
     }
@@ -177,7 +188,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                     "Reading lists",
                     color = palette.ink,
                     style = AppType.screenTitle,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp).semantics { heading() },
                 )
             }
         }
@@ -204,6 +215,17 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             }
         }
 
+        if (openingListId != null) {
+            item(key = "list-opening") {
+                Text(
+                    "Opening list…",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+
         item(key = "lists-heading") {
             SectionHeading("Your lists", palette, Modifier.padding(top = 8.dp))
         }
@@ -225,6 +247,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 selected = selected?.id == list.id,
                 canMoveUp = index > 0,
                 canMoveDown = index >= 0 && index < state.lists.lastIndex,
+                enabled = openingListId == null,
                 palette = palette,
                 onOpen = { openList(list) },
                 onRename = { renaming = list },
@@ -398,6 +421,7 @@ private fun ListRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     palette: Palette,
+    enabled: Boolean = true,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onMoveUp: () -> Unit,
@@ -416,7 +440,7 @@ private fun ListRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 60.dp)
-                    .clickable(onClick = onOpen)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${list.name}. $count. ${if (selected) "Selected" else "Open"}"
                     }
@@ -443,7 +467,7 @@ private fun ListRow(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.act)
             }
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { menu = true }, enabled = enabled, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = "List actions for ${list.name}",
@@ -518,7 +542,7 @@ private fun ListWorkRow(
                     .heightIn(
                         min = if (showJacket) density.jacketHeight + density.rowVerticalPad * 2 else 48.dp,
                     )
-                    .clickable(onClick = onOpen)
+                    .clickable(role = Role.Button, onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title} by ${work.author}. Open"
                     }
@@ -633,11 +657,12 @@ private fun NameDialog(
 ) {
     var draft by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val refuse = "Enter a name for the list."
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         title = {
             Text(title, color = palette.ink, style = AppType.storyTitle)
         },
@@ -649,9 +674,12 @@ private fun NameDialog(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = {
-                        draft = it
-                        error = null
+                        if (!submitting) {
+                            draft = it
+                            error = null
+                        }
                     },
+                    enabled = !submitting,
                     label = { Text("List name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -683,20 +711,26 @@ private fun NameDialog(
                     val name = draft.trim()
                     if (name.isEmpty()) {
                         error = refuse
-                    } else {
+                    } else if (!submitting) {
+                        submitting = true
                         scope.launch {
-                            val outcome = onSubmit(name)
-                            if (outcome == null) onDismiss() else error = outcome
+                            try {
+                                val outcome = onSubmit(name)
+                                if (outcome == null) onDismiss() else error = outcome
+                            } finally {
+                                submitting = false
+                            }
                         }
                     }
                 },
+                enabled = !submitting,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(confirmLabel, color = palette.act, fontSize = 15.sp)
+                Text(confirmLabel, color = if (submitting) palette.mut else palette.act, fontSize = 15.sp)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = onDismiss, enabled = !submitting, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Cancel", color = palette.mut, fontSize = 15.sp)
             }
         },
@@ -793,7 +827,7 @@ private fun AddWorkDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     scope.launch {
                                         message = onAdd(work.id)
                                     }

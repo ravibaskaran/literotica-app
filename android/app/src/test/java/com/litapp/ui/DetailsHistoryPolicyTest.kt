@@ -20,7 +20,7 @@ class DetailsHistoryPolicyTest {
     )
 
     @Test
-    fun tagSearchFromDetailsKeepsTheDeeperDetailsStack() {
+    fun tagSearchCapturesDetailsSnapshotOnlyFromDetailsOrigin() {
         val older = work("older") to Route.Search
         val current = work("current") to Route.Browse
         val stack = mutableListOf(older)
@@ -30,12 +30,9 @@ class DetailsHistoryPolicyTest {
         assertEquals(current.first, snapshot?.selected)
         assertEquals(Route.Browse, snapshot?.from)
         assertEquals(listOf(older), snapshot?.stack)
-    }
 
-    @Test
-    fun tagSearchFromOtherOriginsOrWithoutDetailsHasNoSnapshot() {
-        val current = work("current")
-        assertNull(captureDetailsHistory(Route.TagsHub, current, Route.Browse, emptyList()))
+        val currentWork = work("current")
+        assertNull(captureDetailsHistory(Route.TagsHub, currentWork, Route.Browse, emptyList()))
         assertNull(captureDetailsHistory(Route.Details, null, Route.Browse, emptyList()))
     }
 }

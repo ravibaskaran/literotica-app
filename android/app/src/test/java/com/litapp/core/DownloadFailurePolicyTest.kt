@@ -35,7 +35,7 @@ class DownloadFailurePolicyTest {
     )
 
     @Test
-    fun authorDeniedMessageIsNotRetryableAndPreservesCopy() {
+    fun authorDeniedMessageEligibilityFlagAndChallengeSignalsClassifyAsAuthorDenied() {
         val result = info(error = "Author disabled offline download for this story.")
         assertEquals(DownloadFailureCategory.AuthorDenied, result.category)
         assertFalse(result.retryable)
@@ -43,19 +43,13 @@ class DownloadFailurePolicyTest {
         assertTrue(result.preserveLastGoodCopy)
         assertTrue(result.canContinueOnlineReading)
         assertFalse(result.message.contains("saved", ignoreCase = true))
-    }
 
-    @Test
-    fun knownDeniedEligibilityClassifiesAsAuthorDeniedWithoutMessage() {
-        val result = info(allowDownload = false, jobState = "failed")
-        assertEquals(DownloadFailureCategory.AuthorDenied, result.category)
-        assertFalse(result.retryable)
-        assertFalse(result.shouldAutoRetry)
-        assertNull(downloadFailureUi(result.category).actionLabel)
-    }
+        val knownDenied = info(allowDownload = false, jobState = "failed")
+        assertEquals(DownloadFailureCategory.AuthorDenied, knownDenied.category)
+        assertFalse(knownDenied.retryable)
+        assertFalse(knownDenied.shouldAutoRetry)
+        assertNull(downloadFailureUi(knownDenied.category).actionLabel)
 
-    @Test
-    fun explicitDenialAndAuthorMessageWinOverChallengeSignals() {
         val fromFlag = info(
             error = "Verification is required before downloading (403).",
             challengeUrl = "https://www.literotica.com",
@@ -153,7 +147,7 @@ class DownloadFailurePolicyTest {
     }
 
     @Test
-    fun connectivityWaitReasonsAreWaitableAndBounded() {
+    fun connectivityWaitReasonsOfflineConnectionAndWaitingJobAreWaitableAndBounded() {
         val messages = listOf(
             "Waiting for connection",
             "Waiting for Wi-Fi",
@@ -173,10 +167,7 @@ class DownloadFailurePolicyTest {
             assertTrue(result.shouldAutoRetry)
             assertTrue(result.preserveLastGoodCopy)
         }
-    }
 
-    @Test
-    fun offlineConnectionStateAndWaitingJobWithoutMessageAreConnectivity() {
         val offline = info(error = " ", connection = DownloadConnection.Offline)
         assertEquals(DownloadFailureCategory.Connectivity, offline.category)
         assertTrue(offline.retryable)
@@ -211,7 +202,7 @@ class DownloadFailurePolicyTest {
     }
 
     @Test
-    fun challengeUrlRequiresManualVerificationAndKeepsUrl() {
+    fun challengeUrlRequiresManualVerificationAndChallengeMessageWithoutUrlAlsoClassifies() {
         val result = info(
             error = "Cloudflare verification required. Tap Verify in app to complete the security check, then retry.",
             challengeUrl = "https://www.literotica.com",
@@ -222,14 +213,11 @@ class DownloadFailurePolicyTest {
         assertFalse(result.shouldAutoRetry)
         assertEquals("Verify", downloadFailureUi(result.category).actionLabel)
         assertTrue(result.actionHint.contains("verification", ignoreCase = true))
-    }
 
-    @Test
-    fun challengeMessageWithoutUrlStillClassifiesChallenge() {
-        val result = info(error = "Access denied or Cloudflare verification required (HTTP 403).")
-        assertEquals(DownloadFailureCategory.Challenge, result.category)
-        assertNull(result.challengeUrl)
-        assertFalse(result.retryable)
+        val withoutUrl = info(error = "Access denied or Cloudflare verification required (HTTP 403).")
+        assertEquals(DownloadFailureCategory.Challenge, withoutUrl.category)
+        assertNull(withoutUrl.challengeUrl)
+        assertFalse(withoutUrl.retryable)
     }
 
     @Test

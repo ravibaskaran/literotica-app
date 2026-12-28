@@ -8,95 +8,87 @@ import org.junit.Test
 
 class BookmarkAnchorPolicyTest {
     @Test
-    fun viewportSampleCapturedBeforeSelectionCannotOverrideIt() {
+    fun explicitSelectionWinsUnlessNewerPassiveScrollOrStaleSample() {
         assertFalse(proseCandidateIsCurrent(capturedSelectionGeneration = 2L, currentSelectionGeneration = 3L))
         assertTrue(proseCandidateIsCurrent(capturedSelectionGeneration = 3L, currentSelectionGeneration = 3L))
         // Selected A remains the anchor when the stale B sample is rejected.
-        val candidate = bookmarkAnchor(
-            explicitSelection = true,
-            selectedOrdinal = 2,
-            selectedOffset = 10,
-            passiveOrdinal = 9,
-            passiveOffset = 5,
-            blockCount = 20,
-            passiveIsNewer = false,
+        assertEquals(
+            BookmarkAnchorCandidate(2, 10),
+            bookmarkAnchor(
+                explicitSelection = true,
+                selectedOrdinal = 2,
+                selectedOffset = 10,
+                passiveOrdinal = 9,
+                passiveOffset = 5,
+                blockCount = 20,
+                passiveIsNewer = false,
+            ),
         )
-        assertEquals(BookmarkAnchorCandidate(2, 10), candidate)
+
+        assertEquals(
+            BookmarkAnchorCandidate(8, 3),
+            bookmarkAnchor(
+                explicitSelection = true,
+                selectedOrdinal = 8,
+                selectedOffset = 3,
+                passiveOrdinal = 12,
+                passiveOffset = 34,
+                blockCount = 50,
+            ),
+        )
+
+        assertEquals(
+            BookmarkAnchorCandidate(18, 42),
+            bookmarkAnchor(
+                explicitSelection = true,
+                selectedOrdinal = 3,
+                selectedOffset = 7,
+                passiveOrdinal = 18,
+                passiveOffset = 42,
+                blockCount = 50,
+                passiveIsNewer = true,
+            ),
+        )
+
+        assertEquals(
+            BookmarkAnchorCandidate(3, 7),
+            bookmarkAnchor(
+                explicitSelection = true,
+                selectedOrdinal = 3,
+                selectedOffset = 7,
+                passiveOrdinal = 18,
+                passiveOffset = 42,
+                blockCount = 50,
+                passiveIsNewer = false,
+            ),
+        )
     }
 
     @Test
-    fun withoutExplicitSelectionPassiveAnchorBeatsStaleRestoredSelection() {
-        val candidate = bookmarkAnchor(
-            explicitSelection = false,
-            selectedOrdinal = 0,
-            selectedOffset = 0,
-            passiveOrdinal = 12,
-            passiveOffset = 34,
-            blockCount = 50,
+    fun withoutExplicitSelectionPassiveAnchorBeatsRestoredSelectionAndNullSelection() {
+        assertEquals(
+            BookmarkAnchorCandidate(12, 34),
+            bookmarkAnchor(
+                explicitSelection = false,
+                selectedOrdinal = 0,
+                selectedOffset = 0,
+                passiveOrdinal = 12,
+                passiveOffset = 34,
+                blockCount = 50,
+            ),
         )
-        assertEquals(BookmarkAnchorCandidate(12, 34), candidate)
-    }
 
-    @Test
-    fun freshStoryScrollThenBookmarkUsesPassiveWhenSelectionIsNull() {
-        val candidate = bookmarkAnchor(
-            explicitSelection = false,
-            selectedOrdinal = null,
-            selectedOffset = 0,
-            passiveOrdinal = 4,
-            passiveOffset = 19,
-            blockCount = 10,
+        assertEquals(
+            BookmarkAnchorCandidate(4, 19),
+            bookmarkAnchor(
+                explicitSelection = false,
+                selectedOrdinal = null,
+                selectedOffset = 0,
+                passiveOrdinal = 4,
+                passiveOffset = 19,
+                blockCount = 10,
+            ),
         )
-        assertEquals(BookmarkAnchorCandidate(4, 19), candidate)
-    }
-
-    @Test
-    fun explicitSelectionIsPreservedEvenWhenPassiveIsNewer() {
-        val candidate = bookmarkAnchor(
-            explicitSelection = true,
-            selectedOrdinal = 8,
-            selectedOffset = 3,
-            passiveOrdinal = 12,
-            passiveOffset = 34,
-            blockCount = 50,
-        )
-        assertEquals(BookmarkAnchorCandidate(8, 3), candidate)
-    }
-
-    @Test
-    fun tapAScrollToBThenBookmarkUsesNewerPassiveWithoutClearingSelection() {
-        val candidate = bookmarkAnchor(
-            explicitSelection = true,
-            selectedOrdinal = 3,
-            selectedOffset = 7,
-            passiveOrdinal = 18,
-            passiveOffset = 42,
-            blockCount = 50,
-            passiveIsNewer = true,
-        )
-        assertEquals(BookmarkAnchorCandidate(18, 42), candidate)
-    }
-
-    @Test
-    fun deliberateSelectionWithoutNewerScrollStillWins() {
-        val candidate = bookmarkAnchor(
-            explicitSelection = true,
-            selectedOrdinal = 3,
-            selectedOffset = 7,
-            passiveOrdinal = 18,
-            passiveOffset = 42,
-            blockCount = 50,
-            passiveIsNewer = false,
-        )
-        assertEquals(BookmarkAnchorCandidate(3, 7), candidate)
-    }
-
-    @Test
-    fun reopenAtBThenBookmarkingAgainMatchesTheSamePosition() {
-        val saved = BookmarkTap("work:a", 7, 18, 42)
-        val reopened = BookmarkTap("work:a", 7, 18, 42)
-        assertTrue(isSameBookmarkPosition(saved, reopened))
-        assertTrue(isAccidentalDuplicateBookmark(saved, 1_000, reopened, 1_400))
     }
 
     @Test
@@ -145,7 +137,12 @@ class BookmarkAnchorPolicyTest {
     }
 
     @Test
-    fun existingBookmarkAtSamePositionIsNotDuplicatedLater() {
+    fun reopenAtSamePositionMatchesWithoutDuplicatingLater() {
+        val saved = BookmarkTap("work:a", 7, 18, 42)
+        val reopened = BookmarkTap("work:a", 7, 18, 42)
+        assertTrue(isSameBookmarkPosition(saved, reopened))
+        assertTrue(isAccidentalDuplicateBookmark(saved, 1_000, reopened, 1_400))
+
         val tap = BookmarkTap("work:a", 7, 4, 19)
         assertTrue(isSameBookmarkPosition(tap, tap.copy()))
         assertFalse(isSameBookmarkPosition(tap, tap.copy(revisionId = 8)))

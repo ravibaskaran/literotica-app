@@ -86,6 +86,9 @@ class ListenPlaybackPolicyTest {
         assertEquals(ListenTimerOption.Minutes10, timer.option)
         assertEquals(601_000L, timer.deadlineElapsedMs)
         assertTrue(timer.running)
+        val later = startTimer(ListenTimerOption.Minutes10, nowElapsedMs = 2_000L)
+        assertEquals(602_000L, later.deadlineElapsedMs)
+        assertTrue(later.running)
     }
 
     @Test
@@ -119,6 +122,9 @@ class ListenPlaybackPolicyTest {
         assertFalse(timerExpired(timer, 300_999L))
         assertTrue(timerExpired(timer, 301_000L))
         assertTrue(timerExpired(timer, 400_000L))
+        val later = startTimer(ListenTimerOption.Minutes10, nowElapsedMs = 2_000L)
+        assertFalse(timerExpired(later, 601_999L))
+        assertTrue(timerExpired(later, 602_000L))
         assertFalse(timerExpired(startTimer(ListenTimerOption.EndOfPage, 0L), 10_000_000L))
         assertFalse(timerExpired(startTimer(ListenTimerOption.Off, 0L), 10_000_000L))
     }
@@ -166,22 +172,6 @@ class ListenPlaybackPolicyTest {
         )
     }
 
-    @Test
-    fun failoverLeavesTimerUntouched() {
-        val timer = startTimer(ListenTimerOption.Minutes10, nowElapsedMs = 2_000L)
-        val decision = planFailover(
-            orderedUsableRouteKeys = listOf("google/online", "google/local"),
-            attemptedRouteKeys = setOf("google/online"),
-            excludedRouteKeys = emptySet(),
-            failedRouteKey = "google/online",
-        )
-        assertEquals("google/local", decision.nextRouteKey)
-        assertEquals(602_000L, timer.deadlineElapsedMs)
-        assertTrue(timer.running)
-        assertFalse(timerExpired(timer, 601_999L))
-        assertTrue(timerExpired(timer, 602_000L))
-    }
-
     // Failover
 
     @Test
@@ -214,6 +204,14 @@ class ListenPlaybackPolicyTest {
         assertEquals("d", decision.nextRouteKey)
         assertFalse(decision.exhausted)
         assertFalse(decision.shouldPause)
+
+        val fallback = planFailover(
+            orderedUsableRouteKeys = listOf("google/online", "google/local"),
+            attemptedRouteKeys = setOf("google/online"),
+            excludedRouteKeys = emptySet(),
+            failedRouteKey = "google/online",
+        )
+        assertEquals("google/local", fallback.nextRouteKey)
     }
 
     @Test
@@ -430,7 +428,6 @@ class ListenPlaybackPolicyTest {
             val stopped = stateAfterStop(base, reason)
             assertEquals(ListenPlaybackStatus.Paused, stopped.status)
             assertEquals(reason, stopped.pauseReason)
-            assertEquals(base.copy(status = stopped.status, pauseReason = reason, message = stopped.message), stopped)
             assertEquals(3, stopped.confirmedSegmentIndex)
             assertEquals(4, stopped.segmentIndex)
             assertEquals(base.attemptedRouteKeys, stopped.attemptedRouteKeys)

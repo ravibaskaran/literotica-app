@@ -9,15 +9,12 @@ import org.junit.Test
 class SharedStoryLinkTest {
 
     @Test
-    fun acceptsOfficialHttpsStoryLinksWithOuterWhitespaceAndCaseVariants() {
+    fun parsesOfficialLinksRejectsUnsafeLinksAndDeduplicatesSharedOpen() {
         assertEquals("my-story_1", parseSharedStorySlug("https://www.literotica.com/s/my-story_1"))
         assertEquals("my-story_1", parseSharedStorySlug("  https://literotica.com/s/my-story_1 \n"))
         assertEquals("MyStory", parseSharedStorySlug("HTTPS://WWW.LITEROTICA.COM/s/MyStory"))
         assertEquals("story-123", parseSharedStorySlug("https://www.literotica.com/s/story-123"))
-    }
 
-    @Test
-    fun rejectsUnsafeOrMalformedLinks() {
         val rejected = listOf(
             null,
             "",
@@ -46,10 +43,7 @@ class SharedStoryLinkTest {
         rejected.forEach { raw ->
             assertNull("expected rejection for $raw", parseSharedStorySlug(raw))
         }
-    }
 
-    @Test
-    fun shouldIgnoreSharedOpenDeduplicatesActiveAndAlreadyDisplayedWork() {
         assertTrue(shouldIgnoreSharedOpen("story", "story", null, null))
         assertTrue(shouldIgnoreSharedOpen("story", null, "lit:story", null))
         assertTrue(shouldIgnoreSharedOpen("story", null, null, "lit:story"))

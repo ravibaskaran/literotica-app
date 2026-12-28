@@ -3,6 +3,7 @@ package com.litapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -41,67 +43,68 @@ internal fun HelpAndEditorialScreen(palette: Palette) {
     var browserError by remember { mutableStateOf(false) }
     val directory = remember { helpDirectory() }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        item {
-            Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                FieldLabel("Help & archives", palette)
-                Text(
-                    "Help & Archives",
-                    color = palette.ink,
-                    style = AppType.screenTitle,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                SourceBadge(
-                    text = "Literotica website",
-                    kind = SourceKind.Website,
-                    palette = palette,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Text(
-                    "Reference pages that live on Literotica. Each opens in your browser.",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                if (browserError) {
-                    AccentStatusBanner(
-                        isChallenge = false,
-                        title = "Couldn’t open browser",
-                        body = BROWSER_UNAVAILABLE_MESSAGE,
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (browserError) {
+            AccentStatusBanner(
+                isChallenge = false,
+                title = "Couldn’t open browser",
+                body = BROWSER_UNAVAILABLE_MESSAGE,
+                palette = palette,
+                modifier = Modifier
+                    .padding(horizontal = density.gutter, vertical = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = density.gutter),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            item {
+                Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+                    FieldLabel("Help & archives", palette)
+                    Text(
+                        "Help & Archives",
+                        color = palette.ink,
+                        style = AppType.screenTitle,
+                        modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+                    )
+                    SourceBadge(
+                        text = "Literotica website",
+                        kind = SourceKind.Website,
                         palette = palette,
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Text(
+                        "Reference pages that live on Literotica. Each opens in your browser.",
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
-        }
-        directory.forEach { group ->
-            item {
-                SectionHeading(
-                    group.title,
-                    palette,
-                    modifier = Modifier.padding(top = density.sectionGap, bottom = 8.dp),
-                )
-            }
-            item {
-                GroupedCard(palette = palette) {
-                    group.links.forEachIndexed { idx, link ->
-                        GroupedRow(
-                            title = link.title,
-                            subtitle = link.subtitle,
-                            icon = helpLinkIcon(link.title),
-                            palette = palette,
-                            showDivider = idx != group.links.lastIndex,
-                            onClick = { browserError = !openPinnedSiteBrowser(context, link.url) },
-                        )
+            directory.forEach { group ->
+                item {
+                    SectionHeading(
+                        group.title,
+                        palette,
+                        modifier = Modifier.padding(top = density.sectionGap, bottom = 8.dp),
+                    )
+                }
+                item {
+                    GroupedCard(palette = palette) {
+                        group.links.forEachIndexed { idx, link ->
+                            GroupedRow(
+                                title = link.title,
+                                subtitle = link.subtitle,
+                                icon = helpLinkIcon(link.title),
+                                palette = palette,
+                                showDivider = idx != group.links.lastIndex,
+                                onClick = { browserError = !openPinnedSiteBrowser(context, link.url) },
+                            )
+                        }
                     }
                 }
             }
         }
-
     }
 }

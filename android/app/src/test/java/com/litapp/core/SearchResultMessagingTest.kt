@@ -120,6 +120,10 @@ class SearchResultMessagingTest {
             searchHiddenNote(counts),
         )
         assertEquals("1–5 of 25", searchResultRangeText(0, counts))
+
+        val page = LivePagedSubmissions(emptyList(), page = 1, totalPages = 1, total = 1)
+        assertEquals(0, page.unsupportedMediaCount)
+        assertEquals(1, page.copy(unsupportedMediaCount = 1).unsupportedMediaCount)
     }
 
     @Test
@@ -228,12 +232,5 @@ class SearchResultMessagingTest {
             "2 items on this page not shown: 2 excluded by tags or categories.",
             searchHiddenNote(SearchResultCounts(serverTotal = 5, shownOnPage = 1, excludedOnPage = 2)),
         )
-    }
-
-    @Test
-    fun livePagedSubmissionsCarriesUnsupportedMediaCountWithZeroDefault() {
-        val page = LivePagedSubmissions(emptyList(), page = 1, totalPages = 1, total = 1)
-        assertEquals(0, page.unsupportedMediaCount)
-        assertEquals(1, page.copy(unsupportedMediaCount = 1).unsupportedMediaCount)
     }
 }

@@ -281,7 +281,9 @@ class NativeAuthOrchestratorTest {
             candidate.copy(expiresAtEpochSeconds = 0L),
             candidate.copy(expiresAtEpochSeconds = -1L),
             candidate.copy(jwt = ""),
+            candidate.copy(jwt = "   "),
             candidate.copy(userId = 0L),
+            candidate.copy(userId = -1L),
         ).forEach { bad ->
             val transport = FakeTransport(fresh = { _, _, token -> issued(token, bad) })
             val vault = FakeVault()
@@ -305,7 +307,9 @@ class NativeAuthOrchestratorTest {
             assertTrue(outcome is NativeAuthOutcome.Failure)
             assertEquals(0, transport.readCalls)
             assertFalse(promoted)
+            assertEquals(0, vault.readCalls)
             assertEquals(0, vault.saveCalls)
+            assertEquals(0, vault.clearCalls)
         }
     }
 
@@ -332,27 +336,36 @@ class NativeAuthOrchestratorTest {
             }
             return outcome to promoted
         }
-        val wrongOrigin = attemptWith(
-            FakeTransport(fresh = { _, _, token -> issued(token, origin = "https://www.literotica.com") }),
+        val wrongOriginTransport = FakeTransport(
+            fresh = { _, _, token -> issued(token, origin = "https://www.literotica.com") },
         )
+        val wrongOrigin = attemptWith(wrongOriginTransport)
         assertTrue(wrongOrigin.first is NativeAuthOutcome.Failure)
         assertFalse(wrongOrigin.second)
-        val wrongCredential = attemptWith(
-            FakeTransport(fresh = { u, _, token -> issued(token, username = u, password = "other") }),
+        assertEquals(0, wrongOriginTransport.readCalls)
+        val wrongCredentialTransport = FakeTransport(
+            fresh = { u, _, token -> issued(token, username = u, password = "other") },
         )
+        val wrongCredential = attemptWith(wrongCredentialTransport)
         assertTrue(wrongCredential.first is NativeAuthOutcome.Failure)
         assertFalse(wrongCredential.second)
-        val wrongAttempt = attemptWith(
-            FakeTransport(
-                fresh = { _, _, _ ->
-                    val other = newFreshAuthAttemptToken(99L, 3L, DEFAULT_AUTH_ORIGIN, "member", "pw")
-                    issued(other)
-                },
-            ),
+        assertEquals(0, wrongCredentialTransport.readCalls)
+        assertEquals(0, vault.readCalls)
+        assertEquals(0, vault.saveCalls)
+        assertEquals(0, vault.clearCalls)
+        val wrongAttemptTransport = FakeTransport(
+            fresh = { _, _, _ ->
+                val other = newFreshAuthAttemptToken(99L, 3L, DEFAULT_AUTH_ORIGIN, "member", "pw")
+                issued(other)
+            },
         )
+        val wrongAttempt = attemptWith(wrongAttemptTransport)
         assertEquals(NativeAuthOutcome.Stale, wrongAttempt.first)
         assertFalse(wrongAttempt.second)
+        assertEquals(0, wrongAttemptTransport.readCalls)
+        assertEquals(0, vault.readCalls)
         assertEquals(0, vault.saveCalls)
+        assertEquals(0, vault.clearCalls)
     }
 
     @Test

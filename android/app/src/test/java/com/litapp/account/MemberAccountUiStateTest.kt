@@ -10,7 +10,7 @@ import org.junit.Test
 class MemberAccountUiStateTest {
 
     @Test
-    fun verifiedSessionAlwaysShowsHub() {
+    fun surfaceMatrixKeepsVerifiedCheckingGuestLockedAndUnverifiedDistinct() {
         MemberCredentialPresence.entries.forEach { presence ->
             assertEquals(
                 AccountScreenSurface.VerifiedHub,
@@ -22,10 +22,7 @@ class MemberAccountUiStateTest {
                 ),
             )
         }
-    }
 
-    @Test
-    fun checkingSavedSessionNeverFlashesFormOrGuest() {
         assertEquals(
             AccountScreenSurface.Checking,
             accountScreenSurface(
@@ -47,16 +44,38 @@ class MemberAccountUiStateTest {
         assertEquals(
             AccountScreenSurface.Checking,
             accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.Restoring,
+                presence = MemberCredentialPresence.Absent,
+                canShowCredentialForm = true,
+            ),
+        )
+        assertEquals(
+            AccountScreenSurface.Checking,
+            accountScreenSurface(
                 hasSession = true,
                 status = MemberSessionStatus.Verifying,
                 presence = MemberCredentialPresence.Present,
                 canShowCredentialForm = true,
             ),
         )
-    }
+        listOf(
+            Triple(false, MemberSessionStatus.SignedOut, MemberCredentialPresence.Checking),
+            Triple(false, MemberSessionStatus.Restoring, MemberCredentialPresence.Absent),
+            Triple(true, MemberSessionStatus.Verifying, MemberCredentialPresence.Present),
+        ).forEach { (hasSession, status, presence) ->
+            assertFalse(hasSession && status == MemberSessionStatus.Verified)
+            assertEquals(
+                AccountRetryAction.None,
+                accountRetryAction(
+                    hasSession = hasSession,
+                    status = status,
+                    presence = presence,
+                    canVerifySession = true,
+                ),
+            )
+        }
 
-    @Test
-    fun guestWithoutCredentialShowsUnavailableGuest() {
         assertEquals(
             AccountScreenSurface.GuestNoCredential,
             accountScreenSurface(
@@ -84,10 +103,7 @@ class MemberAccountUiStateTest {
                 canShowCredentialForm = false,
             ),
         )
-    }
 
-    @Test
-    fun savedCredentialPresentOrReadFailedShowsLocked() {
         assertEquals(
             AccountScreenSurface.LockedSavedCredential,
             accountScreenSurface(
@@ -109,16 +125,49 @@ class MemberAccountUiStateTest {
         assertEquals(
             AccountScreenSurface.LockedSavedCredential,
             accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.SignedOut,
+                presence = MemberCredentialPresence.ReadFailed,
+                canShowCredentialForm = false,
+            ),
+        )
+        assertEquals(
+            AccountScreenSurface.LockedSavedCredential,
+            accountScreenSurface(
                 hasSession = true,
                 status = MemberSessionStatus.IdentityLocked,
                 presence = MemberCredentialPresence.Present,
                 canShowCredentialForm = false,
             ),
         )
-    }
+        assertEquals(
+            AccountScreenSurface.LockedSavedCredential,
+            accountScreenSurface(
+                hasSession = true,
+                status = MemberSessionStatus.IdentityLocked,
+                presence = MemberCredentialPresence.Absent,
+                canShowCredentialForm = false,
+            ),
+        )
+        assertEquals(
+            AccountScreenSurface.LockedSavedCredential,
+            accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.SignedOut,
+                presence = MemberCredentialPresence.ReadFailed,
+                canShowCredentialForm = true,
+            ),
+        )
+        assertEquals(
+            AccountScreenSurface.LockedSavedCredential,
+            accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.SignedOut,
+                presence = MemberCredentialPresence.Present,
+                canShowCredentialForm = true,
+            ),
+        )
 
-    @Test
-    fun unverifiedSessionStaysDistinctFromGuestAndLocked() {
         listOf(
             MemberSessionStatus.Unavailable,
             MemberSessionStatus.ChallengeRequired,
@@ -138,29 +187,47 @@ class MemberAccountUiStateTest {
     }
 
     @Test
-    fun readFailedCredentialStaysLockedEvenWhenSignInFormIsAvailable() {
+    fun expiredAndCredentialFormSurfacesStayDistinctWithoutPrivateContent() {
+        assertEquals(
+            AccountScreenSurface.ExpiredSignedOut,
+            accountScreenSurface(
+                hasSession = false,
+                status = MemberSessionStatus.ExpiredOrRevoked,
+                presence = MemberCredentialPresence.Absent,
+                canShowCredentialForm = false,
+            ),
+        )
+        // With a saved credential still present, locked removal remains available instead.
         assertEquals(
             AccountScreenSurface.LockedSavedCredential,
             accountScreenSurface(
                 hasSession = false,
-                status = MemberSessionStatus.SignedOut,
-                presence = MemberCredentialPresence.ReadFailed,
-                canShowCredentialForm = true,
+                status = MemberSessionStatus.ExpiredOrRevoked,
+                presence = MemberCredentialPresence.Present,
+                canShowCredentialForm = false,
             ),
         )
         assertEquals(
+            AccountScreenSurface.SignInForm,
+            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Absent, true),
+        )
+        assertEquals(
             AccountScreenSurface.LockedSavedCredential,
+            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Present, true),
+        )
+        assertEquals(
+            AccountScreenSurface.SignInForm,
             accountScreenSurface(
                 hasSession = false,
                 status = MemberSessionStatus.SignedOut,
-                presence = MemberCredentialPresence.Present,
+                presence = MemberCredentialPresence.Absent,
                 canShowCredentialForm = true,
             ),
         )
     }
 
     @Test
-    fun permanentReadFailuresDoNotOfferFutileRetry() {
+    fun retryAndChallengeActionsOnlyOfferTransitionsThatCanChangeOutcome() {
         listOf(VaultFailureReason.KeyMissing, VaultFailureReason.CorruptRecord).forEach { reason ->
             assertEquals(
                 AccountRetryAction.None,
@@ -183,53 +250,117 @@ class MemberAccountUiStateTest {
                 failureReason = VaultFailureReason.StorageInaccessible,
             ),
         )
-    }
-
-    @Test
-    fun lockedBodyDoesNotClaimASavedLoginWhenAbsent() {
-        val body = lockedSavedLoginBody(MemberCredentialPresence.Absent, null)
-        assertFalse(body.contains("saved login is still"))
-        assertTrue(body.contains("no saved login remains"))
-    }
-
-    @Test
-    fun expiredSignedOutSessionHasDistinctSurfaceWithoutPrivateContent() {
         assertEquals(
-            AccountScreenSurface.ExpiredSignedOut,
-            accountScreenSurface(
+            AccountRetryAction.ReadSavedLogin,
+            accountRetryAction(
                 hasSession = false,
-                status = MemberSessionStatus.ExpiredOrRevoked,
-                presence = MemberCredentialPresence.Absent,
-                canShowCredentialForm = false,
+                status = MemberSessionStatus.SignedOut,
+                presence = MemberCredentialPresence.ReadFailed,
+                canVerifySession = false,
             ),
         )
-        // With a saved credential still present, locked removal remains available instead.
         assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
-            accountScreenSurface(
+            AccountRetryAction.None,
+            accountRetryAction(
                 hasSession = false,
-                status = MemberSessionStatus.ExpiredOrRevoked,
+                status = MemberSessionStatus.SignedOut,
                 presence = MemberCredentialPresence.Present,
-                canShowCredentialForm = false,
+                canVerifySession = true,
             ),
         )
-    }
-
-    @Test
-    fun credentialFormOnlyAppearsWhenAllowedAndNoSessionIsChecking() {
         assertEquals(
-            AccountScreenSurface.SignInForm,
-            accountScreenSurface(
+            AccountRetryAction.None,
+            accountRetryAction(
                 hasSession = false,
                 status = MemberSessionStatus.SignedOut,
                 presence = MemberCredentialPresence.Absent,
-                canShowCredentialForm = true,
+                canVerifySession = true,
             ),
+        )
+        assertEquals(
+            AccountRetryAction.None,
+            accountRetryAction(
+                hasSession = true,
+                status = MemberSessionStatus.Unavailable,
+                presence = MemberCredentialPresence.Present,
+                canVerifySession = false,
+            ),
+        )
+        assertEquals(
+            AccountRetryAction.VerifySession,
+            accountRetryAction(
+                hasSession = true,
+                status = MemberSessionStatus.Unavailable,
+                presence = MemberCredentialPresence.Present,
+                canVerifySession = true,
+            ),
+        )
+        assertEquals(
+            AccountRetryAction.None,
+            accountRetryAction(
+                hasSession = true,
+                status = MemberSessionStatus.IdentityLocked,
+                presence = MemberCredentialPresence.Present,
+                canVerifySession = true,
+            ),
+        )
+
+        assertEquals(
+            ChallengeCompletionAction.ReturnToCredentialEntry,
+            challengeCompletionAction(canShowCredentialForm = true, hasSession = false),
+        )
+        assertEquals(
+            ChallengeCompletionAction.RetryOriginalSession,
+            challengeCompletionAction(canShowCredentialForm = false, hasSession = true),
+        )
+        assertEquals(
+            ChallengeCompletionAction.RetryOriginalSession,
+            challengeCompletionAction(canShowCredentialForm = true, hasSession = true),
+        )
+        assertEquals(
+            ChallengeCompletionAction.None,
+            challengeCompletionAction(canShowCredentialForm = false, hasSession = false),
         )
     }
 
     @Test
-    fun guestAndLockedCopyStayConciseAndDistinguishReadFailureFromAbsent() {
+    fun removalIsOfferedOnlyForPresentOrReadFailedCredentialWithoutPendingClear() {
+        assertTrue(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Present, vaultClearPending = false))
+        assertTrue(shouldOfferSavedLoginRemoval(MemberCredentialPresence.ReadFailed, vaultClearPending = false))
+        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Present, vaultClearPending = true))
+        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false))
+        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Checking, vaultClearPending = false))
+        assertTrue(shouldOfferVaultClearRetry(vaultClearPending = true))
+        assertFalse(shouldOfferVaultClearRetry(vaultClearPending = false))
+
+        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Absent))
+        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Checking))
+
+        listOf(MemberCredentialPresence.Present, MemberCredentialPresence.ReadFailed).forEach { presence ->
+            val confirmation = savedLoginRemovalConfirmation(presence)
+            assertNotNull(confirmation)
+            confirmation!!
+            assertEquals("Remove saved login from this device", confirmation.buttonLabel)
+            assertEquals("Remove saved login?", confirmation.dialogTitle)
+            assertEquals("Remove", confirmation.confirmLabel)
+            assertEquals("Cancel", confirmation.dismissLabel)
+            listOf(confirmation.helperText, confirmation.dialogMessage).forEach { copy ->
+                assertTrue(copy.contains("this device"))
+                assertTrue(copy.contains("does not sign"))
+                assertTrue(copy.contains("Local Library"))
+                assertFalse(copy.contains("Signed out on the site"))
+                assertFalse(copy.contains("server"))
+                assertFalse(copy.contains("Literotica"))
+            }
+        }
+    }
+
+    @Test
+    fun guestAndLockedExpiredCopyStayConciseTruthfulAndFreeOfGenericChrome() {
+        val absentBody = lockedSavedLoginBody(MemberCredentialPresence.Absent, null)
+        assertFalse(absentBody.contains("saved login is still"))
+        assertTrue(absentBody.contains("no saved login remains"))
+
         assertEquals("Sign-in isn't available in this version.", SIGN_IN_UNAVAILABLE_HEADLINE)
         assertFalse(guestNoCredentialBody().contains("contract"))
         assertFalse(guestNoCredentialBody().contains("verifier"))
@@ -266,232 +397,7 @@ class MemberAccountUiStateTest {
         assertTrue(presentBody.contains("couldn't be verified"))
         assertFalse(presentBody.contains("contract"))
         assertFalse(presentBody.contains("verifier"))
-    }
 
-    @Test
-    fun retryOnlyOfferedWhenItCanChangeTheOutcome() {
-        assertEquals(
-            AccountRetryAction.ReadSavedLogin,
-            accountRetryAction(
-                hasSession = false,
-                status = MemberSessionStatus.SignedOut,
-                presence = MemberCredentialPresence.ReadFailed,
-                canVerifySession = false,
-            ),
-        )
-        assertEquals(
-            AccountRetryAction.None,
-            accountRetryAction(
-                hasSession = false,
-                status = MemberSessionStatus.SignedOut,
-                presence = MemberCredentialPresence.Present,
-                canVerifySession = true,
-            ),
-        )
-        assertEquals(
-            AccountRetryAction.None,
-            accountRetryAction(
-                hasSession = true,
-                status = MemberSessionStatus.Unavailable,
-                presence = MemberCredentialPresence.Present,
-                canVerifySession = false,
-            ),
-        )
-        assertEquals(
-            AccountRetryAction.VerifySession,
-            accountRetryAction(
-                hasSession = true,
-                status = MemberSessionStatus.Unavailable,
-                presence = MemberCredentialPresence.Present,
-                canVerifySession = true,
-            ),
-        )
-        assertEquals(
-            AccountRetryAction.None,
-            accountRetryAction(
-                hasSession = true,
-                status = MemberSessionStatus.IdentityLocked,
-                presence = MemberCredentialPresence.Present,
-                canVerifySession = true,
-            ),
-        )
-    }
-
-    @Test
-    fun challengeCompletionReturnsToCredentialEntryNeverVaultRestore() {
-        assertEquals(
-            ChallengeCompletionAction.ReturnToCredentialEntry,
-            challengeCompletionAction(canShowCredentialForm = true, hasSession = false),
-        )
-        assertEquals(
-            ChallengeCompletionAction.RetryOriginalSession,
-            challengeCompletionAction(canShowCredentialForm = false, hasSession = true),
-        )
-        assertEquals(
-            ChallengeCompletionAction.RetryOriginalSession,
-            challengeCompletionAction(canShowCredentialForm = true, hasSession = true),
-        )
-        assertEquals(
-            ChallengeCompletionAction.None,
-            challengeCompletionAction(canShowCredentialForm = false, hasSession = false),
-        )
-    }
-
-    @Test
-    fun removalOfferedOnlyWhenCredentialExistsAndNoRetryIsPending() {
-        assertTrue(
-            shouldOfferSavedLoginRemoval(MemberCredentialPresence.Present, vaultClearPending = false),
-        )
-        assertTrue(
-            shouldOfferSavedLoginRemoval(MemberCredentialPresence.ReadFailed, vaultClearPending = false),
-        )
-        assertFalse(
-            shouldOfferSavedLoginRemoval(MemberCredentialPresence.Present, vaultClearPending = true),
-        )
-        assertFalse(
-            shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false),
-        )
-        assertFalse(
-            shouldOfferSavedLoginRemoval(MemberCredentialPresence.Checking, vaultClearPending = false),
-        )
-        assertTrue(shouldOfferVaultClearRetry(vaultClearPending = true))
-        assertFalse(shouldOfferVaultClearRetry(vaultClearPending = false))
-    }
-
-    @Test
-    fun removalConfirmationAppearsOnlyForSavedCredentialAndClaimsDeviceOnlyScope() {
-        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Absent))
-        assertNull(savedLoginRemovalConfirmation(MemberCredentialPresence.Checking))
-
-        listOf(MemberCredentialPresence.Present, MemberCredentialPresence.ReadFailed).forEach { presence ->
-            val confirmation = savedLoginRemovalConfirmation(presence)
-            assertNotNull(confirmation)
-            confirmation!!
-            assertEquals("Remove saved login from this device", confirmation.buttonLabel)
-            assertEquals("Remove saved login?", confirmation.dialogTitle)
-            assertEquals("Remove", confirmation.confirmLabel)
-            assertEquals("Cancel", confirmation.dismissLabel)
-            listOf(confirmation.helperText, confirmation.dialogMessage).forEach { copy ->
-                assertTrue(copy.contains("this device"))
-                assertTrue(copy.contains("does not sign"))
-                assertTrue(copy.contains("Local Library"))
-                assertFalse(copy.contains("Signed out on the site"))
-                assertFalse(copy.contains("server"))
-                assertFalse(copy.contains("Literotica"))
-            }
-        }
-    }
-
-    @Test
-    fun listsAndCollectionsResolveToTheSameSectionAndDetail() {
-        assertEquals(AccountSection.Collections, normalizeAccountSection(AccountSection.Lists))
-        assertEquals(AccountSection.Collections, normalizeAccountSection(AccountSection.Collections))
-        assertEquals(AccountSection.Activity, normalizeAccountSection(AccountSection.Activity))
-
-        assertEquals(
-            AccountSection.Collections,
-            accountSectionForRoute(PendingMemberRoute(AccountSection.Lists)),
-        )
-        assertEquals(
-            AccountSection.Collections,
-            accountSectionForRoute(PendingMemberRoute(AccountSection.Collections, listId = 7)),
-        )
-
-        assertTrue(isMemberListDetail(AccountSection.Collections, hasSelectedList = true))
-        assertTrue(isMemberListDetail(AccountSection.Lists, hasSelectedList = true))
-        assertFalse(isMemberListDetail(AccountSection.Home, hasSelectedList = true))
-        assertFalse(isMemberListDetail(AccountSection.Collections, hasSelectedList = false))
-    }
-
-    @Test
-    fun resumedRouteKeepsListIdUntilIndexLoadsThenClearsIfMissing() {
-        assertEquals(
-            7,
-            resumedRouteListId(PendingMemberRoute(AccountSection.Collections, listId = 7)),
-        )
-        assertEquals(
-            9,
-            resumedRouteListId(PendingMemberRoute(AccountSection.Lists, listId = 9)),
-        )
-        assertNull(resumedRouteListId(PendingMemberRoute(AccountSection.Home, listId = 7)))
-        assertNull(resumedRouteListId(null))
-
-        assertEquals(7, resolveResumedListId(7, setOf(7), listsLoaded = true))
-        assertEquals(7, resolveResumedListId(7, emptySet(), listsLoaded = false))
-        assertNull(resolveResumedListId(7, emptySet(), listsLoaded = true))
-        assertNull(resolveResumedListId(null, setOf(7), listsLoaded = true))
-    }
-
-    @Test
-    fun collectionShortcutDistinguishesLoadingAndFailureFromMissingRow() {
-        val favorite = classifyMemberList(1, "favorite-stories", "story", 0)
-        val native = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = favorite,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertTrue(native.useNativeRead)
-        assertEquals("", native.subtitle)
-        assertEquals("", native.sourceLabel)
-
-        val unsupported = collectionShortcutPresentation(
-            title = "Other media",
-            info = classifyMemberList(2, "gallery", "audio", 0),
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertFalse(unsupported.useNativeRead)
-        assertEquals("Website", unsupported.sourceLabel)
-
-        val failed = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = true,
-        )
-        assertFalse(failed.useNativeRead)
-        assertTrue(failed.subtitle.contains("Couldn't load"))
-        assertFalse(failed.subtitle.contains("wasn't found"))
-
-        val loading = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = true,
-            listsFailed = false,
-        )
-        assertFalse(loading.useNativeRead)
-        assertTrue(loading.subtitle.contains("Loading"))
-        assertFalse(loading.subtitle.contains("wasn't found"))
-
-        val notLoaded = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertFalse(notLoaded.useNativeRead)
-        assertFalse(notLoaded.subtitle.contains("wasn't found"))
-
-        val missing = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertFalse(missing.useNativeRead)
-        assertTrue(missing.subtitle.contains("wasn't found"))
-        assertEquals("", missing.sourceLabel)
-    }
-
-    @Test
-    fun guestAndExpiredCopyStayShortWithoutGenericControlPanelOrBrowserCta() {
         val guest = guestNoCredentialBody()
         assertTrue(guest.contains("Reading"))
         assertTrue(guest.contains("local Library"))
@@ -515,7 +421,182 @@ class MemberAccountUiStateTest {
     }
 
     @Test
-    fun signInValidationRequiresUsernameThenPasswordWithClearCopy() {
+    fun listsCollectionsAndResumedRoutesResolveToSameSectionAndPreserveListId() {
+        assertEquals(AccountSection.Collections, normalizeAccountSection(AccountSection.Lists))
+        assertEquals(AccountSection.Collections, normalizeAccountSection(AccountSection.Collections))
+        assertEquals(AccountSection.Activity, normalizeAccountSection(AccountSection.Activity))
+
+        assertEquals(
+            AccountSection.Collections,
+            accountSectionForRoute(PendingMemberRoute(AccountSection.Lists)),
+        )
+        assertEquals(
+            AccountSection.Collections,
+            accountSectionForRoute(PendingMemberRoute(AccountSection.Collections, listId = 7)),
+        )
+
+        assertTrue(isMemberListDetail(AccountSection.Collections, hasSelectedList = true))
+        assertTrue(isMemberListDetail(AccountSection.Lists, hasSelectedList = true))
+        assertFalse(isMemberListDetail(AccountSection.Home, hasSelectedList = true))
+        assertFalse(isMemberListDetail(AccountSection.Collections, hasSelectedList = false))
+
+        assertEquals(
+            7,
+            resumedRouteListId(PendingMemberRoute(AccountSection.Collections, listId = 7)),
+        )
+        assertEquals(
+            9,
+            resumedRouteListId(PendingMemberRoute(AccountSection.Lists, listId = 9)),
+        )
+        assertNull(resumedRouteListId(PendingMemberRoute(AccountSection.Home, listId = 7)))
+        assertNull(resumedRouteListId(null))
+
+        assertEquals(7, resolveResumedListId(7, setOf(7), listsLoaded = true))
+        assertEquals(7, resolveResumedListId(7, emptySet(), listsLoaded = false))
+        assertNull(resolveResumedListId(7, emptySet(), listsLoaded = true))
+        assertNull(resolveResumedListId(null, setOf(7), listsLoaded = true))
+    }
+
+    @Test
+    fun collectionShortcutStatesAndLaunchModesStayDistinct() {
+        val favoriteInfo = classifyMemberList(1, "favorite-stories", "story", 0)
+        val native = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = favoriteInfo,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertTrue(native.useNativeRead)
+        assertEquals("", native.subtitle)
+        assertEquals("", native.sourceLabel)
+        assertEquals(
+            CollectionShortcutOpenMode.NativeList,
+            collectionShortcutOpenMode(native, favoriteInfo, listsLoading = false, listsLoaded = true, listsFailed = false),
+        )
+
+        val unsupportedOtherMedia = collectionShortcutPresentation(
+            title = "Other media",
+            info = classifyMemberList(2, "gallery", "audio", 0),
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertFalse(unsupportedOtherMedia.useNativeRead)
+        assertEquals("Website", unsupportedOtherMedia.sourceLabel)
+
+        val failed = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = true,
+        )
+        assertFalse(failed.useNativeRead)
+        assertTrue(failed.subtitle.contains("Couldn't load"))
+        assertFalse(failed.subtitle.contains("wasn't found"))
+        assertEquals(
+            CollectionShortcutOpenMode.Unavailable,
+            collectionShortcutOpenMode(failed, null, listsLoading = false, listsLoaded = true, listsFailed = true),
+        )
+
+        val loading = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = true,
+            listsFailed = false,
+        )
+        assertFalse(loading.useNativeRead)
+        assertTrue(loading.subtitle.contains("Loading"))
+        assertFalse(loading.subtitle.contains("wasn't found"))
+        assertEquals(
+            CollectionShortcutOpenMode.PendingNativeShortcut,
+            collectionShortcutOpenMode(loading, null, listsLoading = true, listsLoaded = false, listsFailed = false),
+        )
+
+        val notLoaded = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertFalse(notLoaded.useNativeRead)
+        assertFalse(notLoaded.subtitle.contains("wasn't found"))
+        assertEquals(
+            CollectionShortcutOpenMode.Unavailable,
+            collectionShortcutOpenMode(notLoaded, null, listsLoading = false, listsLoaded = false, listsFailed = false),
+        )
+
+        val missing = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertFalse(missing.useNativeRead)
+        assertTrue(missing.subtitle.contains("wasn't found"))
+        assertEquals("", missing.sourceLabel)
+        assertEquals(
+            CollectionShortcutOpenMode.Unavailable,
+            collectionShortcutOpenMode(missing, null, listsLoading = false, listsLoaded = true, listsFailed = false),
+        )
+
+        val restricted = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+            listsRestricted = true,
+        )
+        assertFalse(restricted.useNativeRead)
+        assertTrue(restricted.subtitle.contains("aren't available"))
+        assertEquals(
+            CollectionShortcutOpenMode.Unavailable,
+            collectionShortcutOpenMode(
+                restricted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
+                listsRestricted = true,
+            ),
+        )
+
+        val interrupted = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = null,
+            listsLoaded = false,
+            listsLoading = false,
+            listsFailed = false,
+            listsInterrupted = true,
+        )
+        assertTrue(interrupted.subtitle.contains("interrupted"))
+        assertEquals(
+            CollectionShortcutOpenMode.Unavailable,
+            collectionShortcutOpenMode(
+                interrupted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
+                listsInterrupted = true,
+            ),
+        )
+
+        val unsupportedInfo = classifyMemberList(2, "favorite-stories", "audio", 0)
+        val unsupported = collectionShortcutPresentation(
+            title = "Favorite Stories",
+            info = unsupportedInfo,
+            listsLoaded = true,
+            listsLoading = false,
+            listsFailed = false,
+        )
+        assertEquals(
+            CollectionShortcutOpenMode.WebsiteFallback,
+            collectionShortcutOpenMode(
+                unsupported, unsupportedInfo, listsLoading = false, listsLoaded = true, listsFailed = false,
+            ),
+        )
+    }
+
+    @Test
+    fun signInValidationPrefsAndNeutralStatusKeepClearCopy() {
         assertEquals(MemberSignInFieldError.UsernameRequired, memberSignInValidation("", "pw"))
         assertEquals(MemberSignInFieldError.UsernameRequired, memberSignInValidation("   ", "pw"))
         assertEquals(MemberSignInFieldError.PasswordRequired, memberSignInValidation("user", ""))
@@ -533,25 +614,19 @@ class MemberAccountUiStateTest {
             assertFalse(message.contains("control panel", ignoreCase = true))
             assertFalse(message.contains("browser", ignoreCase = true))
         }
-    }
 
-    @Test
-    fun rememberOptionIsOfferedOnlyForExplicitPersistentOptIn() {
         assertFalse(shouldOfferRememberOption(NativeAuthMode.SessionOnly, persistenceOptInRequired = true))
         assertFalse(shouldOfferRememberOption(NativeAuthMode.SessionOnly, persistenceOptInRequired = false))
         assertFalse(shouldOfferRememberOption(NativeAuthMode.Unavailable, persistenceOptInRequired = true))
         assertTrue(shouldOfferRememberOption(NativeAuthMode.Persistent, persistenceOptInRequired = true))
         assertFalse(shouldOfferRememberOption(NativeAuthMode.Persistent, persistenceOptInRequired = false))
-    }
 
-    @Test
-    fun signedInStatusIsNeutral() {
         assertEquals("Signed in", signedInStatusLabel())
         assertFalse(signedInStatusLabel().contains("as ", ignoreCase = true))
     }
 
     @Test
-    fun authRecoverySeparatesBadCredentialsOfflineTimeoutChallengeDenialAndExpiry() {
+    fun authRecoverySeparatesFailureKindsAndOffersOnlySafeRetryOrReEntry() {
         val bad = memberAuthRecovery(
             authError = "Invalid username or password.",
             challengeUrl = null,
@@ -657,32 +732,29 @@ class MemberAccountUiStateTest {
         assertTrue(none.title.isBlank())
         assertTrue(none.message.isBlank())
         assertFalse(none.isChallenge)
-    }
 
-    @Test
-    fun recoveryOffersSessionRetryOrExplicitReEntryWithoutLoops() {
-        val offline = memberAuthRecovery(
+        val retryOffline = memberAuthRecovery(
             authError = "Could not reach Literotica. Check your connection and retry.",
             challengeUrl = null,
             sessionStatus = MemberSessionStatus.Unavailable,
             hasSession = true,
             canShowCredentialForm = true,
         )
-        val denial = memberAuthRecovery(
+        val retryDenial = memberAuthRecovery(
             authError = "Access denied for this section.",
             challengeUrl = null,
             sessionStatus = MemberSessionStatus.Unavailable,
             hasSession = true,
             canShowCredentialForm = true,
         )
-        val expired = memberAuthRecovery(
+        val retryExpired = memberAuthRecovery(
             authError = null,
             challengeUrl = null,
             sessionStatus = MemberSessionStatus.ExpiredOrRevoked,
             hasSession = true,
             canShowCredentialForm = true,
         )
-        val challenge = memberAuthRecovery(
+        val retryChallenge = memberAuthRecovery(
             authError = "Cloudflare verification required.",
             challengeUrl = "https://www.literotica.com/",
             sessionStatus = MemberSessionStatus.ChallengeRequired,
@@ -690,22 +762,22 @@ class MemberAccountUiStateTest {
             canShowCredentialForm = true,
         )
 
-        assertTrue(shouldOfferSessionRetry(offline, AccountRetryAction.VerifySession, hasSession = true))
-        assertFalse(shouldOfferSessionRetry(offline, AccountRetryAction.None, hasSession = true))
-        assertFalse(shouldOfferSessionRetry(offline, AccountRetryAction.VerifySession, hasSession = false))
-        assertFalse(shouldOfferSessionRetry(challenge, AccountRetryAction.VerifySession, hasSession = true))
-        assertFalse(shouldOfferSessionRetry(denial, AccountRetryAction.VerifySession, hasSession = true))
-        assertFalse(shouldOfferSessionRetry(expired, AccountRetryAction.VerifySession, hasSession = true))
+        assertTrue(shouldOfferSessionRetry(retryOffline, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(retryOffline, AccountRetryAction.None, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(retryOffline, AccountRetryAction.VerifySession, hasSession = false))
+        assertFalse(shouldOfferSessionRetry(retryChallenge, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(retryDenial, AccountRetryAction.VerifySession, hasSession = true))
+        assertFalse(shouldOfferSessionRetry(retryExpired, AccountRetryAction.VerifySession, hasSession = true))
 
-        assertTrue(shouldOfferReEntry(denial, hasSession = true, canShowCredentialForm = true))
-        assertTrue(shouldOfferReEntry(expired, hasSession = true, canShowCredentialForm = true))
-        assertFalse(shouldOfferReEntry(denial, hasSession = true, canShowCredentialForm = false))
-        assertFalse(shouldOfferReEntry(denial, hasSession = false, canShowCredentialForm = true))
-        assertFalse(shouldOfferReEntry(offline, hasSession = true, canShowCredentialForm = true))
+        assertTrue(shouldOfferReEntry(retryDenial, hasSession = true, canShowCredentialForm = true))
+        assertTrue(shouldOfferReEntry(retryExpired, hasSession = true, canShowCredentialForm = true))
+        assertFalse(shouldOfferReEntry(retryDenial, hasSession = true, canShowCredentialForm = false))
+        assertFalse(shouldOfferReEntry(retryDenial, hasSession = false, canShowCredentialForm = true))
+        assertFalse(shouldOfferReEntry(retryOffline, hasSession = true, canShowCredentialForm = true))
     }
 
     @Test
-    fun collectionSortsStayLimitedToObservedOptions() {
+    fun collectionSortsFollowingToolsTabsAndHomeCopyMatchObservedOptions() {
         assertEquals(
             listOf(MemberListSort.DateAdded, MemberListSort.TitleAZ),
             memberListAllowedSorts(MemberCollectionKind.FavoriteStories),
@@ -718,10 +790,7 @@ class MemberAccountUiStateTest {
         ).forEach { kind ->
             assertEquals(listOf(MemberListSort.DateAdded), memberListAllowedSorts(kind))
         }
-    }
 
-    @Test
-    fun mx03FollowingAndToolsShareOneWebsiteToolsSectionAndPrimaryTabsStayNative() {
         assertEquals(AccountSection.Tools, normalizeAccountSection(AccountSection.Following))
         assertEquals(
             AccountSection.Tools,
@@ -745,110 +814,5 @@ class MemberAccountUiStateTest {
         assertEquals("Continue reading", HOME_CONTINUE_HEADING)
         assertEquals("On this device", LOCAL_DEVICE_SOURCE_LABEL)
         assertEquals("Open on literotica.com.", WEBSITE_TOOLS_ENTRY_SUBTITLE)
-    }
-
-    @Test
-    fun mx03CollectionShortcutLaunchPolicyIsOneTapNativeAndFallsBackToBrowser() {
-        val favoriteInfo = classifyMemberList(1, "favorite-stories", "story", 0)
-        val unsupportedInfo = classifyMemberList(2, "favorite-stories", "audio", 0)
-        val native = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = favoriteInfo,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.NativeList,
-            collectionShortcutOpenMode(native, favoriteInfo, listsLoading = false, listsLoaded = true, listsFailed = false),
-        )
-        val loading = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = true,
-            listsFailed = false,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.PendingNativeShortcut,
-            collectionShortcutOpenMode(loading, null, listsLoading = true, listsLoaded = false, listsFailed = false),
-        )
-        val notLoaded = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.Unavailable,
-            collectionShortcutOpenMode(notLoaded, null, listsLoading = false, listsLoaded = false, listsFailed = false),
-        )
-        val restricted = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = false,
-            listsFailed = false,
-            listsRestricted = true,
-        )
-        assertFalse(restricted.useNativeRead)
-        assertTrue(restricted.subtitle.contains("aren't available"))
-        assertEquals(
-            CollectionShortcutOpenMode.Unavailable,
-            collectionShortcutOpenMode(
-                restricted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
-                listsRestricted = true,
-            ),
-        )
-        val interrupted = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = false,
-            listsLoading = false,
-            listsFailed = false,
-            listsInterrupted = true,
-        )
-        assertTrue(interrupted.subtitle.contains("interrupted"))
-        assertEquals(
-            CollectionShortcutOpenMode.Unavailable,
-            collectionShortcutOpenMode(
-                interrupted, null, listsLoading = false, listsLoaded = false, listsFailed = false,
-                listsInterrupted = true,
-            ),
-        )
-        val failed = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = true,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.Unavailable,
-            collectionShortcutOpenMode(failed, null, listsLoading = false, listsLoaded = true, listsFailed = true),
-        )
-        val missing = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = null,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.Unavailable,
-            collectionShortcutOpenMode(missing, null, listsLoading = false, listsLoaded = true, listsFailed = false),
-        )
-        val unsupported = collectionShortcutPresentation(
-            title = "Favorite Stories",
-            info = unsupportedInfo,
-            listsLoaded = true,
-            listsLoading = false,
-            listsFailed = false,
-        )
-        assertEquals(
-            CollectionShortcutOpenMode.WebsiteFallback,
-            collectionShortcutOpenMode(unsupported, unsupportedInfo, listsLoading = false, listsLoaded = true, listsFailed = false),
-        )
     }
 }

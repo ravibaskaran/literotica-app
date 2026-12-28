@@ -1617,9 +1617,12 @@ class AppState(
         private set
     var authorsHubError by mutableStateOf<String?>(null)
         private set
+    var authorsHubQueryError by mutableStateOf<String?>(null)
+        private set
     var authorsHubChallengeUrl by mutableStateOf<String?>(null)
         private set
     private var authorsHubGeneration = 0L
+    private var authorsHubLoadedGender: String? = null
 
     // Phase 2 Discovery Expansion: Contests Hub (DE-07)
     var contestsItems by mutableStateOf<List<LiveSubmission>>(emptyList())
@@ -1707,15 +1710,6 @@ class AppState(
             is LiveResult.Ok -> quickSheetAuthor = res.value
             else -> Unit
         }
-    }
-
-    suspend fun openNewStories(page: Int = 1) {
-        tab = Route.Browse
-        if (browseHomeMode != BrowseHomeMode.New) {
-            browseHomeMode = BrowseHomeMode.New
-            collapseBrowseHomeStoryInfo()
-        }
-        loadNewStoriesPage(page)
     }
 
     /** NX-11: switch the in-place Browse home tab; loads only when that surface has no data yet. */
@@ -1958,18 +1952,6 @@ class AppState(
         commentsSort = sort
     }
 
-    suspend fun openTopStories() {
-        val allCat = LiveCategory(id = 0, name = "All categories", pageUrl = "", submissionCount = 0, type = "story")
-        openLiveCategoryFeed(allCat, order = LiveFeedOrder.MostRead, period = LivePeriod.Month)
-    }
-
-    suspend fun openTagsHub() {
-        tab = Route.TagsHub
-        if (tagsHubTags.isEmpty() && !tagsHubLoading) {
-            loadTagsHub(tagsHubPeriod)
-        }
-    }
-
     suspend fun loadTagsHub(period: LivePeriod): Boolean {
         val client = apiClient ?: return false
         val gen = ++tagsHubGeneration
@@ -2073,11 +2055,14 @@ class AppState(
 
     suspend fun setAuthorsHubTab(newTab: AuthorsHubTab) {
         if (authorsHubTab == newTab && authorsHubItems.isNotEmpty()) return
+        authorsHubGeneration++
+        authorsHubLoading = false
         authorsHubTab = newTab
         authorsHubItems = emptyList()
         authorsHubPage = 1
         authorsHubTotalPages = 1
         authorsHubError = null
+        authorsHubQueryError = null
         authorsHubChallengeUrl = null
         if (newTab != AuthorsHubTab.Search || authorsHubQuery.isNotBlank()) {
             reloadAuthorsHub()
@@ -2113,20 +2098,33 @@ class AppState(
 
     fun editAuthorsHubQuery(value: String) {
         authorsHubQuery = value
+        authorsHubQueryError = null
     }
 
     suspend fun setAuthorsHubGender(genderCode: String?) {
+        val loadedGender = authorsHubLoadedGender
         authorsHubGender = genderCode
         if (authorsHubTab == AuthorsHubTab.Search && authorsHubQuery.isNotBlank()) {
-            submitAuthorsHubSearch()
+            val loaded = try {
+                fetchAuthorsHubPage(page = 1, append = false)
+            } catch (cancelled: CancellationException) {
+                if (authorsHubGender == genderCode) authorsHubGender = loadedGender
+                throw cancelled
+            }
+            if (!loaded && authorsHubGender == genderCode) {
+                authorsHubGender = loadedGender
+            }
         }
     }
 
     suspend fun submitAuthorsHubSearch() {
         if (authorsHubQuery.isBlank()) {
-            authorsHubError = "Enter an author name to search."
+            authorsHubQueryError = "Enter an author name to search."
+            authorsHubError = null
+            authorsHubChallengeUrl = null
             return
         }
+        authorsHubQueryError = null
         fetchAuthorsHubPage(page = 1, append = false)
     }
 
@@ -2149,11 +2147,13 @@ class AppState(
             authorsHubPage = 1
             authorsHubTotalPages = 1
             authorsHubError = null
+            authorsHubLoadedGender = authorsHubGender
             return true
         }
         val gen = ++authorsHubGeneration
         authorsHubLoading = true
         authorsHubError = null
+        authorsHubQueryError = null
         authorsHubChallengeUrl = null
         try {
             val res = withContext(Dispatchers.IO) {
@@ -2197,6 +2197,7 @@ class AppState(
                     } else res.value.items
                     authorsHubPage = res.value.page
                     authorsHubTotalPages = res.value.totalPages
+                    authorsHubLoadedGender = authorsHubGender
                     true
                 }
                 is LiveResult.ChallengeRequired -> {
@@ -2218,6 +2219,7 @@ class AppState(
                 }
                 is LiveResult.NotFound -> {
                     authorsHubItems = emptyList()
+                    authorsHubLoadedGender = authorsHubGender
                     true
                 }
                 is LiveResult.Unavailable -> {
@@ -2687,8 +2689,9 @@ class AppState(
     }
 
     suspend fun openList(list: LocalList) {
+        val items = withContext(Dispatchers.IO) { repo.listItems(list.id) }
         selectedList = list
-        listItems = repo.listItems(list.id)
+        listItems = items
     }
 
     suspend fun listIdsContaining(workId: String): Set<Long> = withContext(Dispatchers.IO) {
@@ -3012,6 +3015,8 @@ class AppState(
         authorsHubTotalPages = 1
         authorsHubLoading = false
         authorsHubError = null
+        authorsHubQueryError = null
+        authorsHubLoadedGender = null
         authorsHubChallengeUrl = null
         newStoriesPagination = NewStoriesPaginationPolicy.resetForLanguageChange(newStoriesPagination)
         contestsItems = emptyList()
@@ -8062,7 +8067,7 @@ class AppState(
         val result = if (query.isBlank()) {
             Result.success(emptyList())
         } else {
-            runCatching { repo.searchLocal(work.id, query) }
+            withContext(Dispatchers.IO) { runCatching { repo.searchLocal(work.id, query) } }
         }
         val after = findState
         val currentLiveManifest = reader?.takeIf { it.work.id == work.id }?.manifest

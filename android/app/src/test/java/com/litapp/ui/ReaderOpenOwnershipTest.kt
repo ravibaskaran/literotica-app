@@ -57,7 +57,7 @@ class ReaderOpenOwnershipTest {
     }
 
     @Test
-    fun slowOpenThenFastOpenKeepsNewerBusyAndIgnoresDelayedOldSuccess() {
+    fun slowOpenThenFastOpenIgnoresDelayedOldSuccessAndFailureWhileAndAfterNewerFinishes() {
         val app = SimulatedReaderOpens()
         val slowA = app.begin(loading = true)
         val fastB = app.begin(loading = true)
@@ -65,24 +65,6 @@ class ReaderOpenOwnershipTest {
         assertTrue(app.busy)
         assertFalse(app.ownership.isCurrent(slowA))
         assertTrue(app.ownership.isCurrent(fastB))
-
-        app.succeed(fastB, "story-b")
-        assertEquals("story-b", app.openedWork)
-        assertFalse(app.busy)
-
-        app.succeed(slowA, "story-a")
-
-        assertEquals("story-b", app.openedWork)
-        assertNull(app.error)
-        assertFalse(app.busy)
-        assertFalse(app.finish(slowA))
-    }
-
-    @Test
-    fun delayedOldSuccessAndErrorAreIgnoredWhileAndAfterNewerOpenFinishes() {
-        val app = SimulatedReaderOpens()
-        val slowA = app.begin(loading = true)
-        val fastB = app.begin(loading = true)
 
         app.fail(slowA, "old failure")
         assertNull(app.error)
@@ -96,12 +78,15 @@ class ReaderOpenOwnershipTest {
 
         app.succeed(fastB, "story-b")
         assertEquals("story-b", app.openedWork)
+        assertNull(app.error)
         assertFalse(app.busy)
 
+        app.succeed(slowA, "story-a")
         app.fail(slowA, "late old failure after B")
         assertEquals("story-b", app.openedWork)
         assertNull(app.error)
         assertFalse(app.busy)
+        assertFalse(app.finish(slowA))
     }
 
     @Test
@@ -221,44 +206,41 @@ class ReaderOpenOwnershipTest {
     }
 
     @Test
-    fun queueNetworkOpenAndSeriesLocalOpenShareOneOwnerWithLatestWinning() {
-        val app = SimulatedReaderOpens()
-        val queueA = app.begin(loading = false)
-        app.setBusy(queueA, true)
-        assertTrue(app.busy)
+    fun queueNetworkOpenAndSeriesLocalOpenShareOneOwnerWithLatestWinningAcrossLocalAndNetwork() {
+        val queueApp = SimulatedReaderOpens()
+        val queueA = queueApp.begin(loading = false)
+        queueApp.setBusy(queueA, true)
+        assertTrue(queueApp.busy)
 
-        val seriesLocalB = app.begin(loading = false)
-        assertFalse(app.busy)
-        assertFalse(app.ownership.isCurrent(queueA))
-        assertTrue(app.ownership.isCurrent(seriesLocalB))
+        val seriesLocalB = queueApp.begin(loading = false)
+        assertFalse(queueApp.busy)
+        assertFalse(queueApp.ownership.isCurrent(queueA))
+        assertTrue(queueApp.ownership.isCurrent(seriesLocalB))
 
-        app.fail(queueA, "queue failed late")
-        assertNull(app.error)
+        queueApp.fail(queueA, "queue failed late")
+        assertNull(queueApp.error)
 
-        app.succeed(seriesLocalB, "series-part-local")
-        assertEquals("series-part-local", app.openedWork)
-        assertFalse(app.busy)
-    }
+        queueApp.succeed(seriesLocalB, "series-part-local")
+        assertEquals("series-part-local", queueApp.openedWork)
+        assertFalse(queueApp.busy)
 
-    @Test
-    fun seriesNetworkOpenAndQueueNetworkOpenShareOneOwnerWithLatestWinning() {
-        val app = SimulatedReaderOpens()
-        val seriesA = app.begin(loading = false)
-        app.setBusy(seriesA, true)
-        val queueB = app.begin(loading = false)
-        app.setBusy(queueB, true)
+        val seriesApp = SimulatedReaderOpens()
+        val seriesA = seriesApp.begin(loading = false)
+        seriesApp.setBusy(seriesA, true)
+        val queueB = seriesApp.begin(loading = false)
+        seriesApp.setBusy(queueB, true)
 
-        assertTrue(app.busy)
-        assertFalse(app.finish(seriesA))
-        assertTrue(app.busy)
+        assertTrue(seriesApp.busy)
+        assertFalse(seriesApp.finish(seriesA))
+        assertTrue(seriesApp.busy)
 
-        app.fail(seriesA, "series failed late")
-        assertNull(app.error)
+        seriesApp.fail(seriesA, "series failed late")
+        assertNull(seriesApp.error)
 
-        app.succeed(queueB, "queue-story")
-        assertEquals("queue-story", app.openedWork)
-        assertNull(app.error)
-        assertFalse(app.busy)
+        seriesApp.succeed(queueB, "queue-story")
+        assertEquals("queue-story", seriesApp.openedWork)
+        assertNull(seriesApp.error)
+        assertFalse(seriesApp.busy)
     }
 
     @Test

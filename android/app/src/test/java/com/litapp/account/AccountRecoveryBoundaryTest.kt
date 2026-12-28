@@ -36,7 +36,7 @@ class AccountRecoveryBoundaryTest {
     // AC-02: credential presence and stale reads after removal or switch.
 
     @Test
-    fun staleReadAfterInvalidationReturnsStaleAndFreshReadIsAbsent() = runBlocking {
+    fun staleReadsAfterInvalidationReturnStaleAndFreshReadIsAbsent() = runBlocking {
         val fake = FakeVaultBackend()
         val owner = MemberVaultOwner(fake)
         fake.seed(session(1L))
@@ -50,34 +50,30 @@ class AccountRecoveryBoundaryTest {
             owner.read(owner.beginAttempt()).freshOutcome(),
         )
         assertEquals(0, fake.saveCalls)
-    }
 
-    @Test
-    fun inFlightReadAfterInvalidationReturnsStaleInsteadOfRemovedCredential() {
-        val fake = FakeVaultBackend()
-        val owner = MemberVaultOwner(fake)
-        fake.seed(session(1L))
+        // An in-flight read that started before invalidation returns Stale.
+        val inFlightFake = FakeVaultBackend()
+        val inFlightOwner = MemberVaultOwner(inFlightFake)
+        inFlightFake.seed(session(1L))
         val readEntered = CountDownLatch(1)
         val releaseRead = CountDownLatch(1)
-        fake.onRead = {
+        inFlightFake.onRead = {
             readEntered.countDown()
             releaseRead.await()
         }
-        runBlocking {
-            val readToken = owner.beginAttempt()
-            val readJob = async(Dispatchers.IO) { owner.read(readToken) }
-            await(readEntered)
+        val readToken = inFlightOwner.beginAttempt()
+        val readJob = async(Dispatchers.IO) { inFlightOwner.read(readToken) }
+        await(readEntered)
 
-            val invalidationJob = async(start = CoroutineStart.UNDISPATCHED) { owner.invalidate() }
-            releaseRead.countDown()
+        val invalidationJob = async(start = CoroutineStart.UNDISPATCHED) { inFlightOwner.invalidate() }
+        releaseRead.countDown()
 
-            assertEquals(MemberVaultReadResult.Stale, readJob.await())
-            assertEquals(VaultClearOutcome.Cleared, invalidationJob.await())
-            assertEquals(
-                VaultReadOutcome.Absent,
-                owner.read(owner.beginAttempt()).freshOutcome(),
-            )
-        }
+        assertEquals(MemberVaultReadResult.Stale, readJob.await())
+        assertEquals(VaultClearOutcome.Cleared, invalidationJob.await())
+        assertEquals(
+            VaultReadOutcome.Absent,
+            inFlightOwner.read(inFlightOwner.beginAttempt()).freshOutcome(),
+        )
     }
 
     @Test
@@ -182,7 +178,7 @@ class AccountRecoveryBoundaryTest {
     // AC-07: coordinator generation guards, single verification and routes.
 
     @Test
-    fun coordinatorRejectsLateResultsAfterLogoutAndAccountSwitch() {
+    fun coordinatorRejectsLateResultsAndNeverResumesStaleRoutesAfterLogoutOrSwitch() {
         val coordinator = MemberSessionCoordinator()
         val generationA = coordinator.beginRestore(session(1L))!!
         assertEquals(
@@ -207,51 +203,45 @@ class AccountRecoveryBoundaryTest {
         assertFalse(coordinator.acceptSignedIn(session(1L), generationA))
         assertEquals(2L, coordinator.current?.userId)
         assertTrue(coordinator.canRequestData())
-    }
 
-    @Test
-    fun pendingRouteIsNotResumedAfterLogout() {
-        val coordinator = MemberSessionCoordinator()
-        coordinator.requestRoute(AccountSection.Collections, listId = 5)
-        val generation = coordinator.beginSignIn()
-        assertTrue(coordinator.acceptSignedIn(session(1L), generation))
-        coordinator.resetLocal(MemberSessionStatus.SignedOut)
-        assertNull(coordinator.pendingRoute)
-        assertNull(coordinator.resumedRoute)
-        assertNull(coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
-        assertNull(coordinator.resumedRoute)
+        val routeCoordinator = MemberSessionCoordinator()
+        routeCoordinator.requestRoute(AccountSection.Collections, listId = 5)
+        val generation = routeCoordinator.beginSignIn()
+        assertTrue(routeCoordinator.acceptSignedIn(session(1L), generation))
+        routeCoordinator.resetLocal(MemberSessionStatus.SignedOut)
+        assertNull(routeCoordinator.pendingRoute)
+        assertNull(routeCoordinator.resumedRoute)
+        assertNull(routeCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok))
+        assertNull(routeCoordinator.resumedRoute)
 
-        val active = coordinator.beginRestore(session(1L))!!
-        coordinator.applyCheckOutcome(active, MemberCheckOutcome.Ok)
-        coordinator.requestRoute(AccountSection.Lists, listId = 6)
-        assertEquals(6, coordinator.resumedRoute?.listId)
-        coordinator.resetLocal(MemberSessionStatus.SignedOut)
-        assertNull(coordinator.resumedRoute)
-        assertNull(coordinator.pendingRoute)
-        assertEquals(MemberSessionStatus.SignedOut, coordinator.status)
-        assertFalse(coordinator.canRequestData())
-    }
+        val active = routeCoordinator.beginRestore(session(1L))!!
+        routeCoordinator.applyCheckOutcome(active, MemberCheckOutcome.Ok)
+        routeCoordinator.requestRoute(AccountSection.Lists, listId = 6)
+        assertEquals(6, routeCoordinator.resumedRoute?.listId)
+        routeCoordinator.resetLocal(MemberSessionStatus.SignedOut)
+        assertNull(routeCoordinator.resumedRoute)
+        assertNull(routeCoordinator.pendingRoute)
+        assertEquals(MemberSessionStatus.SignedOut, routeCoordinator.status)
+        assertFalse(routeCoordinator.canRequestData())
 
-    @Test
-    fun pendingRouteForOldAccountIsNotResumedAfterSwitch() {
-        val coordinator = MemberSessionCoordinator()
-        val generationA = coordinator.beginRestore(session(1L))!!
-        coordinator.requestRoute(AccountSection.Collections, listId = 8)
-        assertEquals(1L, coordinator.pendingRoute?.expectedUserId)
+        val switchCoordinator = MemberSessionCoordinator()
+        val switchGenerationA = switchCoordinator.beginRestore(session(1L))!!
+        switchCoordinator.requestRoute(AccountSection.Collections, listId = 8)
+        assertEquals(1L, switchCoordinator.pendingRoute?.expectedUserId)
 
-        val generationB = coordinator.beginSignIn()
-        assertTrue(coordinator.acceptSignedIn(session(2L), generationB))
+        val switchGenerationB = switchCoordinator.beginSignIn()
+        assertTrue(switchCoordinator.acceptSignedIn(session(2L), switchGenerationB))
         assertEquals(
             MemberSessionStatus.Verified,
-            coordinator.applyCheckOutcome(generationB, MemberCheckOutcome.Ok),
+            switchCoordinator.applyCheckOutcome(switchGenerationB, MemberCheckOutcome.Ok),
         )
-        assertNull(coordinator.resumedRoute)
-        assertNull(coordinator.pendingRoute)
-        assertFalse(coordinator.isCurrent(generationA))
+        assertNull(switchCoordinator.resumedRoute)
+        assertNull(switchCoordinator.pendingRoute)
+        assertFalse(switchCoordinator.isCurrent(switchGenerationA))
     }
 
     @Test
-    fun oneVerificationInFlightCoalescesAndStaleFinishCannotReleaseNewOwner() {
+    fun verificationInFlightCoalescesAndQuarantineClearsOwnedSession() {
         val coordinator = MemberSessionCoordinator()
         val generation = coordinator.beginSignIn()
         assertTrue(coordinator.acceptSignedIn(session(1L), generation))
@@ -271,40 +261,37 @@ class AccountRecoveryBoundaryTest {
         assertTrue(coordinator.beginVerification(next))
         coordinator.finishVerification(generation)
         assertTrue(coordinator.isVerificationInFlight())
-    }
 
-    @Test
-    fun rejectedAndUnauthorizedOutcomesQuarantineThenClearOwnedSession() {
-        val coordinator = MemberSessionCoordinator()
-        val generation = coordinator.beginRestore(session(1L))!!
+        val quarantineCoordinator = MemberSessionCoordinator()
+        val quarantineGeneration = quarantineCoordinator.beginRestore(session(1L))!!
         assertEquals(
             MemberSessionStatus.Verified,
-            coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Ok),
+            quarantineCoordinator.applyCheckOutcome(quarantineGeneration, MemberCheckOutcome.Ok),
         )
 
-        assertTrue(coordinator.markRejected(generation))
-        assertTrue(coordinator.quarantined)
-        assertEquals(MemberSessionStatus.Verifying, coordinator.status)
-        assertFalse(coordinator.canRequestData())
-        assertFalse(coordinator.markRejected(generation + 1))
+        assertTrue(quarantineCoordinator.markRejected(quarantineGeneration))
+        assertTrue(quarantineCoordinator.quarantined)
+        assertEquals(MemberSessionStatus.Verifying, quarantineCoordinator.status)
+        assertFalse(quarantineCoordinator.canRequestData())
+        assertFalse(quarantineCoordinator.markRejected(quarantineGeneration + 1))
 
         assertEquals(
             MemberSessionStatus.Unavailable,
-            coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Offline),
+            quarantineCoordinator.applyCheckOutcome(quarantineGeneration, MemberCheckOutcome.Offline),
         )
-        assertEquals(session(1L), coordinator.current)
-        assertTrue(coordinator.quarantined)
-        assertFalse(coordinator.canRequestData())
+        assertEquals(session(1L), quarantineCoordinator.current)
+        assertTrue(quarantineCoordinator.quarantined)
+        assertFalse(quarantineCoordinator.canRequestData())
 
         assertEquals(
             MemberSessionStatus.ExpiredOrRevoked,
-            coordinator.applyCheckOutcome(generation, MemberCheckOutcome.Unauthorized),
+            quarantineCoordinator.applyCheckOutcome(quarantineGeneration, MemberCheckOutcome.Unauthorized),
         )
-        assertNull(coordinator.current)
-        assertFalse(coordinator.quarantined)
-        assertFalse(coordinator.isCurrent(generation))
-        assertFalse(coordinator.canRequestData())
-        assertNull(coordinator.sessionForDataRequest(generation))
+        assertNull(quarantineCoordinator.current)
+        assertFalse(quarantineCoordinator.quarantined)
+        assertFalse(quarantineCoordinator.isCurrent(quarantineGeneration))
+        assertFalse(quarantineCoordinator.canRequestData())
+        assertNull(quarantineCoordinator.sessionForDataRequest(quarantineGeneration))
     }
 
     // Negative cases.

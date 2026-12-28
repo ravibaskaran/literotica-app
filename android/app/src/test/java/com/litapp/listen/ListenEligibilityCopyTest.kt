@@ -349,7 +349,8 @@ class ListenEligibilityCopyTest {
 
         assertEquals(LISTEN_NOTIFICATION_SETTINGS_MESSAGE, mapped)
         assertTrue(mapped.orEmpty().contains("Android Settings > Apps > LitApp > Notifications"))
-        assertTrue(mapped.orEmpty().contains("Listening playback channel"))
+        assertTrue(mapped.orEmpty().contains("Narration channel"))
+        assertFalse(mapped.orEmpty().contains("Listening playback channel"))
         assertTrue(mapped.orEmpty().contains("does not bypass"))
         assertFalse(mapped.orEmpty().lowercase().contains("keep the app open and retry"))
         assertEquals(LISTEN_PREVIEW_ONLY_DETAIL, listenDisplayMessage("Narration for Google isn't allowed for this source yet. Only neutral voice preview is available."))

@@ -51,9 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -219,7 +221,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
         presence = presence,
         canShowCredentialForm = loginPolicy.canShowCredentialForm,
     )
-    LaunchedEffect(surface) { browserError = null }
+    LaunchedEffect(surface, state.memberSection, state.memberSelectedList?.id) { browserError = null }
     if (signingOut) {
         SigningOutSurface(palette)
         return
@@ -246,7 +248,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Account", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Account",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text(
                     "Checking account status",
                     color = palette.act,
@@ -310,7 +317,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Account", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Account",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
             }
             memberAccountFeedback(state, palette, scope)
             item {
@@ -477,7 +489,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Account", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Account",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text(
                     if (expired) memberStatusLabel(MemberSessionStatus.ExpiredOrRevoked) else SIGN_IN_UNAVAILABLE_HEADLINE,
                     color = palette.act,
@@ -514,7 +531,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Account", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Account",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
                 if (presence != MemberCredentialPresence.ReadFailed) {
                     Text(
                         credentialPresenceLabel(presence),
@@ -622,7 +644,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Account", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Account",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text(
                     recovery.title.ifBlank { memberStatusLabel(status) },
                     color = palette.act,
@@ -926,7 +953,12 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Account", color = palette.ink, style = AppType.screenTitle)
+                    Text(
+                        "Account",
+                        color = palette.ink,
+                        style = AppType.screenTitle,
+                        modifier = Modifier.semantics { heading() },
+                    )
                     Row(
                         modifier = Modifier.padding(top = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1367,14 +1399,42 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     }
                     MemberListIndexState.ChallengeRequired -> Unit
                     MemberListIndexState.Restricted -> item {
-                        Text(
-                            "Lists can't be loaded for the current account right now. Sign in again from Account to retry.",
-                            color = palette.mut,
-                            style = AppType.supporting,
-                            modifier = Modifier
-                                .padding(vertical = 12.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                        val canRetry = state.memberCanRequestData()
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                if (canRetry) {
+                                    "Lists can't be loaded right now."
+                                } else {
+                                    "Lists aren't available for this account right now. Sign out and sign in again."
+                                },
+                                color = palette.mut,
+                                style = AppType.supporting,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                            if (canRetry) {
+                                AppButton(
+                                    label = "Retry lists",
+                                    onClick = { scope.launch { state.retryMemberLists() } },
+                                    palette = palette,
+                                    style = AppButtonStyle.Secondary,
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = signOut,
+                                    enabled = !state.memberSignOutBusy && !state.memberRemovalBusy,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        if (state.memberSignOutBusy) "Signing out…" else "Sign out",
+                                        color = if (state.memberSignOutBusy) palette.mut else palette.acc,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
                     MemberListIndexState.Interrupted -> item {
                         Column(
@@ -1382,7 +1442,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                "Loading website lists was interrupted. No empty list is shown.",
+                                "Loading website lists was interrupted.",
                                 color = palette.mut,
                                 style = AppType.supporting,
                             )
@@ -1397,7 +1457,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     MemberListIndexState.RetryRequired -> if (rawLists.isEmpty()) {
                         item {
                             Text(
-                                "Lists couldn't load. Use Retry above.",
+                                "Lists couldn't load.",
                                 color = palette.mut,
                                 style = AppType.supporting,
                                 modifier = Modifier.padding(vertical = 12.dp),
@@ -1813,6 +1873,7 @@ private fun MemberListContentsView(
     val scope = rememberCoroutineScope()
     val dark = LocalIsDarkTheme.current
     val density = LocalDensityTokens.current
+    val stackedFields = LocalDensity.current.fontScale >= 1.5f
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
     val allowedSorts = remember(info.kind) { memberListAllowedSorts(info.kind) }
     val effectiveSort = state.memberListSort.takeIf { it in allowedSorts } ?: MemberListSort.DateAdded
@@ -1912,11 +1973,16 @@ private fun MemberListContentsView(
                     )
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(list.title, color = palette.ink, style = AppType.sectionTitle)
+                    Text(
+                        list.title,
+                        color = palette.ink,
+                        style = AppType.sectionTitle,
+                        modifier = Modifier.semantics { heading() },
+                    )
                     Text(
                         buildString {
                             append(privacyText)
-                            if (list.storiesCount > 0) append(" · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                            memberListCountLabel(list)?.let { append(" · $it") }
                         },
                         color = palette.mut,
                         fontSize = 12.5.sp,
@@ -1924,12 +1990,11 @@ private fun MemberListContentsView(
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
+            if (stackedFields) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     TonalField(
                         value = queryDraft,
                         onValueChange = state::editMemberListQueryDraft,
@@ -1941,14 +2006,42 @@ private fun MemberListContentsView(
                         a11yLabel = "Filter this list",
                         minHeight = 48.dp,
                     )
+                    AppButton(
+                        label = "Search",
+                        onClick = submitListSearch,
+                        palette = palette,
+                        enabled = !state.memberListItemsLoading,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                AppButton(
-                    label = "Search",
-                    onClick = submitListSearch,
-                    palette = palette,
-                    enabled = !state.memberListItemsLoading,
-                    style = AppButtonStyle.Secondary,
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        TonalField(
+                            value = queryDraft,
+                            onValueChange = state::editMemberListQueryDraft,
+                            placeholder = "Filter this list",
+                            palette = palette,
+                            leadingIcon = Icons.Filled.Search,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submitListSearch() }),
+                            a11yLabel = "Filter this list",
+                            minHeight = 48.dp,
+                        )
+                    }
+                    AppButton(
+                        label = "Search",
+                        onClick = submitListSearch,
+                        palette = palette,
+                        enabled = !state.memberListItemsLoading,
+                        style = AppButtonStyle.Secondary,
+                    )
+                }
             }
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -2029,7 +2122,7 @@ private fun MemberListContentsView(
             }
             MemberCollectionLoadState.Failed -> item {
                 Text(
-                    "Couldn't load this list. Use Retry above.",
+                    "Couldn't load this list.",
                     color = palette.mut,
                     style = AppType.supporting,
                     modifier = Modifier.padding(vertical = 12.dp),
@@ -2044,7 +2137,7 @@ private fun MemberListContentsView(
                 ) {
                     Text(
                         if (canRetry) {
-                            "This list can't be loaded for the current account. Retry, or sign out and sign in again."
+                            "This list can't be loaded for this account right now."
                         } else {
                             "This list can't be loaded until your session is verified. Sign out and sign in again."
                         },
@@ -2059,6 +2152,18 @@ private fun MemberListContentsView(
                             palette = palette,
                             style = AppButtonStyle.Secondary,
                         )
+                    } else {
+                        TextButton(
+                            onClick = signOut,
+                            enabled = !state.memberSignOutBusy && !state.memberRemovalBusy,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                if (state.memberSignOutBusy) "Signing out…" else "Sign out",
+                                color = if (state.memberSignOutBusy) palette.mut else palette.acc,
+                                fontSize = 14.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -2214,6 +2319,11 @@ private fun collectionCardSubtitle(
     failed -> "Couldn't load"
     loaded && count != null -> ""
     else -> ""
+}
+
+private fun memberListCountLabel(list: LiveUserList): String? {
+    if (!list.storiesCountKnown && list.storiesCount <= 0) return null
+    return "${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}"
 }
 
 @Composable
@@ -2482,7 +2592,7 @@ private fun MemberListRow(
                 .semantics(mergeDescendants = true) {
                     contentDescription = buildString {
                         append("${list.title}. $privacy")
-                        if (list.storiesCount > 0) append(", ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                        memberListCountLabel(list)?.let { append(", $it") }
                         append(". Open list.")
                     }
                 }
@@ -2512,7 +2622,7 @@ private fun MemberListRow(
                 Text(
                     buildString {
                         append(privacy)
-                        if (list.storiesCount > 0) append(" · ${list.storiesCount} ${if (list.storiesCount == 1) "story" else "stories"}")
+                        memberListCountLabel(list)?.let { append(" · $it") }
                     },
                     color = palette.mut,
                     style = AppType.supporting,
@@ -2695,7 +2805,12 @@ private fun SigningOutSurface(palette: Palette) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Account", color = palette.ink, style = AppType.screenTitle)
+            Text(
+                "Account",
+                color = palette.ink,
+                style = AppType.screenTitle,
+                modifier = Modifier.semantics { heading() },
+            )
             Text(
                 "Signing out",
                 color = palette.act,

@@ -8,13 +8,9 @@ import org.junit.Test
 class ReadingHubPrefsTest {
 
     @Test
-    fun defaultsArePrivacyConservative() {
+    fun defaultsArePrivacyConservativeAndKeysAreDistinct() {
         assertTrue(ReadingHubPrefs.DEFAULT_COUNTS)
         assertFalse(ReadingHubPrefs.DEFAULT_SUGGESTIONS)
-    }
-
-    @Test
-    fun preferenceKeysAreDistinct() {
         assertNotEquals(ReadingHubPrefs.COUNTS_KEY, ReadingHubPrefs.SUGGESTIONS_KEY)
     }
 }

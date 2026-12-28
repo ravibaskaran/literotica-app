@@ -86,16 +86,13 @@ class StoryActionPolicyTest {
     }
 
     @Test
-    fun readStaysEnabledOfflineWithCompleteLocalText() {
-        val state = StoryActionPolicy.states(
+    fun readStaysEnabledOfflineWithCompleteOrPartialIncompleteLocalText() {
+        val complete = StoryActionPolicy.states(
             context(hasPublicIdentity = true, hasLocalText = true, offline = true),
         ).read
-        assertEnabled(state)
-    }
+        assertEnabled(complete)
 
-    @Test
-    fun readStaysEnabledOfflineForPartialIncompleteLocalSession() {
-        val state = StoryActionPolicy.states(
+        val partial = StoryActionPolicy.states(
             context(
                 hasPublicIdentity = true,
                 hasLocalText = true,
@@ -103,7 +100,7 @@ class StoryActionPolicyTest {
                 offline = true,
             ),
         ).read
-        assertEnabled(state)
+        assertEnabled(partial)
     }
 
     @Test
@@ -161,7 +158,20 @@ class StoryActionPolicyTest {
     }
 
     @Test
-    fun downloadUnknownEligibilityIsDisabled() {
+    fun downloadUnknownOrDeniedStaysDisabledEvenWithLocalTextAndNetwork() {
+        val unknownBase = context(
+            hasPublicIdentity = true,
+            hasLocalText = true,
+            isDownloaded = false,
+            allowDownload = DownloadEligibility.Unknown,
+            canDownloadNow = true,
+            offline = false,
+        )
+        val unknown = StoryActionPolicy.states(unknownBase)
+        assertEnabled(unknown.read)
+        assertDisabled(unknown.download, ActionReason.UnknownEligibility)
+        assertHidden(unknown.removeDownload, ActionReason.NotSaved)
+        assertFalse(StoryAction.Download in StoryActionPolicy.availableActions(unknownBase))
         assertDisabled(
             StoryActionPolicy.states(
                 context(
@@ -172,10 +182,13 @@ class StoryActionPolicyTest {
             ).download,
             ActionReason.UnknownEligibility,
         )
-    }
 
-    @Test
-    fun downloadDeniedIsDisabled() {
+        val deniedCtx = unknownBase.copy(allowDownload = DownloadEligibility.KnownDenied)
+        val denied = StoryActionPolicy.states(deniedCtx)
+        assertEnabled(denied.read)
+        assertDisabled(denied.download, ActionReason.DownloadDenied)
+        assertHidden(denied.removeDownload, ActionReason.NotSaved)
+        assertFalse(StoryAction.Download in StoryActionPolicy.availableActions(deniedCtx))
         assertDisabled(
             StoryActionPolicy.states(
                 context(
@@ -286,12 +299,12 @@ class StoryActionPolicyTest {
     }
 
     @Test
-    fun authorAndSeriesRequireIdentityAndTheirOwnMetadata() {
-        val states = StoryActionPolicy.states(
+    fun authorAndSeriesRequireIdentityTheirOwnMetadataAndAreIndependent() {
+        val none = StoryActionPolicy.states(
             context(hasPublicIdentity = true, hasAuthorId = false, hasSeries = false),
         )
-        assertHidden(states.openAuthor, ActionReason.MissingAuthor)
-        assertHidden(states.openSeries, ActionReason.MissingSeries)
+        assertHidden(none.openAuthor, ActionReason.MissingAuthor)
+        assertHidden(none.openSeries, ActionReason.MissingSeries)
 
         val withMetadata = StoryActionPolicy.states(
             context(hasPublicIdentity = true, hasAuthorId = true, hasSeries = true),
@@ -304,6 +317,18 @@ class StoryActionPolicyTest {
         )
         assertHidden(noIdentity.openAuthor, ActionReason.MissingPublicIdentity)
         assertHidden(noIdentity.openSeries, ActionReason.MissingPublicIdentity)
+
+        val authorOnly = StoryActionPolicy.states(
+            context(hasPublicIdentity = true, hasAuthorId = true, hasSeries = false),
+        )
+        assertEnabled(authorOnly.openAuthor)
+        assertHidden(authorOnly.openSeries, ActionReason.MissingSeries)
+
+        val seriesOnly = StoryActionPolicy.states(
+            context(hasPublicIdentity = true, hasAuthorId = false, hasSeries = true),
+        )
+        assertHidden(seriesOnly.openAuthor, ActionReason.MissingAuthor)
+        assertEnabled(seriesOnly.openSeries)
     }
 
     @Test
@@ -412,30 +437,6 @@ class StoryActionPolicyTest {
     }
 
     @Test
-    fun downloadUnknownOrDeniedStaysDisabledEvenWithLocalTextAndNetwork() {
-        val base = context(
-            hasPublicIdentity = true,
-            hasLocalText = true,
-            isDownloaded = false,
-            allowDownload = DownloadEligibility.Unknown,
-            canDownloadNow = true,
-            offline = false,
-        )
-        val unknown = StoryActionPolicy.states(base)
-        assertEnabled(unknown.read)
-        assertDisabled(unknown.download, ActionReason.UnknownEligibility)
-        assertHidden(unknown.removeDownload, ActionReason.NotSaved)
-        assertFalse(StoryAction.Download in StoryActionPolicy.availableActions(base))
-
-        val deniedCtx = base.copy(allowDownload = DownloadEligibility.KnownDenied)
-        val denied = StoryActionPolicy.states(deniedCtx)
-        assertEnabled(denied.read)
-        assertDisabled(denied.download, ActionReason.DownloadDenied)
-        assertHidden(denied.removeDownload, ActionReason.NotSaved)
-        assertFalse(StoryAction.Download in StoryActionPolicy.availableActions(deniedCtx))
-    }
-
-    @Test
     fun offlineSavedStoryWithLocalMembershipAllowsLocalTogglesOnly() {
         val ctx = context(
             hasPublicIdentity = true,
@@ -495,21 +496,6 @@ class StoryActionPolicyTest {
         assertHidden(states.removeDownload, ActionReason.NotSaved)
         assertFalse(StoryAction.Read in StoryActionPolicy.availableActions(ctx))
         assertFalse(StoryAction.Download in StoryActionPolicy.availableActions(ctx))
-    }
-
-    @Test
-    fun authorAndSeriesAvailabilityAreIndependent() {
-        val authorOnly = StoryActionPolicy.states(
-            context(hasPublicIdentity = true, hasAuthorId = true, hasSeries = false),
-        )
-        assertEnabled(authorOnly.openAuthor)
-        assertHidden(authorOnly.openSeries, ActionReason.MissingSeries)
-
-        val seriesOnly = StoryActionPolicy.states(
-            context(hasPublicIdentity = true, hasAuthorId = false, hasSeries = true),
-        )
-        assertHidden(seriesOnly.openAuthor, ActionReason.MissingAuthor)
-        assertEnabled(seriesOnly.openSeries)
     }
 
     @Test

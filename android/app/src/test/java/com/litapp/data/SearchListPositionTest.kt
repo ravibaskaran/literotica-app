@@ -5,16 +5,11 @@ import org.junit.Test
 
 class SearchListPositionTest {
     @Test
-    fun scroll_snapshot_restores_the_same_row_and_pixel_offset_after_details() {
+    fun scroll_snapshot_restores_row_and_offset_and_rejects_negative_platform_values() {
         val searchState = SearchListPosition().save(index = 8, offset = 37)
-        val detailsRouteDoesNotOwnOrReplaceSearchPosition = searchState
 
-        assertEquals(8, detailsRouteDoesNotOwnOrReplaceSearchPosition.index)
-        assertEquals(37, detailsRouteDoesNotOwnOrReplaceSearchPosition.offset)
-    }
-
-    @Test
-    fun scroll_snapshot_rejects_negative_platform_values() {
+        assertEquals(8, searchState.index)
+        assertEquals(37, searchState.offset)
         assertEquals(SearchListPosition(), SearchListPosition().save(index = -1, offset = -10))
     }
 }

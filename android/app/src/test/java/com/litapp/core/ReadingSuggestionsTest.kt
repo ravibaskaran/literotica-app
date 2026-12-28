@@ -32,7 +32,7 @@ class ReadingSuggestionsTest {
     private val history = listOf(work("lit:read", title = "Read", author = "Recent Author", category = "Romance"))
 
     @Test
-    fun emptyHistoryReturnsNoSuggestions() {
+    fun emptyHistoryReturnsNoneWhileMatchingHistorySuggestsAuthorAndCategoryWithReasons() {
         val candidates = listOf(work("lit:a"))
         assertTrue(
             buildLocalSuggestions(
@@ -43,17 +43,14 @@ class ReadingSuggestionsTest {
                 savedSearches = emptyList(),
             ).isEmpty(),
         )
-    }
 
-    @Test
-    fun suggestsSameAuthorOrCategoryWithExplainableReason() {
-        val candidates = listOf(
+        val matching = listOf(
             work("lit:cat", title = "Category pick", author = "Other", category = "Romance"),
             work("lit:auth", title = "Author pick", author = "Recent Author", category = "Crime"),
         )
         val suggestions = buildLocalSuggestions(
             history = history,
-            candidates = candidates,
+            candidates = matching,
             readingStates = emptyMap(),
             filters = SearchFilters(),
             savedSearches = emptyList(),
@@ -64,7 +61,7 @@ class ReadingSuggestionsTest {
     }
 
     @Test
-    fun respectsCategoryExclusionsCompletedHideReadAudioAndHistory() {
+    fun exclusionsRespectCategoryCompletedHideReadAudioHistoryPoetryAndInProgress() {
         val candidates = listOf(
             work("lit:read", title = "Read", author = "Recent Author", category = "Romance"),
             work("lit:completed", author = "Recent Author", category = "Romance"),
@@ -86,6 +83,33 @@ class ReadingSuggestionsTest {
             savedSearches = emptyList(),
         )
         assertEquals(listOf("lit:ok"), suggestions.map { it.workId })
+
+        val poetryCandidates = listOf(
+            work("lit:poetry", author = "Recent Author", contentType = "poetry"),
+            work("lit:story", author = "Recent Author", contentType = "story"),
+        )
+        val poetrySuggestions = buildLocalSuggestions(
+            history = history,
+            candidates = poetryCandidates,
+            readingStates = emptyMap(),
+            filters = SearchFilters(),
+            savedSearches = emptyList(),
+        )
+        assertEquals(listOf("lit:story"), poetrySuggestions.map { it.workId })
+
+        val progressCandidates = listOf(
+            work("lit:unread", author = "Recent Author"),
+            work("lit:progress", author = "Recent Author"),
+        )
+        val progressStates = mapOf("lit:progress" to ReadingStatus.InProgress)
+        val progressSuggestions = buildLocalSuggestions(
+            history = history,
+            candidates = progressCandidates,
+            readingStates = progressStates,
+            filters = SearchFilters(hideRead = true),
+            savedSearches = emptyList(),
+        )
+        assertEquals(listOf("lit:unread"), progressSuggestions.map { it.workId })
     }
 
     @Test
@@ -130,38 +154,5 @@ class ReadingSuggestionsTest {
         )
         assertEquals(listOf("lit:mystery"), suggestions.map { it.workId })
         assertEquals("In your saved search Cozy mystery", suggestions[0].reason)
-    }
-
-    @Test
-    fun poetryIsDeferredAndExcludedFromSuggestions() {
-        val candidates = listOf(
-            work("lit:poetry", author = "Recent Author", contentType = "poetry"),
-            work("lit:story", author = "Recent Author", contentType = "story"),
-        )
-        val suggestions = buildLocalSuggestions(
-            history = history,
-            candidates = candidates,
-            readingStates = emptyMap(),
-            filters = SearchFilters(),
-            savedSearches = emptyList(),
-        )
-        assertEquals(listOf("lit:story"), suggestions.map { it.workId })
-    }
-
-    @Test
-    fun exclusionsAndHideReadRespectInProgressWithoutExcludingUnread() {
-        val candidates = listOf(
-            work("lit:unread", author = "Recent Author"),
-            work("lit:progress", author = "Recent Author"),
-        )
-        val states = mapOf("lit:progress" to ReadingStatus.InProgress)
-        val suggestions = buildLocalSuggestions(
-            history = history,
-            candidates = candidates,
-            readingStates = states,
-            filters = SearchFilters(hideRead = true),
-            savedSearches = emptyList(),
-        )
-        assertEquals(listOf("lit:unread"), suggestions.map { it.workId })
     }
 }

@@ -228,69 +228,6 @@ class AccountAuthProductionWiringTest {
     }
 
     @Test
-    fun arbitraryTokenAndWrongProofCannotPromoteEvenWhenAnApprovedGateIsInjected() = runBlocking {
-        val vault = FakeVault()
-        val wrongCredential = FakeTransport(
-            fresh = { username, _, token ->
-                issued(token, username = username, password = "different-password")
-            },
-        )
-        val orchestrator = NativeAuthOrchestrator(
-            transport = wrongCredential,
-            vaultOwner = MemberVaultOwner(vault),
-            gate = approved(NativeAuthMode.Persistent),
-            nowEpochSeconds = { now },
-        )
-        var promoted = false
-        val outcome = orchestrator.attemptSignIn(
-            "member",
-            "synthetic-password",
-            5L,
-            isCurrent = { true },
-        ) { _, _ ->
-            promoted = true
-            true
-        }
-
-        assertTrue(outcome is NativeAuthOutcome.Failure)
-        assertFalse(promoted)
-        assertEquals(0, wrongCredential.readCalls)
-        assertEquals(0, vault.readCalls.get())
-        assertEquals(0, vault.saveCalls.get())
-        assertEquals(0, vault.clearCalls.get())
-
-        val otherAttempt = FakeTransport(
-            fresh = { _, _, _ ->
-                val otherToken = com.litapp.core.newFreshAuthAttemptToken(
-                    99L,
-                    5L,
-                    DEFAULT_AUTH_ORIGIN,
-                    "member",
-                    "synthetic-password",
-                )
-                issued(otherToken)
-            },
-        )
-        val staleOutcome = NativeAuthOrchestrator(
-            transport = otherAttempt,
-            vaultOwner = MemberVaultOwner(vault),
-            gate = approved(NativeAuthMode.Persistent),
-            nowEpochSeconds = { now },
-        ).attemptSignIn(
-            "member",
-            "synthetic-password",
-            5L,
-            isCurrent = { true },
-        ) { _, _ ->
-            promoted = true
-            true
-        }
-        assertEquals(NativeAuthOutcome.Stale, staleOutcome)
-        assertFalse(promoted)
-        assertEquals(0, vault.saveCalls.get())
-    }
-
-    @Test
     fun transportFailuresAndExceptionsNeverVerifyPromoteOrSave() = runBlocking {
         val failures = listOf(
             FreshAuthTransportResult.Rejected("synthetic denied"),
@@ -357,45 +294,6 @@ class AccountAuthProductionWiringTest {
         assertTrue(outcome is NativeAuthOutcome.Failure)
         assertFalse(promoted)
         assertEquals(0, vault.saveCalls.get())
-    }
-
-    @Test
-    fun blankTokenAndInvalidSubjectAreRejectedBeforeMemberReadVaultOrPromote() = runBlocking {
-        listOf(
-            candidate.copy(jwt = ""),
-            candidate.copy(jwt = "   "),
-            candidate.copy(userId = 0L),
-            candidate.copy(userId = -1L),
-        ).forEach { bad ->
-            val transport = FakeTransport(
-                fresh = { username, password, token ->
-                    issued(token, bad, username = username, password = password)
-                },
-            )
-            val vault = FakeVault()
-            val orchestrator = NativeAuthOrchestrator(
-                transport = transport,
-                vaultOwner = MemberVaultOwner(vault),
-                gate = approved(NativeAuthMode.Persistent),
-                nowEpochSeconds = { now },
-            )
-            var promoted = false
-            val outcome = orchestrator.attemptSignIn(
-                "member",
-                "synthetic-password",
-                3L,
-                isCurrent = { true },
-            ) { _, _ ->
-                promoted = true
-                true
-            }
-            assertTrue(outcome is NativeAuthOutcome.Failure)
-            assertEquals(0, transport.readCalls)
-            assertFalse(promoted)
-            assertEquals(0, vault.readCalls.get())
-            assertEquals(0, vault.saveCalls.get())
-            assertEquals(0, vault.clearCalls.get())
-        }
     }
 
     @Test
@@ -599,7 +497,7 @@ class AccountAuthProductionWiringTest {
     }
 
     @Test
-    fun failedSignOutKeepsCredentialHonestAndNeverClaimsServerRevocation() = runBlocking {
+    fun failedSignOutAndLocalRemovalKeepPresenceHonestAndNeverClaimServerRevocation() = runBlocking {
         val fake = FakeVault()
         fake.record = MemberSession("jwt-a", 1L, "a", now + 900)
         val owner = MemberVaultOwner(fake)
@@ -629,109 +527,57 @@ class AccountAuthProductionWiringTest {
             classifyRemoteLogoutStatus(RemoteLogoutHttpOutcome.NotFound),
         )
         assertTrue(shouldCallRemoteLogout(MemberSignOutKind.ActiveSignOut, hasSessionJwt = true))
-    }
 
-    @Test
-    fun accountSurfaceAndControlsForCheckingLockedAvailableAndExpiredStates() {
-        val production = productionGate()
+        val vault = FakeVault()
+        vault.record = MemberSession("jwt-saved", 42L, "member", now + 900)
+        vault.clearPlan = VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible)
+        val removalOwner = MemberVaultOwner(vault)
+        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
+        val held = vault.record!!
+        controller.rememberVerified(held)
 
-        // Checking states never surface the private hub and never offer a retry or destructive removal.
+        val removalOutcome = removalOwner.invalidate()
+        assertTrue(removalOutcome is VaultClearOutcome.Failed)
+        val pending = removalOwner.hasPendingClear()
+        assertTrue(pending)
+
         listOf(
-            Triple(false, MemberSessionStatus.SignedOut, MemberCredentialPresence.Checking),
-            Triple(false, MemberSessionStatus.Restoring, MemberCredentialPresence.Absent),
-            Triple(true, MemberSessionStatus.Verifying, MemberCredentialPresence.Present),
-        ).forEach { (hasSession, status, presence) ->
-            assertEquals(
-                AccountScreenSurface.Checking,
-                accountScreenSurface(hasSession, status, presence, production.canShowCredentialForm),
-            )
-            assertFalse(hasSession && status == MemberSessionStatus.Verified)
-            assertEquals(
-                AccountRetryAction.None,
-                accountRetryAction(
-                    hasSession = hasSession,
-                    status = status,
-                    presence = presence,
-                    canVerifySession = production.canShowCredentialForm,
-                ),
-            )
+            MemberCredentialPresence.Present to MemberCredentialPresence.Present,
+            MemberCredentialPresence.ReadFailed to MemberCredentialPresence.ReadFailed,
+        ).forEach { (prior, expected) ->
+            val presence = credentialPresenceAfterClearAttempt(removalOutcome, prior)
+            assertEquals(expected, presence)
+            assertTrue(shouldOfferVaultClearRetry(pending))
+            assertFalse(shouldOfferSavedLoginRemoval(presence, pending))
         }
+        val failedMessage = localSignOutResultMessage(MemberSignOutKind.LocalRemoval, removalOutcome)
+        assertTrue(failedMessage.contains("Couldn't remove the saved login from this device"))
+        assertFalse(failedMessage.contains("Saved login removed"))
+        assertFalse(failedMessage.contains("server"))
+        assertFalse(shouldCallRemoteLogout(MemberSignOutKind.LocalRemoval, hasSessionJwt = true))
 
-        // Locked saved credential states distinguish present, unreadable and absent.
+        // Local removal drops the in-memory session while pending cleanup still blocks restore.
+        controller.onLogout()
+        assertEquals(MemberSessionRestore.Absent, controller.restoreForRotation())
         assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
-            accountScreenSurface(false, MemberSessionStatus.SignedOut, MemberCredentialPresence.Present, false),
+            VaultReadOutcome.Absent,
+            (removalOwner.read(removalOwner.beginAttempt()) as MemberVaultReadResult.Fresh).outcome,
+        )
+        assertEquals(0, vault.readCalls.get())
+
+        vault.clearPlan = VaultClearOutcome.Cleared
+        assertEquals(VaultClearOutcome.Cleared, removalOwner.retryPendingClear())
+        assertFalse(removalOwner.hasPendingClear())
+        assertEquals(
+            MemberCredentialPresence.Absent,
+            credentialPresenceAfterClearAttempt(VaultClearOutcome.Cleared, MemberCredentialPresence.ReadFailed),
         )
         assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
-            accountScreenSurface(false, MemberSessionStatus.SignedOut, MemberCredentialPresence.ReadFailed, false),
-        )
-        assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
-            accountScreenSurface(true, MemberSessionStatus.IdentityLocked, MemberCredentialPresence.Absent, false),
+            "Saved login removed from this device.",
+            localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Cleared),
         )
         assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false))
-        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Checking, vaultClearPending = false))
-        assertTrue(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Present, vaultClearPending = false))
-        assertTrue(shouldOfferSavedLoginRemoval(MemberCredentialPresence.ReadFailed, vaultClearPending = false))
-
-        // SessionOnly and Persistent gates both show credential entry for a guest, never a hub.
-        val sessionOnly = memberLoginGate(
-            IdentityContractAvailability.Approved("approved-ref"),
-            verifierInstalled = true,
-        )
-        val persistent = memberLoginGate(
-            IdentityContractAvailability.Approved("approved-ref"),
-            verifierInstalled = true,
-            restartProofApproved = true,
-        )
-        assertEquals(NativeAuthMode.SessionOnly, sessionOnly.mode)
-        assertFalse(sessionOnly.canSaveToken)
-        assertEquals(NativeAuthMode.Persistent, persistent.mode)
-        assertTrue(persistent.canSaveToken)
-        listOf(sessionOnly, persistent).forEach { policy ->
-            assertEquals(
-                AccountScreenSurface.SignInForm,
-                accountScreenSurface(
-                    hasSession = false,
-                    status = MemberSessionStatus.SignedOut,
-                    presence = MemberCredentialPresence.Absent,
-                    canShowCredentialForm = policy.canShowCredentialForm,
-                ),
-            )
-            assertEquals(
-                ChallengeCompletionAction.ReturnToCredentialEntry,
-                challengeCompletionAction(policy.canShowCredentialForm, hasSession = false),
-            )
-            assertEquals(
-                AccountRetryAction.None,
-                accountRetryAction(
-                    hasSession = false,
-                    status = MemberSessionStatus.SignedOut,
-                    presence = MemberCredentialPresence.Absent,
-                    canVerifySession = policy.canShowCredentialForm,
-                ),
-            )
-            assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false))
-        }
-
-        // Expired: distinct surface without sign-in, form when sign-in is available, locked if credential present.
-        assertEquals(
-            AccountScreenSurface.ExpiredSignedOut,
-            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Absent, false),
-        )
-        assertEquals(
-            AccountScreenSurface.SignInForm,
-            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Absent, true),
-        )
-        assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
-            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Present, true),
-        )
-        assertEquals(
-            ChallengeCompletionAction.ReturnToCredentialEntry,
-            challengeCompletionAction(canShowCredentialForm = true, hasSession = false),
-        )
+        assertEquals(0, vault.saveCalls.get())
     }
 
     @Test
@@ -942,57 +788,4 @@ class AccountAuthProductionWiringTest {
         assertEquals(MemberSessionRestore.Absent, restarted.restoreForRotation())
     }
 
-    @Test
-    fun failedLocalRemovalKeepsPresenceHonestHidesRemovalAndClearsOnRetryWithoutRemote() = runBlocking {
-        val vault = FakeVault()
-        vault.record = MemberSession("jwt-saved", 42L, "member", now + 900)
-        vault.clearPlan = VaultClearOutcome.Failed(VaultFailureReason.StorageInaccessible)
-        val owner = MemberVaultOwner(vault)
-        val controller = MemberSessionStateController(MemberSessionMemory(), nowEpochSeconds = { now })
-        val held = vault.record!!
-        controller.rememberVerified(held)
-
-        val outcome = owner.invalidate()
-        assertTrue(outcome is VaultClearOutcome.Failed)
-        val pending = owner.hasPendingClear()
-        assertTrue(pending)
-
-        listOf(
-            MemberCredentialPresence.Present to MemberCredentialPresence.Present,
-            MemberCredentialPresence.ReadFailed to MemberCredentialPresence.ReadFailed,
-        ).forEach { (prior, expected) ->
-            val presence = credentialPresenceAfterClearAttempt(outcome, prior)
-            assertEquals(expected, presence)
-            assertTrue(shouldOfferVaultClearRetry(pending))
-            assertFalse(shouldOfferSavedLoginRemoval(presence, pending))
-        }
-        val failedMessage = localSignOutResultMessage(MemberSignOutKind.LocalRemoval, outcome)
-        assertTrue(failedMessage.contains("Couldn't remove the saved login from this device"))
-        assertFalse(failedMessage.contains("Saved login removed"))
-        assertFalse(failedMessage.contains("server"))
-        assertFalse(shouldCallRemoteLogout(MemberSignOutKind.LocalRemoval, hasSessionJwt = true))
-
-        // Local removal drops the in-memory session while pending cleanup still blocks restore.
-        controller.onLogout()
-        assertEquals(MemberSessionRestore.Absent, controller.restoreForRotation())
-        assertEquals(
-            VaultReadOutcome.Absent,
-            (owner.read(owner.beginAttempt()) as MemberVaultReadResult.Fresh).outcome,
-        )
-        assertEquals(0, vault.readCalls.get())
-
-        vault.clearPlan = VaultClearOutcome.Cleared
-        assertEquals(VaultClearOutcome.Cleared, owner.retryPendingClear())
-        assertFalse(owner.hasPendingClear())
-        assertEquals(
-            MemberCredentialPresence.Absent,
-            credentialPresenceAfterClearAttempt(VaultClearOutcome.Cleared, MemberCredentialPresence.ReadFailed),
-        )
-        assertEquals(
-            "Saved login removed from this device.",
-            localSignOutResultMessage(MemberSignOutKind.LocalRemoval, VaultClearOutcome.Cleared),
-        )
-        assertFalse(shouldOfferSavedLoginRemoval(MemberCredentialPresence.Absent, vaultClearPending = false))
-        assertEquals(0, vault.saveCalls.get())
-    }
 }

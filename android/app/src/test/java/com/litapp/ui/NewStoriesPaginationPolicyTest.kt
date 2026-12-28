@@ -341,6 +341,8 @@ class NewStoriesPaginationPolicyTest {
         assertNull(cancelled.error)
         assertNull(cancelled.challengeUrl)
         assertNull(cancelled.failedTargetPage)
+        assertEquals(1, NewStoriesPaginationPolicy.retryTargetPage(cancelled))
+        assertEquals(initial.generation + 1L, cancelled.generation)
 
         val (retryPending, retryRequest) = NewStoriesPaginationPolicy.beginRequest(cancelled, 2)
         assertTrue(retryPending.loading)

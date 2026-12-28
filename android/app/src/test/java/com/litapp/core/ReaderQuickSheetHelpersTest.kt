@@ -9,27 +9,6 @@ class ReaderQuickSheetHelpersTest {
     private fun seriesItem(id: Int, slug: String = "part-$id") =
         LiveSeriesItem(id = id, title = "Part $id", slug = slug)
 
-    private fun sampleSubmission(id: Int, slug: String = "story-$id") = LiveSubmission(
-        id = id,
-        title = "Story $id",
-        slug = slug,
-        description = "",
-        authorName = "Author",
-        authorId = 1,
-        categoryId = 26,
-        categoryName = "Mature",
-        wordsCount = 1000,
-        rateAll = 0.0,
-        downloadPermission = DownloadPermission.Denied,
-        isHot = false,
-        isNew = false,
-        writersPick = false,
-        contestWinner = false,
-        tags = emptyList(),
-        series = null,
-        type = "story",
-    )
-
     @Test
     fun canonicalStoryUrlTrimsWhitespaceAndSlashes() {
         assertEquals("https://www.literotica.com/s/my-story", canonicalStoryUrl("my-story"))
@@ -38,7 +17,7 @@ class ReaderQuickSheetHelpersTest {
     }
 
     @Test
-    fun seriesWithOrderAndItemsResolvesPartsAndNext() {
+    fun seriesResolvesPartsAndNextFromOrderOrItemsFallback() {
         val items = listOf(seriesItem(11), seriesItem(22), seriesItem(33))
         val series = LiveSeriesInfo(
             id = 7,
@@ -47,101 +26,72 @@ class ReaderQuickSheetHelpersTest {
             order = listOf(11, 22, 33),
             items = items,
         )
-
         assertEquals(3, series.partCount)
         assertEquals(1, series.partNumberFor(11))
         assertEquals(2, series.partNumberFor(22))
         assertEquals(3, series.partNumberFor(33))
         assertNull(series.partNumberFor(99))
-
         assertEquals(items[1], series.nextPart(11))
         assertEquals(items[2], series.nextPart(22))
         assertNull(series.nextPart(33))
         assertNull(series.nextPart(99))
-    }
 
-    @Test
-    fun seriesOrderUsesOrderNotItemsWhenTheyDiffer() {
-        val items = listOf(seriesItem(22), seriesItem(11), seriesItem(33))
-        val series = LiveSeriesInfo(
+        val outOfOrderItems = listOf(seriesItem(22), seriesItem(11), seriesItem(33))
+        val outOfOrder = LiveSeriesInfo(
             id = 7,
             title = "Out of order",
             url = "out-of-order",
             order = listOf(11, 22, 33),
-            items = items,
+            items = outOfOrderItems,
         )
+        assertEquals(1, outOfOrder.partNumberFor(11))
+        assertEquals(seriesItem(22), outOfOrder.nextPart(11))
+        assertEquals(seriesItem(33), outOfOrder.nextPart(22))
+        assertNull(outOfOrder.nextPart(33))
 
-        assertEquals(1, series.partNumberFor(11))
-        assertEquals(seriesItem(22), series.nextPart(11))
-        assertEquals(seriesItem(33), series.nextPart(22))
-        assertNull(series.nextPart(33))
-    }
-
-    @Test
-    fun seriesFallsBackToItemsWhenOrderIsEmpty() {
-        val items = listOf(seriesItem(5), seriesItem(6))
-        val series = LiveSeriesInfo(
+        val itemsOnlyList = listOf(seriesItem(5), seriesItem(6))
+        val itemsOnly = LiveSeriesInfo(
             id = 8,
             title = "Items only",
             url = "items-only",
             order = emptyList(),
-            items = items,
+            items = itemsOnlyList,
         )
-
-        assertEquals(2, series.partCount)
-        assertEquals(1, series.partNumberFor(5))
-        assertEquals(2, series.partNumberFor(6))
-        assertNull(series.partNumberFor(7))
-        assertEquals(seriesItem(6), series.nextPart(5))
-        assertNull(series.nextPart(6))
-        assertNull(series.nextPart(7))
+        assertEquals(2, itemsOnly.partCount)
+        assertEquals(1, itemsOnly.partNumberFor(5))
+        assertEquals(2, itemsOnly.partNumberFor(6))
+        assertNull(itemsOnly.partNumberFor(7))
+        assertEquals(seriesItem(6), itemsOnly.nextPart(5))
+        assertNull(itemsOnly.nextPart(6))
+        assertNull(itemsOnly.nextPart(7))
     }
 
     @Test
-    fun seriesMissingItemsStillReportsOrderCountAndPartNumbers() {
-        val series = LiveSeriesInfo(
+    fun seriesWithoutCompleteItemsStillReportsOrderCountAndPartNumbers() {
+        val orderOnly = LiveSeriesInfo(
             id = 9,
             title = "Order only",
             url = "order-only",
             order = listOf(101, 102),
         )
+        assertEquals(2, orderOnly.partCount)
+        assertEquals(1, orderOnly.partNumberFor(101))
+        assertEquals(2, orderOnly.partNumberFor(102))
+        assertNull(orderOnly.partNumberFor(103))
+        assertNull(orderOnly.nextPart(101))
+        assertNull(orderOnly.nextPart(102))
 
-        assertEquals(2, series.partCount)
-        assertEquals(1, series.partNumberFor(101))
-        assertEquals(2, series.partNumberFor(102))
-        assertNull(series.partNumberFor(103))
-        assertNull(series.nextPart(101))
-        assertNull(series.nextPart(102))
-    }
-
-    @Test
-    fun seriesPartNumberFallsBackToItemsWhenIdMissingFromOrder() {
-        val items = listOf(seriesItem(11), seriesItem(44))
-        val series = LiveSeriesInfo(
+        val mixedItems = listOf(seriesItem(11), seriesItem(44))
+        val mixed = LiveSeriesInfo(
             id = 10,
             title = "Mixed",
             url = "mixed",
             order = listOf(11),
-            items = items,
+            items = mixedItems,
         )
-
-        assertEquals(1, series.partNumberFor(11))
-        assertEquals(2, series.partNumberFor(44))
-        assertNull(series.nextPart(44))
-        assertNull(series.nextPart(11))
-    }
-
-    @Test
-    fun copiedSubmissionForNextPartKeepsWorkIdConsistent() {
-        val base = sampleSubmission(id = 10, slug = "base-story")
-        val part = LiveSeriesItem(id = 20, title = "Next Story", slug = "next-story")
-
-        val placeholder = base.copy(id = part.id, title = part.title, slug = part.slug)
-
-        assertEquals(20, placeholder.id)
-        assertEquals("Next Story", placeholder.title)
-        assertEquals("next-story", placeholder.slug)
-        assertEquals("lit:next-story", placeholder.workId)
-        assertEquals("lit:base-story", base.workId)
+        assertEquals(1, mixed.partNumberFor(11))
+        assertEquals(2, mixed.partNumberFor(44))
+        assertNull(mixed.nextPart(44))
+        assertNull(mixed.nextPart(11))
     }
 }

@@ -13,7 +13,7 @@ private data class ExpectedLanguage(
 class LanguageAndCategoryTest {
 
     @Test
-    fun litLanguageEntriesMatchVerifiedIdsNamesAndCodes() {
+    fun litLanguageEntriesMatchVerifiedIdsNamesCodesAndFromIdFallbacks() {
         val expected = listOf(
             ExpectedLanguage(1, "English", "English", "EN"),
             ExpectedLanguage(2, "Español", "Spanish", "ES"),
@@ -31,10 +31,7 @@ class LanguageAndCategoryTest {
             assertEquals(expected[idx].englishName, lang.englishName)
             assertEquals(expected[idx].code, lang.code)
         }
-    }
 
-    @Test
-    fun litLanguageFromIdFallsBackToEnglishForMissingOrUnknownIds() {
         assertEquals(LitLanguage.English, LitLanguage.fromId(null))
         assertEquals(LitLanguage.English, LitLanguage.fromId(0))
         assertEquals(LitLanguage.English, LitLanguage.fromId(99))
@@ -45,7 +42,7 @@ class LanguageAndCategoryTest {
     }
 
     @Test
-    fun submissionCountParsingHandlesNumbersStringsNullsAndNegatives() {
+    fun submissionCountParsingAndLiveCategoryFieldsMatchExpectedValues() {
         assertEquals(1234, parseSubmissionCount(1234))
         assertEquals(456, parseSubmissionCount(" 456 "))
         assertEquals(90, parseSubmissionCount(90.7))
@@ -54,10 +51,7 @@ class LanguageAndCategoryTest {
         assertEquals(0, parseSubmissionCount("-7"))
         assertEquals(0, parseSubmissionCount("not-a-number"))
         assertEquals(0, parseSubmissionCount(""))
-    }
 
-    @Test
-    fun liveCategoryHoldsSubmissionCount() {
         val category = LiveCategory(
             id = 26,
             name = "Mature",

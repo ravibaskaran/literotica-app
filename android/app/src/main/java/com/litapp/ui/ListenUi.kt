@@ -20,11 +20,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -100,7 +106,7 @@ internal const val LISTEN_VOICE_DATA_STEPS =
     "Open Android Settings > System > Languages & input > Text-to-speech output > Google speech synthesis > Install voice data, download this language, then tap Refresh engines."
 
 internal const val LISTEN_NOTIFICATION_SETTINGS_MESSAGE =
-    "Narration needs LitApp notifications. Open Android Settings > Apps > LitApp > Notifications, turn on notifications and allow the Listening playback channel, then tap Play again. Keeping the app open does not bypass this check."
+    "Narration needs LitApp notifications. Open Android Settings > Apps > LitApp > Notifications, turn on notifications and allow the Narration channel, then tap Play again. Keeping the app open does not bypass this check."
 
 internal data class ListenRouteEligibility(
     val canNarrate: Boolean,
@@ -567,8 +573,13 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         .filter { speechLanguageMatches(it.localeTag, locale) }
         .distinctBy(::routeKey)
     val missingRoutes = discoveredRoutes.filter { route -> entries.none { routeKey(it.route) == routeKey(route) } }
+    var listenDiscoveryRequested by remember { mutableStateOf(false) }
+    val previewNotice = listenDisplayMessage(
+        listenVisiblePreviewMessage(state.listenPreviewMessage, state.listenState.message),
+    )
 
     LaunchedEffect(Unit) {
+        listenDiscoveryRequested = true
         state.discoverListenEngines()
     }
     DisposableEffect(Unit) {
@@ -582,7 +593,12 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Listening", color = palette.ink, style = AppType.screenTitle)
+        Text(
+            "Listening",
+            color = palette.ink,
+            style = AppType.screenTitle,
+            modifier = Modifier.semantics { heading() },
+        )
         Text(
             LISTEN_ELIGIBILITY_EXPLANATION,
             color = palette.mut,
@@ -618,7 +634,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 palette = palette,
                 onClick = { state.setListenLocalOnly(!consent.localOnly) },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Local voices only, ${if (consent.localOnly) "on" else "off"}",
+                a11yLabel = "Local voices only",
             )
             FlowChip(
                 label = "Approve Google engine",
@@ -629,7 +645,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     else state.approveListenEngine(GOOGLE_TTS_PACKAGE)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Approve Google speech engine, ${if (GOOGLE_TTS_PACKAGE in consent.approvedEngines) "on" else "off"}",
+                a11yLabel = "Approve Google speech engine",
             )
             FlowChip(
                 label = "Allow Google online samples",
@@ -640,8 +656,24 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     state.setListenEngineOnline(GOOGLE_TTS_PACKAGE, allow)
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Allow Google online samples, ${if (GOOGLE_TTS_PACKAGE in consent.networkApprovedEngines && !consent.localOnly) "on" else "off"}",
+                a11yLabel = "Allow Google online samples",
             )
+        }
+        previewNotice?.let { message ->
+            Text(
+                message,
+                color = palette.mut,
+                style = AppType.supporting,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (listenNeedsConsentSaveRetry(message)) {
+                AppButton(
+                    label = "Retry saving consent",
+                    onClick = { state.retryPendingListenConsentSave() },
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
+                )
+            }
         }
 
         SectionHeading("Installed engines", palette)
@@ -661,7 +693,11 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
         }
         if (engines.isEmpty()) {
             Text(
-                if (state.listenDiscovering) "Checking installed speech engines." else "No installed speech engines were found.",
+                if (state.listenDiscovering || !listenDiscoveryRequested) {
+                    "Checking installed speech engines."
+                } else {
+                    "No installed speech engines were found."
+                },
                 color = palette.mut,
                 style = AppType.supporting,
             )
@@ -701,7 +737,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                             else state.approveListenEngine(engine.enginePackage)
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
-                        a11yLabel = "Approve ${engine.engineLabel}, ${if (approved) "on" else "off"}",
+                        a11yLabel = "Approve ${engine.engineLabel}",
                     )
                     if (approved && hasNetwork) {
                         val online = engine.enginePackage in consent.networkApprovedEngines && !consent.localOnly
@@ -713,7 +749,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                                 state.setListenEngineOnline(engine.enginePackage, !online)
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "Allow ${engine.engineLabel} online samples, ${if (online) "on" else "off"}",
+                            a11yLabel = "Allow ${engine.engineLabel} online samples",
                         )
                     }
                 }
@@ -790,17 +826,20 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                             palette = palette,
                             onClick = { state.updateListenRouteEntries(locale, reorderPreference(entries, index, 0)) },
                             modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
                             a11yLabel = "Make ${entry.route.voiceName} preferred",
                         )
                     }
                     if (controls.isPreferred) {
-                        FlowChip(
+                        TagChip(
                             label = "Preferred",
-                            selected = true,
+                            variant = TagChipVariant.Static,
                             palette = palette,
-                            onClick = {},
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "${entry.route.voiceName} preferred",
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clearAndSetSemantics {
+                                    contentDescription = "${entry.route.voiceName} preferred"
+                                },
                         )
                     }
                     if (eligibility.canToggleEnabled) {
@@ -901,25 +940,6 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 role = Role.Button,
             )
         }
-        listenDisplayMessage(
-            listenVisiblePreviewMessage(state.listenPreviewMessage, state.listenState.message),
-        )?.let { message ->
-            Text(
-                message,
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            if (listenNeedsConsentSaveRetry(message)) {
-                AppButton(
-                    label = "Retry saving consent",
-                    onClick = { state.retryPendingListenConsentSave() },
-                    palette = palette,
-                    style = AppButtonStyle.Secondary,
-                )
-            }
-        }
-
         SectionHeading("Playback controls", palette)
         Text(
             "Speed ${formatRate(preferences.rate)}×",
@@ -938,6 +958,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     palette = palette,
                     onClick = { state.setListenRate(preset) },
                     modifier = Modifier.heightIn(min = 48.dp),
+                    role = Role.RadioButton,
                     a11yLabel = "Speed ${formatRate(preset)} times",
                 )
             }
@@ -955,6 +976,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     palette = palette,
                     onClick = { state.setListenPitch(preset) },
                     modifier = Modifier.heightIn(min = 48.dp),
+                    role = Role.RadioButton,
                     a11yLabel = "Pitch ${formatPitch(preset)}",
                 )
             }
@@ -970,7 +992,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 palette = palette,
                 onClick = { state.setListenFollow(!preferences.follow) },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Follow narration, ${if (preferences.follow) "on" else "off"}",
+                a11yLabel = "Follow narration",
             )
             FlowChip(
                 label = "Headphones only",
@@ -978,7 +1000,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 palette = palette,
                 onClick = { state.setListenHeadphonesOnly(!preferences.headphonesOnly) },
                 modifier = Modifier.heightIn(min = 48.dp),
-                a11yLabel = "Headphones only, ${if (preferences.headphonesOnly) "on" else "off"}",
+                a11yLabel = "Headphones only",
             )
         }
         Text(
@@ -988,8 +1010,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
             style = AppType.supporting,
         )
         Text(
-            "Background narration requires LitApp notifications. If notifications are off, open Android Settings > Apps > LitApp > Notifications, " +
-                "allow notifications and the Listening playback channel, then tap Play again. Keeping the app open does not bypass this check.",
+            LISTEN_NOTIFICATION_SETTINGS_MESSAGE,
             color = palette.mut,
             style = AppType.supporting,
         )
@@ -1006,6 +1027,7 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                     palette = palette,
                     onClick = { state.setListenTimer(option) },
                     modifier = Modifier.heightIn(min = 48.dp),
+                    role = Role.RadioButton,
                     a11yLabel = "Sleep timer ${timerLabel(option)}",
                 )
             }
@@ -1017,14 +1039,16 @@ internal fun ListenSettingsScreen(state: AppState, palette: Palette) {
                 style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
             )
         }
-        listenDisplayMessage(state.listenState.message)?.let { message ->
-            Text(
-                message,
-                color = palette.mut,
-                style = AppType.supporting,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        listenDisplayMessage(state.listenState.message)
+            ?.takeIf { it != previewNotice }
+            ?.let { message ->
+                Text(
+                    message,
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         Text(
             "Preview uses a neutral phrase only. Story text is never stored as audio, in backups or in logs.",
             color = palette.mut,

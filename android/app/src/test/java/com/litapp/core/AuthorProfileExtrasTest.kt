@@ -9,7 +9,7 @@ import org.junit.Test
 class AuthorProfileExtrasTest {
 
     @Test
-    fun sanitizeExternalHomepageRejectsUnsafeOrIncompleteValues() {
+    fun sanitizeExternalHomepageRejectsUnsafeOrIncompleteAndAcceptsCleanHttpsUrls() {
         assertNull(sanitizeExternalHomepage(null))
         assertNull(sanitizeExternalHomepage(""))
         assertNull(sanitizeExternalHomepage("   "))
@@ -21,10 +21,7 @@ class AuthorProfileExtrasTest {
         assertNull(sanitizeExternalHomepage("https:///path"))
         assertNull(sanitizeExternalHomepage("javascript:alert(1)"))
         assertNull(sanitizeExternalHomepage("https://exa mple.com"))
-    }
 
-    @Test
-    fun sanitizeExternalHomepageAcceptsCleanHttpsUrls() {
         assertEquals("https://example.com", sanitizeExternalHomepage("https://example.com"))
         assertEquals("https://example.com", sanitizeExternalHomepage("  https://example.com  "))
         assertEquals(
@@ -35,23 +32,17 @@ class AuthorProfileExtrasTest {
     }
 
     @Test
-    fun authorBrowserUrlsRejectBlankUsernames() {
+    fun authorBrowserUrlsRejectBlankUsernamesBuildPinnedLinksAndEncodeSpecialCharacters() {
         assertNull(authorContactUrl(""))
         assertNull(authorContactUrl("   "))
         assertNull(authorFavoritesUrl(""))
         assertNull(authorFavoritesUrl("   "))
-    }
 
-    @Test
-    fun authorBrowserUrlsBuildPinnedLiteroticaLinks() {
         assertEquals("https://www.literotica.com/authors/JaneDoe", authorContactUrl("JaneDoe"))
         assertEquals("https://www.literotica.com/authors/JaneDoe/favorites", authorFavoritesUrl("JaneDoe"))
         assertEquals("https://www.literotica.com/authors/JaneDoe", authorContactUrl("  JaneDoe  "))
         assertEquals("https://www.literotica.com/authors/JaneDoe/favorites", authorFavoritesUrl("  JaneDoe  "))
-    }
 
-    @Test
-    fun authorBrowserUrlsEncodeSpacesAndSpecialCharacters() {
         val contact = authorContactUrl("Jane Doe")
         val favorites = authorFavoritesUrl("Jane Doe")
         assertEquals("https://www.literotica.com/authors/Jane%20Doe", contact)
@@ -65,7 +56,7 @@ class AuthorProfileExtrasTest {
     }
 
     @Test
-    fun authorProfileStatsOmitsZeroCounts() {
+    fun authorProfileStatsOmitZerosKeepOrderAndPreferSubmissionsCount() {
         val zeroProfile = LiveAuthorProfile(
             userId = 1,
             username = "nobody",
@@ -87,10 +78,7 @@ class AuthorProfileExtrasTest {
             listOf("Submissions" to 5, "Following" to 2, "Fav stories" to 1),
             authorProfileStats(mixed),
         )
-    }
 
-    @Test
-    fun authorProfileStatsKeepOrderAndPreferSubmissionsCount() {
         val profile = LiveAuthorProfile(
             userId = 7,
             username = "writer",

@@ -24,7 +24,7 @@ class StoryCommentsTest {
     )
 
     @Test
-    fun buildLiveCommentFallsBackToAnonymousForMissingOrBlankAuthor() {
+    fun buildLiveCommentFallsBackForAnonymousAndPreservesRealAuthors() {
         val rawNames = listOf(null, "", "   ", "null", " NULL ")
         rawNames.forEach { rawName ->
             val result = buildLiveComment(
@@ -41,10 +41,7 @@ class StoryCommentsTest {
             assertEquals(0, result.authorId)
             assertFalse(result.hasProfile)
         }
-    }
 
-    @Test
-    fun buildLiveCommentPreservesRealAuthorAndCoercesNegativeId() {
         val result = buildLiveComment(
             id = 21473026,
             dateEpochSec = 1797838274L,
@@ -110,15 +107,12 @@ class StoryCommentsTest {
     }
 
     @Test
-    fun formatCommentDateHandlesNonPositiveAndKnownEpoch() {
+    fun commentDateAndLongParsingHandleKnownNonPositiveAndInvalidInputs() {
         assertEquals("", formatCommentDate(0L, ZoneOffset.UTC))
         assertEquals("", formatCommentDate(-5L, ZoneOffset.UTC))
         assertEquals("Nov 14, 2023", formatCommentDate(1_700_000_000L, ZoneOffset.UTC))
         assertEquals("Jan 1, 1970", formatCommentDate(1L, ZoneOffset.UTC))
-    }
 
-    @Test
-    fun parseFlexibleLongReadsNumbersAndNumericStrings() {
         assertEquals(1797838274L, parseFlexibleLong(1797838274L))
         assertEquals(1797838274L, parseFlexibleLong(" 1797838274 "))
         assertEquals(0L, parseFlexibleLong("not-a-number"))

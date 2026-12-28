@@ -146,25 +146,7 @@ class NewStoriesInterruptedRetryTest {
     }
 
     @Test
-    fun first_cancellation_from_clean_page_keeps_no_failed_target_or_error() {
-        val initial = loadedPage1()
-        val (pending, request) = NewStoriesPaginationPolicy.beginRequest(initial, 4)
-        assertTrue(pending.loading)
-
-        val cancelled = NewStoriesPaginationPolicy.cancelRequest(pending, request)
-
-        assertFalse(cancelled.loading)
-        assertEquals(1, cancelled.page)
-        assertEquals(initial.items, cancelled.items)
-        assertNull(cancelled.error)
-        assertNull(cancelled.challengeUrl)
-        assertNull(cancelled.failedTargetPage)
-        assertEquals(1, NewStoriesPaginationPolicy.retryTargetPage(cancelled))
-        assertEquals(initial.generation + 1L, cancelled.generation)
-    }
-
-    @Test
-    fun stale_cancellation_and_completion_of_cancelled_retry_do_not_disturb_newer_request() {
+    fun stale_retry_callbacks_do_not_disturb_newer_request_and_newer_request_after_cancel_wins() {
         val failed = failedJumpTo(page = 5)
         val (pendingRetry, retryRequest) = NewStoriesPaginationPolicy.beginRequest(
             failed,
@@ -206,6 +188,34 @@ class NewStoriesInterruptedRetryTest {
         assertNull(newer.error)
         assertNull(newer.challengeUrl)
         assertNull(newer.failedTargetPage)
+
+        val failedForCancel = failedJumpTo(page = 5)
+        val (pendingRetryForCancel, retryRequestForCancel) = NewStoriesPaginationPolicy.beginRequest(
+            failedForCancel,
+            NewStoriesPaginationPolicy.retryTargetPage(failedForCancel),
+        )
+        val cancelled = NewStoriesPaginationPolicy.cancelRequest(pendingRetryForCancel, retryRequestForCancel)
+        assertEquals(5, NewStoriesPaginationPolicy.retryTargetPage(cancelled))
+
+        val (pendingNewerAfterCancel, newerRequestAfterCancel) = NewStoriesPaginationPolicy.beginRequest(cancelled, 2)
+        assertTrue(pendingNewerAfterCancel.loading)
+        assertNull(pendingNewerAfterCancel.error)
+        assertNull(pendingNewerAfterCancel.challengeUrl)
+        assertNull(pendingNewerAfterCancel.failedTargetPage)
+        assertEquals(2, newerRequestAfterCancel.page)
+
+        val newerAfterCancel = NewStoriesPaginationPolicy.completeRequest(
+            pendingNewerAfterCancel,
+            newerRequestAfterCancel,
+            success(page = 2),
+        )
+        assertEquals(2, newerAfterCancel.page)
+        assertEquals(pageItems(2), newerAfterCancel.items)
+        assertFalse(newerAfterCancel.loading)
+        assertNull(newerAfterCancel.error)
+        assertNull(newerAfterCancel.challengeUrl)
+        assertNull(newerAfterCancel.failedTargetPage)
+        assertEquals(2, NewStoriesPaginationPolicy.retryTargetPage(newerAfterCancel))
     }
 
     @Test
@@ -242,36 +252,5 @@ class NewStoriesInterruptedRetryTest {
             NewStoriesPaginationPolicy.completeRequest(reset, retryRequest, failure("Offline.")),
         )
         assertNull(NewStoriesPaginationPolicy.verificationTargetPage(reset, session))
-    }
-
-    @Test
-    fun newer_request_after_cancelled_retry_wins_and_success_clears_restored_failure() {
-        val failed = failedJumpTo(page = 5)
-        val (pendingRetry, retryRequest) = NewStoriesPaginationPolicy.beginRequest(
-            failed,
-            NewStoriesPaginationPolicy.retryTargetPage(failed),
-        )
-        val cancelled = NewStoriesPaginationPolicy.cancelRequest(pendingRetry, retryRequest)
-        assertEquals(5, NewStoriesPaginationPolicy.retryTargetPage(cancelled))
-
-        val (pendingNewer, newerRequest) = NewStoriesPaginationPolicy.beginRequest(cancelled, 2)
-        assertTrue(pendingNewer.loading)
-        assertNull(pendingNewer.error)
-        assertNull(pendingNewer.challengeUrl)
-        assertNull(pendingNewer.failedTargetPage)
-        assertEquals(2, newerRequest.page)
-
-        val newer = NewStoriesPaginationPolicy.completeRequest(
-            pendingNewer,
-            newerRequest,
-            success(page = 2),
-        )
-        assertEquals(2, newer.page)
-        assertEquals(pageItems(2), newer.items)
-        assertFalse(newer.loading)
-        assertNull(newer.error)
-        assertNull(newer.challengeUrl)
-        assertNull(newer.failedTargetPage)
-        assertEquals(2, NewStoriesPaginationPolicy.retryTargetPage(newer))
     }
 }

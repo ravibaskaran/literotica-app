@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -125,185 +127,224 @@ internal fun ListenBottomPlayer(
     // Callers pass user-safe copy already filtered through listenDisplayMessage.
     val displayNotice = notice?.takeIf { it.isNotBlank() }
     val statusText = listenBottomStatusText(status, pauseReason)
+    // Controls paint on the reader surface; derive every role from that palette.
+    val playerPalette = palette.copy(
+        bg = readerPalette.background,
+        ink = readerPalette.text,
+        mut = readerPalette.muted,
+        act = readerPalette.accent,
+        on = readerPalette.background,
+        soft = readerPalette.background,
+        rule = readerPalette.rule,
+        acc = readerPalette.accent,
+        panel = readerPalette.background,
+    )
+    val readerIsDark = luminance(readerPalette.background) < 0.5
+    val playerColorScheme = MaterialTheme.colorScheme.copy(
+        primary = playerPalette.act,
+        onPrimary = playerPalette.on,
+        primaryContainer = playerPalette.bg,
+        onPrimaryContainer = playerPalette.ink,
+        secondary = playerPalette.act,
+        onSecondary = playerPalette.on,
+        secondaryContainer = playerPalette.bg,
+        onSecondaryContainer = playerPalette.ink,
+        tertiary = playerPalette.acc,
+        onTertiary = playerPalette.on,
+        background = playerPalette.bg,
+        onBackground = playerPalette.ink,
+        surface = playerPalette.bg,
+        onSurface = playerPalette.ink,
+        surfaceVariant = playerPalette.bg,
+        onSurfaceVariant = playerPalette.mut,
+        outline = playerPalette.rule,
+        outlineVariant = playerPalette.rule,
+        error = playerPalette.acc,
+        onError = playerPalette.on,
+    )
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(readerPalette.background, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            "Listening · $statusText",
-            color = readerPalette.text,
-            style = AppType.control,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        routeLabel?.takeIf { it.isNotBlank() }?.let { label ->
-            Text(label, color = readerPalette.muted, style = AppType.supporting, maxLines = 2)
-        }
-        displayNotice?.let { message ->
-            Text(
-                message,
-                color = if (blocking) palette.acc else readerPalette.muted,
-                style = AppType.supporting,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        if (showReturnToNarration) {
-            AppButton(
-                label = "Return to narration",
-                onClick = onReturnToNarration,
-                palette = palette,
-                modifier = Modifier.fillMaxWidth(),
-                style = AppButtonStyle.Secondary,
-            )
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            AppButton(
-                label = if (active) "Pause" else "Play",
-                onClick = onPlayPause,
-                enabled = playPauseEnabled,
-                palette = palette,
-                style = AppButtonStyle.Primary,
-                modifier = Modifier.semantics {
-                    contentDescription = if (active) "Pause narration" else "Play narration"
-                },
-            )
-            AppButton(
-                label = "Stop",
-                onClick = onStop,
-                palette = palette,
-                style = AppButtonStyle.Secondary,
-                modifier = Modifier.semantics { contentDescription = "Stop narration" },
-            )
-            TextButton(
-                onClick = { expandedState = !expandedState },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics {
-                        contentDescription = if (expandedState) {
-                            "Less listening controls"
-                        } else {
-                            "More listening controls"
-                        }
-                    },
-            ) {
-                Text(
-                    if (expandedState) "Less" else "More",
-                    color = palette.act,
-                    style = AppType.control,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        if (expandedState) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+    CompositionLocalProvider(LocalIsDarkTheme provides readerIsDark) {
+        MaterialTheme(colorScheme = playerColorScheme) {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .background(playerPalette.bg, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (speedLabel != null && onSpeedClick != null) {
-                    FlowChip(
-                        label = speedLabel,
-                        selected = false,
-                        palette = palette,
-                        onClick = onSpeedClick,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "$speedLabel. Change speed",
-                    )
-                }
-                FlowChip(
-                    label = "Voice",
-                    selected = false,
-                    palette = palette,
-                    onClick = onOpenVoiceSettings,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    role = Role.Button,
-                    a11yLabel = "Open listening voice settings",
+                Text(
+                    "Listening · $statusText",
+                    color = playerPalette.ink,
+                    style = AppType.control,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (timerLabel != null && onTimerClick != null) {
-                    FlowChip(
-                        label = timerLabel,
-                        selected = false,
-                        palette = palette,
-                        onClick = onTimerClick,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Timer $timerLabel. Change timer",
+                routeLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                    Text(label, color = playerPalette.mut, style = AppType.supporting, maxLines = 2)
+                }
+                displayNotice?.let { message ->
+                    Text(
+                        message,
+                        color = if (blocking) playerPalette.acc else playerPalette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                if (canPreviousSentence) {
-                    FlowChip(
-                        label = "Previous sentence",
-                        selected = false,
-                        palette = palette,
-                        onClick = onPreviousSentence,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Previous sentence",
+                if (showReturnToNarration) {
+                    AppButton(
+                        label = "Return to narration",
+                        onClick = onReturnToNarration,
+                        palette = playerPalette,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = AppButtonStyle.Secondary,
                     )
                 }
-                if (canNextSentence) {
-                    FlowChip(
-                        label = "Next sentence",
-                        selected = false,
-                        palette = palette,
-                        onClick = onNextSentence,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Next sentence",
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppButton(
+                        label = if (active) "Pause" else "Play",
+                        onClick = onPlayPause,
+                        enabled = playPauseEnabled,
+                        palette = playerPalette,
+                        style = AppButtonStyle.Primary,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (active) "Pause narration" else "Play narration"
+                        },
                     )
+                    AppButton(
+                        label = "Stop",
+                        onClick = onStop,
+                        palette = playerPalette,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.semantics { contentDescription = "Stop narration" },
+                    )
+                    TextButton(
+                        onClick = { expandedState = !expandedState },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = if (expandedState) {
+                                    "Less listening controls"
+                                } else {
+                                    "More listening controls"
+                                }
+                            },
+                    ) {
+                        Text(
+                            if (expandedState) "Less" else "More",
+                            color = playerPalette.act,
+                            style = AppType.control,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
-                if (canPreviousParagraph) {
-                    FlowChip(
-                        label = "Previous paragraph",
-                        selected = false,
-                        palette = palette,
-                        onClick = onPreviousParagraph,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Previous paragraph",
-                    )
-                }
-                if (canNextParagraph) {
-                    FlowChip(
-                        label = "Next paragraph",
-                        selected = false,
-                        palette = palette,
-                        onClick = onNextParagraph,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Next paragraph",
-                    )
-                }
-                if (showRetry) {
-                    FlowChip(
-                        label = "Retry",
-                        selected = false,
-                        palette = palette,
-                        onClick = onRetry,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Retry narration",
-                    )
-                }
-                if (canLoadNextPage) {
-                    FlowChip(
-                        label = "Load next page",
-                        selected = false,
-                        palette = palette,
-                        onClick = onLoadNextPage,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        role = Role.Button,
-                        a11yLabel = "Load next page for narration",
-                    )
+                if (expandedState) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (speedLabel != null && onSpeedClick != null) {
+                            FlowChip(
+                                label = speedLabel,
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onSpeedClick,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "$speedLabel. Change speed",
+                            )
+                        }
+                        FlowChip(
+                            label = "Voice",
+                            selected = false,
+                            palette = playerPalette,
+                            onClick = onOpenVoiceSettings,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            role = Role.Button,
+                            a11yLabel = "Open listening voice settings",
+                        )
+                        if (timerLabel != null && onTimerClick != null) {
+                            FlowChip(
+                                label = timerLabel,
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onTimerClick,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Timer $timerLabel. Change timer",
+                            )
+                        }
+                        if (canPreviousSentence) {
+                            FlowChip(
+                                label = "Previous sentence",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onPreviousSentence,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Previous sentence",
+                            )
+                        }
+                        if (canNextSentence) {
+                            FlowChip(
+                                label = "Next sentence",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onNextSentence,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Next sentence",
+                            )
+                        }
+                        if (canPreviousParagraph) {
+                            FlowChip(
+                                label = "Previous paragraph",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onPreviousParagraph,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Previous paragraph",
+                            )
+                        }
+                        if (canNextParagraph) {
+                            FlowChip(
+                                label = "Next paragraph",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onNextParagraph,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Next paragraph",
+                            )
+                        }
+                        if (showRetry) {
+                            FlowChip(
+                                label = "Retry",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onRetry,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Retry narration",
+                            )
+                        }
+                        if (canLoadNextPage) {
+                            FlowChip(
+                                label = "Load next page",
+                                selected = false,
+                                palette = playerPalette,
+                                onClick = onLoadNextPage,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                role = Role.Button,
+                                a11yLabel = "Load next page for narration",
+                            )
+                        }
+                    }
                 }
             }
         }

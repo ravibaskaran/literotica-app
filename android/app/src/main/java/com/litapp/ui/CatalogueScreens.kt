@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -25,9 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -54,7 +51,6 @@ import com.litapp.core.LiveCategory
 import com.litapp.core.LiveFeedOrder
 import com.litapp.core.LivePeriod
 import com.litapp.core.LiveSubmission
-import com.litapp.core.LiveTag
 import com.litapp.core.formatCompactCount
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -130,238 +126,6 @@ internal fun BrowseSearchRow(
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             )
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun CategoriesScreen(
-    categories: List<LiveCategory>,
-    onSearchStories: () -> Unit,
-    onOpenCategory: (LiveCategory) -> Unit,
-    palette: Palette,
-    listState: LazyListState = rememberLazyListState(),
-    popularTags: List<LiveTag> = emptyList(),
-    onOpenPopularTag: ((String) -> Unit)? = null,
-    onOpenTopStories: (() -> Unit)? = null,
-    onOpenTagsHub: (() -> Unit)? = null,
-    onOpenContests: (() -> Unit)? = null,
-    onOpenAuthorsHub: (() -> Unit)? = null,
-    onOpenNewStories: (() -> Unit)? = null,
-    onOpenFilters: (() -> Unit)? = null,
-    browseLoading: Boolean = false,
-    browseError: String? = null,
-    browseChallengeUrl: String? = null,
-    onRetryBrowse: (() -> Unit)? = null,
-    onVerifyBrowse: ((String) -> Unit)? = null,
-) {
-    val density = LocalDensityTokens.current
-    val dark = LocalIsDarkTheme.current
-    val isCompact = density.density == LayoutDensity.Compact
-    val grouped = remember(categories) { groupCategoriesByAlpha(categories) }
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        item {
-            BrowseSearchRow(
-                palette = palette,
-                onSearchStories = onSearchStories,
-                onOpenFilters = onOpenFilters,
-                modifier = Modifier.padding(top = 4.dp, bottom = density.sectionGap),
-            )
-
-            // Solid CoverPalettes 2x2 Chicklet Hub Deck (zero fabricated counts)
-            if (onOpenTopStories != null || onOpenTagsHub != null || onOpenContests != null || onOpenAuthorsHub != null) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(density.gridGap),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = density.sectionGap),
-                ) {
-                    if (onOpenTopStories != null || onOpenContests != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(density.gridGap),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            onOpenTopStories?.let {
-                                HubChickletCard(
-                                    title = "Top Stories",
-                                    subtitle = "Ranked & trending",
-                                    icon = Icons.Filled.Star,
-                                    iconTint = ChickletPalettes.GoldDark,
-                                    tone = ChickletPalettes.topStories(dark),
-                                    onClick = it,
-                                    compact = isCompact,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            onOpenContests?.let {
-                                HubChickletCard(
-                                    title = "Contests",
-                                    subtitle = "Winners & awards",
-                                    icon = LitIcons.Trophy,
-                                    tone = ChickletPalettes.contests(dark),
-                                    onClick = it,
-                                    compact = isCompact,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                    if (onOpenTagsHub != null || onOpenAuthorsHub != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(density.gridGap),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            onOpenTagsHub?.let {
-                                HubChickletCard(
-                                    title = "Top Tags",
-                                    subtitle = "Filter by date",
-                                    icon = LitIcons.Hash,
-                                    tone = ChickletPalettes.topTags(dark),
-                                    onClick = it,
-                                    compact = isCompact,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            onOpenAuthorsHub?.let {
-                                HubChickletCard(
-                                    title = "Authors",
-                                    subtitle = "Top, new & search",
-                                    icon = Icons.Filled.Edit,
-                                    tone = ChickletPalettes.authors(dark),
-                                    onClick = it,
-                                    compact = isCompact,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Compact New Stories shortcut near the hub deck (no fabricated counts)
-            if (onOpenNewStories != null) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = density.sectionGap),
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    TagChip(
-                        label = "New Stories",
-                        variant = TagChipVariant.Navigation,
-                        palette = palette,
-                        onClick = onOpenNewStories,
-                        a11yLabel = "Open New Stories",
-                    )
-                }
-            }
-
-            if (browseError != null || browseChallengeUrl != null) {
-                LiveStatusBanner(
-                    error = browseError,
-                    challengeUrl = browseChallengeUrl,
-                    palette = palette,
-                    onRetry = onRetryBrowse,
-                    onVerifyInApp = onVerifyBrowse,
-                    modifier = Modifier.padding(bottom = density.sectionGap),
-                )
-            }
-
-            // Neutral outlined Popular tags chicklets (ranking never implies selection)
-            if (popularTags.isNotEmpty() && onOpenPopularTag != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    SectionHeading("Popular tags", palette)
-                    if (onOpenTagsHub != null) {
-                        Text(
-                            "See all ›",
-                            color = palette.act,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable(onClick = onOpenTagsHub)
-                                .padding(horizontal = 4.dp, vertical = 14.dp)
-                                .semantics { contentDescription = "See all tags" },
-                        )
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = density.sectionGap),
-                ) {
-                    popularTags.take(if (isCompact) 10 else 8).forEach { tag ->
-                        TagChicklet(
-                            label = tag.tag,
-                            tone = ChickletPalettes.normalTag(dark),
-                            leadingHash = true,
-                            bordered = true,
-                            a11yLabel = "Search stories tagged ${tag.tag}",
-                            onClick = { onOpenPopularTag(tag.tag) },
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                SectionHeading("Categories", palette)
-                Text(
-                    "A–Z",
-                    color = palette.mut,
-                    style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-
-        if (browseLoading && categories.isEmpty()) {
-            item {
-                Text(
-                    "Loading categories…",
-                    color = palette.mut,
-                    style = AppType.supporting,
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        } else if (categories.isEmpty() && browseError == null && browseChallengeUrl == null) {
-            item {
-                EmptyStateIllustration(
-                    icon = LitIcons.BookOpen,
-                    title = "No categories loaded",
-                    body = "Connect and retry, or open Library for offline downloads.",
-                    palette = palette,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    ctaLabel = onRetryBrowse?.let { "Retry" },
-                    onCta = onRetryBrowse,
-                )
-            }
-        }
-
-        grouped.forEach { group ->
-            item(key = "alpha-${group.label}") {
-                FieldLabel(
-                    text = group.label,
-                    palette = palette,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                )
-            }
-            items(group.items, key = { it.id }) { category ->
-                CatalogueCategoryRow(category, palette, onOpenCategory)
-            }
-        }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -533,6 +297,7 @@ internal fun LiveCategoryFeedScreen(
                 )
             }
             if (category.id > 0 && onSpinStory != null) {
+                val spinnerLabel = if (spinnerBusy) "Spinning…" else "Story Spinner"
                 OutlinedButton(
                     onClick = onSpinStory,
                     enabled = !spinnerBusy,
@@ -540,11 +305,11 @@ internal fun LiveCategoryFeedScreen(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                         .heightIn(min = 48.dp)
-                        .semantics { contentDescription = "Open a random story in this category" },
+                        .semantics { contentDescription = spinnerLabel },
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(
-                        if (spinnerBusy) "Spinning…" else "Story Spinner",
+                        spinnerLabel,
                         color = if (spinnerBusy) palette.mut else palette.act,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -620,7 +385,7 @@ internal fun LiveCategoryFeedScreen(
                         fontSize = 17.sp,
                         textAlign = TextAlign.Center,
                         style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                        modifier = Modifier.width(28.dp),
+                        modifier = Modifier.widthIn(min = 28.dp),
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         LiveSubmissionRow(
@@ -693,13 +458,6 @@ internal fun LivePeriod.shortLabel(): String = when (this) {
     LivePeriod.All -> "All"
 }
 
-private fun LiveFeedOrder.sortCaption(): String = when (this) {
-    LiveFeedOrder.TopRated -> "rating"
-    LiveFeedOrder.MostRead -> "views"
-    LiveFeedOrder.MostFavorited -> "favorites"
-    else -> "order"
-}
-
 private fun LiveSubmission.metricLabel(order: LiveFeedOrder): String? = when (order) {
     LiveFeedOrder.TopRated -> when {
         rateAll > 0.0 && rateCount > 0 -> String.format(Locale.US, "%.1f (%d)", rateAll, rateCount)
@@ -770,5 +528,12 @@ private fun CatalogueCategoryRow(category: LiveCategory, palette: Palette, onOpe
 
 @Composable
 internal fun ShortcutChip(label: String, palette: Palette, onClick: () -> Unit) {
-    FlowChip(label = label, selected = false, palette = palette, onClick = onClick, a11yLabel = "Open $label")
+    FlowChip(
+        label = label,
+        selected = false,
+        palette = palette,
+        onClick = onClick,
+        role = Role.Button,
+        a11yLabel = label,
+    )
 }

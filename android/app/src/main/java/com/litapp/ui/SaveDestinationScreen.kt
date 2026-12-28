@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.litapp.R
 import com.litapp.account.BrowserDestination
 import com.litapp.data.LocalList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -50,21 +52,36 @@ import kotlinx.coroutines.launch
 @Composable
 fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier) {
     val work = state.saveSheetWork ?: return
+    val density = LocalDensityTokens.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val saved = state.isSaved(work)
     var memberListIds by remember(work.id) { mutableStateOf<Set<Long>>(emptySet()) }
+    var membershipLoaded by remember(work.id) { mutableStateOf(false) }
+    var membershipError by remember(work.id) { mutableStateOf<String?>(null) }
+    var membershipRetry by remember(work.id) { mutableStateOf(0) }
+    var busyKey by remember(work.id) { mutableStateOf<String?>(null) }
+    var actionError by remember(work.id) { mutableStateOf<String?>(null) }
     var browserNotice by remember(work.id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(work.id, state.lists) {
-        memberListIds = state.listIdsContaining(work.id)
+    LaunchedEffect(work.id, state.lists, membershipRetry) {
+        try {
+            memberListIds = state.listIdsContaining(work.id)
+            membershipLoaded = true
+            membershipError = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            membershipError = "Couldn't check this work's device lists."
+        }
     }
+    val membershipMessage = membershipError
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = density.gutter, vertical = 16.dp),
     ) {
         Text(
             work.title.uppercase(),
@@ -88,30 +105,109 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
             fontFamily = FontFamily.Serif,
             modifier = Modifier.padding(top = 28.dp, bottom = 4.dp),
         )
-        SavedWorksRow(palette = palette, saved = saved, onToggle = {
-            scope.launch { state.toggleSaved(work) }
-        })
-        Hairline(palette)
-        if (state.lists.isEmpty()) {
-            LocalListsEmptyRow(palette = palette, onOpenLists = { state.tab = Route.DeviceLists })
-            Hairline(palette)
-        } else {
-            state.lists.forEach { list ->
-                val inList = list.id in memberListIds
-                LocalListRow(
-                    list = list,
-                    inList = inList,
-                    palette = palette,
-                    onToggle = {
-                        scope.launch {
-                            if (inList) state.removeFromList(list.id, work.id)
-                            else state.addToList(list.id, work.id)
-                            memberListIds = state.listIdsContaining(work.id)
+        SavedWorksRow(
+            palette = palette,
+            saved = saved,
+            enabled = busyKey == null,
+            onToggle = {
+                if (busyKey == null) {
+                    busyKey = "saved"
+                    actionError = null
+                    scope.launch {
+                        try {
+                            state.toggleSaved(work)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            actionError = "Couldn't update saved works on this device."
+                        } finally {
+                            busyKey = null
                         }
-                    },
+                    }
+                }
+            },
+        )
+        Hairline(palette)
+        when {
+            membershipMessage != null -> {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        membershipMessage,
+                        color = palette.acc,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    AppButton(
+                        label = "Retry",
+                        onClick = {
+                            membershipLoaded = false
+                            membershipError = null
+                            membershipRetry++
+                        },
+                        palette = palette,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Hairline(palette)
+            }
+            !membershipLoaded -> {
+                Text(
+                    "Checking device lists…",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 Hairline(palette)
             }
+            state.lists.isEmpty() -> {
+                LocalListsEmptyRow(palette = palette, onOpenLists = { state.tab = Route.DeviceLists })
+                Hairline(palette)
+            }
+            else -> {
+                state.lists.forEach { list ->
+                    val inList = list.id in memberListIds
+                    LocalListRow(
+                        list = list,
+                        inList = inList,
+                        enabled = busyKey == null,
+                        palette = palette,
+                        onToggle = {
+                            if (busyKey == null) {
+                                val shouldRemove = list.id in memberListIds
+                                busyKey = "list:${list.id}"
+                                actionError = null
+                                scope.launch {
+                                    try {
+                                        if (shouldRemove) state.removeFromList(list.id, work.id)
+                                        else state.addToList(list.id, work.id)
+                                        memberListIds = state.listIdsContaining(work.id)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        actionError = "Couldn't update ${list.name}."
+                                    } finally {
+                                        busyKey = null
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    Hairline(palette)
+                }
+            }
+        }
+        actionError?.let { message ->
+            Text(
+                message,
+                color = palette.acc,
+                style = AppType.supporting,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         Text(
@@ -121,20 +217,19 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
             fontFamily = FontFamily.Serif,
             modifier = Modifier.padding(top = 28.dp, bottom = 12.dp),
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.soft, RoundedCornerShape(12.dp))
-                .padding(16.dp),
-        ) {
-            Text(
-                stringResource(R.string.account_favorites_public),
-                color = palette.act,
-                fontSize = 15.sp,
-            )
-        }
-
         if (state.hasSiteIdentity(work)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.soft, RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+            ) {
+                Text(
+                    stringResource(R.string.account_favorites_public),
+                    color = palette.act,
+                    fontSize = 15.sp,
+                )
+            }
             val openFavoritesInBrowser = {
                 browserNotice = if (openPinnedSiteBrowser(context, BrowserDestination.FavoriteStories.url)) {
                     null
@@ -175,7 +270,7 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
 }
 
 @Composable
-private fun SavedWorksRow(palette: Palette, saved: Boolean, onToggle: () -> Unit) {
+private fun SavedWorksRow(palette: Palette, saved: Boolean, enabled: Boolean = true, onToggle: () -> Unit) {
     val detail = if (saved) {
         "Saved on this device."
     } else {
@@ -185,7 +280,7 @@ private fun SavedWorksRow(palette: Palette, saved: Boolean, onToggle: () -> Unit
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onToggle)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Saved works. $detail ${if (saved) "Remove." else "Save."}"
             }
@@ -205,6 +300,7 @@ private fun LocalListRow(
     list: LocalList,
     inList: Boolean,
     palette: Palette,
+    enabled: Boolean = true,
     onToggle: () -> Unit,
 ) {
     val detail = if (inList) "In this device list · tap to remove" else "Private on this device · tap to add"
@@ -212,7 +308,7 @@ private fun LocalListRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onToggle)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${list.name}. $detail"
             }
@@ -237,7 +333,7 @@ private fun LocalListsEmptyRow(palette: Palette, onOpenLists: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onOpenLists)
+            .clickable(role = Role.Button, onClick = onOpenLists)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Choose a local list. No device lists yet. Open Device lists."
             }
@@ -258,7 +354,7 @@ private fun PublicRow(title: String, detail: String, palette: Palette, onClick: 
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$title. $detail."
             }

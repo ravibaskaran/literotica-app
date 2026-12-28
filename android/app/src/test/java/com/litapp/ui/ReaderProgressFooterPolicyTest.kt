@@ -26,7 +26,7 @@ class ReaderProgressFooterPolicyTest {
     )
 
     @Test
-    fun complete_text_with_reliable_words_shows_word_percent_without_eta() {
+    fun complete_text_with_reliable_words_shows_word_percent_without_eta_and_handles_boundaries() {
         val text = label(
             wordCount = 10_000L,
             wordsReadSoFar = 2_500L,
@@ -35,10 +35,6 @@ class ReaderProgressFooterPolicyTest {
         assertEquals("25% · 2,500 of 10,000 words", text)
         assertFalse(text.contains("min"))
         assertFalse(text.contains("left"))
-    }
-
-    @Test
-    fun complete_text_at_start_and_final_passage_use_word_counts() {
         assertEquals(
             "0% · 0 of 10,000 words",
             label(wordCount = 10_000L, wordsReadSoFar = 0L, hasReliableWordProgress = true),
@@ -69,7 +65,7 @@ class ReaderProgressFooterPolicyTest {
     }
 
     @Test
-    fun partial_text_never_shows_percent_even_with_word_counts() {
+    fun partial_text_never_shows_percent_and_without_current_page_shows_loaded_coverage_only() {
         val text = label(
             complete = false,
             wordCount = 10_000L,
@@ -82,10 +78,6 @@ class ReaderProgressFooterPolicyTest {
         assertEquals("Page 2 of 5 · 2 loaded", text)
         assertFalse(text.contains("%"))
         assertFalse(text.contains("words"))
-    }
-
-    @Test
-    fun partial_text_without_current_page_shows_loaded_coverage_only() {
         assertEquals(
             "2 of 5 loaded",
             label(complete = false, loadedPages = 2, pagesTotal = 5),
@@ -140,7 +132,7 @@ class ReaderProgressFooterPolicyTest {
     }
 
     @Test
-    fun cumulative_words_stop_at_the_current_block_and_clamp_bad_input() {
+    fun cumulative_words_prefix_sums_and_block_word_counting_preserve_clamps_and_skip_blanks() {
         val counts = listOf(10L, 1L, 100L, 5L)
         assertEquals(0L, cumulativeWordsRead(counts, -1))
         assertEquals(10L, cumulativeWordsRead(counts, 0))
@@ -148,20 +140,14 @@ class ReaderProgressFooterPolicyTest {
         assertEquals(116L, cumulativeWordsRead(counts, 99))
         assertEquals(0L, cumulativeWordsRead(emptyList(), 3))
         assertEquals(7L, cumulativeWordsRead(listOf(-4L, 0L, 7L), 2))
-    }
 
-    @Test
-    fun prefix_sums_answer_current_block_reads_without_rescanning() {
         val prefix = cumulativeWordCounts(listOf(10L, 1L, 100L, 5L))
         assertEquals(listOf(10L, 11L, 111L, 116L), prefix)
         assertEquals(111L, wordsReadThroughBlock(prefix, 2))
         assertEquals(116L, wordsReadThroughBlock(prefix, 99))
         assertEquals(0L, wordsReadThroughBlock(prefix, -1))
         assertEquals(0L, wordsReadThroughBlock(emptyList(), 0))
-    }
 
-    @Test
-    fun block_word_counting_ignores_blank_tokens() {
         assertEquals(0L, countBlockWords(""))
         assertEquals(0L, countBlockWords("  \n\t "))
         assertEquals(3L, countBlockWords("one  two\nthree"))

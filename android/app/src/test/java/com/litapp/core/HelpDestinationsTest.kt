@@ -26,7 +26,7 @@ class HelpDestinationsTest {
     private val allowedHosts = setOf("literotica.com", "www.literotica.com", "auth.literotica.com")
 
     @Test
-    fun groupsAndLinksHaveNonBlankFields() {
+    fun directoryHasNonBlankPinnedUrlsAndAllVerifiedDestinationsExactlyOnce() {
         val groups = helpDirectory()
         assertTrue(groups.isNotEmpty())
         groups.forEach { group ->
@@ -38,10 +38,7 @@ class HelpDestinationsTest {
                 assertTrue("Link '${link.title}' URL must not be blank", link.url.isNotBlank())
             }
         }
-    }
 
-    @Test
-    fun everyUrlIsPinnedOfficialHttps() {
         helpDirectory().flatMap { it.links }.forEach { link ->
             assertTrue("${link.url} must start with https://", link.url.startsWith("https://"))
             val uri: URI? = try {
@@ -54,10 +51,7 @@ class HelpDestinationsTest {
             assertTrue("${link.url} host must be pinned", uri?.host in allowedHosts)
             assertEquals("${link.url} must not include userInfo", null, uri?.userInfo)
         }
-    }
 
-    @Test
-    fun allVerifiedDestinationsPresentExactlyOnce() {
         val urls = helpDirectory().flatMap { it.links }.map { it.url }
         assertEquals("Expected 12 destinations", expectedUrls.size, urls.size)
         assertEquals("No duplicate URLs", urls.size, urls.toSet().size)
@@ -65,7 +59,7 @@ class HelpDestinationsTest {
     }
 
     @Test
-    fun faqSubtitleListsAllEightCategories() {
+    fun faqSubtitleListsAllEightCategoriesAndLinkTitlesAreUnique() {
         val faq = helpDirectory().flatMap { it.links }.firstOrNull { it.title == "FAQ" }
         assertNotNull("FAQ link must exist", faq)
         listOf(
@@ -77,10 +71,7 @@ class HelpDestinationsTest {
                 faq!!.subtitle.contains(category),
             )
         }
-    }
 
-    @Test
-    fun linkTitlesAreUnique() {
         val titles = helpDirectory().flatMap { it.links }.map { it.title }
         assertEquals("Link titles must be unique", titles.size, titles.toSet().size)
     }

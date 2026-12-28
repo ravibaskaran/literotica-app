@@ -34,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -81,9 +83,8 @@ internal fun AuthorsHubScreen(
                 Text(
                     "Authors",
                     color = palette.ink,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.weight(1f),
                 )
                 if (state.authorsHubItems.isNotEmpty()) {
                     SectionKicker("${state.authorsHubItems.size} loaded", palette)
@@ -132,6 +133,16 @@ internal fun AuthorsHubScreen(
                         a11yLabel = "Search author name",
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                    state.authorsHubQueryError?.let { error ->
+                        Text(
+                            error,
+                            color = palette.acc,
+                            style = AppType.supporting,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -161,7 +172,14 @@ internal fun AuthorsHubScreen(
         }
         if (state.authorsHubLoading && state.authorsHubItems.isEmpty()) {
             item {
-                Text("Loading authors…", color = palette.mut, fontSize = 14.sp, modifier = Modifier.padding(vertical = 18.dp))
+                Text(
+                    "Loading authors…",
+                    color = palette.mut,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .padding(vertical = 18.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         } else if (state.authorsHubItems.isEmpty() && state.authorsHubError == null && state.authorsHubChallengeUrl == null) {
             item {

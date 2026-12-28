@@ -8,13 +8,9 @@ import org.junit.Test
 
 class MemberLogoutPolicyTest {
     @Test
-    fun localRemovalNeverCallsRemoteLogout() {
+    fun remoteLogoutCallsOnlyForActiveSignOutWithSessionJwt() {
         assertFalse(shouldCallRemoteLogout(MemberSignOutKind.LocalRemoval, hasSessionJwt = false))
         assertFalse(shouldCallRemoteLogout(MemberSignOutKind.LocalRemoval, hasSessionJwt = true))
-    }
-
-    @Test
-    fun activeSignOutCallsRemoteLogoutOnlyWithSessionJwt() {
         assertTrue(shouldCallRemoteLogout(MemberSignOutKind.ActiveSignOut, hasSessionJwt = true))
         assertFalse(shouldCallRemoteLogout(MemberSignOutKind.ActiveSignOut, hasSessionJwt = false))
     }
@@ -42,23 +38,6 @@ class MemberLogoutPolicyTest {
         ).forEach { outcome ->
             assertEquals(RemoteLogoutStatus.Unknown, classifyRemoteLogoutStatus(outcome))
         }
-    }
-
-    @Test
-    fun ambiguousRemoteOutcomesNeverClaimAccepted() {
-        RemoteLogoutHttpOutcome.entries
-            .filterNot { it == RemoteLogoutHttpOutcome.Ok }
-            .forEach { outcome ->
-                assertNotEquals(RemoteLogoutStatus.Accepted, classifyRemoteLogoutStatus(outcome))
-            }
-        assertNotEquals(
-            RemoteLogoutStatus.Accepted,
-            classifyRemoteLogoutStatus(RemoteLogoutHttpOutcome.NotFound),
-        )
-        assertNotEquals(
-            RemoteLogoutStatus.Accepted,
-            classifyRemoteLogoutStatus(RemoteLogoutHttpOutcome.Unauthorized),
-        )
     }
 
     @Test

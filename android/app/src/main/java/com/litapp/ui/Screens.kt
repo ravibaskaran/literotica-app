@@ -87,9 +87,11 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
@@ -444,6 +446,7 @@ private fun WordmarkBar(state: AppState, palette: Palette, onOpenLanguage: () ->
             fontSize = 28.sp,
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
         )
         Row {
             if (state.tab == Route.Browse) {
@@ -723,9 +726,12 @@ private fun DetailsScreen(
                     TagChip("Contest winner", TagChipVariant.Static, palette)
                 }
             }
-            if (liveSub != null && liveSub.description.isNotBlank()) {
+            val cleanedSynopsis = remember(liveSub?.description) {
+                StorySynopsisPolicy.clean(liveSub?.description)
+            }
+            if (cleanedSynopsis.isNotBlank()) {
                 Text(
-                    liveSub.description,
+                    cleanedSynopsis,
                     color = palette.mut,
                     style = AppType.body,
                     modifier = Modifier.padding(top = 8.dp),
@@ -785,7 +791,7 @@ private fun DetailsScreen(
                     if (canReadLocal) {
                         Box(modifier = Modifier.weight(1f)) {
                             PrimaryButton(
-                                label = if (work.progressPercent != null) "Resume reading" else "Read",
+                                label = state.storyPrimaryLabel(work.id),
                                 palette = palette,
                                 onClick = { state.launchUiLoad { state.openReader(work) } },
                             )
@@ -793,7 +799,7 @@ private fun DetailsScreen(
                     } else if (canReadLive && liveSub != null) {
                         Box(modifier = Modifier.weight(1f)) {
                             PrimaryButton(
-                                label = "Read",
+                                label = state.storyPrimaryLabel(work.id),
                                 palette = palette,
                                 enabled = !state.liveReaderLoading,
                                 onClick = { state.launchUiLoad { state.openLiveSubmission(liveSub) } },
@@ -802,7 +808,7 @@ private fun DetailsScreen(
                     } else if (actionStates.read.visible) {
                         Box(modifier = Modifier.weight(1f)) {
                             PrimaryButton(
-                                label = if (actionStates.read.reason == ActionReason.Offline) "Read offline" else "Read",
+                                label = if (actionStates.read.reason == ActionReason.Offline) "Read offline" else state.storyPrimaryLabel(work.id),
                                 palette = palette,
                                 enabled = false,
                                 onClick = {},
@@ -878,19 +884,19 @@ private fun DetailsScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        if (!state.selectedIsDownloaded && activeJob == null &&
-                            actionStates.download.reason == ActionReason.UnknownEligibility
-                        ) {
-                            AppButton(
-                                label = if (state.detailsAvailabilityChecking) "Checking…" else "Check availability",
-                                onClick = { state.launchUiLoad { state.checkDownloadAvailability() } },
-                                palette = palette,
-                                enabled = !state.detailsAvailabilityChecking && !state.detailsDownloadBusy,
-                                style = AppButtonStyle.Secondary,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
                     }
+                }
+                if (showSaveAction && !state.selectedIsDownloaded && activeJob == null &&
+                    actionStates.download.reason == ActionReason.UnknownEligibility
+                ) {
+                    AppButton(
+                        label = if (state.detailsAvailabilityChecking) "Checking…" else "Check availability",
+                        onClick = { state.launchUiLoad { state.checkDownloadAvailability() } },
+                        palette = palette,
+                        enabled = !state.detailsAvailabilityChecking && !state.detailsDownloadBusy,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
                 if (actionStates.read.visible && !canReadLocal && !canReadLive) {
                     val readReason = when (actionStates.read.reason) {
@@ -1231,7 +1237,12 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Library", color = palette.ink, style = AppType.screenTitle)
+                Text(
+                    "Library",
+                    color = palette.ink,
+                    style = AppType.screenTitle,
+                    modifier = Modifier.semantics { heading() },
+                )
                 SourceBadge("On this device", SourceKind.Local, palette)
             }
         }
@@ -1242,12 +1253,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     selected = state.wifiOnlyDownloads,
                     palette = palette,
                     onClick = { state.setWifiOnlyDownloads(!state.wifiOnlyDownloads) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics {
-                            stateDescription = if (state.wifiOnlyDownloads) "On" else "Off"
-                        },
-                    a11yLabel = "Wi-Fi only downloads, ${if (state.wifiOnlyDownloads) "on" else "off"}",
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    a11yLabel = "Wi-Fi only downloads",
                 )
             }
         }
@@ -1453,24 +1460,16 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         selected = state.showReadingHubCounts,
                         palette = palette,
                         onClick = { state.updateReadingHubCounts(!state.showReadingHubCounts) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                stateDescription = if (state.showReadingHubCounts) "On" else "Off"
-                            },
-                        a11yLabel = "Reading counts, ${if (state.showReadingHubCounts) "on" else "off"}",
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Reading counts",
                     )
                     FlowChip(
                         label = "Reading suggestions",
                         selected = state.showReadingHubSuggestions,
                         palette = palette,
                         onClick = { state.updateReadingHubSuggestions(!state.showReadingHubSuggestions) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                stateDescription = if (state.showReadingHubSuggestions) "On" else "Off"
-                            },
-                        a11yLabel = "Reading suggestions, ${if (state.showReadingHubSuggestions) "on" else "off"}",
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Reading suggestions",
                     )
                 }
             }
@@ -1644,12 +1643,8 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 state.setExplainableDiscoveryEnabled(!state.explainableDiscoveryEnabled)
                             }
                         },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                stateDescription = if (state.explainableDiscoveryEnabled) "On" else "Off"
-                            },
-                        a11yLabel = "Local discovery, ${if (state.explainableDiscoveryEnabled) "on" else "off"}",
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        a11yLabel = "Local discovery",
                     )
                     if (state.discoveryHiddenIds.isNotEmpty()) {
                         TextButton(
@@ -1685,7 +1680,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clickable {
+                                    .clickable(role = Role.Button) {
                                         if (work != null) state.launchUiLoad { state.openStoryFromWork(work) }
                                     }
                                     .semantics(mergeDescendants = true) {
@@ -1822,7 +1817,7 @@ private fun ContinueReadingRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable { state.launchUiLoad { state.openContinueEntry(entry) } }
+                    .clickable(role = Role.Button) { state.launchUiLoad { state.openContinueEntry(entry) } }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${entry.title}. ${entry.author}. $detail. Resume."
                     },
@@ -1921,7 +1916,7 @@ private fun ReadingSuggestionRow(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .then(
-                        if (work != null) Modifier.clickable { state.openDetails(work) } else Modifier,
+                        if (work != null) Modifier.clickable(role = Role.Button) { state.openDetails(work) } else Modifier,
                     )
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Open details for ${suggestion.title}. ${suggestion.reason}."
@@ -2002,7 +1997,7 @@ private fun ReadingQueueRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clickable { state.launchUiLoad { state.openReadingQueueItem(item) } }
+                    .clickable(role = Role.Button) { state.launchUiLoad { state.openReadingQueueItem(item) } }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${item.title}. ${item.author}. ${readingStatusLabel(status)}. Resume."
                     },
@@ -2347,7 +2342,7 @@ internal fun StoredRow(
                             48.dp
                         },
                     )
-                    .clickable(onClick = onOpen)
+                    .clickable(role = Role.Button, onClick = onOpen)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${work.title}. ${work.author}. $detail. Open."
                     }
@@ -2927,14 +2922,6 @@ private fun ReaderScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = readerPalette.text)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.canReturnReaderJump) {
-                    TextButton(
-                        onClick = { state.launchUiLoad { state.returnReaderJump() } },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Return", color = readerPalette.accent, fontWeight = FontWeight.SemiBold)
-                    }
-                }
                 IconButton(
                     onClick = { requestListenStart(null, 0L) },
                     modifier = Modifier.size(48.dp),
@@ -2959,9 +2946,7 @@ private fun ReaderScreen(
                 }
                 IconButton(
                     onClick = { showComfortSheet = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clearAndSetSemantics { contentDescription = "Reading appearance" },
+                    modifier = Modifier.size(48.dp),
                 ) {
                     // The baseline uses an "Aa" glyph for reading appearance.
                     Text(
@@ -2969,6 +2954,7 @@ private fun ReaderScreen(
                         color = readerPalette.text,
                         fontSize = 19.sp,
                         fontFamily = FontFamily.Serif,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Reading appearance" },
                     )
                 }
                 IconButton(
@@ -2991,27 +2977,29 @@ private fun ReaderScreen(
                 Box {
                     IconButton(
                         onClick = { readerMenuExpanded = true },
-                        modifier = Modifier.size(48.dp).clearAndSetSemantics { contentDescription = "Reader actions" },
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = null, tint = readerPalette.text)
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Reader actions", tint = readerPalette.text)
                     }
                     DropdownMenu(
                         expanded = readerMenuExpanded,
                         onDismissRequest = { readerMenuExpanded = false },
                         containerColor = readerPalette.background,
                     ) {
+                        if (state.canReturnReaderJump) {
+                            DropdownMenuItem(
+                                text = { Text("Return to position", color = readerPalette.text) },
+                                onClick = {
+                                    readerMenuExpanded = false
+                                    state.launchUiLoad { state.returnReaderJump() }
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Find in story", color = readerPalette.text) },
                             onClick = {
                                 readerMenuExpanded = false
                                 state.openFind(reader.work)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Story info", color = readerPalette.text) },
-                            onClick = {
-                                readerMenuExpanded = false
-                                showQuickSheet = true
                             },
                         )
                         DropdownMenuItem(
@@ -3054,6 +3042,17 @@ private fun ReaderScreen(
             Text(
                 feedback.message,
                 color = readerPalette.text,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        reader.message?.takeIf { it.isNotBlank() }?.let { message ->
+            Text(
+                message,
+                color = readerPalette.muted,
                 fontSize = 13.sp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3172,12 +3171,25 @@ private fun ReaderScreen(
                             }
                         },
                         enabled = displayPageIndex > 0,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Previous page", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            "Previous page",
+                            color = readerPalette.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         displayPageLabel(layout, displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0))),
                         color = readerPalette.muted,
                         style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(
                         onClick = {
@@ -3199,8 +3211,17 @@ private fun ReaderScreen(
                             }
                         },
                         enabled = displayPageIndex < layout.displayPageCount - 1,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Next page", color = readerPalette.accent, fontWeight = FontWeight.SemiBold) }
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            "Next page",
+                            color = readerPalette.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (fetchFooterMessage != null) {
                     Column(
@@ -3269,18 +3290,16 @@ private fun ReaderScreen(
                         fontFamily = FontFamily.Serif,
                         modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
                     )
-                    reader.message?.let { message ->
-                        Text(message, color = readerPalette.muted, fontSize = 13.sp)
-                    }
                 }
             }
 
             val count = if (reader.window != null) reader.manifest.blockCount.toInt() else reader.blocks.size
             items(count, key = { index -> reader.blocks.getOrNull(index)?.ordinal ?: index.toLong() }) { index ->
                 val window = reader.window
+                var retry by remember(window, index) { mutableStateOf(0) }
                 var loaded by remember(window, index) { mutableStateOf<Block?>(null) }
                 var loadFailed by remember(window, index) { mutableStateOf(false) }
-                LaunchedEffect(window, index) {
+                LaunchedEffect(window, index, retry) {
                     if (window != null) {
                         try {
                             loaded = state.loadReaderBlock(window, index.toLong())
@@ -3294,8 +3313,23 @@ private fun ReaderScreen(
                 }
                 val block = reader.blocks.getOrNull(index) ?: loaded
                 if (block == null) {
-                    if (loadFailed) Text("This passage could not be loaded.", color = readerPalette.muted)
-                    else Spacer(Modifier.height(64.dp))
+                    if (loadFailed) {
+                        Column {
+                            Text("This passage could not be loaded.", color = readerPalette.muted)
+                            TextButton(
+                                onClick = {
+                                    loadFailed = false
+                                    loaded = null
+                                    retry += 1
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Retry", color = readerPalette.accent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(64.dp))
+                    }
                     return@items
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3436,6 +3470,9 @@ private fun ReaderScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!partialIncomplete && progressLabel.isNotBlank()) {
                     Text(
@@ -3444,6 +3481,10 @@ private fun ReaderScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -3718,6 +3759,19 @@ private fun BlockText(
                         { position -> callback(layout?.getOffsetForPosition(position) ?: 0) }
                     },
                 )
+            }
+            .semantics {
+                onClick(label = "Select passage") {
+                    onTap(markerOffset ?: 0)
+                    true
+                }
+                val longPress = onLongPress
+                if (longPress != null) {
+                    onLongClick(label = "Highlight or listen") {
+                        longPress(markerOffset ?: 0)
+                        true
+                    }
+                }
             },
     )
 }
@@ -3783,6 +3837,19 @@ private fun PaginatedSegmentText(
                         { position -> callback(layout?.getOffsetForPosition(position) ?: 0) }
                     },
                 )
+            }
+            .semantics {
+                onClick(label = "Select passage") {
+                    onTap(0)
+                    true
+                }
+                val longPress = onLongPress
+                if (longPress != null) {
+                    onLongClick(label = "Highlight or listen") {
+                        longPress(0)
+                        true
+                    }
+                }
             },
     )
 }
@@ -3816,7 +3883,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
                 "Appearance",
                 color = palette.ink,
                 style = AppType.screenTitle,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
             )
             Spacer(Modifier.height(8.dp))
 
@@ -3924,7 +3991,7 @@ private fun DensityWireframeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (badge != null) {
                 Text(
                     badge.uppercase(),

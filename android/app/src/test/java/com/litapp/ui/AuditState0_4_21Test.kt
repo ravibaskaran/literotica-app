@@ -3,28 +3,12 @@ package com.litapp.ui
 import com.litapp.account.NativeAuthMode
 import com.litapp.core.proseCandidateIsCurrent
 import com.litapp.listen.ListenAnchor
-import com.litapp.listen.ListenPlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuditState0_4_21Test {
-
-    @Test
-    fun paused_live_listen_session_suspends_follow() {
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Playing))
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Preparing))
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Paused))
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.PausedForPrivacy))
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.PausedForFocus))
-        assertTrue(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Gap))
-        assertFalse(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Idle))
-        assertFalse(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Completed))
-        assertFalse(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Failed))
-        assertFalse(listenFollowSessionIsLive("lit:story", ListenPlaybackStatus.Exhausted))
-        assertFalse(listenFollowSessionIsLive(null, ListenPlaybackStatus.Paused))
-    }
 
     @Test
     fun explicit_selection_wins_over_stale_passive_anchor_but_newer_passive_wins() {

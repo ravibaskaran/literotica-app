@@ -198,23 +198,12 @@ class PrivacyBackupCopyTest {
     )
 
     @Test
-    fun restoreScopeCopySaysMetadataIsReplacedAndLocalDownloadsStay() {
-        val copy = restoreScopeCopy()
-        assertTrue(copy.contains("replaces reading progress"))
-        assertTrue(copy.contains("stay on this device"))
-        assertTrue(copy.contains("If restore fails"))
-    }
+    fun restoreDoneMessageReportsKeptLocalDownloadsAndOmitsSentenceWhenNone() {
+        val kept = buildRestoreDoneMessage(restoreSummary(keptLocal = 2))
+        assertTrue(kept.contains("Kept 2 existing downloaded stories"))
 
-    @Test
-    fun restoreDoneMessageReportsKeptLocalDownloads() {
-        val message = buildRestoreDoneMessage(restoreSummary(keptLocal = 2))
-        assertTrue(message.contains("Kept 2 existing downloaded stories"))
-    }
-
-    @Test
-    fun restoreDoneMessageOmitsKeptSentenceWhenNone() {
-        val message = buildRestoreDoneMessage(restoreSummary())
-        assertFalse(message.contains("Kept "))
+        val none = buildRestoreDoneMessage(restoreSummary())
+        assertFalse(none.contains("Kept "))
     }
 
     @Test

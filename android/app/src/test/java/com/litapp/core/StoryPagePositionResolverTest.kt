@@ -12,7 +12,7 @@ class StoryPagePositionResolverTest {
     ): StoryPagePositionResult = resolveStoryPagePosition(meta, requestedPage, pagesCount)
 
     @Test
-    fun unapprovedAliasesNeverCertifyAPosition() {
+    fun unapprovedAliasesNeverCertifyAPositionAndInvalidRequestsAreOutOfRangeBeforeMetadata() {
         val samples = listOf(
             mapOf("current_page" to StoryMetaValue.Integer(2L)),
             mapOf("content_page" to StoryMetaValue.Text(" 2 ")),
@@ -28,10 +28,7 @@ class StoryPagePositionResolverTest {
             assertEquals(StoryPagePositionResult.Missing, result)
             assertEquals(StoryPagePositionCategory.Missing, result.category)
         }
-    }
 
-    @Test
-    fun invalidRequestedPageOrCountIsOutOfRangeBeforeMetadata() {
         assertEquals(
             StoryPagePositionResult.OutOfRange,
             resolve(mapOf("current_page" to StoryMetaValue.Integer(2L)), requestedPage = 0),

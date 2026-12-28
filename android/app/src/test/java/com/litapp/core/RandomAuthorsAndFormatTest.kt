@@ -7,7 +7,7 @@ import org.junit.Test
 class RandomAuthorsAndFormatTest {
 
     @Test
-    fun formatCompactCountHandlesSmallAndThousands() {
+    fun formatCompactCountHandlesSmallThousandsMillionsAndRoundingBoundary() {
         assertEquals("0", formatCompactCount(0))
         assertEquals("0", formatCompactCount(-5))
         assertEquals("7", formatCompactCount(7))
@@ -16,10 +16,6 @@ class RandomAuthorsAndFormatTest {
         assertEquals("1.5k", formatCompactCount(1500))
         assertEquals("90.3k", formatCompactCount(90344))
         assertEquals("120k", formatCompactCount(120000))
-    }
-
-    @Test
-    fun formatCompactCountHandlesMillionsAndRoundingBoundary() {
         assertEquals("1.2m", formatCompactCount(1_200_000))
         assertEquals("2.5m", formatCompactCount(2_500_000))
         assertEquals("1m", formatCompactCount(999_999))
@@ -54,7 +50,7 @@ class RandomAuthorsAndFormatTest {
     }
 
     @Test
-    fun normalizeRandomAuthorsTrimsDropsBlankAndDedupesById() {
+    fun normalizeRandomAuthorsTrimsDropsBlankDedupesByIdAndLowercaseUsernameFallback() {
         val items = listOf(
             author(userId = 7, username = " Alice "),
             author(userId = 7, username = "alice-duplicate"),
@@ -64,17 +60,14 @@ class RandomAuthorsAndFormatTest {
         val normalized = normalizeRandomAuthors(items)
         assertEquals(listOf("Alice", "Bob"), normalized.map { it.username })
         assertEquals(listOf(7, 9), normalized.map { it.userId })
-    }
 
-    @Test
-    fun normalizeRandomAuthorsDedupesByLowercaseUsernameWhenIdMissing() {
-        val items = listOf(
+        val missingIds = listOf(
             author(userId = 0, username = "WriterOne"),
             author(userId = -1, username = "writerone"),
             author(userId = 0, username = "SecondWriter"),
         )
-        val normalized = normalizeRandomAuthors(items)
-        assertEquals(listOf("WriterOne", "SecondWriter"), normalized.map { it.username })
+        val normalizedMissingIds = normalizeRandomAuthors(missingIds)
+        assertEquals(listOf("WriterOne", "SecondWriter"), normalizedMissingIds.map { it.username })
     }
 
     private fun author(userId: Int, username: String): LiveAuthorDirectoryItem =

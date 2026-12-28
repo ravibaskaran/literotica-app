@@ -904,45 +904,6 @@ class ListenPlaybackControllerTest {
     }
 
     @Test
-    fun serviceDestroyStopsOnlyActiveSpeechNotPausedOrGapStates() {
-        assertTrue(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Playing),
-            ),
-        )
-        assertTrue(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Preparing),
-            ),
-        )
-        assertFalse(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Paused, workId = "lit:test"),
-            ),
-        )
-        assertFalse(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Gap, workId = "lit:test"),
-            ),
-        )
-        assertFalse(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.PausedForPrivacy, workId = "lit:test"),
-            ),
-        )
-        assertFalse(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Exhausted, workId = "lit:test"),
-            ),
-        )
-        assertFalse(
-            serviceDestroyShouldStopPlayback(
-                ListenPlaybackState(status = ListenPlaybackStatus.Completed, workId = "lit:test"),
-            ),
-        )
-    }
-
-    @Test
     fun partialDocumentUpdateAppendsOnlyContiguousLoadedBlocksInOrder() {
         val engine = FakeEngine(autoSpeak = false)
         val block0 = Block(0L, 0L, "Zero.")

@@ -14,7 +14,7 @@ class MemberToolsDirectoryTest {
         rows.firstOrNull { it.id == id } ?: error("Missing row $id")
 
     @Test
-    fun directoryPassesValidationAndHasExpectedGroups() {
+    fun directoryAndSupportPassValidationWithExpectedGroupsAndHelpDestination() {
         assertEquals(listOf("creator", "settings", "support", "activity"), groups.map { it.id })
         assertEquals(
             listOf("Creator tools", "Settings", "Support & editorial", "Activity & following"),
@@ -22,6 +22,21 @@ class MemberToolsDirectoryTest {
         )
         assertTrue(validateMemberTools(groups).isEmpty())
         assertEquals(validateMemberTools(groups), emptyList<String>())
+
+        val expected = mapOf(
+            "editors_program" to BrowserDestination.EditorsProgram,
+            "help_faq" to BrowserDestination.Faq,
+        )
+        val support = groups.first { it.id == "support" }
+        assertEquals(expected.keys, support.rows.map { it.id }.toSet())
+        expected.forEach { (id, destination) ->
+            assertEquals(destination, row(id).browserDestination)
+            assertTrue(row(id).subtitle.isNotBlank())
+        }
+        assertEquals("View the Editors Program.", row("editors_program").subtitle)
+        val faqRows = rows.filter { it.browserDestination == BrowserDestination.Faq }
+        assertEquals(1, faqRows.size)
+        assertEquals("Help & FAQ", faqRows.single().title)
     }
 
     @Test
@@ -81,25 +96,7 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun supportCoversNamedEditorsAndSinglePublicHelpFaqDestination() {
-        val expected = mapOf(
-            "editors_program" to BrowserDestination.EditorsProgram,
-            "help_faq" to BrowserDestination.Faq,
-        )
-        val support = groups.first { it.id == "support" }
-        assertEquals(expected.keys, support.rows.map { it.id }.toSet())
-        expected.forEach { (id, destination) ->
-            assertEquals(destination, row(id).browserDestination)
-            assertTrue(row(id).subtitle.isNotBlank())
-        }
-        assertEquals("View the Editors Program.", row("editors_program").subtitle)
-        val faqRows = rows.filter { it.browserDestination == BrowserDestination.Faq }
-        assertEquals(1, faqRows.size)
-        assertEquals("Help & FAQ", faqRows.single().title)
-    }
-
-    @Test
-    fun activityHandoffCoversNamedAllActivityAuthorsLatestWorksAndFollowingOnly() {
+    fun activityHandoffGroupMatchesDirectoryAndCoversNamedRoutesWithLabels() {
         val expected = mapOf(
             "activity_all" to BrowserDestination.ActivityAll,
             "authors_activity_latest_works" to BrowserDestination.AuthorsActivity,
@@ -115,16 +112,8 @@ class MemberToolsDirectoryTest {
             assertTrue(tool.requiresSiteSignIn)
             assertTrue(tool.subtitle.isNotBlank())
         }
-    }
-
-    @Test
-    fun activityHandoffGroupIsIncludedInDirectory() {
         val fromDirectory = groups.first { it.id == "activity" }
         assertEquals(activityHandoffGroup(), fromDirectory)
-    }
-
-    @Test
-    fun activityLabelsExplainNativeSubsetAndWebsiteFirstFollowing() {
         assertTrue(row("activity_all").subtitle.contains("Includes activity"))
         assertTrue(row("following").subtitle.contains("Follow or unfollow"))
         assertTrue(row("authors_activity_latest_works").subtitle.contains("Latest works"))
@@ -145,7 +134,7 @@ class MemberToolsDirectoryTest {
     }
 
     @Test
-    fun allRowsUseNamedApprovedEnumeratedDestinationsWithoutQueryOrCredentials() {
+    fun allRowsUseApprovedEnumeratedDestinationsAndCoverSupportedWebsiteToolsOnce() {
         rows.forEach { tool ->
             assertTrue(tool.browserDestination in BrowserDestination.entries)
             assertTrue(tool.browserDestination != BrowserDestination.Account)
@@ -157,34 +146,7 @@ class MemberToolsDirectoryTest {
             assertNull(uri.userInfo)
             assertNull(uri.rawQuery)
         }
-    }
 
-    @Test
-    fun allRowsUseWebsiteSourceLabelAndNonBlankLabels() {
-        rows.forEach { tool ->
-            assertEquals("Website", tool.sourceLabel)
-            assertEquals(tool.browserDestination.action, tool.actionLabel)
-            assertTrue(tool.id.isNotBlank())
-            assertTrue(tool.title.isNotBlank())
-            assertTrue(tool.subtitle.isNotBlank())
-            assertTrue(tool.actionLabel.isNotBlank())
-            assertFalse(tool.actionLabel.contains("control panel", ignoreCase = true))
-            assertFalse(tool.subtitle.contains("control panel", ignoreCase = true))
-        }
-    }
-
-    @Test
-    fun rowIdsAreUniqueAcrossGroups() {
-        val ids = rows.map { it.id }
-        assertEquals(ids.size, ids.distinct().size)
-        assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.size >= 8)
-        val destinations = rows.map { it.browserDestination }
-        assertEquals(destinations.size, destinations.distinct().size)
-    }
-
-    @Test
-    fun lean01DirectoryParityCoversEverySupportedWebsiteDestinationOnce() {
         val collectionDestinations = setOf(BrowserDestination.Lists, BrowserDestination.FavoriteStories)
         val expectedWebsiteTools = BrowserDestination.entries
             .filter { it != BrowserDestination.Account && it !in collectionDestinations }
@@ -197,6 +159,44 @@ class MemberToolsDirectoryTest {
         assertTrue(browserDestinationRequiresSiteSignIn(BrowserDestination.ActivityAll))
         assertTrue(browserDestinationRequiresSiteSignIn(BrowserDestination.Profile))
         assertFalse(browserDestinationRequiresSiteSignIn(BrowserDestination.Faq))
+    }
+
+    @Test
+    fun allRowsUseWebsiteSourceLabelUniqueIdsAndSafeText() {
+        rows.forEach { tool ->
+            assertEquals("Website", tool.sourceLabel)
+            assertEquals(tool.browserDestination.action, tool.actionLabel)
+            assertTrue(tool.id.isNotBlank())
+            assertTrue(tool.title.isNotBlank())
+            assertTrue(tool.subtitle.isNotBlank())
+            assertTrue(tool.actionLabel.isNotBlank())
+            assertFalse(tool.actionLabel.contains("control panel", ignoreCase = true))
+            assertFalse(tool.subtitle.contains("control panel", ignoreCase = true))
+        }
+
+        val ids = rows.map { it.id }
+        assertEquals(ids.size, ids.distinct().size)
+        assertEquals(ids.size, ids.toSet().size)
+        assertTrue(ids.size >= 8)
+        val destinations = rows.map { it.browserDestination }
+        assertEquals(destinations.size, destinations.distinct().size)
+
+        val texts = groups.flatMap { group ->
+            listOf(group.id, group.title) + group.rows.flatMap { tool ->
+                listOf(tool.id, tool.title, tool.subtitle, tool.sourceLabel, tool.actionLabel)
+            }
+        }
+        texts.forEach { text ->
+            assertFalse(text, text.contains("{"))
+            assertFalse(text, text.contains("}"))
+            assertFalse(text, text.contains("https://", ignoreCase = true))
+            assertFalse(text, text.contains("http://", ignoreCase = true))
+            assertFalse(text, text.contains("token=", ignoreCase = true))
+            assertFalse(text, text.contains("Bearer", ignoreCase = true))
+            assertFalse(text, text.contains("eyJ", ignoreCase = true))
+            assertFalse(text, text.contains("password", ignoreCase = true))
+            assertFalse(text, text.contains("secret", ignoreCase = true))
+        }
     }
 
     @Test
@@ -220,26 +220,6 @@ class MemberToolsDirectoryTest {
         assertTrue(row("authors_activity_latest_works").title.contains("Authors Activity"))
         assertEquals("Open on literotica.com.", WEBSITE_TOOLS_ENTRY_SUBTITLE)
         assertEquals("Website tools", WEBSITE_TOOLS_SECTION_TITLE)
-    }
-
-    @Test
-    fun noTextContainsInterpolationUrlsQueriesOrSecrets() {
-        val texts = groups.flatMap { group ->
-            listOf(group.id, group.title) + group.rows.flatMap { tool ->
-                listOf(tool.id, tool.title, tool.subtitle, tool.sourceLabel, tool.actionLabel)
-            }
-        }
-        texts.forEach { text ->
-            assertFalse(text, text.contains("{"))
-            assertFalse(text, text.contains("}"))
-            assertFalse(text, text.contains("https://", ignoreCase = true))
-            assertFalse(text, text.contains("http://", ignoreCase = true))
-            assertFalse(text, text.contains("token=", ignoreCase = true))
-            assertFalse(text, text.contains("Bearer", ignoreCase = true))
-            assertFalse(text, text.contains("eyJ", ignoreCase = true))
-            assertFalse(text, text.contains("password", ignoreCase = true))
-            assertFalse(text, text.contains("secret", ignoreCase = true))
-        }
     }
 
     @Test

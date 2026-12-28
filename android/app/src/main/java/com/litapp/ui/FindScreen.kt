@@ -1,8 +1,6 @@
 package com.litapp.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
@@ -39,15 +36,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -164,6 +159,7 @@ fun FindScreen(state: AppState, palette: Palette, modifier: Modifier = Modifier)
                 "Find in story",
                 color = palette.ink,
                 style = AppType.screenTitle,
+                modifier = Modifier.weight(1f),
             )
             if (state.canReturnReaderJump) {
                 TextButton(
@@ -295,41 +291,15 @@ private fun StorySearchField(
     onQueryChange: (String) -> Unit,
     palette: Palette,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.panel, shape)
-            .border(1.dp, palette.rule, shape)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Search,
-            contentDescription = null,
-            tint = palette.mut,
-            modifier = Modifier.size(22.dp),
-        )
-        Box(
-            modifier = Modifier.weight(1f).padding(start = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Text("Search this story", color = palette.mut, fontSize = 16.sp)
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(color = palette.ink, fontSize = 16.sp),
-                cursorBrush = SolidColor(palette.act),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Search this story" },
-            )
-        }
-    }
+    TonalField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = "Search this story",
+        palette = palette,
+        leadingIcon = Icons.Filled.Search,
+        a11yLabel = "Search this story",
+        minHeight = 56.dp,
+    )
 }
 
 @Composable
@@ -343,6 +313,9 @@ private fun HitItem(
     onOpen: () -> Unit,
 ) {
     val spoken = if (chapter == null) hit.snippet else "$chapter. ${hit.snippet}"
+    val highlightedPassage = remember(passage, query, palette.soft) {
+        emphasised(passage, query, palette)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,7 +323,6 @@ private fun HitItem(
             .clickable(role = Role.Button, onClickLabel = "Open match", onClick = onOpen)
             .semantics(mergeDescendants = true) {
                 contentDescription = spoken
-                selected = isSelected
             },
     ) {
         Row(
@@ -394,7 +366,7 @@ private fun HitItem(
         ) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(palette.acc))
             Text(
-                text = emphasised(passage, query, palette),
+                text = highlightedPassage,
                 color = palette.ink,
                 fontSize = 17.sp,
                 lineHeight = 26.sp,
