@@ -76,7 +76,7 @@ class ReadingDeskPolicyTest {
         val b = a.toggle("lit:story-b")
         assertFalse(b.isOpen("lit:story-a"))
         assertTrue(b.isOpen("lit:story-b"))
-        assertEquals(b, b.toggle("lit:story-b").let { if (it.openWorkId == null) b else it })
+        assertNull(b.toggle("lit:story-b").openWorkId)
     }
 
     @Test
@@ -153,19 +153,26 @@ class ReadingDeskPolicyTest {
 
     @Test
     fun reading_status_drives_lead_and_row_action_labels_without_changing_info_label() {
-        fun primaryFor(status: ReadingStatus): String =
-            StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress)
-
-        assertEquals("Resume", primaryFor(ReadingStatus.InProgress))
-        assertEquals("Read", primaryFor(ReadingStatus.Unread))
-        assertEquals("Read", primaryFor(ReadingStatus.Completed))
+        assertEquals("Resume", StorySelectorPolicy.primaryActionLabel(ReadingStatus.InProgress))
+        assertEquals("Read", StorySelectorPolicy.primaryActionLabel(ReadingStatus.Unread))
+        assertEquals("Read", StorySelectorPolicy.primaryActionLabel(ReadingStatus.Completed))
         assertEquals(
             "Harbor Light by Mira, about 7 min. Resume story.",
-            StorySelectorPolicy.openLabel("Harbor Light", "Mira", "about 7 min", primaryFor(ReadingStatus.InProgress)),
+            StorySelectorPolicy.openLabel(
+                "Harbor Light",
+                "Mira",
+                "about 7 min",
+                StorySelectorPolicy.primaryActionLabel(ReadingStatus.InProgress),
+            ),
         )
         assertEquals(
             "Quiet Meadow. Read story.",
-            StorySelectorPolicy.openLabel("  Quiet Meadow  ", "   ", null, primaryFor(ReadingStatus.Unread)),
+            StorySelectorPolicy.openLabel(
+                "  Quiet Meadow  ",
+                "   ",
+                null,
+                StorySelectorPolicy.primaryActionLabel(ReadingStatus.Unread),
+            ),
         )
         assertEquals(
             "Story info, Harbor Light, expanded",

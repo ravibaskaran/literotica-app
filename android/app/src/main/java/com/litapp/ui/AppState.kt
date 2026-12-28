@@ -560,7 +560,7 @@ class AppState(
 
     /** Read or Resume for the valid primary action of a story. */
     fun storyPrimaryLabel(workId: String): String =
-        StorySelectorPolicy.primaryActionLabel(readingStatusFor(workId) == ReadingStatus.InProgress)
+        StorySelectorPolicy.primaryActionLabel(readingStatusFor(workId))
 
     /** Keeps the panel open across paging appends; closes it when the list key or work is gone. */
     fun syncStoryInfo(listKey: String, availableWorkIds: Collection<String>) {
@@ -1405,21 +1405,15 @@ class AppState(
     private var contestsGeneration = 0L
 
     // Phase 4 P4-02: Global New Stories Hub
-    var newStoriesItems by mutableStateOf<List<LiveSubmission>>(emptyList())
-        private set
-    var newStoriesPage by mutableStateOf(1)
-        private set
-    var newStoriesTotalPages by mutableStateOf(1)
-        private set
-    var newStoriesTotal by mutableStateOf(0)
-        private set
-    var newStoriesLoading by mutableStateOf(false)
-        private set
-    var newStoriesError by mutableStateOf<String?>(null)
-        private set
-    var newStoriesChallengeUrl by mutableStateOf<String?>(null)
-        private set
-    private var newStoriesGeneration = 0L
+    private var newStoriesPagination by mutableStateOf(NewStoriesPaginationPolicy.initialState())
+    val newStoriesItems: List<LiveSubmission> get() = newStoriesPagination.items
+    val newStoriesPage: Int get() = newStoriesPagination.page
+    val newStoriesTotalPages: Int get() = newStoriesPagination.totalPages
+    val newStoriesTotal: Int get() = newStoriesPagination.total
+    val newStoriesLoading: Boolean get() = newStoriesPagination.loading
+    val newStoriesError: String? get() = newStoriesPagination.error
+    val newStoriesChallengeUrl: String? get() = newStoriesPagination.challengeUrl
+    val newStoriesScrollToTopRequest: Long get() = newStoriesPagination.scrollToTopRequest
 
     // Phase 4 P4-04: Read-only Story Comments
     var commentsStorySlug by mutableStateOf("")
@@ -1584,32 +1578,58 @@ class AppState(
 
     suspend fun loadNewStoriesPage(page: Int) {
         val client = apiClient ?: return
-        val gen = ++newStoriesGeneration
-        val safePage = page.coerceAtLeast(1)
-        newStoriesLoading = true
-        newStoriesError = null
-        newStoriesChallengeUrl = null
-        val res = withContext(Dispatchers.IO) { client.fetchNewStories(safePage) }
-        if (gen != newStoriesGeneration) return
-        when (res) {
+        val (pending, request) = NewStoriesPaginationPolicy.beginRequest(newStoriesPagination, page)
+        newStoriesPagination = pending
+        val res = try {
+            withContext(Dispatchers.IO) { client.fetchNewStories(request.page) }
+        } catch (cancelled: CancellationException) {
+            newStoriesPagination = NewStoriesPaginationPolicy.cancelRequest(newStoriesPagination, request)
+            throw cancelled
+        } catch (_: Exception) {
+            if (NewStoriesPaginationPolicy.isCurrent(newStoriesPagination, request)) {
+                newStoriesPagination = NewStoriesPaginationPolicy.completeRequest(
+                    newStoriesPagination,
+                    request,
+                    NewStoriesLoadOutcome.Failure("Could not read new stories."),
+                )
+            }
+            return
+        }
+        if (!NewStoriesPaginationPolicy.isCurrent(newStoriesPagination, request)) return
+        val outcome = when (res) {
             is LiveResult.Ok -> {
                 cacheLiveSubmissions(res.value.items)
-                newStoriesItems = res.value.items
-                newStoriesPage = res.value.page
-                newStoriesTotalPages = res.value.totalPages
-                newStoriesTotal = res.value.total
+                NewStoriesLoadOutcome.Success(
+                    items = res.value.items,
+                    page = res.value.page,
+                    totalPages = res.value.totalPages,
+                    total = res.value.total,
+                )
             }
-            is LiveResult.ChallengeRequired -> {
-                newStoriesChallengeUrl = res.verifyUrl
-                newStoriesError = res.message
-            }
-            is LiveResult.Offline -> newStoriesError = res.message
-            is LiveResult.Unauthorized -> newStoriesError = res.message
-            is LiveResult.RateLimited -> newStoriesError = res.message
-            is LiveResult.NotFound -> newStoriesError = res.message
-            is LiveResult.Unavailable -> newStoriesError = res.message
+            is LiveResult.ChallengeRequired -> NewStoriesLoadOutcome.Failure(res.message, res.verifyUrl)
+            is LiveResult.Offline -> NewStoriesLoadOutcome.Failure(res.message)
+            is LiveResult.Unauthorized -> NewStoriesLoadOutcome.Failure(res.message)
+            is LiveResult.RateLimited -> NewStoriesLoadOutcome.Failure(res.message)
+            is LiveResult.NotFound -> NewStoriesLoadOutcome.Failure(res.message)
+            is LiveResult.Unavailable -> NewStoriesLoadOutcome.Failure(res.message)
         }
-        newStoriesLoading = false
+        newStoriesPagination = NewStoriesPaginationPolicy.completeRequest(
+            newStoriesPagination,
+            request,
+            outcome,
+        )
+    }
+
+    internal suspend fun retryNewStories() {
+        loadNewStoriesPage(NewStoriesPaginationPolicy.retryTargetPage(newStoriesPagination))
+    }
+
+    internal fun newStoriesVerificationSession(): NewStoriesVerificationSession =
+        NewStoriesPaginationPolicy.beginVerification(newStoriesPagination)
+
+    internal suspend fun recoverNewStoriesAfterVerification(session: NewStoriesVerificationSession) {
+        val target = NewStoriesPaginationPolicy.verificationTargetPage(newStoriesPagination, session) ?: return
+        loadNewStoriesPage(target)
     }
 
     suspend fun openStoryComments(slug: String, storyTitle: String, from: Route = tab) {
@@ -2616,14 +2636,7 @@ class AppState(
         tagsHubError = null
         tagsHubChallengeUrl = null
         tagsHubAvailablePeriods = LivePeriod.entries.toSet()
-        newStoriesGeneration++
-        newStoriesItems = emptyList()
-        newStoriesPage = 1
-        newStoriesTotalPages = 1
-        newStoriesTotal = 0
-        newStoriesLoading = false
-        newStoriesError = null
-        newStoriesChallengeUrl = null
+        newStoriesPagination = NewStoriesPaginationPolicy.resetForLanguageChange(newStoriesPagination)
         contestsGeneration++
         contestsItems = emptyList()
         contestsPage = 1
@@ -6824,7 +6837,9 @@ class AppState(
                     restoredAnchor = null,
                     message = null,
                     passivePosition = null,
-                    hasExplicitSelection = false,
+                    hasExplicitSelection = true,
+                    passiveSinceSelection = false,
+                    selectionGeneration = current.selectionGeneration + 1,
                 )
             } else {
                 openReader(work, loadedChapter.firstOrdinal, 0L)
@@ -7032,7 +7047,9 @@ class AppState(
                                 restoredAnchor = null,
                                 message = null,
                                 passivePosition = null,
-                                hasExplicitSelection = false,
+                                hasExplicitSelection = true,
+                                passiveSinceSelection = false,
+                                selectionGeneration = updatedReader.selectionGeneration + 1,
                             )
                         } else {
                             updatedReader.copy(

@@ -18,11 +18,14 @@ class ProseResumePolicyTest {
     }
 
     @Test
-    fun viewportSamplesKeepTheExactBlockAndUtf16Offset() {
-        val sample = ProseViewportCandidate(301, 47)
-        assertTrue(maySaveProsePosition("work:long", 12, 3, "work:long", 12, 3, "prose"))
-        assertEquals(301L, sample.ordinal) // A bounded-window ordinal is not a local list index.
-        assertEquals(47L, sample.utf16Offset) // Keep the precise text-layout offset.
+    fun viewportSaveDecisionKeepsExactBlockAndUtf16OffsetAndCurrentGeneration() {
+        val saved = ProseViewportCandidate(301, 47)
+        assertTrue(shouldCommitProseViewportSave(saved, null, 4L, 4L))
+        assertTrue(shouldCommitProseViewportSave(ProseViewportCandidate(301, 48), saved, 4L, 4L))
+        assertTrue(shouldCommitProseViewportSave(ProseViewportCandidate(302, 47), saved, 4L, 4L))
+        assertFalse(shouldCommitProseViewportSave(ProseViewportCandidate(301, 47), saved, 4L, 4L))
+        assertFalse(shouldCommitProseViewportSave(saved, null, 3L, 4L))
+        assertFalse(shouldCommitProseViewportSave(null, null, 4L, 4L))
     }
 
     @Test

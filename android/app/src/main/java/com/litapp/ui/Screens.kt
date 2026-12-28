@@ -155,12 +155,9 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
@@ -178,32 +175,6 @@ private val TOP_LEVEL = setOf(
 private val LIBRARY_CHILDREN = setOf(
     Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights,
 )
-
-internal data class ProseViewportCandidate(val ordinal: Long, val utf16Offset: Long)
-
-/** Ignore the unchanged viewport until the reader actually scrolls after an effect restart. */
-internal class ProseViewportSampleGate {
-    private var baseline: ProseViewportCandidate? = null
-    private var hasBaseline = false
-    private var moved = false
-
-    fun accept(candidate: ProseViewportCandidate?): Boolean {
-        if (candidate == null) return false
-        if (!hasBaseline) {
-            baseline = candidate
-            hasBaseline = true
-            return false
-        }
-        if (!moved && candidate == baseline) return false
-        moved = true
-        return true
-    }
-}
-
-internal fun shouldCommitProseCandidate(
-    candidate: ProseViewportCandidate?,
-    lastCommitted: ProseViewportCandidate?,
-): Boolean = candidate != null && candidate != lastCommitted
 
 @Composable
 fun AppRoot(state: AppState) {
@@ -2470,7 +2441,6 @@ private fun storedDetail(work: Work, partialIncomplete: Boolean = false): String
 }
 
 @Composable
-@OptIn(FlowPreview::class)
 private fun ReaderScreen(
     state: AppState,
     palette: Palette,
@@ -2645,7 +2615,14 @@ private fun ReaderScreen(
         candidate: ProseViewportCandidate?,
         selectionGeneration: Long,
     ) {
-        if (shouldCommitProseCandidate(candidate, lastCommittedCandidate) && candidate != null &&
+        val currentSelectionGeneration = state.reader?.selectionGeneration ?: reader.selectionGeneration
+        if (candidate != null &&
+            shouldCommitProseViewportSave(
+                candidate,
+                lastCommittedCandidate,
+                selectionGeneration,
+                currentSelectionGeneration,
+            ) &&
             state.saveProsePosition(
                 workId,
                 revisionId,
@@ -2686,27 +2663,31 @@ private fun ReaderScreen(
             latestCandidateSelectionGeneration = selectionGeneration
             val sampleGate = ProseViewportSampleGate()
             try {
-                snapshotFlow {
-                    if (!resumeReady) null else {
-                        val info = listState.layoutInfo
-                        info.visibleItemsInfo.asSequence()
-                            .filter { it.index > 0 }
-                            .mapNotNull { item ->
-                                val ordinal = (item.index - 1).toLong()
-                                val layout = layoutByOrdinal[ordinal] ?: return@mapNotNull null
-                                val y = (info.viewportStartOffset - item.offset).coerceIn(0, layout.size.height)
-                                ProseViewportCandidate(ordinal, layout.getOffsetForPosition(Offset(0f, y.toFloat())).toLong())
-                            }
-                            .firstOrNull()
-                    }
-                }.onEach { candidate ->
-                    if (sampleGate.accept(candidate) && candidate != null) {
+                collectProseViewportSaves(
+                    candidates = snapshotFlow {
+                        if (!resumeReady) null else {
+                            val info = listState.layoutInfo
+                            info.visibleItemsInfo.asSequence()
+                                .filter { it.index > 0 }
+                                .mapNotNull { item ->
+                                    val ordinal = (item.index - 1).toLong()
+                                    val layout = layoutByOrdinal[ordinal] ?: return@mapNotNull null
+                                    val y = (info.viewportStartOffset - item.offset).coerceIn(0, layout.size.height)
+                                    ProseViewportCandidate(ordinal, layout.getOffsetForPosition(Offset(0f, y.toFloat())).toLong())
+                                }
+                                .firstOrNull()
+                        }
+                    },
+                    gate = sampleGate,
+                    debounceMillis = 300L,
+                    onAccepted = { candidate ->
                         latestCandidate = candidate
                         latestCandidateSelectionGeneration = selectionGeneration
-                    }
-                }.debounce(300).collect { candidate ->
-                    flushCandidate(workId, revisionId, epoch, candidate, selectionGeneration)
-                }
+                    },
+                    onSave = { candidate ->
+                        flushCandidate(workId, revisionId, epoch, candidate, selectionGeneration)
+                    },
+                )
             } finally {
                 // A route change cancels this effect; synchronously commit its
                 // last valid sample rather than losing the final pause/Back.

@@ -95,6 +95,13 @@ internal fun NewStoriesFeed(
     val rowItems = BrowseHomePolicy.rowsAfterLead(state.newStoriesItems)
     val dark = LocalIsDarkTheme.current
     val leadChrome = remember(palette, dark) { BrowseLeadChrome.forTheme(palette, dark) }
+    val scrollToTopToken = state.newStoriesScrollToTopRequest
+    val initialScrollToTopToken = remember { scrollToTopToken }
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken != initialScrollToTopToken) {
+            listState.scrollToItem(0)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -139,9 +146,10 @@ internal fun NewStoriesFeed(
                 error = state.newStoriesError,
                 challengeUrl = state.newStoriesChallengeUrl,
                 palette = palette,
-                onRetry = { scope.launch { state.loadNewStoriesPage(state.newStoriesPage) } },
+                onRetry = { scope.launch { state.retryNewStories() } },
                 onVerifyInApp = { url ->
-                    state.openCloudflareVerify(url) { state.loadNewStoriesPage(state.newStoriesPage) }
+                    val session = state.newStoriesVerificationSession()
+                    state.openCloudflareVerify(url) { state.recoverNewStoriesAfterVerification(session) }
                 },
                 modifier = Modifier.padding(bottom = density.sectionGap),
             )

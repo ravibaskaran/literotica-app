@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LiteroticaApiClient
+import com.litapp.data.ReadingStatus
 import com.litapp.data.estimateReadingMinutes
 
 /**
@@ -146,6 +147,10 @@ internal object StorySelectorPolicy {
     }
 
     fun primaryActionLabel(isResuming: Boolean): String = if (isResuming) "Resume" else "Read"
+
+    /** Shared production rule for lead/row primary labels: Resume only for in-progress works. */
+    fun primaryActionLabel(status: ReadingStatus): String =
+        primaryActionLabel(status == ReadingStatus.InProgress)
 }
 
 /**
