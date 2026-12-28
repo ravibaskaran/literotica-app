@@ -2,7 +2,7 @@
 
 ## Reading Desk delivery
 
-**Current workstream: 0.4.20 (host + preflight verified; device/live OPEN), after 0.4.19.** Owner selected the [Reading Desk](../design/UI-NEXT.md), compact Search with on-demand filters, 3B Reader and expandable Story info; 0.4.20 fixes the reader-position safety and New Stories failed-page recovery defects without changing the approved Reading Desk visual. [Backlog](BACKLOG.md#reading-desk-backlog) · [Acceptance](UI-STORIES.md) · [Registry](../design/UI-BASELINE.md). No version bump or signing implied. Read the following sequence instead of historical release schedules.
+**Current workstream: 0.4.21 (host + preflight verified, NOT installed; Poco disconnected during acceptance), after 0.4.20.** Owner selected the [Reading Desk](../design/UI-NEXT.md), compact Search with on-demand filters, 3B Reader and expandable Story info. 0.4.20 delivered reader-position safety and New Stories failed-page recovery; 0.4.21 fixes the acceptance-confirmed residual reader typography/reflow position overwrite and interrupted-retry failed target loss without changing the approved Reading Desk visual. [Backlog](BACKLOG.md#reading-desk-backlog) · [Acceptance](UI-STORIES.md) · [Registry](../design/UI-BASELINE.md). No version bump or signing implied. Read the following sequence instead of historical release schedules.
 
 | Wave | Responsible lane | Deliverable and integration gate |
 |---|---|---|
