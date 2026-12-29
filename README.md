@@ -1,16 +1,19 @@
 # LitApp
 
-I built LitApp because I wanted a simpler way to read Literotica on Android. I can find a story, put it aside and come back to the paragraph I left off at.
+I built LitApp because I wanted to spend less time finding my place and more time reading. It’s an unofficial Literotica reader for adults, built for Android. You can start reading without an account.
 
-You don’t need an account to start reading.
+**Looking for something new?** Browse the latest stories, explore a category or search by author or tag. Tap the info button to read a short description when one’s available. Tap the title to start reading.
 
-- **Find something to read.** Browse categories and tags, or use Advanced Search to look up an author.
-- **Make the page yours.** Adjust the text size and theme, bookmark a passage or search within a story.
-- **Keep a reading list.** Queue stories for later, organise them into lists on your phone and save eligible single-page stories for offline reading.
-- **Listen.** Have a story read aloud with a downloaded Google voice. Google needs to be your phone’s default speech engine.
+**Make yourself comfortable.** Use **Aa** to adjust the type, spacing and page colour. Bookmark a passage, find a word in the story or just come back later. LitApp remembers where you stopped.
 
-If you sign in, you can also browse your Favourites, Read Later, story lists and published activity. These are read-only in LitApp. Your sign-in lasts for the current app session. Signing out leaves your local library alone.
+**Keep a few stories handy.** Build lists on your phone or add stories to your reading queue. You can download eligible single-page stories for offline reading. Longer, multi-page stories need a connection.
 
-One thing to know about backups: they save your library records and reading positions, not the stories themselves.
+**Prefer to listen?** Choose a downloaded Google voice and set Google as your phone’s default speech engine. Story narration uses the local voice.
 
-LitApp is an unofficial reader for adults. It’s currently in testing.
+## If you sign in
+
+You can read your Favourites, Read Later, supported story lists and Activity in the app. Changes to your Literotica account still happen on the website. If Android closes the app process, you’ll need to sign in again. Your local Library stays put.
+
+Backups save your Library records and reading positions, not the stories themselves.
+
+LitApp is still in testing. It isn’t affiliated with Literotica.

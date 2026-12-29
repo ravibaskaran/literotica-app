@@ -1,10 +1,8 @@
-# Public source gate
+# Public reading and discovery
 
-**Approved by owner (2026-12-14) and wired in code; live handset verification open under QA-01.** Endpoint defaults live in `android/app/src/main/assets/literotica_endpoints.json` and can be overridden at runtime via `filesDir/literotica_endpoints.json`.
+Use the bounded JSON adapter in `LiteroticaApiClient`. Only pinned official HTTPS origins are permitted. Do not scrape HTML, invent routes, log request secrets or infer membership from public data. Respect language support per endpoint. These are integration patterns, not evidence of present service availability.
 
-## Documented public endpoint pattern (from Flutter `lib/classes/api.dart` and `lib/env/consts.dart`)
-
-Flutter uses Literotica's JSON endpoints rather than scraping HTML pages, with plain HTTP client requests (`Dio`, status < 500 accepted) and no built-in Cloudflare solver:
+## Story catalogue
 
 | Capability | Endpoint & parameters | Response model & notes |
 |---|---|---|
@@ -17,9 +15,7 @@ Flutter uses Literotica's JSON endpoints rather than scraping HTML pages, with p
 | Series works | `GET https://literotica.com/api/3/series/<seriesId>/works` | JSON array of `Submission` objects; `Submission.series` also carries `meta.order` and `items`. |
 | Author profile & works | `GET https://literotica.com/api/3/authors/<userId>` and `GET https://literotica.com/api/3/search/stories?params={"author":"<username>","page":<n>,...}` | `Author` (`userid`, `username`, `bio`/`biography`, counts) and `SearchResult`. |
 
-## Discovery expansion endpoints (verified live 2026-12-20)
-
-Bounded read-only probes against `https://literotica.com/api/3/` verified the contracts for the five requested discovery expansions:
+## Discovery
 
 | Capability | Endpoint & verified parameters | Response shape & verified caveats |
 |---|---|---|
@@ -30,11 +26,7 @@ Bounded read-only probes against `https://literotica.com/api/3/` verified the co
 | New authors | `GET https://literotica.com/api/3/authors/new?params={"page":<n>,"limit":<n>}` | `200 OK`, `{ data[] }` (respects `limit` and `page`). |
 | Author search | `GET https://literotica.com/api/3/search/members?params={"q":"<non-blank>","page":<n>,"languages":[1],"user_type":"authors",...}` | `200 OK`, `{ meta: { pageSize: 50, total }, data[] }`. **Caveat:** blank `q=""` returns `500` (always require non-blank query). Verified `sex:["f"]` narrows results (`401` -> `80`). `authors/popular` returns `400`. |
 
-## Phase 4 · Feature completeness endpoints (verified live 2026-12-21)
-
-Bounded read-only GET probes verified exact JSON availability for the approved Phase 4 mock screens. **Never scrape HTML**; routes without public JSON endpoints stay behind honest pinned-browser links (`openPinnedSiteBrowser`).
-
-### Verified native JSON endpoints
+## Supporting reads
 
 | Capability | Endpoint & verified parameters | Response shape & verified caveats |
 |---|---|---|
@@ -48,19 +40,13 @@ Bounded read-only GET probes verified exact JSON availability for the approved P
 | Expanded Author Profile stats | `GET https://literotica.com/api/3/authors/<uid>` (already wired) | `200 OK`, returns `userid, username, homepage, usertitle, joindate, location, biography, userpic, submissions_count, comments_count, followers_count, followings_count, favorite_stories_count, editor_status, lists`. |
 | Story Spinner (random single story in category) | Reuse `api/1/submissions` with `category_id` + `{"property":"random","value":"yes"}` | Already wired; take first unvisited item and open directly in Reader. |
 
-### Verified absent / browser-only routes (do NOT invent JSON calls)
+## Website-only surfaces
 
-- `api/3/languages` (`405`), `api/3/series` (`405`), `api/3/series/{list,popular,recent}` (`404`), `api/3/search/series` (`404`).
-- `api/3/comments/stories` (`405`), `api/3/stories/commented` (`404`), `api/3/stories/<slug>/favorites` (`405`), `api/3/stories/<slug>/commenters` (`405`).
-- `api/3/stories/random` (`404`), `api/3/stories/favorite` (`404`).
-- `api/3/authors/{spotlight,productive,followed,favoritest}` (`400`), `api/3/authors/<uid>/{favorites,series}` (`405`).
-- `api/3/news` (`405`), `api/3/spotlight` (`405`).
-
-**Fallback rule:** Surface clean pinned official HTTPS browser links (`openPinnedSiteBrowser`) for Series Directory (`/series`), Story Comments Hub (`/comments/stories`), Themed Contests/Archives (`/contests/`), Author Favorites/Contact/Support, FAQ (`/faq/`), Writer's Resources, legal policies (TOS, DMCA, 2257), Report a Problem, and Print Books (`/book/`).
+Do not infer APIs for site-wide series directories, global comments, editorial features, account management or mutations. Use explicit pinned browser actions only where supported. Reuse existing feeds for rankings and random discovery. Do not simulate missing filters or totals.
 
 ## Download evidence
 
-The story request's contentPage is an input. The response's meta.pages_count is a total. Neither proves which page came back. For an approved eligible work, inspect only structural evidence on normal first, middle and last reads with the opt-in debug observer. Keep it off in release. Never log IDs, text or responses.
+The requested page and total count are not evidence of the returned position. Require an affirmative source download flag. Permit only eligible, complete single-page stories in this release. Multi-page rules below are prerequisites, not approval.
 
 | Evidence | Action |
 |---|---|

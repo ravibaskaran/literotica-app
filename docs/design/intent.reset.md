@@ -1,10 +1,7 @@
 # Product intent
 
-Find a story, read it in the app, and return to the same passage. Keep eligible complete works available without a connection. Give readers control over local data, including backup and recovery.
+Help someone find a story, decide whether to read it, and come back to the right passage. Guest reading should be useful on its own. Keep the Library under the reader's control, even after sign-out.
 
-- Keep four destinations: Browse, Search, Library and Account. Library starts with Downloads.
-- Guest reading must work independently of membership. Local saves never change the website. Signing out must not erase the Library.
-- Aim for verified native membership with password-free restart. A verified session that lasts only until process death is an interim fallback, not feature parity.
-- Require live reading (including multi-page stories), eligible single-page offline downloads, local Google narration and working metadata backup/restore. The owner deferred multi-page offline downloads and online/external speech for this release. Do not substitute samples, browser shortcuts or partial success.
+Four destinations serve that purpose: Browse, Search, Library and Account. Use native Android screens for reading and supported member views. Never turn a local action into a website edit.
 
-[Requirements](REQUIREMENTS-RESET.md) define behaviour. [UI baseline](UI-BASELINE.md) selects references. [Progress](../delivery/PROGRESS.md) records what is actually verified.
+[Requirements](REQUIREMENTS-RESET.md) define behaviour. [UI baseline](UI-BASELINE.md) selects the visual references. [Readiness](../delivery/READINESS.md) determines whether a build may be released.

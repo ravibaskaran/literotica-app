@@ -17,7 +17,7 @@ Build from the repository root. Version pins come from the checked-in Gradle, Ru
 
 cargo fmt --all -- --check
 cargo test --workspace --locked --offline
-cargo clippy --workspace --all-targets --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 
 # Run after native/core changes or if the arm64 JNI binary needs building.
 # The script builds --locked --offline and verifies every LOAD segment plus the JNI export.
@@ -30,16 +30,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 
 Run from the repo root, not android/. Output: android/app/build/outputs/apk/debug/app-debug.apk. Keep caches under .cache, credentials and signing settings untracked. Ask before installing dependencies or changing tool versions.
 
-## Release build preflight and latest-only retention
+## Approved release builds
 
-Run after committing the source freeze and building the fresh native library from that source (locked offline arm64 release) before signing:
+Only with approval: freeze the source, then rebuild native code from that freeze before assembling Android. Replace placeholders with the approved unused version. Never overwrite a signed set.
 
 ```powershell
 . ".\tools\build_env.ps1"
 $env:CARGO_TARGET_DIR = Join-Path (Get-Location) ".cache\release-preflight\native-staging" # fresh ignored target
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\build_native.ps1"
 .\gradlew.bat :app:assembleRelease --offline "-Dkotlin.compiler.execution.strategy=in-process" "-Pkotlin.incremental=false"
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -Force -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\sign_release.ps1" -OutApk ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk"
 # sign_release.ps1 copies and hash-verifies actual R8 mapping.txt/mapping.prt/seeds.txt into .cache/release,
 # verifies mapping.txt pg_map_id against packaged DEX, records sidecar hashes in checksums.txt, and refuses unsafe reuse.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.ps1" -ApkPath ".\.cache\release\litapp-<version>-arm64-v8a-signed.apk" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
@@ -47,7 +47,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\release_preflight.p
 
 `tools/release_preflight.ps1` fails closed unless a fresh locked offline arm64 build from the current Rust source matches the staging `jniLibs` bytes and the actual `lib/arm64-v8a/liblitapp_ffi.so` entry inside the APK byte-for-byte, and aapt2 reports package `com.litapp`, ABI `arm64-v8a`, and expected version. No stripping is configured, so byte-exact matching is required; do not accept timestamp-only or stale copies. The APK must be built from the committed source freeze; native hash provenance is recorded in the release evidence.
 
-Latest-only retention is automated by `tools/prune_release.ps1` (dry-run by default):
+## Retention
+
+Separate owner approval is mandatory before deleting artifacts. Latest-only retention is supported by `tools/prune_release.ps1` (dry-run by default):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\prune_release.ps1" -ExpectedVersionCode <n> -ExpectedVersionName "<version>"
@@ -87,8 +89,10 @@ pwsh -NoProfile -File .\tools\test_qa_scripts.ps1
 
 ## Owner-approved device work only
 
+Check [readiness](READINESS.md) first. Do not use a guest runner, reinstall, capture private content, or change settings while a member is signed in. Runner preflights verify process and artifact state, not UI interactions.
+
 Use the SDK above and target the Poco X6 Pro (Android 16) explicitly with `adb -s KRTCNJXCR4JZ55OV` for every command. Verify the device and original settings first. Inspect tools/device_checks.ps1 and tools/device_capture.ps1 for device targeting and use output paths outside Git. No private screenshots, XML dumps or logs.
 
-- Force-stop com.litapp before cold launch with a route. Dismiss the keyboard before scrolling.
+- Preserve active member sessions. Only on an approved guest cold-launch test, force-stop com.litapp before launching a route. Dismiss the keyboard before scrolling.
 - Capture with `shell screencap -p` to a temporary `/data/local/tmp` path then `pull`, never PowerShell stdout redirection; the scripts delete the remote file and target PNG before pulling and clean up in finally.
 - `tools/device_checks.ps1` and `tools/device_capture.ps1` require an explicit `-Serial` matching a connected device and capture/restore night mode, wm size, wm density, font scale and rotation state in finally. With permission only: use wm size 784x1632 and wm density 320 for 392 x 816 dp. Recorded Poco defaults: wm size reset (1220x2712), wm density reset (480), settings put system font_scale 1.0, cmd uimode night no. Preserve different initial settings if found.

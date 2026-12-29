@@ -1,6 +1,6 @@
 # Reading Desk | selected Android design
 
-**Owner decision: 1B, 2B, 3B plus expandable Story info.** This is the post-0.4.15 design contract for the scoped changes below. It supersedes the earlier Study B and the research alternatives, not the released binary, permissions or approval. [Interactive design](mockups/reading-desk.html) · [Visual registry](UI-BASELINE.md) · [Stories](../delivery/UI-STORIES.md) · [Execution plan](../delivery/IMPLEMENTATION-PLAN.md#reading-desk-delivery).
+Use the [baseline registry](UI-BASELINE.md) for the approved light and dark states. This contract covers the story-first home, compact search, in-place reading controls, bottom playback and expandable Story info. [Account scope](ACCOUNT-COVERAGE.md) governs member access.
 
 ## Three primary journeys
 
@@ -33,10 +33,10 @@
 
 ## Shared design language and test sizes
 
-Reuse existing Compose primitives, type roles and density settings. Proposed target swatches from the selected study: warm paper `#FAF8F1`, ink `#152F29`, accent `#125844`, pale panel `#EEF0E9`; night `#13211F`, ink `#F5EFE1`, mint `#A8E0C4`, panel `#213631`. Keep visual state legible without colour. Serif headings and titles, sans labels, tabular numbers. Start with 16–18 dp gutters, 8–12 dp internal gaps, 18–19 sp titles, 14 sp metadata, 16 sp controls and 48 dp hit areas. Prefer the existing scale over a parallel token system. Aim for 4.5:1 ordinary text, 3:1 large text and meaningful controls. Never truncate actions to meet a row-count target.
+Reuse existing Compose primitives, type roles and density settings. Reference swatches: warm paper `#FAF8F1`, ink `#152F29`, accent `#125844`, pale panel `#EEF0E9`; night `#13211F`, ink `#F5EFE1`, mint `#A8E0C4`, panel `#213631`. Keep visual state legible without colour. Serif headings and titles, sans labels, tabular numbers. Start with 16–18 dp gutters, 8–12 dp internal gaps, 18–19 sp titles, 14 sp metadata, 16 sp controls and 48 dp hit areas. Prefer the existing scale over a parallel token system. Aim for 4.5:1 ordinary text, 3:1 large text and meaningful controls. Never truncate actions to meet a row-count target.
 
 Keep bottom navigation and existing adaptive rail, content/prose caps and independent scroll anchors. Use restrained, local disclosure and sheet transitions only; remove transitions at reduced motion. No automatic scroll animation while reading. Validate 392 × 816 dp in light/dark, narrow phone, landscape, increased text, TalkBack and resize. Two-pane Wide and permanently exposed time filters are comparison options in the HTML only, not selected work.
 
 ## Evidence boundaries
 
-The HTML uses fictional content and simulated transitions. Its local filtering, sample progress, placeholder destinations, drawings, timers and lack of persistence do not replace real Android behaviour. Preserve all supported fields, hub routes and safety controls omitted from the sample. Original [study B](mockups/ui-next.html) and [critique](UI-CRITIQUE-READING-DESK.md) are historical. The 0.4.15 grant remains specific to its installed binary. No new render, test or distribution pass is claimed.
+The [prototype](mockups/reading-desk.html) uses fictional content and simulated interactions. It cannot establish Android behaviour, persistence, permissions or test results. [Readiness](../delivery/READINESS.md) records outstanding checks.
