@@ -1,15 +1,16 @@
 # Open work
 
-Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria and waivers. [Progress](PROGRESS.md) owns observed results.
+Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
 | Priority | Item | Completion condition |
 |---|---|---|
-| 1 | DL-02 | Obtain an owner-approved eligible single-page work (`allow_download` explicitly allowed) and decide whether network isolation is approved; then run the full local save, reopen, stored-text search, info/exact-jump, remove-test-copy lifecycle. Otherwise record the owner's explicit disposition of the gap; do not claim a disconnected pass. |
-| 1 | SaveDestination follow-up (host-confirmed, non-blocking) | Next patch: use a keyed membership snapshot so stale IDs are not actionable during a list-state reload; separate mutation failure from post-mutation read-back failure; make the saved toggle target explicit to avoid partial-write double flips; add focused stale-completion tests. Not part of the 0.4.23 build. |
-| 2 | LS-12 residual lifecycle | Background, sleep timer, audio-route change, interruption and process-death cases remain unobserved on 0.4.23. Online/external narration and automatic fallback remain deferred. |
-| 2 | Continuity and recovery | Interrupted New Stories retry/manual verification and full challenge round trip remain OPEN until naturally encountered. Never provoke outages or challenges. |
-| 2 | Local Library edge paths | Destructive Clear-history confirmation, restore, error paths and signed-in process death/account switch require safe test state and explicit approval. |
-| 2 | REL-01 | Present the exact artifact, DL-02 gap, LS-12 residual cases, OPEN items and SaveDestination follow-up to the owner for decision. Do not self-grant. |
+| 1 | DL-02 | Owner explicitly accepted the unverified offline-lifecycle gap on 2026-12-29 after bounded public catalogue recheck found no eligible single-page `allow_download` work; remains **BLOCKED** with no disconnected claim. Revisit only if the owner provides an eligible public single-page work and approves test scope/network isolation; then run save, reopen, stored-text search, info/exact-jump, remove-test-copy and metadata checks. |
+| 1 | SaveDestination follow-up (host-confirmed, non-blocking) | Owner accepted as follow-up for a future patch; not part of 0.4.23. Next patch: keyed membership snapshot so stale IDs are not actionable during list-state reload; separate mutation failure from post-mutation read-back failure; explicit idempotent saved target; focused stale-completion tests. |
+| 2 | LS-12 residual lifecycle | Owner explicitly accepted the unobserved residual lifecycle risk on 2026-12-29 (residual checks skipped). Background, sleep timer, audio-route change, interruption and process-death remain unobserved; online/external narration and automatic fallback remain deferred. |
+| 2 | Continuity and recovery | Owner explicitly accepted the unobserved interrupted Retry/manual verification and full challenge round trip on 2026-12-29; test only if naturally encountered. Never provoke outages or challenges. |
+| 2 | Local Library edge paths | Owner explicitly accepted unverified destructive Clear-history confirmation, restore, error paths and signed-in process death/account-switch risk on 2026-12-29; separate safe test state and approval required if revisited. |
+
+REL-01 is recorded in [Readiness](READINESS.md) for the exact verified digest under the owner's conditional authorisation; it is not distribution or publishing permission.
 
 ## Not part of this release decision
 
