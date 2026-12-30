@@ -1,8 +1,71 @@
 # Implementation and acceptance order
 
-## 0.5.0 | Listening and Reader consistency
+## 0.6.0 | LitXDB native search and 0.5.0 carry-over
 
-**Start here for new development.** Work from the [active backlog](BACKLOG.md), [12 stories](UX-0.5.0.md) and [approved visual registry](../design/UI-BASELINE.md). The [review](../design/SETTINGS-UX-REVIEW.md) is supporting research. The [0.4.23 record](READINESS.md) remains historical evidence, not permission for a new build. Do not run old closeout prompts.
+**Start here for new development.** Work from the [active 0.6.0 queue](BACKLOG.md), [12 LitXDB stories](UX-0.6.0.md), [research evidence](../design/LITXDB.md) and [execution requirements](../design/UI-BASELINE.md). Owner authorises 0.6.0 development while all 0.5.0 device and owner-assisted acceptance is deferred; do not ask for the phone, run ADB or wait for device work. Assume third-party LitXDB use is permitted for planning; no outreach, provider sign-off or external approval task is scheduled. The owner approves the narrowly scoped LitXDB search network policy in principle; the `AGENTS.md` exception remains formally unconfirmed until the full proposal is confirmed. Prepare the full proposed change in an ignored local review file and keep live LitXDB transport inactive until then.
+
+### Delivery sequence
+
+1. **Baseline and migration.** Verify the current branch/tree, preserve the signed 0.5.0 candidate and prior release sets, and migrate the LitXDB research, story criteria, queue and plan into the project docs before implementation. Verify the migration, commit it separately, and sync it through the authorised Git Data API fast-forward route before deleting only the four verified proposal files.
+2. **Foundation.** Run in parallel: LX-01 local 18+ confirmation, disclosure, upgrade and reset state; LX-03 provider interface, capabilities and official-only regression; 0.5.0 Library/account/Reader/Listen audit and fixes. Lock shared contracts before consumers; the coordinator owns `AppState.kt`, shared contracts after freeze, integration, docs, builds, Git and cleanup.
+3. **Transport and state.** Implement LX-02 isolated age handoff; split LX-04 selector/defaults/independent state, LX-05 isolated bounded client and paging, LX-10 official story resolution and LX-09 preset compatibility across non-overlapping writers. Integrate in dependency order. If no supported age handoff exists, report LX-02 accurately and keep the affected live path disabled; continue consumers with injected synthetic responses behind inactive live activation.
+4. **Advanced capabilities.** Complete LX-06 rating/words/series/sorting, LX-07 grouped tags/exclusions/author/category controls, LX-08 explicit suggestions/taxonomy and LX-09 engine-scoped persistence. Verify bounds, empty, partial, throttled, unavailable, cancellation, stale completion and retry states; never silently omit constraints or claim unverified behaviour.
+5. **Verification and release gates.** Run focused checks during development; one complete integrated host gate at the end (Rust fmt/test/clippy, Android JVM tests, QA script selftests, lint, debug/release assembly including R8), native arm64 rebuild from the freeze before final Android assembly, independent read-only reviewers, safe cleanup and GitHub sync. Device and live checks are deferred and remain OPEN. Target 0.6.0 / proposed versionCode 35 only if unused; signing/config changes require the recorded approval packet; no unapproved signing, upload, release or pruning.
+
+### Provider seam and integration points
+
+Paths are relative to `android/app/src/main/java/com/litapp` and were rechecked against the 0.5.0 source baseline.
+
+| Current code | Minimal change |
+|---|---|
+| `data/StorySearch.kt` | Extend immutable `SearchSpec` and `SearchCursor` identity with engine and supported options; extend `SearchSourceCapabilities` beyond Words/Tags/Categories and represent groups and ranges explicitly. |
+| `ui/AppState.kt`, `requestSearch` | Select the adapter for explicit Story Search only; separate draft and committed state by provider; track engine, language, complete spec, cursor and request generation; reject obsolete completions including switch away and back. |
+| `core/LiteroticaApiClient.kt` | Wrap current `searchStories` implementation, keeping official identity, query mapping and access rules; do not repoint `EndpointConfig` or change global origin checks. |
+| New search-only provider module | Isolated bounded transport, validated request mapping, response parsing and safe metadata projection; separate lookup capability; do not map to trusted/downloadable works before official resolution. |
+| `ui/SearchScreens.kt` and `ui/SavedSearchesSheet.kt` | Selector and first-use notice, native conditional filters, source-labelled saved searches, visible unsupported states and Retry; explicit default or last-used choice, never both active. |
+| `data/SearchPresetPayload.kt` | Backward-compatible versioned encoding; old presets default to Literotica; reject unknown or malformed data; no credentials or local history in payloads. |
+| `core/SharedStoryLink.kt` and existing Reader open path | Reuse strict official URL parsing; match returned slug to parsed slug; enter normal official Reader flow only on intentional selection with the same work identity and return origin. |
+
+Data flow: native query draft → explicit submit → selected provider → validated metadata page → local eligibility and visibility filters → shared result rows → explicit tap → official resolver → native Reader. No work is fetched merely to draw a result.
+
+Keep Browse's entry to the shared search form consistent. A normal search honours the selected engine. Official author/category feeds and member routes retain their existing behaviour. Switching restores the prior engine's state or seeds an empty draft with visible keywords only. Provider-specific filters never transfer silently. If a saved default is unavailable, show the official engine and explain; do not send the previous query.
+
+### Parallel lanes and ownership
+
+| Lane | Scope | Exclusive writing area |
+|---|---|---|
+| Terms and handoff | LX-01, LX-02 | new LitXDB policy/store files and tests |
+| Provider and transport | LX-03, LX-05, LX-10 | new search provider/client/parsing/resolution files and tests; official adapter |
+| Search UI and presets | LX-04, LX-06, LX-07, LX-08, LX-09 | `SearchScreens.kt`, `SavedSearchesSheet.kt`, new LitXDB UI files, preset payload/tests |
+| 0.5.0 carry-over | Proven Library/account/Reader/Listen defects | assigned narrow files and tests |
+| Coordinator | `AppState.kt`, shared models/contracts after freeze, integration, docs, build, Git, cleanup | all shared integration surfaces |
+
+Workers do not nest agents, run competing builds, touch live services or share files. Reviewers are read-only. Queue shared requests for the coordinator. Use synthetic fixtures only in CI; no real credentials, challenges, outages or provider traffic in tests.
+
+### Verification matrix
+
+| Check | Expected outcome |
+|---|---|
+| Existing search regression | Same official requests, sort, draft semantics, paging and Back with LitXDB disabled; `StorySearchQueryShapeTest`, `SearchRecoveryTest`, `SearchPresetsAndExclusionsTest`, `SearchListPositionTest` starting points |
+| Terms and upgrade | Unchecked, declined, corrupt, previous terms, user change and missing state never imply 18+; affirmative record survives restart; reset/withdrawal preserve Library |
+| Selection and transmission | Zero transmissions on accept, restore, rotation or preset load; exactly one age-only confirmation operation for a deliberate new selection when supported; no implicit search |
+| Privacy and isolation | Zero traffic after withdrawal; exact destinations; no credentials, exact age, DOB, Library state or history leave the app; no saved-login fields cross into LitXDB |
+| Response handling | Missing fields, malformed JSON, excessive bytes, rate limiting, access challenge, server failure, duplicate links, unsupported-only rows and incorrect totals produce bounded recovery |
+| Identity | Strict canonical official HTTPS `/s/` URL plus matching slug; hosted/gone/mismatched results rejected; same official work shares progress/bookmarks; extend `SharedStoryLinkTest` for mismatches and lookalikes; archives do not gain Reader, Listen or download eligibility |
+| Persistence and presets | Legacy presets remain Literotica; new engine/options round-trip; corrupt/unknown/disabled-provider payloads fail safely; presets never execute on another engine; extend `SearchPresetCodecTest` for legacy, new, corrupt, unsupported, disabled-provider and switch-during-response cases |
+| UI and accessibility | Pair light/dark terms, switching, unavailable and search states with Reading Desk Search and STORY-SEARCH references; reuse approved 0.5.0 controls; no extra destination or repeat LitApp age dialog. Verify 392 x 816 dp light/dark, narrow, large type, TalkBack, switching, draft Back, restored scroll, errors, empty vs unsupported rows and action roles (device checks deferred OPEN) |
+| Rollback | Disable LitXDB, cancel pending calls, ignore late results, retain inactive presets, default safely to official search with no automatic requests or Library changes |
+
+### Current verification and approvals
+
+- **Host:** run locked offline Rust `fmt`/`test`/`clippy`, Android JVM tests via `tools/test_host.ps1`, then offline `lintDebug` and debug/release assembly plus `tools/test_qa_scripts.ps1`. Record actual counts, failures, lint delta, missing coverage and logs.
+- **Production build:** freeze reviewed source, rebuild native arm64 from that freeze before Android assembly, run release lint/R8/assemble, sign only with approval to a fresh versioned path, then verify package/version, signer, native bytes, mappings, sidecars, checksums and preflight. No device work, upload or pruning.
+- **Device/live:** deferred for 0.6.0. Prepare one combined future phone checklist covering 0.5.0 regressions and 0.6.0 features; it is a checklist, not authority to run it. When later permitted, a small live check validates the age handoff separately from one neutral search, one filter change and a next page, requires valid structured fields, consistent paging and matching canonical story links, and verifies one approved original resolves without bulk fetches, private captures or browser-only credentials.
+- **Evidence rule:** use the then-current [toolchain](TOOLCHAIN.md), build policy and version-specific evidence rules. Never attach private data or claim browser observations demonstrate native access.
+
+## 0.5.0 | Listening and Reader consistency (historical delivery record; device deferred)
+
+**Historical record for the signed 0.5.0 candidate.** Work from the [backlog](BACKLOG.md), [0.5.0 stories](UX-0.5.0.md) and [approved visual registry](../design/UI-BASELINE.md); the [review](../design/SETTINGS-UX-REVIEW.md) is supporting research. 0.5.0 phone acceptance is deferred to the end of 0.6.0; no REL-01 is recorded and its dispositions are not inherited.
 
 ### Delivery sequence
 

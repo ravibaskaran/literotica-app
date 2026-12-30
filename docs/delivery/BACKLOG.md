@@ -2,9 +2,38 @@
 
 Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
-## 0.5.0 | Active delivery queue
+## 0.6.0 | Active LitXDB and carry-over delivery queue
+
+[Research](../design/LITXDB.md) · [12 acceptance stories](UX-0.6.0.md) · [Execution plan](IMPLEMENTATION-PLAN.md)
+
+Owner authorised 0.6.0 development while all 0.5.0 phone and owner-assisted acceptance is deferred. No phone, ADB, install or real-account work is in scope for this queue. Assume third-party LitXDB search/metadata use is permitted for planning; no outreach, partnership, provider sign-off or external approval task is scheduled. The owner approves the narrowly scoped LitXDB search network policy in principle; the `AGENTS.md` exception remains formally unconfirmed until the full proposal is confirmed, so live provider transport stays inactive. LX-01 and LX-03 can start together; lock shared contracts before consumers. Status reflects host evidence in Progress; live and device checks remain open.
+
+P0 = minimum safe native search. P1 = advanced discovery. Dependencies are internal work order only; normal project change controls, testing and release authority still apply.
+
+| ID | Priority | Deliverable | Dependencies | Status |
+|---|---|---|---|---|
+| LX-01 | P0 | One-time 18+ confirmation, disclosure, upgrade and reset | None | Planned |
+| LX-02 | P0 | Isolated age handoff on selection, protocol validation and withdrawal | LX-01 | Planned |
+| LX-03 | P0 | Provider abstraction with official regression coverage | None | Planned |
+| LX-04 | P0 | Selector, defaults and independent engine state | LX-02, LX-03 | Planned |
+| LX-05 | P0 | Isolated client, bounded paging and errors | LX-02, LX-03 | Planned |
+| LX-06 | P0 | Rating, words, series and sorting | LX-04, LX-05 | Planned |
+| LX-07 | P1 | Tag groups, author/category controls, exclusions | LX-06 | Planned |
+| LX-08 | P1 | Optional explicit suggestions and taxonomy | LX-05 | Planned |
+| LX-09 | P0 | Engine-scoped presets and local preferences | LX-03, LX-04; extend for LX-07 if enabled | Planned |
+| LX-10 | P0 | Official resolution and Library identity | LX-03, LX-05 | Planned |
+| LX-11 | QA | Integrated privacy, regression and device review | All P0 and enabled P1 rows | Planned |
+| LX-12 | Release | Staged enablement, rollback and decision | LX-11 | Planned |
+
+**Not planned for LitXDB:** combined search, LitXDB accounts or uploads, cloud history, archive reading, provider audio, HTML extraction, a private proxy, automated challenges, new download eligibility or changes to account, member and offline search. **If the required age handoff is unsupported:** keep that path unavailable, record the specific behaviour and continue other implementation and synthetic tests. Never transmit an invented age field or count a local confirmation as a remote acceptance.
+
+0.6.0 also absorbs reproducible 0.5.0 carry-over defects in the same source line (SaveDestination membership/read-back/retry, Details/Series/Author scroll return, load-more failure visibility, account persistence/Reader/Listen regressions). Do not retrofit them into the frozen 0.5.0 candidate or issue a 0.5.x build.
+
+## 0.5.0 | Signed candidate and deferred device acceptance (history)
 
 [Approved design](../design/UI-BASELINE.md) · [Story acceptance criteria](UX-0.5.0.md) · [Execution plan](IMPLEMENTATION-PLAN.md)
+
+0.5.0 / versionCode 34 was built, signed and preflighted on source freeze `850dfcb` (remote source `1ce2fb2`, tree-identical); it is not installed and has no device/live evidence. All 0.5.0 phone and owner-assisted acceptance is deferred to the end of 0.6.0. No REL-01 is requested or recorded for 0.5.0; its historical dispositions are not inherited.
 
 P0 = foundation and primary journeys. P1 = in-scope consistency work, not optional. Gate = evidence or owner decision. Dependencies below are implementation dependencies; the [plan](IMPLEMENTATION-PLAN.md) also sequences shared files. Start with UX-01. Status reflects host evidence in Progress; device/live acceptance remains open.
 
@@ -27,9 +56,9 @@ Move implemented rows to **Host verified / device open** only with evidence. Kee
 
 Owner-approved 0.5.0 account follow-up: opt-in saved login persistence (Persistent gate, Save my login on this device, AndroidKeyStore token vault, ColdRestore member-read revalidation, durable clear on confirmed rejection or local expiry, retryable transient failures). Host verified; cold restore, opt-out process death, saved-login removal and failure/revocation paths remain device OPEN. The 0.4.23 session-only dispositions are historical and are not inherited by 0.5.0.
 
-## Existing follow-ups | Not automatically part of 0.5.0
+## Existing follow-ups | 0.5.0/prior context; 0.6.0 carry-over lane owns reproducible fixes
 
-Keep the items below visible. Do not fold unrelated data changes or accepted 0.4.23 gaps into the settings work. Reassess relevant risks for the new artifact, especially Listen and Reader continuity.
+Keep the items below visible. Reproducible defects in SaveDestination, Details/Series/Author scroll return and load-more failure visibility belong to the 0.6.0 carry-over lane; the rows below preserve prior dispositions, device-only gaps and accepted scope. Do not fold unrelated data changes or accepted 0.4.23 gaps into the settings work. Reassess relevant risks for the new artifact, especially Listen and Reader continuity.
 
 | Priority | Item | Completion condition |
 |---|---|---|
@@ -41,9 +70,9 @@ Keep the items below visible. Do not fold unrelated data changes or accepted 0.4
 
 REL-01 is recorded in [Readiness](READINESS.md) for the exact verified digest under the owner's conditional authorisation; it is not distribution or publishing permission.
 
-## Not part of this release decision
+## Not part of the 0.5.0 release decision
 
-- **UX follow-ups:** preserve scroll on Details, Series and Author return; make load-more failures visible. Shared steppers, filter presentation and density checks are now in 0.5.0. Unrelated search-row refactoring and unused date-sort cleanup remain separate.
+- **UX follow-ups:** preserve scroll on Details, Series and Author return; make load-more failures visible (0.6.0 carry-over lane). Shared steppers, filter presentation and density checks are now in 0.5.0. Unrelated search-row refactoring and unused date-sort cleanup remain separate.
 - **DL-01 / OF-02:** require authoritative page identity for multi-page offline saves. Online multi-page reading is separate.
 - **Listen:** online and external narration and automatic provider fallback remain deferred.
 - **MX-05:** no conditional member requests without supporting endpoint evidence. **T-06:** no new Compose/runtime test dependencies without approval.
