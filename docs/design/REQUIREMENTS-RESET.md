@@ -28,7 +28,7 @@ This is the target, not a list of passing tests. Use [current evidence](../deliv
 
 ## Membership and boundaries
 
-[Account coverage](ACCOUNT-COVERAGE.md) defines native and browser scope. Use [fresh native sign-in](../delivery/NATIVE-INTEGRATION-EVIDENCE.md) for this process only. Keep member reads scoped to the current user. Registration, recovery and all website edits stay in the browser. Preserve local data through session loss.
+[Account coverage](ACCOUNT-COVERAGE.md) defines native and browser scope. Use [fresh native sign-in](../delivery/NATIVE-INTEGRATION-EVIDENCE.md); optional saved login is opt-in, OS-encrypted token storage revalidated before restore. Keep member reads scoped to the current user. Registration, recovery and all website edits stay in the browser. Preserve local data through session loss.
 
 Keep optional personalisation and active-time measurement local, with explicit opt-in and reset. No private feeds, credentials, story excerpts or derived suggestions in exports. A local display page is never evidence of a provider page. No native website audio, poetry or creator-management expansion is authorised.
 

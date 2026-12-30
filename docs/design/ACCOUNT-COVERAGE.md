@@ -1,10 +1,10 @@
 # Account and collection boundaries
 
-The native session is **read-only and process-scoped**. A guest can browse, search, read, use local lists and open eligible downloads. A browser login does not establish an app session.
+The native session is **read-only**. Sign-in lasts for the app session by default; an explicit **Save my login on this device** opt-in stores only the session token in the OS-encrypted vault and revalidates it through the approved member read after restart. A guest can browse, search, read, use local lists and open eligible downloads. A browser login does not establish an app session.
 
 | Surface | Native behaviour | Boundary |
 |---|---|---|
-| Account Home | Sign in, inspect available destinations and resume local reading. Sign out locally. | No saved password or automatic login after process death. No unsupported identity claims. |
+| Account Home | Sign in, inspect available destinations and resume local reading. Sign out locally. | No saved password. Saved login is opt-in, encrypted and revalidated; signing out or removing it keeps local Library data. No unsupported identity claims. |
 | Activity | Current and Archive published stories, inline info, Reader and Back. | No inbox, drafts, private messages or publishing actions. |
 | Collections | Favorite Stories, Read Later and supported custom story lists. Loaded lists expose search, sort and paging where available. | Read-only. Never label a native collection as requiring a website visit. |
 | Other collections | Non-story categories and management actions have explicit website destinations. | No automatic browser launch on errors, unsupported entries or interrupted requests. |

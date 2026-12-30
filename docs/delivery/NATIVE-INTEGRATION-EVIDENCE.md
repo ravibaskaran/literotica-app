@@ -1,12 +1,13 @@
 # Member session and verification
 
-**H-02: SessionOnly.** This is the production trust boundary. [Account coverage](../design/ACCOUNT-COVERAGE.md) defines destinations. [Progress](PROGRESS.md) records what has been observed.
+**H-02: Persistent (opt-in saved login).** Fresh sign-in defaults to process memory; an explicit **Save my login on this device** opt-in stores only the session token in the OS-encrypted vault. Cold restore revalidates through the approved H-02 v2 member read before private content unlocks. [Account coverage](../design/ACCOUNT-COVERAGE.md) defines destinations. [Progress](PROGRESS.md) records what has been observed.
 
 ## Fresh sign-in
 
 - Accept credentials only in the native form after explicit user action. Use a fresh isolated attempt against the pinned authentication origin. No password storage, background replay, browser import or credentials in diagnostics.
 - Require fresh issuance, valid token structure and lifetime, and an accepted session-dependent read before promotion. A typed username, locally decoded token, generic success response, browser state or public list does not establish identity.
-- Keep the active session in process memory. Rotation is not a new sign-in. Process death returns to guest. Do not enable token restoration without a supported independent token-only revalidation contract.
+- Keep the active session in process memory during the process. Rotation is not a new sign-in. With explicit opt-in, persist the session JWT, user ID, username and expiry in AndroidKeyStore-backed encrypted storage; never store passwords, plaintext tokens or browser cookies.
+- On cold restore, require a valid future expiry, positive user ID and an accepted bounded member read before exposing private content. A confirmed rejection or locally invalid saved login clears the saved credential durably. Transient offline, timeout, rate-limit or unavailable results keep the saved login and stay retryable. Sign-out and local removal clear the saved login without touching local Library data; a failed clear keeps its cleanup retry path.
 - Fence results by session generation and operation ID. Never expose an earlier member's data after cancellation, expiry or sign-out. Local removal must not depend on remote logout succeeding. Local reading data is independent.
 
 ## Read scope

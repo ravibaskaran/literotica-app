@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LitApp · Listening and reading settings study</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7e8df;color:#182e2c;font:16px/1.4 "Segoe UI",Arial,sans-serif;
+ --bg:#faf7ef;--ink:#182e2c;--mut:#52635e;--act:#204a40;--on:#fff9e8;--soft:#e2e9dc;--rule:#ccd0c2;--acc:#913e2c;--panel:#efeee4;--edge:#7b877e}
+body.night{background:#0e1917;color:#f0ecde;color-scheme:dark;
+ --bg:#152521;--ink:#f0ecde;--mut:#bac7ba;--act:#c4ddc2;--on:#17382f;--soft:#2b4135;--rule:#42554a;--acc:#f4af91;--panel:#20322a;--edge:#819889}
+button,summary,select,label{cursor:pointer}
+button,select{color:inherit;font:inherit;font-weight:600;background:none;border:0;padding:0;min-height:48px;min-width:48px}
+button:disabled{opacity:.46;cursor:default}
+:focus-visible,input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+h2:focus,h3:focus{outline:none}
+button:not(:disabled):hover,summary:hover{background-color:var(--soft);color:var(--ink)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3,.serif{font-family:Georgia,"Times New Roman",serif}
+h1{font-size:1.6rem;font-weight:normal}
+h2{font-size:1.95rem;line-height:1.14;letter-spacing:-.6px;font-weight:normal}
+h3{font-size:1.38rem;line-height:1.25;margin:16px 0 8px}
+header,main,footer{width:min(100% - 32px,818px);margin:auto}
+header,footer,.row,.tools,.head,.switcher{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{padding:18px 0 14px;flex-wrap:wrap}
+.tools,.switcher{flex-wrap:wrap}
+header button,select,.switcher button{font-size:.9rem;border:1px solid var(--edge);border-radius:10px;padding:0 12px;background:var(--bg)}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,392px));gap:34px}
+article{border-radius:26px;overflow:hidden;box-shadow:0 8px 24px #0d2b2112,0 0 0 1px #697b7155;background:var(--bg);color:var(--ink);height:816px;display:flex;flex-direction:column;min-width:0}
+.body{padding:0 16px 24px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent;overflow-wrap:anywhere;flex:1}
+.head{padding:12px 16px 10px;flex-wrap:wrap}
+.head button,.link{color:var(--act);font-size:.94rem;padding:0 6px;border-radius:9px}
+.head h2{padding:6px 0}
+svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;vertical-align:middle}
+.hero,.notice{background:var(--soft);border-radius:15px;padding:16px}
+.eyebrow{color:var(--act);font-weight:700;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.hero strong{display:block;font: bold 1.34rem/1.35 Georgia,serif}
+.sub,small{display:block;color:var(--mut);font-size:.9rem;font-weight:400}
+.hero .sub,.notice p{margin-top:4px}
+.wave{background:var(--act);color:var(--on);padding:12px;border-radius:14px;display:grid;place-items:center}
+.wave svg{width:28px;height:28px}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.buttons button{flex:1 1 auto}
+.action{background:var(--bg);border:1px solid var(--edge);color:var(--act);border-radius:10px;font-size:.94rem;padding:6px 12px}
+.action.primary,.switcher [aria-pressed=true]{background:var(--act);color:var(--on);border-color:var(--act)}
+.action:hover{box-shadow:inset 0 0 0 2px var(--act)}
+.action svg{width:17px;height:17px;margin-right:4px}
+fieldset{padding:0;margin:10px 0 0;border:0;min-width:0}
+legend,.field{padding:0;font-weight:600;font-size:1rem}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chips label{display:flex;position:relative;align-items:stretch;max-width:100%}
+.chips input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.chips span{min-height:48px;min-width:48px;display:inline-flex;align-items:center;justify-content:center;font-size:.881rem;font-weight:600}
+.chips b{font-weight:inherit;display:inline-flex;align-items:center;justify-content:center;min-height:33px;border:1px solid var(--edge);border-radius:9px;padding:5px 9px;line-height:1.25;gap:4px;text-align:center}
+.chips :checked+span b{background:var(--act);border-color:var(--act);color:var(--on)}
+.chips :checked+span b:before{content:"";display:block;width:9px;height:5px;transform:translateY(-1px) rotate(-45deg);border-left:2px solid;border-bottom:2px solid;flex:none}
+.chips label:hover b{box-shadow:0 0 0 1px var(--act)}
+.rule{height:1px;background:var(--rule);margin:12px 0}
+details{border-top:1px solid var(--rule)}
+summary{display:flex;align-items:center;justify-content:space-between;padding:12px 0;min-height:54px;gap:10px;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"";width:8px;height:8px;transform:rotate(45deg);border-right:2px solid var(--act);border-top:2px solid var(--act);margin:0 8px;flex:none}
+details[open]>summary:after{transform:rotate(135deg)}
+details>div{padding:0 0 14px}
+.step{min-height:60px;line-height:1.3}
+.step div{flex:1}
+.step button{background:var(--panel);color:var(--act);border-radius:10px;font-size:1.35rem;font-weight:600}
+.step+.step{margin-top:2px}
+.sample{border:1px solid var(--rule);border-left:3px solid var(--acc);border-radius:10px;padding:14px 16px;color:var(--ink);background:var(--bg);margin-bottom:12px}
+.sample p+p{margin-top:var(--pg)}
+#prose{border:0;border-radius:0;min-height:100%;padding-block:24px}
+.quick{display:flex;flex-direction:column}
+.sheet{background:var(--bg);padding:10px 16px 22px;border-radius:24px 24px 0 0;position:relative;flex:none}
+.sheet:before{content:"";display:block;width:34px;height:4px;background:var(--mut);border-radius:4px;margin:auto}
+.sheet h3{margin:18px 0 12px}
+.sheet .buttons{flex-direction:column}
+.book{background:linear-gradient(#0004,#0004),var(--bg);padding:24px 18px 46px;margin-bottom:-24px;min-height:160px;flex:1 0 auto}
+.book p{font:1.5rem/1.4 Georgia,serif;margin-top:16px}
+.book .row{font-weight:600}
+.voice{border-bottom:1px solid var(--rule);padding:12px 0}
+.voice label{display:flex;align-items:center;gap:10px;min-height:48px;flex:1;font-weight:600}
+.voice input{width:20px;height:20px;accent-color:var(--act);flex:none;margin:0}
+.voice .link{border:1px solid var(--edge);font-size:.875rem;padding:0 10px}
+.notice{background:var(--panel);border-left:3px solid var(--acc)}
+.notice strong{color:var(--acc)}
+.feedback:not(:empty){margin:10px 0;color:var(--act);font-size:.9rem;font-weight:600}
+.foot{padding:10px 16px 14px;border-top:1px solid var(--rule)}
+.foot button{width:100%}
+footer{padding:14px 0 24px;font-size:.875rem;color:var(--mut);flex-wrap:wrap}
+.switcher{display:none}
+[hidden]{display:none!important}
+@media(max-width:830px){
+ header,main,footer{width:min(100%,392px)}
+ header{padding:10px 10px 12px;gap:6px}
+ h1{font-size:1.2rem}
+ .tools,.switcher{width:100%}
+ .tools>*{flex:auto}
+ .switcher{display:flex}
+ .switcher button{flex:1}
+ main{display:block}
+ article{height:min(816px,86svh);border-radius:16px}
+ body[data-pane=read] #listen,body[data-pane=listen] #read{display:none}
+ footer{padding:12px}
+}
+</style>
+<body data-pane="listen">
+<header>
+  <h1>LitApp <span style="opacity:.65">/</span> Settings study</h1>
+  <div class="tools">
+    <select aria-label="Listening scenario" id="scenario">
+      <option value="ready">Voice ready</option><option value="missing">Missing voice</option>
+      <option value="consent">Needs permission</option><option value="blocked">Notifications off</option>
+    </select>
+    <button id="theme">Dark mode</button>
+  </div>
+  <div class="switcher"><button data-pane="listen" aria-pressed="true">Listen</button><button data-pane="read" aria-pressed="false">Reader</button></div>
+</header>
+<main>
+  <article id="listen" aria-label="Listening prototype"></article>
+  <article id="read" aria-label="Reader prototype"></article>
+</main>
+<footer>Interactive draft · Simulated settings only. No audio, device changes or saved data.
+  <button class="link" onclick="location.reload()">Reset demo</button>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const glyphs={
+ wave:'M2 10v4m4-8v12M10 2v20m4-16v12m4-10v8m4-6v4',
+ play:'M6 4l13 8-13 8z',
+ check:'M4 12l5 5L20 6', book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'
+};
+function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+glyphs[name]+'"/></svg>'}
+const options={
+ speed:['0.75×','1×','1.25×','1.5×','2×'],pitch:['Lower','Normal','Higher'],
+ timer:['Off','15 min','30 min','End of page','5 min','10 min','45 min','60 min','End of paragraph','End of chapter'],
+ page:['Match app','Paper','Night','Sepia'],face:['Serif','Sans','Mono'],weight:['Regular','Medium','Semibold'],
+ align:['Start','Centre','End','Justified'],mode:['Scroll','Pages'],profile:['Day','Night'],
+ colors:['Use theme','Warm paper','Sepia ink','Night slate','High contrast'],
+ size:[15,17,19,21,24,28],space:[1.2,1.35,1.5,1.7,1.9],margin:[12,16,20,24,32],
+ pg:[8,12,18,24,30],word:[0,2,4,6],letter:[0,0.5,1,1.5]
+};
+const defaults={page:0,face:0,weight:0,align:0,mode:0,colors:0,size:3,space:2,margin:2,pg:2,word:0,letter:0};
+const profiles=[{...defaults,size:4,space:1},{...defaults,page:2}];
+const state={...profiles[0],profile:0,speed:1,pitch:1,timer:0,follow:true,headphones:false};
+const val=k=>options[k][state[k]];
+const voices=['English (Australia)','English (India)','English (United Kingdom)','English (United States)'];
+let voice=0,draft=0,quick=false,more=false;
+function chips(k,title,n=options[k].length){
+ return '<fieldset><legend>'+title+'</legend><div class="chips">'+options[k].slice(0,n).map((v,i)=>
+ '<label><input type="radio" name="'+k+'" value="'+i+'" '+(state[k]===i?'checked':'')+'><span><b>'+v+'</b></span></label>').join('')+'</div></fieldset>'
+}
+function toggle(k,title){return '<label><input type="checkbox" name="'+k+'" '+(state[k]?'checked':'')+'><span><b>'+title+'</b></span></label>'}
+function details(label,content,hint=''){return '<details><summary><span>'+label+'<small>'+hint+'</small></span></summary><div>'+content+'</div></details>'}
+function head(title,action=''){return '<div class="head"><h2 tabindex="-1">'+title+'</h2>'+action+'</div>'}
+function say(text){$('feedback').textContent=text}
+function setScene(v){$('scenario').value=v;listening()}
+function status(){
+ const s=$('scenario').value;
+ if(s==='ready')return '<div class="hero"><div class="row"><div><div class="eyebrow">'+icon('check')+' Voice ready</div><strong>'+voices[voice]+'</strong><small>Google · On this device</small></div><span class="wave">'+icon('wave')+'</span></div>'+
+ '<div class="buttons"><button class="action primary" onclick="chooseVoice()">Change voice</button><button class="action" onclick="preview(voice)">'+icon('play')+'Sample</button></div></div>';
+ const messages={
+   consent:['Allow local narration?','Google Speech Recognition &amp; Synthesis will receive story text on this device only when you tap Play in Reader. You can withdraw permission here.','<button class="action primary" data-scene="ready">Allow local Google</button><button class="action" onclick="say(this.dataset.note)" data-note="Permission declined. Reading still works.">Not now</button>'],
+   missing:['Download an English voice','In Android text-to-speech settings, choose Google and install English voice data. Then check again.','<button class="action" onclick="say(this.dataset.note)" data-note="No local voice found in this scenario.">Check again</button>'],
+   blocked:['Notifications are off','Allow LitApp notifications and the Narration channel in Android settings. Then tap Play in Reader.','']
+ }[s];
+ return '<div class="notice"><strong>'+messages[0]+'</strong><p>'+messages[1]+'</p><div class="buttons">'+messages[2]+'</div></div>'
+}
+function preview(i){say(voices[i]+' · Sample only: “The garden is quiet this morning.” (Silent demo.)')}
+function timer(){
+ const expanded=more||state.timer>3;
+ return chips('timer','Sleep timer',expanded?10:4)+'<button class="link" id="more" '+(state.timer>3?'hidden':'')+' aria-expanded="'+expanded+'">'+(expanded?'Fewer times':'More times')+'</button>'
+}
+function listening(){
+ $('listen').innerHTML=head('Listening')+'<div class="body">'+status()+'<div class="feedback" role="status" id="feedback"></div>'+
+ '<h3>Playback</h3>'+chips('speed','Speed')+'<div id="times">'+timer()+'</div>'+
+ '<div class="chips">'+toggle('follow','Follow narration')+toggle('headphones','Headphones only')+'</div>'+
+ '<small id="safe" '+(state.headphones?'':'hidden')+'>Playback pauses if headphones cannot be verified.</small>'+
+ '<div style="height:14px"></div>'+details('Pitch',chips('pitch','Pitch level'),'<span id="pitchValue">'+val('pitch')+'</span>')+
+ details('Voice access &amp; privacy','<p class="sub">Stories use a downloaded Google voice. Withdrawing access stops narration. Online samples require separate permission and never use story text.</p>'+
+ ($('scenario').value==='consent'?'':'<button class="link" data-scene="consent">Withdraw local permission</button>'),'Google · Local voices only')+
+ details('Voice setup','<p class="sub">Use Google Speech Recognition &amp; Synthesis as the default Android speech engine. Install voice data for the story language.</p><button class="link" onclick="say(this.dataset.note)" data-note="Demo only. No device scan performed.">Refresh voices</button>')+
+ '</div>';
+ $('more').onclick=toggleTimes;
+}
+function toggleTimes(){more=!more;$('times').innerHTML=timer();$('more').onclick=toggleTimes;$('more').focus()}
+function chooseVoice(){
+ draft=voice;
+ $('listen').innerHTML=head('Choose a voice','<button id="cancel">Cancel</button>')+
+ '<div class="body"><p class="sub">Downloaded Google voices for English. Samples use a short, neutral phrase.</p>'+
+ '<fieldset><legend>Story voices</legend>'+voices.map((v,i)=>'<div class="row voice"><label><input name="voice" type="radio" value="'+i+'" '+(i===voice?'checked':'')+'><span>'+v+(i===voice?'<small>Current voice</small>':'')+'</span></label><button class="link" aria-label="Sample '+v+'" onclick="preview('+i+')">Sample</button></div>').join('')+'</fieldset>'+
+ '<div id="feedback" class="feedback" role="status"></div><p class="sub" style="margin:16px 0">Changing voice pauses narration. Tap Play in Reader to continue.</p>'+
+ details('Manage saved voices','<p class="sub">Advanced controls: voice order, enable, disable, remove and reset. This study leaves your saved order untouched.</p>')+
+ details('Sample-only voices','<p class="sub">These voices cannot read stories. Online samples send a neutral phrase off this device and require separate permission.</p>')+
+ '</div><div class="foot"><button class="action primary" id="apply" disabled>Use voice</button></div>';
+ $('cancel').onclick=()=>{listening();$('listen').querySelector('.primary').focus()};
+ $('apply').onclick=()=>{voice=draft;listening();say('Voice changed. Tap Play in Reader when ready.');$('listen').querySelector('h2').focus()};
+ $('listen').querySelector('h2').focus();
+}
+function step(k,label,unit){
+ return '<div class="row step"><div><span class="field">'+label+'</span><small aria-live="polite" id="'+k+'"></small></div>'+
+ [-1,1].map(d=>'<button aria-label="'+(d<0?'Decrease ':'Increase ')+label+'" data-key="'+k+'" data-step="'+d+'" data-unit="'+unit+'">'+(d<0?'−':'+')+'</button>').join('')+'</div>'
+}
+function reading(){
+ const base='<div class="sample" id="sample"><p>Only the lighthouse kept its little square of gold.</p></div>'+
+ step('size','Text size',' sp')+step('space','Line spacing','×')+chips('page','Page theme',quick&&state.page!==3?3:4)+
+ '<small id="override"></small>';
+ const moreSettings='<div class="rule"></div><h3>Typography</h3>'+chips('face','Typeface')+chips('weight','Weight')+chips('align','Alignment')+
+ '<div style="height:16px"></div>'+details('Spacing &amp; margins',step('margin','Side margins',' dp')+step('pg','Paragraph spacing',' dp')+step('word','Word spacing',' sp')+step('letter','Character spacing',' sp'))+
+ details('Page colours',chips('colors','Colour override'),'<span id="colorValue">'+val('colors')+'</span>')+
+ details('Reading mode',chips('mode','Turn pages'),'<span id="modeValue">'+val('mode')+'</span>')+
+ details('Reading profile',chips('profile','Use settings for')+'<button class="link" onclick="switchProfile(state.profile,true)">Reset this profile</button>',val('profile'))+
+ '<button class="link" onclick="setPane(\'listen\')">Listening settings</button>';
+ const done='<button class="action primary" onclick="showBook()">Done</button>';
+ $('read').innerHTML=quick?'<div class="body quick" style="padding:0"><div class="book"><div class="row">'+icon('book')+'<span>Chapter one</span><span>Aa</span></div><p>The last boat crossed the bay. A gull followed in its wake.</p></div><div class="sheet"><h3 tabindex="-1">Reading comfort</h3>'+base+'<div class="buttons">'+done+'<button class="action" id="full">Full settings</button></div></div></div>':
+ head('Reading settings','<button id="quick">Aa sheet</button>')+'<div class="body">'+base+moreSettings+'<div class="buttons">'+done+'</div></div>';
+ $(quick?'full':'quick').onclick=()=>{quick=!quick;reading();$('read').querySelector('[tabindex]').focus()};
+ update();
+}
+function switchProfile(index,reset=false){
+ for(const k in defaults)profiles[state.profile][k]=state[k];
+ if(reset)profiles[index]={...defaults,page:index===1?2:0};
+ Object.assign(state,profiles[index],{profile:index});
+ reading();$('read').querySelector('h2').focus()
+}
+function showBook(){
+ $('read').innerHTML=head('Chapter one','<button id="reopen">Aa sheet</button>')+
+ '<div class="body" style="padding:0"><div class="sample" id="prose"><p>The last boat crossed the bay. A gull followed in its wake.</p><p>Only the lighthouse kept its little square of gold.</p><p>By the time the tide turned, I could hear the rain on the windows of the old station.</p></div></div>';
+ $('reopen').onclick=()=>{quick=true;reading();$('read').querySelector('h3').focus()};
+ update();$('reopen').focus()
+}
+function update(){
+ document.querySelectorAll('[data-key]').forEach(b=>{
+   const k=b.dataset.key;
+   $(k).textContent=val(k)+b.dataset.unit;
+   b.disabled=options[k][state[k]+Number(b.dataset.step)]===undefined;
+ });
+ const colors=[['var(--bg)','var(--ink)'],['#f7f2e6','#23201a'],['#14161a','#eae6dc'],['#e9d9be','#2f2318'],['#000','#fff']];
+ const pair=colors[state.colors?[0,1,3,2,4][state.colors]:state.page];
+ const sample=$('sample')||$('prose');
+ Object.assign(sample.style,{fontFamily:['Georgia,serif','Arial,sans-serif','monospace'][state.face],fontSize:val('size')/16+'rem',lineHeight:val('space'),fontWeight:[400,500,600][state.weight],
+   textAlign:['start','center','end','justify'][state.align],background:pair[0],color:pair[1],paddingInline:val('margin')+'px',wordSpacing:val('word')+'px',letterSpacing:val('letter')+'px'});
+ sample.style.setProperty('--pg',val('pg')+'px');
+ const book=document.querySelector('.book');
+ if(book){
+   const passage=book.querySelector('p');
+   for(const key of ['fontFamily','fontSize','lineHeight','fontWeight','textAlign','wordSpacing','letterSpacing'])passage.style[key]=sample.style[key];
+   book.style.background='linear-gradient(#0004,#0004),'+pair[0];book.style.color=pair[1]
+ }
+ if($('prose'))return;
+ $('override').textContent=state.colors?val('colors')+' overrides the page theme. Change it in Page colours.':'';
+ if(!quick){$('colorValue').textContent=val('colors');$('modeValue').textContent=val('mode')}
+}
+function setPane(id){
+ document.body.dataset.pane=id;
+ document.querySelectorAll('button[data-pane]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pane===id));
+ $(id).querySelector('[tabindex]').focus()
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.pane)setPane(b.dataset.pane);
+ if(b.dataset.scene){setScene(b.dataset.scene);$('listen').querySelector('h2').focus()}
+ if(b.dataset.key){state[b.dataset.key]+=Number(b.dataset.step);update()}
+});
+document.addEventListener('change',e=>{
+ const input=e.target,k=input.name;if(!k)return;
+ if(k==='voice'){draft=Number(input.value);$('apply').disabled=draft===voice;return}
+ if(k==='profile'){switchProfile(Number(input.value));return}
+ state[k]=input.type==='checkbox'?input.checked:Number(input.value);
+ if(k==='timer'){$('more').hidden=state.timer>3}
+ if(k==='pitch')$('pitchValue').textContent=val('pitch');
+ if(k==='headphones')$('safe').hidden=!state.headphones;
+ update()
+});
+$('scenario').onchange=e=>{setScene(e.target.value);setPane('listen')};
+$('theme').onclick=()=>{$('theme').textContent=document.body.classList.toggle('night')?'Light mode':'Dark mode'};
+listening();reading();
+</script>
+</body>
+</html>

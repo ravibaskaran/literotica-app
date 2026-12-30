@@ -2,6 +2,19 @@
 
 Use this page to select **the visual reference for any LitApp change**, regardless of development harness. It separates the current app baseline from native design targets. It does not grant permission to implement a blocked feature, modify the website, or read account data.
 
+## 0.5.0 · approved settings surfaces
+
+Owner approval on 2026-12-30 selects the [settings study](mockups/settings-review.html) for the rows below. Open a fresh copy for light. For dark, use **Dark mode** in the study header, not the Reader's Night page theme. On narrow windows select Listen or Reader first. Use [the stories](../delivery/UX-0.5.0.md) for behaviour and [the review](SETTINGS-UX-REVIEW.md) for rationale. This supersedes conflicting settings visuals only, not the Reader, bottom player or other route references.
+
+| ID | Light state | Dark state |
+|---|---|---|
+| UX-LISTEN | [Listen](mockups/settings-review.html), Voice ready; also Missing voice, Needs permission, Notifications off | [Listen](mockups/settings-review.html), Dark mode, same four scenarios |
+| UX-VOICE | [Listen](mockups/settings-review.html), Change voice, select a different candidate | [Listen](mockups/settings-review.html), Dark mode, Change voice, same candidate state |
+| UX-AA | [Reader](mockups/settings-review.html), Aa sheet over a passage | [Reader](mockups/settings-review.html), Dark mode, Aa sheet |
+| UX-FULL | [Reader](mockups/settings-review.html), Reading settings, including expanded sections | [Reader](mockups/settings-review.html), Dark mode, same sections |
+
+For Aa this refines NX-05 controls; keep the Reading Desk reading context. For full settings it replaces the LOCAL-READ 13 pills. Elsewhere reuse the matching controls within existing route layouts. Study header, scenario selector, side-by-side frames, test values, sample data, placeholder management text and demo navigation are not app features. Never omit working options because the study only illustrates them. Approval is not Android evidence or a release decision.
+
 ## Reading Desk · approved surfaces
 
 The owner selected **1B Reading Desk, 2B compact search with filters on demand, 3B in-place reading style and bottom Listen, plus expandable Story info**. For NX work apply the [design contract](UI-NEXT.md) and the selected states in [the prototype](mockups/reading-desk.html). This is an approved design direction, not evidence of Android delivery. It supersedes the older large Browse deck, solid trending-tag selection cues, persistent duration grid and upper playback placement only where specified. Preserve other functional controls and existing route constraints. Do not promote the Wide comparison, exposed time presets, browser shell or sample content.

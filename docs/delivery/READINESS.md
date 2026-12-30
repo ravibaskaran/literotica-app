@@ -1,8 +1,38 @@
 # Release decision
 
-**0.4.23 (33): REL-01 authorised by the owner's conditional authorisation for this exact digest.** The signed package and installed copy match. REL-01 is recorded only for digest `8C90098438970CD363EC71B69A19E91FDAD206FC9769F1B6A1C7031A62D71AB7`; it is not distribution or publishing permission, is not a waiver of OPEN/WAIVED/DEFERRED/BLOCKED items, and a changed build needs fresh evidence. Owner residual dispositions are recorded below; independent QA concurred on 2026-12-29. [Progress](PROGRESS.md) separates build checks, device identity and observed journeys.
+## 0.5.0 status (signed candidate, NOT installed; device OPEN; NO-GO)
 
-## Candidate identity
+0.5.0 / versionCode 34 is host-verified, signed and preflight-verified as a candidate only (see [Progress](PROGRESS.md)). Source freeze `850dfcb51f6c2d1a95ea34e4b107ae82354592d3` (tree `281b0033f47a0a15649d923dc7ee09dcae248728`). The signed candidate is **NOT installed** and has no device/live acceptance evidence; the Poco was not connected and device testing is deferred until the owner reconnects it. **No REL-01 is requested or recorded for 0.5.0.** The 0.4.23 record below is historical evidence for its own digest and is not permission for this build.
+
+### 0.5.0 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 34 / versionName `0.5.0` |
+| Source commit | `850dfcb51f6c2d1a95ea34e4b107ae82354592d3` |
+| Source tree | `281b0033f47a0a15649d923dc7ee09dcae248728` |
+| Signed APK | `.cache/release/litapp-0.5.0-arm64-v8a-signed.apk`, 4,685,743 bytes |
+| APK SHA-256 | `ED7FECCCB40B409D163F8C07CF96CD5DC4E706CC74EDDE2A8B9E6E4AEAE583D8` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
+| Packaged liblitapp_ffi.so | 2,369,816 bytes, SHA-256 `4429F43F1966928978E580A038103AC9E7D2BA7CAB51D316CAF473A42D512627` |
+| R8 mapping ID in DEX | `2d6222c5cffb50907ae82034afd59f79870014c5c51d7ca2537f2a9ed3d4f01e` |
+
+### 0.5.0 acceptance gates
+
+| Gate | Status | Observed result |
+|---|---|---|
+| Host source/tests | **PASS** | Rust fmt/clippy and 119 tests; Android JVM 123 suites / 1053 tests, 0 failures/errors/skipped; lint 58 findings, 0 errors; QA script selftest 28 checks. Logs `.cache/reader-run/audit-0.5.0-host-final.log`, `.cache/reader-run/audit-0.5.0-qa-selftest.log`. |
+| Signed artifact/preflight | **PASS** | Native rebuilt from frozen source; signed candidate 4,685,743 bytes; packaged native byte-exact; mapping/DEX provenance and sidecars verified; preflight PASS (`.cache/reader-run/audit-0.5.0-preflight.log`). |
+| Install and exact-digest identity | **OPEN** | Not installed; no base.apk digest or device evidence for 0.5.0. |
+| UX-01 through UX-11 | **Host PASS / device OPEN** | Settings, choice roles, Listen, Reader, Discovery and Shell changes host verified; device visual, 392x816, large-type, TalkBack, rotation and behavior checks remain OPEN. |
+| Account saved login | **Host PASS / device OPEN** | Persistent opt-in gate, remember checkbox, encrypted token-vault write, ColdRestore member-read revalidation, durable clear on confirmed rejection/local expiry, retryable transient failures, opt-out never writes vault; device cold restore, opt-out process death, removal, failure/revocation paths remain OPEN. |
+| Other device/live journeys | **OPEN** | DL-02, LS-12 residual lifecycle, Reader recovery, local data, member lists and process-death/account-switch evidence are not transferred from 0.4.23; historical owner dispositions are not inherited. |
+| Release decision | **NO-GO** | REL-01 not requested or recorded for 0.5.0. Independent QA passed the code and docs after fixes; exact-candidate device acceptance must pass before any REL-01 request. |
+
+**0.4.23 (33): REL-01 authorised by the owner's conditional authorisation for this exact digest (historical).** The signed package and installed copy match. REL-01 is recorded only for digest `8C90098438970CD363EC71B69A19E91FDAD206FC9769F1B6A1C7031A62D71AB7`; it is not distribution or publishing permission, is not a waiver of OPEN/WAIVED/DEFERRED/BLOCKED items, and a changed build needs fresh evidence. Owner residual dispositions are recorded below; independent QA concurred on 2026-12-29. [Progress](PROGRESS.md) separates build checks, device identity and observed journeys.
+
+## 0.4.23 candidate identity (historical)
 
 | Check | Expected value |
 |---|---|
@@ -15,7 +45,7 @@
 | Packaged liblitapp_ffi.so | 2,369,816 bytes, SHA-256 `4429F43F1966928978E580A038103AC9E7D2BA7CAB51D316CAF473A42D512627` |
 | R8 mapping ID in DEX | `4a9e49ec6931bf786318d718758c3c97a816a274838d45d28dcf5f1cb8a0b495` |
 
-## Acceptance gates on this digest
+## 0.4.23 acceptance gates (historical)
 
 | Gate | Status | Observed result or owner disposition |
 |---|---|---|
@@ -26,7 +56,7 @@
 | Reader and recovery | **PARTIAL PASS (owner disposition recorded)** | Scroll + Aa text size change (21 → 24 sp) preserved passage and progress; no-movement line spacing change (1.5× → 1.7×) preserved the anchor; immediate Back and reopen restored the same passage; prior appearance (21 sp, 1.5×, Match app) was restored. Interrupted Retry/manual verification and full challenge round trip were not naturally encountered and remain OPEN; owner explicitly accepted this residual risk on 2026-12-29. Outages and challenges were not provoked. |
 | Signed-in process death / account switch | **OPEN (owner disposition recorded)** | Not observed on this digest; owner explicitly accepted the residual risk on 2026-12-29. Routine logout retesting remains excluded by owner request. |
 
-## Scope, dispositions and decisions
+## 0.4.23 scope, dispositions and decisions (historical)
 
 - **Owner explicit dispositions (2026-12-29):** accepted the DL-02 gap if no eligible work exists; accepted the LS-12 residual unverified lifecycle; accepted the unobserved interrupted Retry/manual verification and challenge round trip; accepted signed-in process death/account-switch risk; accepted destructive Clear-history confirmation, restore and error paths as unverified; accepted the non-blocking SaveDestination edge defects as Backlog follow-up. None of these is recorded as a test pass.
 - **Not observed / OPEN:** the items listed above remain unverified on their recorded terms. Do not interrupt the active session; routine logout retesting is excluded by owner request.
