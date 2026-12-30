@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -73,6 +74,33 @@ private fun groupCategoriesByAlpha(categories: List<LiveCategory>): List<AlphaGr
     }
 }
 
+internal const val DISCOVERY_FILTERS_LABEL = "Filters"
+internal const val DISCOVERY_FILTERS_DESCRIPTION = "Open advanced search"
+
+/** Shared Filters trigger for Browse, Search and other discovery headers. */
+@Composable
+internal fun DiscoveryFiltersTrigger(
+    palette: Palette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = DISCOVERY_FILTERS_DESCRIPTION },
+    ) {
+        Icon(LitIcons.FilterSliders, contentDescription = null, tint = palette.act, modifier = Modifier.size(16.dp))
+        Text(
+            DISCOVERY_FILTERS_LABEL,
+            color = palette.act,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 5.dp),
+        )
+    }
+}
+
 @Composable
 internal fun BrowseSearchRow(
     palette: Palette,
@@ -108,24 +136,10 @@ internal fun BrowseSearchRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { (onOpenFilters ?: onSearchStories).invoke() }
-                .semantics { contentDescription = "Filters" }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "Filters",
-                color = palette.on,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .background(palette.act, RoundedCornerShape(7.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-            )
-        }
+        DiscoveryFiltersTrigger(
+            palette = palette,
+            onClick = { (onOpenFilters ?: onSearchStories).invoke() },
+        )
     }
 }
 

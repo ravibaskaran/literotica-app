@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,7 +88,6 @@ import com.litapp.data.searchRowReadingText
 import com.litapp.data.wordCountLabel
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
@@ -209,13 +206,10 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     ) {
                         Text("Saved", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    TextButton(
+                    DiscoveryFiltersTrigger(
+                        palette = palette,
                         onClick = state::openSearchFilters,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Open advanced search" },
-                    ) {
-                        Icon(LitIcons.FilterSliders, contentDescription = null, tint = palette.act, modifier = Modifier.size(16.dp))
-                        Text("Filters", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 5.dp))
-                    }
+                    )
                 }
             }
             // Compact tonal search input with IME submit + trailing icon button
@@ -321,10 +315,8 @@ fun SearchScreen(state: AppState, palette: Palette) {
             val activeQuery = state.searchSpec.query
             val filterChips = remember(active) { activeFilterChips(active) }
             if (activeQuery.isNotBlank() || filterChips.isNotEmpty() || availableTimeOption != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                ChoiceFlowRow(
+                    modifier = Modifier.padding(bottom = 6.dp),
                 ) {
                     availableTimeOption?.let { option ->
                         TagChip(
@@ -660,7 +652,7 @@ private fun SearchResultRow(
         saved = saved,
     )
 }
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchFiltersScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
@@ -820,10 +812,9 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                 )
 
                 FieldLabel("Sort by", palette, modifier = Modifier.padding(bottom = 4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ChoiceFlowRow(
+                    selectableGroup = true,
+                    modifier = Modifier.padding(bottom = 10.dp),
                 ) {
                     sortChoices.forEach { (value, label) ->
                         TagChip(
@@ -839,33 +830,30 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                 }
 
                 FieldLabel("Highlights", palette, modifier = Modifier.padding(bottom = 4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ChoiceFlowRow(
+                    modifier = Modifier.padding(bottom = 10.dp),
                 ) {
-                    TagChip("Popular", TagChipVariant.Selectable, palette, selected = draft.popular, onClick = {
+                    TagChip("Popular", TagChipVariant.Selectable, palette, selected = draft.popular, role = Role.Checkbox, onClick = {
                         state.editSearchFilters(draft.copy(popular = !draft.popular))
                     })
-                    TagChip("Contest winners", TagChipVariant.Selectable, palette, selected = draft.winner, onClick = {
+                    TagChip("Contest winners", TagChipVariant.Selectable, palette, selected = draft.winner, role = Role.Checkbox, onClick = {
                         state.editSearchFilters(draft.copy(winner = !draft.winner))
                     })
-                    TagChip("Editor's choice", TagChipVariant.Selectable, palette, selected = draft.editorsChoice, onClick = {
+                    TagChip("Editor's choice", TagChipVariant.Selectable, palette, selected = draft.editorsChoice, role = Role.Checkbox, onClick = {
                         state.editSearchFilters(draft.copy(editorsChoice = !draft.editorsChoice))
                     })
-                    TagChip("Exact phrase", TagChipVariant.Selectable, palette, selected = draft.exactPhrase, onClick = {
+                    TagChip("Exact phrase", TagChipVariant.Selectable, palette, selected = draft.exactPhrase, role = Role.Checkbox, onClick = {
                         state.editSearchFilters(draft.copy(exactPhrase = !draft.exactPhrase))
                     })
-                    TagChip("Hide read", TagChipVariant.Selectable, palette, selected = draft.hideRead, onClick = {
+                    TagChip("Hide read", TagChipVariant.Selectable, palette, selected = draft.hideRead, role = Role.Checkbox, onClick = {
                         state.editSearchFilters(draft.copy(hideRead = !draft.hideRead))
                     })
                 }
 
                 FieldLabel("Time limit", palette, modifier = Modifier.padding(bottom = 4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = if (state.searchDraftAvailableTimeOption != null) 2.dp else 10.dp),
+                ChoiceFlowRow(
+                    selectableGroup = true,
+                    modifier = Modifier.padding(bottom = if (state.searchDraftAvailableTimeOption != null) 2.dp else 10.dp),
                 ) {
                     TagChip(
                         label = "Any length",
@@ -885,9 +873,9 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             role = Role.RadioButton,
                             a11yLabel = "Time limit ${option.label}",
                             onClick = {
-                                state.editSearchDraftAvailableTime(
-                                    if (state.searchDraftAvailableTimeOption == option) null else option,
-                                )
+                                if (state.searchDraftAvailableTimeOption != option) {
+                                    state.editSearchDraftAvailableTime(option)
+                                }
                             },
                         )
                     }
@@ -903,10 +891,8 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
 
                 if (categories.isNotEmpty()) {
                     FieldLabel("Categories (any match)", palette, modifier = Modifier.padding(bottom = 4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    ChoiceFlowRow(
+                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
                         inlineCategories.forEach { category ->
                             TagChip(
@@ -1012,10 +998,9 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                         Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ChoiceFlowRow(
+                    selectableGroup = true,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 ) {
                     TagChip(
                         label = "Include",
@@ -1037,11 +1022,12 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                     )
                 }
                 val categoryColumns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
+                val categoryGap = density.gridGap
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(categories.chunked(categoryColumns), key = { row -> row.joinToString("|") }) { row ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = categoryGap),
+                            horizontalArrangement = Arrangement.spacedBy(categoryGap),
                             verticalAlignment = Alignment.Top,
                         ) {
                             row.forEach { category ->
@@ -1092,7 +1078,6 @@ private fun liveSortLabel(value: String): String = when (value) {
     else -> "Relevance"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchRecoveryBlock(
     state: AppState,
@@ -1140,11 +1125,7 @@ private fun SearchRecoveryBlock(
                 color = palette.mut,
                 style = AppType.supporting,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            ChoiceFlowRow {
                 if (draft.filters.exactPhrase) {
                     TagChip(
                         label = "Search broader",
@@ -1175,11 +1156,7 @@ private fun SearchRecoveryBlock(
         }
         if (constraints.isNotEmpty()) {
             FieldLabel("Remove one constraint", palette)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            ChoiceFlowRow {
                 constraints.forEach { (kind, label) ->
                     TagChip(
                         label = "Remove $label",
@@ -1191,11 +1168,7 @@ private fun SearchRecoveryBlock(
                 }
             }
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        ChoiceFlowRow {
             OutlinedButton(
                 onClick = state::openSearchFilters,
                 shape = RoundedCornerShape(10.dp),

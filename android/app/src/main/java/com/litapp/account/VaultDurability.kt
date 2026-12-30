@@ -69,3 +69,10 @@ fun logoutWarningForClear(outcome: VaultClearOutcome): String? = when (outcome) 
     is VaultClearOutcome.Failed ->
         "Signed out on this device, but the saved login could not be fully removed and may still restore. Sign out again before closing the app."
 }
+
+/** Clear copy when an expired/rejected saved login is removed without a sign-out action. */
+fun savedLoginClearWarningFor(outcome: VaultClearOutcome): String? = when (outcome) {
+    VaultClearOutcome.Cleared -> null
+    VaultClearOutcome.Durable -> "Saved login was cleared but storage still needs cleanup. Retry cleanup."
+    is VaultClearOutcome.Failed -> "Saved login couldn't be removed. Retry cleanup."
+}

@@ -64,6 +64,23 @@ internal fun needsVerificationBeforeUse(
             checkActivationCandidate(session, nowEpochSeconds) != ActivationCandidateCheck.Eligible)
     )
 
+/**
+ * Cold restore/foreground recheck keeps transient failures retryable instead of locking
+ * the saved login behind the non-retryable IdentityLocked surface.
+ */
+internal fun memberCheckOutcomeForRecheck(decision: IdentityDecision): MemberCheckOutcome =
+    when (val outcome = decision.outcome) {
+        is IdentityConfirmationOutcome.TransientFailure -> when (outcome.reason) {
+            IdentityTransientReason.ChallengeRequired -> MemberCheckOutcome.Unavailable
+            IdentityTransientReason.Offline, IdentityTransientReason.Timeout -> MemberCheckOutcome.Offline
+            IdentityTransientReason.RateLimited -> MemberCheckOutcome.RateLimited
+            IdentityTransientReason.ServiceUnavailable, IdentityTransientReason.NotFound -> MemberCheckOutcome.Unavailable
+        }
+        is IdentityConfirmationOutcome.Rejected -> MemberCheckOutcome.Unauthorized
+        is IdentityConfirmationOutcome.Confirmed -> MemberCheckOutcome.Ok
+        is IdentityConfirmationOutcome.Unconfirmed -> MemberCheckOutcome.IdentityUnconfirmed
+    }
+
 internal fun classifyMemberCheck(outcome: MemberCheckOutcome): MemberSessionStatus = when (outcome) {
     MemberCheckOutcome.Ok -> MemberSessionStatus.Verified
     MemberCheckOutcome.Unauthorized -> MemberSessionStatus.ExpiredOrRevoked

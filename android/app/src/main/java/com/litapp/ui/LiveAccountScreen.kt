@@ -31,7 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -1341,7 +1340,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             onValueChange = { listIndexFilter = it },
                             placeholder = "Filter lists",
                             palette = palette,
-                            leadingIcon = Icons.Filled.Search,
+                            leadingIcon = LitIcons.FilterSliders,
                             trailing = clearFilterTrailing,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             a11yLabel = "Filter lists",
@@ -1861,6 +1860,26 @@ private fun MemberToolRowItem(row: MemberToolRow, palette: Palette, onClick: () 
     )
 }
 
+internal data class MemberSortChoiceState(
+    val effectiveSort: MemberListSort,
+    val visibleSorts: List<MemberListSort>,
+)
+
+internal fun memberSortChoiceState(
+    allowedSorts: List<MemberListSort>,
+    items: List<SortableMemberItem>,
+    selectedSort: MemberListSort,
+): MemberSortChoiceState {
+    val visibleSorts = allowedSorts.filter { sort ->
+        sort == MemberListSort.DateAdded || memberListSortAvailable(items, sort)
+    }
+    val effectiveSort = selectedSort.takeIf { it in visibleSorts }
+        ?: visibleSorts.firstOrNull()
+        ?: allowedSorts.firstOrNull()
+        ?: MemberListSort.DateAdded
+    return MemberSortChoiceState(effectiveSort = effectiveSort, visibleSorts = visibleSorts)
+}
+
 @Composable
 private fun MemberListContentsView(
     state: AppState,
@@ -1876,7 +1895,6 @@ private fun MemberListContentsView(
     val stackedFields = LocalDensity.current.fontScale >= 1.5f
     val info = remember(list) { classifyMemberList(list.toRawMemberList()) }
     val allowedSorts = remember(info.kind) { memberListAllowedSorts(info.kind) }
-    val effectiveSort = state.memberListSort.takeIf { it in allowedSorts } ?: MemberListSort.DateAdded
     // NX-12: one open info panel per member list/query/sort/session; paging appends keep it.
     val listInfoKey = StoryDisclosureState.listKey(
         route = "AccountList",
@@ -1921,6 +1939,10 @@ private fun MemberListContentsView(
     val sortable = remember(state.memberListItems) {
         state.memberListItems.map { SortableMemberItem(workId = it.workId, title = it.title) }
     }
+    val sortChoices = remember(allowedSorts, sortable, state.memberListSort) {
+        memberSortChoiceState(allowedSorts, sortable, state.memberListSort)
+    }
+    val effectiveSort = sortChoices.effectiveSort
     val sortedItems = remember(state.memberListItems, effectiveSort) {
         when (effectiveSort) {
             MemberListSort.DateAdded -> state.memberListItems
@@ -2000,7 +2022,7 @@ private fun MemberListContentsView(
                         onValueChange = state::editMemberListQueryDraft,
                         placeholder = "Filter this list",
                         palette = palette,
-                        leadingIcon = Icons.Filled.Search,
+                        leadingIcon = LitIcons.FilterSliders,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submitListSearch() }),
                         a11yLabel = "Filter this list",
@@ -2027,7 +2049,7 @@ private fun MemberListContentsView(
                             onValueChange = state::editMemberListQueryDraft,
                             placeholder = "Filter this list",
                             palette = palette,
-                            leadingIcon = Icons.Filled.Search,
+                            leadingIcon = LitIcons.FilterSliders,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { submitListSearch() }),
                             a11yLabel = "Filter this list",
@@ -2043,22 +2065,19 @@ private fun MemberListContentsView(
                     )
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ChoiceFlowRow(
+                selectableGroup = true,
+                modifier = Modifier.padding(top = 4.dp),
             ) {
-                allowedSorts.forEach { sort ->
-                    if (sort == MemberListSort.DateAdded || memberListSortAvailable(sortable, sort)) {
-                        TagChip(
-                            label = memberListSortLabel(sort),
-                            variant = TagChipVariant.Selectable,
-                            palette = palette,
-                            selected = effectiveSort == sort,
-                            role = Role.RadioButton,
-                            onClick = { state.selectMemberListSort(sort) },
-                        )
-                    }
+                sortChoices.visibleSorts.forEach { sort ->
+                    TagChip(
+                        label = memberListSortLabel(sort),
+                        variant = TagChipVariant.Selectable,
+                        palette = palette,
+                        selected = effectiveSort == sort,
+                        role = Role.RadioButton,
+                        onClick = { state.selectMemberListSort(sort) },
+                    )
                 }
             }
             Text(

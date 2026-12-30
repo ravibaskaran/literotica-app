@@ -868,6 +868,55 @@ class ListenPlaybackControllerTest {
     }
 
     @Test
+    fun cancelPreviewWithReasonNotifiesCallbackAndIgnoresLateCompletion() {
+        val engine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(engine) }
+        val controller = controller(platform)
+        var result: Pair<Boolean, String?>? = null
+        controller.previewVoice(localVoice.toRoute()) { ok, message -> result = ok to message }
+        val request = engine.speakRequests.single()
+
+        controller.cancelPreview("Preview cancelled.")
+
+        assertEquals(false, result?.first)
+        assertEquals("Preview cancelled.", result?.second)
+        assertEquals(1, engine.shutdownCount)
+        engine.listener!!.onDone(request.utteranceId)
+        assertEquals("Preview cancelled.", result?.second)
+        controller.release()
+    }
+
+    @Test
+    fun cancelPreviewOnExitShutsDownWithoutCallbackAndAllowsNextPreview() {
+        val firstEngine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = localOnlyConsent,
+        ).also { it.enqueueEngine(firstEngine) }
+        val controller = controller(platform)
+        var result: Pair<Boolean, String?>? = null
+        controller.previewVoice(localVoice.toRoute()) { ok, message -> result = ok to message }
+        val request = firstEngine.speakRequests.single()
+
+        controller.cancelPreview()
+
+        assertNull(result)
+        assertEquals(1, firstEngine.shutdownCount)
+        firstEngine.listener!!.onDone(request.utteranceId)
+        assertNull(result)
+
+        val secondEngine = platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        controller.previewVoice(localVoice.toRoute()) { ok, message -> result = ok to message }
+        assertEquals(true, result?.first)
+        assertNull(result?.second)
+        assertEquals(NEUTRAL_PREVIEW_PHRASE, secondEngine.speakRequests.single().text)
+        controller.release()
+    }
+
+    @Test
     fun previewAllowsNeutralPhraseForNonDefaultEngineButNarrationDoesNot() {
         val previewEngine = FakeEngine(
             providerConstraint = ProviderRecipientConstraint.NonDefaultRequested,
@@ -1705,6 +1754,372 @@ class ListenPlaybackControllerTest {
         assertTrue(controller.retryPendingConsentSave())
         assertNull(controller.consentSaveError.value)
         assertNull(controller.state.value.message)
+        controller.release()
+    }
+
+    @Test
+    fun updateRouteEntriesReorderPausesAndResumeUsesNewFirstVoice() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        ).also { it.enqueueEngine(FakeEngine(autoSpeak = false)) }
+        val controller = controller(platform)
+        controller.start(document(listOf("Hello world.")), ListenAnchor(0L, 0L))
+        assertEquals(routeKey(localVoice.toRoute()), controller.state.value.routeKey)
+        assertTrue(controller.state.value.isActive)
+
+        controller.updateRouteEntries("en-US", listOf(entries[1], entries[0]))
+
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(ListenPauseReason.User, controller.state.value.pauseReason)
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        assertTrue(controller.state.value.message.orEmpty().contains("Voice settings changed"))
+
+        platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        controller.resume()
+        assertEquals(
+            listOf(secondVoice.voiceName),
+            platform.createdEngines.last().speakRequests.map { it.route.voiceName },
+        )
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        controller.release()
+    }
+
+    @Test
+    fun disablingCurrentVoiceUpdatesRouteKeyAndResumeUsesEnabledVoice() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        ).also { it.enqueueEngine(FakeEngine(autoSpeak = false)) }
+        val controller = controller(platform)
+        controller.start(document(listOf("Hello world.")), ListenAnchor(0L, 0L))
+        assertEquals(routeKey(localVoice.toRoute()), controller.state.value.routeKey)
+        assertTrue(controller.state.value.isActive)
+
+        controller.updateRouteEntries(
+            "en-US",
+            listOf(
+                ListenPreferenceEntry(localVoice.toRoute(), enabled = false),
+                ListenPreferenceEntry(secondVoice.toRoute()),
+            ),
+        )
+
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+
+        platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        controller.resume()
+        assertEquals(
+            listOf(secondVoice.voiceName),
+            platform.createdEngines.last().speakRequests.map { it.route.voiceName },
+        )
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        controller.release()
+    }
+
+    @Test
+    fun resetRoutePreferencesUpdatesCurrentRouteKeyAndResumeUsesDefaultVoice() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val stored = listOf(
+            ListenPreferenceEntry(secondVoice.toRoute()),
+            ListenPreferenceEntry(localVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to stored)),
+        ).also { it.enqueueEngine(FakeEngine(autoSpeak = false)) }
+        val controller = controller(platform)
+        controller.start(document(listOf("Hello world.")), ListenAnchor(0L, 0L))
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        assertTrue(controller.state.value.isActive)
+
+        controller.resetRoutePreferences("en-US")
+
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(routeKey(localVoice.toRoute()), controller.state.value.routeKey)
+
+        platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        controller.resume()
+        assertEquals(
+            listOf(localVoice.voiceName),
+            platform.createdEngines.last().speakRequests.map { it.route.voiceName },
+        )
+        assertEquals(routeKey(localVoice.toRoute()), controller.state.value.routeKey)
+        controller.release()
+    }
+
+    @Test
+    fun unrelatedSaveSuccessKeepsConsentSaveFailureVisibleUntilRetry() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+            failConsentSave = true,
+        )
+        val controller = controller(platform)
+        controller.discoverEngines(localeTag = "en-US")
+        assertFalse(controller.setLocalOnly(false))
+        val failure = controller.consentSaveError.value
+        assertNotNull(failure)
+        assertEquals(failure, controller.state.value.message)
+
+        controller.updateRouteEntries("en-US", listOf(entries[1], entries[0]))
+        assertEquals(failure, controller.consentSaveError.value)
+        assertEquals(failure, controller.state.value.message)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Applied,
+            controller.applyNarrativeVoice("en-US", localVoice.toRoute()),
+        )
+        assertEquals(failure, controller.consentSaveError.value)
+        assertEquals(failure, controller.state.value.message)
+
+        controller.resetRoutePreferences("en-US")
+        assertEquals(failure, controller.consentSaveError.value)
+        assertEquals(failure, controller.state.value.message)
+
+        platform.failConsentSave = false
+        assertTrue(controller.retryPendingConsentSave())
+        assertNull(controller.consentSaveError.value)
+        assertNull(controller.state.value.message)
+        controller.release()
+    }
+
+    @Test
+    fun applyNarrativeVoiceValidatesAndMovesSelectedVoiceWithoutAutoplay() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(
+                googleLocalInstall.copy(voices = listOf(localVoice, secondVoice)),
+            ),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        )
+        val controller = controller(platform)
+        controller.discoverEngines(localeTag = "en-US")
+        assertEquals(0, platform.createdEngines.size)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Invalid,
+            controller.applyNarrativeVoice("en-US", onlineVoice.toRoute()),
+        )
+        assertEquals(
+            ListenVoiceApplyOutcome.Invalid,
+            controller.applyNarrativeVoice("fr-FR", secondVoice.toRoute()),
+        )
+        assertEquals(
+            ListenVoiceApplyOutcome.Invalid,
+            controller.applyNarrativeVoice("en-US", secondVoice.toRoute().copy(voiceName = "removed")),
+        )
+        assertEquals(0, platform.preferenceSaves)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Applied,
+            controller.applyNarrativeVoice("en_us", secondVoice.toRoute()),
+        )
+        assertEquals(1, platform.preferenceSaves)
+        assertEquals(
+            routeKey(secondVoice.toRoute()),
+            routeKey(controller.preferences.value.entriesFor("en-US").first().route),
+        )
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        assertEquals(0, platform.createdEngines.size)
+        assertEquals(0, platform.focusRequests)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Unchanged,
+            controller.applyNarrativeVoice("en-US", secondVoice.toRoute()),
+        )
+        assertEquals(1, platform.preferenceSaves)
+        controller.release()
+    }
+
+    @Test
+    fun applyNarrativeVoiceAddsDefaultPreferenceDuplicateLocaleVoiceInOneSave() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+        )
+        val controller = controller(platform)
+        controller.discoverEngines(localeTag = "en-US")
+        assertEquals(0, platform.preferenceSaves)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Applied,
+            controller.applyNarrativeVoice("en-US", secondVoice.toRoute()),
+        )
+        assertEquals(1, platform.preferenceSaves)
+        assertEquals(
+            routeKey(secondVoice.toRoute()),
+            routeKey(controller.preferences.value.entriesFor("en-US").first().route),
+        )
+        assertTrue(controller.preferences.value.entriesFor("en-US").any {
+            routeKey(it.route) == routeKey(localVoice.toRoute())
+        })
+        controller.release()
+    }
+
+    @Test
+    fun applyNarrativeVoicePausesActiveNarrationAndResumeUsesTheNewVoice() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val firstEngine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        ).also { it.enqueueEngine(firstEngine) }
+        val controller = controller(platform)
+        controller.start(document(listOf("Hello world.")), ListenAnchor(0L, 0L))
+        assertTrue(controller.state.value.isActive)
+
+        assertEquals(
+            ListenVoiceApplyOutcome.Unchanged,
+            controller.applyNarrativeVoice("en-US", localVoice.toRoute()),
+        )
+        assertTrue(controller.state.value.isActive)
+
+        platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        assertEquals(
+            ListenVoiceApplyOutcome.Applied,
+            controller.applyNarrativeVoice("en-US", secondVoice.toRoute()),
+        )
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+        assertEquals(ListenPauseReason.User, controller.state.value.pauseReason)
+        assertFalse(controller.state.value.isActive)
+
+        controller.resume()
+        assertEquals(
+            listOf(secondVoice.voiceName),
+            platform.createdEngines.last().speakRequests.map { it.route.voiceName },
+        )
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        controller.release()
+    }
+
+    @Test
+    fun applyNarrativeVoiceSaveFailureLeavesOrderAndRouteUnchanged() {
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(localVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(localVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+            failPreferenceSave = true,
+        )
+        val controller = controller(platform)
+        controller.discoverEngines(localeTag = "en-US")
+
+        assertEquals(
+            ListenVoiceApplyOutcome.SaveFailed,
+            controller.applyNarrativeVoice("en-US", secondVoice.toRoute()),
+        )
+        assertEquals(entries, controller.preferences.value.entriesFor("en-US"))
+        assertTrue(controller.state.value.message.orEmpty().contains("couldn't be saved"))
+        controller.release()
+    }
+
+    @Test
+    fun applyNarrativeVoiceAfterFailoverClearsExclusionsAndResumeUsesSelectedVoice() {
+        val firstVoice = localVoice
+        val secondVoice = localVoice.copy(voiceName = "en-us-local-2")
+        val entries = listOf(
+            ListenPreferenceEntry(firstVoice.toRoute()),
+            ListenPreferenceEntry(secondVoice.toRoute()),
+        )
+        val failedEngine = FakeEngine(initResult = SpeechEngineInitResult.Failed, autoSpeak = false)
+        val fallbackEngine = FakeEngine(autoSpeak = false)
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall.copy(voices = listOf(firstVoice, secondVoice))),
+            consent = localOnlyConsent,
+            preferences = ListenPreferences(routesByLanguage = mapOf("en-US" to entries)),
+        ).also {
+            it.enqueueEngine(failedEngine)
+            it.enqueueEngine(fallbackEngine)
+        }
+        val controller = controller(platform)
+        controller.start(document(listOf("Hello world.")), ListenAnchor(0L, 0L))
+        assertEquals(routeKey(secondVoice.toRoute()), controller.state.value.routeKey)
+        assertTrue(routeKey(firstVoice.toRoute()) in controller.state.value.excludedRouteKeys)
+
+        platform.enqueueEngine(FakeEngine(autoSpeak = true))
+        assertEquals(
+            ListenVoiceApplyOutcome.Applied,
+            controller.applyNarrativeVoice("en-US", firstVoice.toRoute()),
+        )
+        assertTrue(controller.state.value.excludedRouteKeys.isEmpty())
+        assertEquals(ListenPlaybackStatus.Paused, controller.state.value.status)
+
+        controller.resume()
+        assertEquals(
+            listOf(firstVoice.voiceName),
+            platform.createdEngines.last().speakRequests.map { it.route.voiceName },
+        )
+        assertEquals(routeKey(firstVoice.toRoute()), controller.state.value.routeKey)
+        controller.release()
+    }
+
+    @Test
+    fun retryPendingConsentSaveAppliesTheFailedGrant() {
+        val platform = FakePlatform(
+            installedEngines = listOf(googleLocalInstall),
+            consent = ListenConsentState(),
+            failConsentSave = true,
+        )
+        val controller = controller(platform)
+        assertFalse(controller.approveEngine(GOOGLE_TTS_PACKAGE))
+        assertEquals(emptySet<String>(), controller.consent.value.approvedEngines)
+
+        platform.failConsentSave = false
+        assertTrue(controller.retryPendingConsentSave())
+        assertTrue(GOOGLE_TTS_PACKAGE in controller.consent.value.approvedEngines)
+        assertTrue(GOOGLE_TTS_PACKAGE in platform.consent.approvedEngines)
+        assertNull(controller.consentSaveError.value)
+        controller.release()
+    }
+
+    @Test
+    fun notificationsAndAudioOutputQueriesReflectPlatformState() {
+        val headset = AudioOutputState(hasProtectedHeadset = true, hasSpeaker = false, uncertain = false)
+        val platform = FakePlatform(output = headset, notifyAllowed = false)
+        val controller = controller(platform)
+
+        assertFalse(controller.notificationsAllowed())
+        assertEquals(headset, controller.currentAudioOutput())
+
+        platform.notifyAllowed = true
+        platform.output = headset.copy(uncertain = true)
+        assertTrue(controller.notificationsAllowed())
+        assertTrue(controller.currentAudioOutput().uncertain)
         controller.release()
     }
 }

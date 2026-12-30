@@ -60,6 +60,67 @@ class MemberSessionPolicyTest {
     }
 
     @Test
+    fun recheckOutcomeKeepsTransientFailuresRetryableAndLocksOnlyUnconfirmedIdentity() {
+        val transient = IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.Offline)
+        val baseDecision = decideIdentity(transient)
+        assertEquals(MemberCheckOutcome.Offline, memberCheckOutcomeForRecheck(baseDecision))
+        assertEquals(
+            MemberCheckOutcome.Offline,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.Timeout)),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.RateLimited,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.RateLimited)),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.Unavailable,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ServiceUnavailable)),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.Unavailable,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.NotFound)),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.IdentityUnconfirmed,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(
+                    IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.MalformedReturnedIdentity),
+                ),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.IdentityUnconfirmed,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(
+                    IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestrictedScope),
+                ),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.Unauthorized,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials)),
+            ),
+        )
+        assertEquals(
+            MemberCheckOutcome.Unavailable,
+            memberCheckOutcomeForRecheck(
+                decideIdentity(
+                    IdentityConfirmationOutcome.TransientFailure(IdentityTransientReason.ChallengeRequired),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun staleGenerationResultsAreIgnored() {
         assertFalse(isStaleMemberResult(3L, 3L))
         assertTrue(isStaleMemberResult(2L, 3L))

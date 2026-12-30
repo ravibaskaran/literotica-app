@@ -82,11 +82,22 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
     var reveal by remember { mutableStateOf<Long?>(null) }
     var openingListId by remember { mutableStateOf<Long?>(null) }
     var listError by remember { mutableStateOf<DeviceListBannerError?>(null) }
+    var loadingLists by remember { mutableStateOf(true) }
     var retry by remember { mutableStateOf(0) }
     val selected = state.selectedList
     val visibleListItems = remember(state.listItems) { state.listItems.filterNot(Work::isDeferredMedia) }
+    val loadingFailed = listError != null && state.lists.isEmpty()
+    val placeholder = deviceListsPlaceholder(
+        listCount = state.lists.size,
+        hasSelectedList = selected != null,
+        selectedItemsTotal = state.listItems.size,
+        selectedItemsVisible = visibleListItems.size,
+        loading = loadingLists || openingListId != null,
+        loadFailed = loadingFailed,
+    )
 
     LaunchedEffect(retry) {
+        loadingLists = true
         listError = null
         try {
             state.refreshLists()
@@ -95,6 +106,8 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             throw cancelled
         } catch (_: Exception) {
             listError = DeviceListBannerError(deviceListFailureMessage(DeviceListFailureAction.Load)) { retry++ }
+        } finally {
+            loadingLists = false
         }
     }
 
@@ -230,12 +243,26 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
             SectionHeading("Your lists", palette, Modifier.padding(top = 8.dp))
         }
 
-        if (state.lists.isEmpty()) {
-            item(key = "no-lists") {
+        if (loadingLists && state.lists.isEmpty()) {
+            item(key = "lists-loading") {
                 Text(
-                    "No lists on this device yet. Create one to group works for your own reading. Local lists never change your account.",
+                    "Loading reading lists…",
                     color = palette.mut,
-                    style = AppType.body,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+
+        if (placeholder == DeviceListsPlaceholder.NoLists) {
+            item(key = "no-lists") {
+                EmptyStateIllustration(
+                    icon = LitIcons.Bookmark,
+                    title = "No reading lists yet",
+                    body = "Create a local list to group works for your own reading. Local lists stay on this device and never change your account.",
+                    palette = palette,
+                    ctaLabel = "Create local list",
+                    onCta = { creating = true },
                 )
             }
         }
@@ -270,16 +297,22 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                 SectionHeading(selected.name, palette, Modifier.padding(top = 12.dp))
             }
 
-            if (visibleListItems.isEmpty()) {
+            if (placeholder == DeviceListsPlaceholder.EmptySelectedList ||
+                placeholder == DeviceListsPlaceholder.SelectedListNoStories
+            ) {
                 item(key = "empty-list") {
-                    Text(
-                        if (state.listItems.isEmpty()) {
-                            "No works in this list yet."
+                    val noStories = placeholder == DeviceListsPlaceholder.SelectedListNoStories
+                    EmptyStateIllustration(
+                        icon = LitIcons.BookOpen,
+                        title = if (noStories) "No stories in this list" else "This list is empty",
+                        body = if (noStories) {
+                            "This list only has entries that are not supported as stories in LitApp. Add a story from your library on this device."
                         } else {
-                            "No story entries in this list."
+                            "Add works from your library on this device to group them here. Nothing in this list changes your account."
                         },
-                        color = palette.mut,
-                        style = AppType.body,
+                        palette = palette,
+                        ctaLabel = "Add a work",
+                        onCta = { addingTo = selected },
                     )
                 }
             }
@@ -898,4 +931,21 @@ internal fun deviceListNameDialogMessage(
     failed -> deviceListFailureMessage(action)
     accepted -> null
     else -> deviceListFailureMessage(action)
+}
+
+internal enum class DeviceListsPlaceholder { NoLists, EmptySelectedList, SelectedListNoStories }
+
+internal fun deviceListsPlaceholder(
+    listCount: Int,
+    hasSelectedList: Boolean,
+    selectedItemsTotal: Int,
+    selectedItemsVisible: Int,
+    loading: Boolean,
+    loadFailed: Boolean,
+): DeviceListsPlaceholder? = when {
+    loading || loadFailed -> null
+    listCount <= 0 -> DeviceListsPlaceholder.NoLists
+    !hasSelectedList || selectedItemsVisible > 0 -> null
+    selectedItemsTotal > 0 -> DeviceListsPlaceholder.SelectedListNoStories
+    else -> DeviceListsPlaceholder.EmptySelectedList
 }

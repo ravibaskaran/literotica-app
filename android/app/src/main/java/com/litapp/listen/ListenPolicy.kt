@@ -70,6 +70,9 @@ data class ListenConsentState(
 
 enum class ListenConsentChoice { GoogleOnline, LocalOnly, Cancel }
 
+/** Result of validating and applying a chosen narrative voice before any speech starts. */
+enum class ListenVoiceApplyOutcome { Applied, Unchanged, Invalid, SaveFailed }
+
 fun applyConsentChoice(current: ListenConsentState, choice: ListenConsentChoice): ListenConsentState = when (choice) {
     ListenConsentChoice.GoogleOnline -> current.copy(
         approvedEngines = current.approvedEngines + GOOGLE_TTS_PACKAGE,

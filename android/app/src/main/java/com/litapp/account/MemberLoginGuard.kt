@@ -40,8 +40,12 @@ private const val LOGIN_AVAILABLE_HEADLINE = "Native sign-in available"
 /** H-02 v2 fresh session exchange + session-dependent member read adapter is installed in production. */
 internal const val APPROVED_IDENTITY_VERIFIER_INSTALLED = true
 
-/** No approved password-free restart proof exists, so Persistent (A) stays off in production. */
-internal const val APPROVED_RESTART_PROOF_INSTALLED = false
+/**
+ * H-02 v2 session-dependent member read is the approved password-free restart proof:
+ * a saved JWT is revalidated through the bounded Current Activity member read before
+ * private content unlocks, and never replays a password.
+ */
+internal const val APPROVED_RESTART_PROOF_INSTALLED = true
 
 internal fun memberLoginGate(
     contract: IdentityContractAvailability?,
@@ -62,7 +66,7 @@ internal fun memberLoginGate(
             canRestoreToVerified = true,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
-            explanation = "You can choose to save this login on this device for future sign-ins.",
+            explanation = "You can save this login on this device to stay signed in after the app restarts.",
             mode = NativeAuthMode.Persistent,
             persistenceOptInRequired = true,
             canRecheckHeldSession = true,

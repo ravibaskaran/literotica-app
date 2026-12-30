@@ -10,9 +10,9 @@ class MemberLoginGuardTest {
     private val unavailable = IdentityContractAvailability.Unavailable()
 
     @Test
-    fun productionDefaultsAreSessionOnlyForFreshSignIn() {
+    fun productionDefaultsArePersistentWithExplicitOptInAndApprovedRestore() {
         assertTrue(APPROVED_IDENTITY_VERIFIER_INSTALLED)
-        assertFalse(APPROVED_RESTART_PROOF_INSTALLED)
+        assertTrue(APPROVED_RESTART_PROOF_INSTALLED)
         val contract = identityContractAvailability()
         assertTrue(contract is IdentityContractAvailability.Approved)
         assertEquals(IdentityConfirmationMethod.FreshSessionMemberRead, contract.method)
@@ -21,12 +21,12 @@ class MemberLoginGuardTest {
             APPROVED_IDENTITY_VERIFIER_INSTALLED,
             APPROVED_RESTART_PROOF_INSTALLED,
         )
-        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
+        assertEquals(NativeAuthMode.Persistent, gate.mode)
         assertTrue(gate.canShowCredentialForm)
         assertTrue(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
-        assertFalse(gate.persistenceOptInRequired)
+        assertTrue(gate.canSaveToken)
+        assertTrue(gate.canRestoreToVerified)
+        assertTrue(gate.persistenceOptInRequired)
         assertTrue(
             memberSignInAllowed(
                 contract,
@@ -34,13 +34,14 @@ class MemberLoginGuardTest {
                 APPROVED_RESTART_PROOF_INSTALLED,
             ),
         )
-        assertFalse(
+        assertTrue(
             memberTokenSaveAllowed(
                 contract,
                 APPROVED_IDENTITY_VERIFIER_INSTALLED,
                 APPROVED_RESTART_PROOF_INSTALLED,
             ),
         )
+        assertTrue(shouldOfferRememberOption(gate.mode, gate.persistenceOptInRequired))
     }
 
     @Test

@@ -149,7 +149,11 @@ class AccountAuthProductionWiringTest {
     }
 
     private fun productionGate(): MemberLoginPolicy =
-        memberLoginGate(identityContractAvailability(), APPROVED_IDENTITY_VERIFIER_INSTALLED)
+        memberLoginGate(
+            identityContractAvailability(),
+            APPROVED_IDENTITY_VERIFIER_INSTALLED,
+            APPROVED_RESTART_PROOF_INSTALLED,
+        )
 
     private fun approved(mode: NativeAuthMode): () -> MemberLoginPolicy = {
         memberLoginGate(
@@ -160,44 +164,96 @@ class AccountAuthProductionWiringTest {
     }
 
     @Test
-    fun productionDefaultGateAllowsFreshSignInInSessionOnlyAndNeverWritesVault() = runBlocking {
-        val transport = FakeTransport(
+    fun productionDefaultGateRequiresOptInAndRestoresSavedLoginAfterRestart() = runBlocking {
+        val gate = productionGate()
+        assertEquals(NativeAuthMode.Persistent, gate.mode)
+        assertTrue(gate.canShowCredentialForm)
+        assertTrue(gate.canCallLoginNetwork)
+        assertTrue(gate.canSaveToken)
+        assertTrue(gate.canRestoreToVerified)
+        assertTrue(gate.persistenceOptInRequired)
+        assertTrue(shouldOfferRememberOption(gate.mode, gate.persistenceOptInRequired))
+
+        val optedOutVault = FakeVault()
+        val optedOutTransport = FakeTransport(
             fresh = { username, password, token -> issued(token, username = username, password = password) },
             read = { MemberReadAcceptance.Accepted(0) },
         )
-        val vault = FakeVault()
-        val gate = productionGate()
-        assertEquals(NativeAuthMode.SessionOnly, gate.mode)
-        assertTrue(gate.canShowCredentialForm)
-        assertTrue(gate.canCallLoginNetwork)
-        assertFalse(gate.canSaveToken)
-        assertFalse(gate.canRestoreToVerified)
-        assertFalse(gate.persistenceOptInRequired)
-        val orchestrator = NativeAuthOrchestrator(
-            transport = transport,
-            vaultOwner = MemberVaultOwner(vault),
+        val optedOutOrchestrator = NativeAuthOrchestrator(
+            transport = optedOutTransport,
+            vaultOwner = MemberVaultOwner(optedOutVault),
             gate = { gate },
             expectedAuthOrigin = apiAuthOrigin,
             nowEpochSeconds = { now },
         )
-        var promoted = false
-        val outcome = orchestrator.attemptSignIn(
+        var promotedWithoutOptIn = false
+        val optedOut = optedOutOrchestrator.attemptSignIn(
             "member",
             "synthetic-password",
             1L,
             isCurrent = { true },
         ) { _, _ ->
+            promotedWithoutOptIn = true
+            true
+        }
+        assertVerified(optedOut, candidate, NativeAuthPersistence.OptedOut)
+        assertTrue(promotedWithoutOptIn)
+        assertEquals(0, optedOutVault.saveCalls.get())
+
+        val vault = FakeVault()
+        val transport = FakeTransport(
+            fresh = { username, password, token -> issued(token, username = username, password = password) },
+            read = { MemberReadAcceptance.Accepted(0) },
+        )
+        val owner = MemberVaultOwner(vault)
+        val orchestrator = NativeAuthOrchestrator(
+            transport = transport,
+            vaultOwner = owner,
+            gate = { gate },
+            expectedAuthOrigin = apiAuthOrigin,
+            nowEpochSeconds = { now },
+        )
+        var promoted = false
+        val saved = orchestrator.attemptSignIn(
+            "member",
+            "synthetic-password",
+            2L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
             promoted = true
             true
         }
-
-        assertVerified(outcome, candidate, NativeAuthPersistence.NotPersisted)
+        assertVerified(saved, candidate, NativeAuthPersistence.Saved(false))
         assertTrue(promoted)
-        assertEquals(1, transport.exchangeCalls)
-        assertEquals(1, transport.readCalls)
-        assertEquals(0, vault.readCalls.get())
-        assertEquals(0, vault.saveCalls.get())
-        assertEquals(0, vault.clearCalls.get())
+        assertEquals(1, vault.saveCalls.get())
+        assertEquals(candidate, vault.record)
+
+        // Process restart: a fresh owner reads the saved encrypted record and revalidates through
+        // the bounded member read without replaying a password.
+        val restartedOwner = MemberVaultOwner(vault)
+        val restartedRead = restartedOwner.read(restartedOwner.beginAttempt()) as MemberVaultReadResult.Fresh
+        assertEquals(VaultReadOutcome.Restored(candidate), restartedRead.outcome)
+        val recheckTransport = FakeTransport(
+            fresh = { _, _, _ -> error("Cold restore must not replay credentials") },
+            read = { MemberReadAcceptance.Accepted(0) },
+        )
+        val restartedOrchestrator = NativeAuthOrchestrator(
+            transport = recheckTransport,
+            vaultOwner = restartedOwner,
+            gate = { gate },
+            expectedAuthOrigin = apiAuthOrigin,
+            nowEpochSeconds = { now },
+        )
+        val recheck = restartedOrchestrator.recheckHeldSession(
+            session = candidate,
+            generation = 3L,
+            origin = MemberVerificationOrigin.ColdRestore,
+            isCurrent = { true },
+        )
+        assertTrue(recheck is NativeMemberRecheckOutcome.Verified)
+        assertEquals(0, recheckTransport.exchangeCalls)
+        assertEquals(1, recheckTransport.readCalls)
 
         assertEquals(
             AccountScreenSurface.SignInForm,
@@ -734,6 +790,20 @@ class AccountAuthProductionWiringTest {
         // A late rejection from A's old credential must not quarantine B.
         assertFalse(memory.onSectionRejected(accountA))
         assertEquals(MemberSessionRestore.Verified(accountB), memory.restoreForRotation())
+    }
+
+    @Test
+    fun confirmedInvalidSavedLoginClearsDurablyOnlyInPersistentMode() = runBlocking {
+        val vault = FakeVault().apply { record = candidate }
+        val owner = MemberVaultOwner(vault)
+        assertNull(clearRejectedSavedCredential(NativeAuthMode.SessionOnly, owner))
+        assertEquals(0, vault.clearCalls.get())
+        assertEquals(candidate, vault.record)
+
+        assertEquals(VaultClearOutcome.Cleared, clearRejectedSavedCredential(NativeAuthMode.Persistent, owner))
+        assertEquals(1, vault.clearCalls.get())
+        assertNull(vault.record)
+        assertFalse(owner.hasPendingClear())
     }
 
     @Test

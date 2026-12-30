@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,8 +71,10 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val timeFormat = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val today = LocalDate.now(zone)
     val yesterday = today.minusDays(1)
+    val totalHistoryCount = state.history.size
     val visibleHistory = remember(state.history) { state.history.filterNot(Work::isDeferredMedia) }
     val matches = remember(visibleHistory, query) { filterHistory(visibleHistory, query) }
+    val viewState = historyViewState(totalHistoryCount, visibleHistory.size, matches.size)
     val sections = listOf(
         "Today" to matches.filter { dayOf(it, zone) == today },
         "Yesterday" to matches.filter { dayOf(it, zone) == yesterday },
@@ -82,6 +83,10 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             day != today && day != yesterday
         },
     )
+    val openClearDialog = {
+        clearError = null
+        confirming = true
+    }
 
     val density = LocalDensityTokens.current
     Column(modifier = modifier.fillMaxSize().padding(horizontal = density.gutter)) {
@@ -99,70 +104,84 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             SourceBadge("On this device", SourceKind.Local, palette)
         }
 
-        SearchField(
-            query = query,
-            onQueryChange = { query = it },
-            palette = palette,
-            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
-        )
+        if (viewState == HistoryViewState.NoMatches || viewState == HistoryViewState.Results) {
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                palette = palette,
+                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+            )
+        }
 
-        if (visibleHistory.isEmpty()) {
-            EmptyHistory(palette = palette, modifier = Modifier.weight(1f))
-        } else {
-            val historyInfoKey = StoryDisclosureState.listKey("History", "local", query = query)
-            LaunchedEffect(historyInfoKey, matches.map { it.id }) {
-                state.syncStoryInfo(historyInfoKey, matches.map { it.id })
+        when (viewState) {
+            HistoryViewState.NoHistory -> EmptyHistory(
+                palette = palette,
+                onBrowse = { state.tab = Route.Browse },
+                modifier = Modifier.weight(1f),
+            )
+            HistoryViewState.DeferredOnly -> Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                EmptySupportedHistory(
+                    palette = palette,
+                    onBrowse = { state.tab = Route.Browse },
+                    modifier = Modifier.weight(1f),
+                )
+                HistorySettingsRow(palette = palette, onClick = openClearDialog)
+                Hairline(palette)
             }
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                if (matches.isEmpty()) {
-                    item(key = "no-matches") {
-                        Text(
-                            "No works match your search.",
-                            color = palette.mut,
-                            style = AppType.body,
-                            modifier = Modifier.padding(vertical = 16.dp),
-                        )
-                    }
+            HistoryViewState.NoMatches, HistoryViewState.Results -> {
+                val historyInfoKey = StoryDisclosureState.listKey("History", "local", query = query)
+                LaunchedEffect(historyInfoKey, matches.map { it.id }) {
+                    state.syncStoryInfo(historyInfoKey, matches.map { it.id })
                 }
-                sections.forEach { (label, works) ->
-                    if (works.isNotEmpty()) {
-                        item(key = "heading-$label") {
-                            SectionHeading(
-                                label,
-                                palette,
-                                Modifier.padding(top = 20.dp, bottom = 6.dp),
+                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    if (viewState == HistoryViewState.NoMatches) {
+                        item(key = "no-matches") {
+                            EmptyStateIllustration(
+                                icon = Icons.Filled.Search,
+                                title = "No matching history",
+                                body = "No stories in your history match this search. Try another search or clear it.",
+                                palette = palette,
+                                ctaLabel = "Clear search",
+                                onCta = { query = "" },
                             )
                         }
-                        items(works, key = { it.id }) { work ->
-                            Column {
-                                val status = state.readingStatusFor(work.id)
-                                val estimate = state.readingEstimateFor(work.id, work.wordCount)
-                                val partialIncomplete = state.isPartialWork(work.id)
-                                HistoryRow(
-                                    work = work,
-                                    detail = detailFor(work, zone, timeFormat, status, estimate, partialIncomplete),
-                                    palette = palette,
-                                    onOpen = { state.openDetails(work) },
-                                    synopsis = state.synopsisForWork(work),
-                                    primaryLabel = state.storyPrimaryLabel(work.id),
-                                    expanded = state.storyInfoOpen(historyInfoKey, work.id),
-                                    onToggleInfo = { state.toggleStoryInfo(historyInfoKey, work.id) },
-                                )
-                                Hairline(palette)
+                    }
+                    if (viewState == HistoryViewState.Results) {
+                        sections.forEach { (label, works) ->
+                            if (works.isNotEmpty()) {
+                                item(key = "heading-$label") {
+                                    SectionHeading(
+                                        label,
+                                        palette,
+                                        Modifier.padding(top = 20.dp, bottom = 6.dp),
+                                    )
+                                }
+                                items(works, key = { it.id }) { work ->
+                                    Column {
+                                        val status = state.readingStatusFor(work.id)
+                                        val estimate = state.readingEstimateFor(work.id, work.wordCount)
+                                        val partialIncomplete = state.isPartialWork(work.id)
+                                        HistoryRow(
+                                            work = work,
+                                            detail = detailFor(work, zone, timeFormat, status, estimate, partialIncomplete),
+                                            palette = palette,
+                                            onOpen = { state.openDetails(work) },
+                                            synopsis = state.synopsisForWork(work),
+                                            primaryLabel = state.storyPrimaryLabel(work.id),
+                                            expanded = state.storyInfoOpen(historyInfoKey, work.id),
+                                            onToggleInfo = { state.toggleStoryInfo(historyInfoKey, work.id) },
+                                        )
+                                        Hairline(palette)
+                                    }
+                                }
                             }
                         }
                     }
-                }
-                item(key = "history-settings") {
-                    Column {
-                        HistorySettingsRow(
-                            palette = palette,
-                            onClick = {
-                                clearError = null
-                                confirming = true
-                            },
-                        )
-                        Hairline(palette)
+                    item(key = "history-settings") {
+                        Column {
+                            HistorySettingsRow(palette = palette, onClick = openClearDialog)
+                            Hairline(palette)
+                        }
                     }
                 }
             }
@@ -393,26 +412,58 @@ private fun HistorySettingsRow(palette: Palette, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyHistory(palette: Palette, modifier: Modifier = Modifier) {
-    Column(
+private fun EmptyHistory(
+    palette: Palette,
+    onBrowse: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "Your story reading history is empty.",
-            color = palette.ink,
-            style = AppType.sectionTitle,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            "Stories you open appear here, newest first.",
-            color = palette.mut,
-            style = AppType.body,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
+        EmptyStateIllustration(
+            icon = LitIcons.Clock,
+            title = "No reading history yet",
+            body = "Stories you open will appear here, newest first. History stays on this device.",
+            palette = palette,
+            ctaLabel = "Browse stories",
+            onCta = onBrowse,
         )
     }
+}
+
+@Composable
+private fun EmptySupportedHistory(
+    palette: Palette,
+    onBrowse: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        EmptyStateIllustration(
+            icon = LitIcons.Clock,
+            title = "No supported history yet",
+            body = "History entries for audio and poetry aren't supported in LitApp. Text stories you open appear here.",
+            palette = palette,
+            ctaLabel = "Browse stories",
+            onCta = onBrowse,
+        )
+    }
+}
+
+internal enum class HistoryViewState { NoHistory, DeferredOnly, NoMatches, Results }
+
+internal fun historyViewState(
+    totalHistoryCount: Int,
+    visibleHistoryCount: Int,
+    matchCount: Int,
+): HistoryViewState = when {
+    totalHistoryCount <= 0 -> HistoryViewState.NoHistory
+    visibleHistoryCount <= 0 -> HistoryViewState.DeferredOnly
+    matchCount <= 0 -> HistoryViewState.NoMatches
+    else -> HistoryViewState.Results
 }
 
 

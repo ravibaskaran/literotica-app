@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -1163,10 +1165,19 @@ private fun PrimaryButton(label: String, palette: Palette, onClick: () -> Unit, 
     )
 }
 
+internal enum class OfflineLibraryViewState { Empty, DeferredOnly, Results }
+
+internal fun offlineLibraryViewState(totalOfflineCount: Int, visibleCount: Int): OfflineLibraryViewState = when {
+    totalOfflineCount <= 0 -> OfflineLibraryViewState.Empty
+    visibleCount <= 0 -> OfflineLibraryViewState.DeferredOnly
+    else -> OfflineLibraryViewState.Results
+}
+
 @Composable
 private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyListState) {
     val scope = rememberCoroutineScope()
     val stories = state.offline.filterNot(Work::isDeferredMedia)
+    val offlineState = offlineLibraryViewState(state.offline.size, stories.size)
     var retry by remember { mutableStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(retry) {
@@ -1291,11 +1302,16 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                 TextButton(onClick = { retry++ }) { Text("Retry", color = palette.act, fontWeight = FontWeight.Bold) }
             }
         }
-        if (!failed && stories.isEmpty()) item {
+        if (!failed && offlineState != OfflineLibraryViewState.Results) item {
+            val deferredOnly = offlineState == OfflineLibraryViewState.DeferredOnly
             EmptyStateIllustration(
                 icon = LitIcons.Download,
-                title = "No offline downloads yet",
-                body = "",
+                title = if (deferredOnly) "No supported offline stories" else "No offline downloads yet",
+                body = if (deferredOnly) {
+                    "Saved audio and poetry aren't supported in LitApp. Save a text story from its details page."
+                } else {
+                    "Save a story for offline reading from its details page. Downloads stay on this device."
+                },
                 palette = palette,
                 ctaLabel = "Browse stories",
                 onCta = { state.tab = Route.Browse },
@@ -1450,17 +1466,12 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         }
         item(key = "reading-hub-options") {
             Column(modifier = Modifier.padding(top = 12.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                ChoiceFlowRow {
                     FlowChip(
                         label = "Reading counts",
                         selected = state.showReadingHubCounts,
                         palette = palette,
                         onClick = { state.updateReadingHubCounts(!state.showReadingHubCounts) },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Reading counts",
                     )
                     FlowChip(
@@ -1468,7 +1479,6 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                         selected = state.showReadingHubSuggestions,
                         palette = palette,
                         onClick = { state.updateReadingHubSuggestions(!state.showReadingHubSuggestions) },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Reading suggestions",
                     )
                 }
@@ -1629,11 +1639,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
         item(key = "local-discovery") {
             Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                 SectionHeading("Local discovery", palette)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                ChoiceFlowRow(modifier = Modifier.padding(top = 4.dp)) {
                     FlowChip(
                         label = "Local discovery",
                         selected = state.explainableDiscoveryEnabled,
@@ -1643,7 +1649,6 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 state.setExplainableDiscoveryEnabled(!state.explainableDiscoveryEnabled)
                             }
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
                         a11yLabel = "Local discovery",
                     )
                     if (state.discoveryHiddenIds.isNotEmpty()) {
@@ -2104,6 +2109,85 @@ private fun ReadingQueueRow(
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
     }
 }
+
+internal enum class DownloadUiAction { Pause, Resume, Cancel, Retry, Verify }
+
+internal data class DownloadUiActionButton(
+    val action: DownloadUiAction,
+    val label: String,
+    val a11yLabel: String,
+)
+
+internal fun downloadJobActionButtons(
+    state: String,
+    lastError: String? = null,
+    pagesDone: Int = 0,
+    pagesTotal: Int = 0,
+    allowDownload: Boolean? = null,
+    verifyUrl: String? = null,
+    verifyCallbackAvailable: Boolean = false,
+    challengeHandledExternally: Boolean = false,
+): List<DownloadUiActionButton> {
+    fun button(action: DownloadUiAction, label: String, a11yLabel: String) =
+        DownloadUiActionButton(action, label, a11yLabel)
+    val cancel = button(DownloadUiAction.Cancel, "Cancel", "Cancel download")
+    val primary = when (state) {
+        "running", "queued" -> listOf(button(DownloadUiAction.Pause, "Pause", "Pause download"))
+        "paused", "waiting" -> listOf(button(DownloadUiAction.Resume, "Resume", "Resume download"))
+        "failed" -> {
+            val failure = classifyDownloadFailure(
+                DownloadFailureInput(
+                    lastError = lastError,
+                    jobState = state,
+                    pagesDone = pagesDone,
+                    pagesTotal = pagesTotal,
+                    allowDownload = allowDownload,
+                ),
+            )
+            when {
+                failure.retryable -> listOf(
+                    button(
+                        DownloadUiAction.Retry,
+                        downloadFailureUi(failure.category).actionLabel ?: "Retry",
+                        "Retry download",
+                    ),
+                )
+                failure.category == DownloadFailureCategory.Challenge && !challengeHandledExternally -> {
+                    if (!verifyUrl.isNullOrBlank() && verifyCallbackAvailable) {
+                        listOf(button(DownloadUiAction.Verify, "Verify", "Verify download in app"))
+                    } else {
+                        listOf(button(DownloadUiAction.Retry, "Retry", "Retry download to refresh verification"))
+                    }
+                }
+                else -> emptyList()
+            }
+        }
+        else -> emptyList()
+    }
+    val withCancel = state == "running" || state == "queued" ||
+        state == "paused" || state == "waiting" || state == "failed"
+    return if (withCancel) primary + cancel else primary
+}
+
+internal fun downloadActionHandler(
+    action: DownloadUiAction,
+    verifyUrl: String?,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    onVerify: (String) -> Unit,
+): () -> Unit = when (action) {
+    DownloadUiAction.Pause -> onPause
+    DownloadUiAction.Resume -> onResume
+    DownloadUiAction.Retry -> onRetry
+    DownloadUiAction.Cancel -> onCancel
+    DownloadUiAction.Verify -> {
+        val url = verifyUrl
+        if (url.isNullOrBlank()) onRetry else { { onVerify(url) } }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadJobActions(
@@ -2118,101 +2202,38 @@ private fun DownloadJobActions(
     onVerify: ((String) -> Unit)? = null,
     challengeHandledExternally: Boolean = false,
 ) {
-    val failure = if (job.state == "failed") {
-        classifyDownloadFailure(
-            DownloadFailureInput(
-                lastError = job.lastError,
-                jobState = job.state,
-                pagesDone = job.pagesDone,
-                pagesTotal = job.pagesTotal,
-                allowDownload = job.allowDownload,
-            ),
-        )
-    } else {
-        null
-    }
-    FlowRow(
-        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        when (job.state) {
-            "running", "queued" -> {
-                FlowChip(
-                    label = "Pause",
-                    selected = false,
-                    palette = palette,
-                    onClick = onPause,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Pause download",
-                )
-                FlowChip(
-                    label = "Cancel",
-                    selected = false,
-                    palette = palette,
-                    onClick = onCancel,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Cancel download",
-                )
-            }
-            "paused", "waiting" -> {
-                FlowChip(
-                    label = "Resume",
-                    selected = false,
-                    palette = palette,
-                    onClick = onResume,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Resume download",
-                )
-                FlowChip(
-                    label = "Cancel",
-                    selected = false,
-                    palette = palette,
-                    onClick = onCancel,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Cancel download",
-                )
-            }
-            "failed" -> {
-                if (failure?.retryable == true) {
-                    FlowChip(
-                        label = downloadFailureUi(failure.category).actionLabel ?: "Retry",
-                        selected = false,
-                        palette = palette,
-                        onClick = onRetry,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        a11yLabel = "Retry download",
-                    )
-                } else if (failure?.category == DownloadFailureCategory.Challenge && !challengeHandledExternally) {
-                    if (!verifyUrl.isNullOrBlank() && onVerify != null) {
-                        FlowChip(
-                            label = "Verify",
-                            selected = false,
-                            palette = palette,
-                            onClick = { onVerify(verifyUrl) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "Verify download in app",
-                        )
-                    } else {
-                        FlowChip(
-                            label = "Retry",
-                            selected = false,
-                            palette = palette,
-                            onClick = onRetry,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            a11yLabel = "Retry download to refresh verification",
-                        )
-                    }
-                }
-                FlowChip(
-                    label = "Cancel",
-                    selected = false,
-                    palette = palette,
-                    onClick = onCancel,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    a11yLabel = "Cancel download",
-                )
-            }
+    val actions = downloadJobActionButtons(
+        state = job.state,
+        lastError = job.lastError,
+        pagesDone = job.pagesDone,
+        pagesTotal = job.pagesTotal,
+        allowDownload = job.allowDownload,
+        verifyUrl = verifyUrl,
+        verifyCallbackAvailable = onVerify != null,
+        challengeHandledExternally = challengeHandledExternally,
+    )
+    if (actions.isEmpty()) return
+    ChoiceFlowRow(modifier = modifier.padding(top = 4.dp)) {
+        actions.forEach { action ->
+            AppButton(
+                label = action.label,
+                onClick = downloadActionHandler(
+                    action = action.action,
+                    verifyUrl = verifyUrl,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onRetry = onRetry,
+                    onCancel = onCancel,
+                    onVerify = { url -> onVerify?.invoke(url) },
+                ),
+                palette = palette,
+                style = if (action.action == DownloadUiAction.Cancel) {
+                    AppButtonStyle.Destructive
+                } else {
+                    AppButtonStyle.Secondary
+                },
+                modifier = Modifier.semantics { contentDescription = action.a11yLabel },
+            )
         }
     }
 }
@@ -3006,7 +3027,7 @@ private fun ReaderScreen(
                             text = { Text("Listening settings", color = readerPalette.text) },
                             onClick = {
                                 readerMenuExpanded = false
-                                state.tab = Route.ListeningSettings
+                                state.openListeningSettings(from = Route.Reader)
                             },
                         )
                         if (readerActionStates.removeFromQueue.visible) {
@@ -3867,12 +3888,57 @@ fun markedRange(text: String, offset: Int): Pair<Int, Int> {
     return start to if (pair) start + 2 else start + 1
 }
 
+internal data class AppearanceThemeChoice(
+    val mode: ThemeMode,
+    val label: String,
+    val selected: Boolean,
+)
+
+internal fun appearanceThemeChoices(selected: ThemeMode): List<AppearanceThemeChoice> =
+    ThemeMode.entries.map { mode ->
+        AppearanceThemeChoice(
+            mode = mode,
+            label = when (mode) {
+                ThemeMode.System -> "System"
+                ThemeMode.Light -> "Light"
+                ThemeMode.Dark -> "Dark"
+            },
+            selected = mode == selected,
+        )
+    }
+
+internal data class AppearanceDensityChoice(
+    val density: LayoutDensity,
+    val title: String,
+    val badge: String?,
+    val description: String,
+    val compactWire: Boolean,
+    val selected: Boolean,
+)
+
+internal fun appearanceDensityChoices(selected: LayoutDensity): List<AppearanceDensityChoice> = listOf(
+    AppearanceDensityChoice(
+        density = LayoutDensity.Compact,
+        title = "Compact",
+        badge = "Default",
+        description = "Tighter spacing, more items per screen.",
+        compactWire = true,
+        selected = selected == LayoutDensity.Compact,
+    ),
+    AppearanceDensityChoice(
+        density = LayoutDensity.Spacious,
+        title = "Spacious",
+        badge = null,
+        description = "Larger jackets and wider margins.",
+        compactWire = false,
+        selected = selected == LayoutDensity.Spacious,
+    ),
+)
+
 @Composable
 private fun AppearanceScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
-    val themeModes = ThemeMode.entries
-    val themeLabels = listOf("System", "Light", "Dark")
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
@@ -3888,41 +3954,40 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
             Spacer(Modifier.height(8.dp))
 
             FieldLabel("Color theme", palette, modifier = Modifier.padding(bottom = 8.dp))
-            SegmentedPeriodBar(
-                labels = themeLabels,
-                selectedIndex = themeModes.indexOf(state.themeMode).coerceAtLeast(0),
-                palette = palette,
-                onSelect = { idx -> state.chooseTheme(themeModes[idx]) },
+            ChoiceFlowRow(
+                selectableGroup = true,
                 modifier = Modifier.padding(bottom = 16.dp),
-            )
+            ) {
+                appearanceThemeChoices(state.themeMode).forEach { choice ->
+                    FlowChip(
+                        label = choice.label,
+                        selected = choice.selected,
+                        palette = palette,
+                        onClick = { state.chooseTheme(choice.mode) },
+                        role = Role.RadioButton,
+                        a11yLabel = choice.label,
+                    )
+                }
+            }
 
             FieldLabel("Layout density", palette, modifier = Modifier.padding(bottom = 8.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                DensityWireframeCard(
-                    title = "Compact",
-                    badge = "Default",
-                    description = "Tighter spacing, more items per screen.",
-                    selected = state.layoutDensity == LayoutDensity.Compact,
-                    compactWire = true,
-                    palette = palette,
-                    dark = dark,
-                    onClick = { state.chooseLayoutDensity(LayoutDensity.Compact) },
-                    modifier = Modifier.weight(1f),
-                )
-                DensityWireframeCard(
-                    title = "Spacious",
-                    badge = null,
-                    description = "Larger jackets and wider margins.",
-                    selected = state.layoutDensity == LayoutDensity.Spacious,
-                    compactWire = false,
-                    palette = palette,
-                    dark = dark,
-                    onClick = { state.chooseLayoutDensity(LayoutDensity.Spacious) },
-                    modifier = Modifier.weight(1f),
-                )
+                appearanceDensityChoices(state.layoutDensity).forEach { choice ->
+                    DensityWireframeCard(
+                        title = choice.title,
+                        badge = choice.badge,
+                        description = choice.description,
+                        selected = choice.selected,
+                        compactWire = choice.compactWire,
+                        palette = palette,
+                        dark = dark,
+                        onClick = { state.chooseLayoutDensity(choice.density) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -3962,27 +4027,45 @@ private fun DensityWireframeCard(
             }
             .padding(12.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-                .background(palette.bg, RoundedCornerShape(8.dp))
-                .border(1.dp, palette.rule, RoundedCornerShape(8.dp))
-                .padding(if (compactWire) 8.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compactWire) 5.dp else 10.dp),
-        ) {
-            repeat(if (compactWire) 4 else 2) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .width(if (compactWire) 10.dp else 14.dp)
-                            .height(if (compactWire) 11.dp else 17.dp)
-                            .background(palette.act.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                        Box(Modifier.fillMaxWidth().height(3.dp).background(palette.ink.copy(alpha = 0.24f), RoundedCornerShape(2.dp)))
-                        Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(palette.ink.copy(alpha = 0.14f), RoundedCornerShape(2.dp)))
+        Box(modifier = Modifier.fillMaxWidth().height(74.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.bg, RoundedCornerShape(8.dp))
+                    .border(1.dp, palette.rule, RoundedCornerShape(8.dp))
+                    .padding(if (compactWire) 8.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactWire) 5.dp else 10.dp),
+            ) {
+                repeat(if (compactWire) 4 else 2) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(if (compactWire) 10.dp else 14.dp)
+                                .height(if (compactWire) 11.dp else 17.dp)
+                                .background(palette.act.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                            Box(Modifier.fillMaxWidth().height(3.dp).background(palette.ink.copy(alpha = 0.24f), RoundedCornerShape(2.dp)))
+                            Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(palette.ink.copy(alpha = 0.14f), RoundedCornerShape(2.dp)))
+                        }
                     }
+                }
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(20.dp)
+                        .background(palette.act, RoundedCornerShape(5.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = palette.on,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }

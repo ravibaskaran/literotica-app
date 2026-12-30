@@ -4,7 +4,7 @@ package com.litapp.account
  * Where a member-session verification was started. The identity outcome decision is
  * shared, but the transport/capability differs: fresh sign-in uses the login transport,
  * foreground retry rechecks a held session, and cold restore reads a saved credential
- * and therefore needs the approved restart proof (Persistent only).
+ * and therefore requires Persistent mode with the approved restart proof (H-02 v2 member read).
  */
 internal enum class MemberVerificationOrigin {
     FreshSignIn,

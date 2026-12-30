@@ -18,22 +18,20 @@ class MemberVerificationDecisionTest {
     private val persistent = memberLoginGate(approved, verifierInstalled = true, restartProofApproved = true)
 
     @Test
-    fun productionDefaultAllowsFreshAndRetryButKeepsColdRestoreFailClosed() {
-        assertEquals(NativeAuthMode.SessionOnly, productionDefault.mode)
+    fun productionDefaultAllowsFreshRetryAndApprovedColdRestore() {
+        assertEquals(NativeAuthMode.Persistent, productionDefault.mode)
         assertTrue(memberVerificationCapability(MemberVerificationOrigin.FreshSignIn, productionDefault).canVerify)
         assertTrue(memberVerificationCapability(MemberVerificationOrigin.ForegroundRetry, productionDefault).canVerify)
         val cold = memberVerificationCapability(MemberVerificationOrigin.ColdRestore, productionDefault)
-        assertFalse(cold.canVerify)
+        assertTrue(cold.canVerify)
+        assertTrue(cold.usesSavedCredential)
         val coldDecision = decideMemberVerification(
             MemberVerificationOrigin.ColdRestore,
             IdentityConfirmationOutcome.Confirmed(42L, "approved-ref"),
             productionDefault,
         )
-        assertEquals(
-            IdentityConfirmationOutcome.Unconfirmed(IdentityUnconfirmedReason.RestartProofNotApproved),
-            coldDecision.outcome,
-        )
-        assertFalse(coldDecision.canExposePrivateContent)
+        assertEquals(IdentityStatusHint.Verified, coldDecision.nextStatusHint)
+        assertTrue(coldDecision.canExposePrivateContent)
     }
 
     @Test

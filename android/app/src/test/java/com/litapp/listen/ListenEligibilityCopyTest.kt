@@ -7,14 +7,12 @@ import com.litapp.ui.LISTEN_PROVIDER_NOT_DEFAULT_DETAIL
 import com.litapp.ui.listenCanAddNarrativeRoute
 import com.litapp.ui.listenDisplayMessage
 import com.litapp.ui.listenEngineDetail
-import com.litapp.ui.listenNarrationSummary
 import com.litapp.ui.listenNeedsConsentSaveRetry
 import com.litapp.ui.listenRouteEligibility
 import com.litapp.ui.listenVisiblePreviewMessage
 import com.litapp.ui.listenVoiceOrderControls
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -128,7 +126,7 @@ class ListenEligibilityCopyTest {
         assertTrue(eligibility.previewOnly)
         assertEquals("Sample only", eligibility.statusLabel)
         assertTrue(eligibility.detail.orEmpty().startsWith(LISTEN_PREVIEW_ONLY_DETAIL))
-        assertTrue(eligibility.detail.orEmpty().contains("Consent and privacy"))
+        assertTrue(eligibility.detail.orEmpty().contains("Voice access & privacy"))
     }
 
     @Test
@@ -185,7 +183,7 @@ class ListenEligibilityCopyTest {
         assertFalse(eligibility.canToggleEnabled)
         assertFalse(eligibility.canReorder)
         assertEquals("Engine not approved", eligibility.statusLabel)
-        assertTrue(eligibility.detail.orEmpty().contains("Consent and privacy"))
+        assertTrue(eligibility.detail.orEmpty().contains("Voice access & privacy"))
         assertFalse(listenCanAddNarrativeRoute(route, engines, noConsent))
     }
 
@@ -207,6 +205,7 @@ class ListenEligibilityCopyTest {
         assertFalse(eligibility.canReorder)
         assertEquals("Disabled", eligibility.statusLabel)
         assertTrue(eligibility.detail.orEmpty().contains("turned off"))
+        assertTrue(eligibility.detail.orEmpty().contains("Manage saved voices"))
     }
 
     @Test
@@ -223,102 +222,6 @@ class ListenEligibilityCopyTest {
     }
 
     @Test
-    fun narrationSummaryPicksActualLocalGoogleRouteEvenIfOnlineIsFirst() {
-        val engines = listOf(engine(voices = listOf(onlineVoice, localVoice)))
-        val entries = listOf(ListenPreferenceEntry(onlineVoice.toRoute()), ListenPreferenceEntry(localVoice.toRoute()))
-        val resolved = candidates(engines, onlineConsent, entries)
-
-        val summary = listenNarrationSummary("en-US", engines, onlineConsent, resolved, entries)
-
-        assertNotNull(summary.narratableRoute)
-        assertEquals(localVoice.voiceName, summary.narratableRoute?.voiceName)
-        assertTrue(summary.headline.startsWith("Story narration will use:"))
-        assertTrue(summary.headline.contains(localVoice.voiceName))
-        assertFalse(summary.headline.contains(onlineVoice.voiceName))
-        assertTrue(summary.steps.isEmpty())
-    }
-
-    @Test
-    fun narrationSummaryGivesInstallStepsWhenGoogleIsAbsent() {
-        val engines = listOf(engine("com.example.other", "Other TTS", emptyList()))
-        val summary = listenNarrationSummary("en-US", engines, onlineConsent, emptyList(), emptyList())
-
-        assertNull(summary.narratableRoute)
-        assertTrue(summary.headline.contains("Google Speech Recognition & Synthesis"))
-        assertTrue(summary.steps.any { it.contains("Android Settings > Apps") })
-        assertTrue(summary.steps.any { it.contains("Refresh engines") })
-    }
-
-    @Test
-    fun narrationSummaryGivesSystemDefaultStepsWhenGoogleIsNotDefault() {
-        val engines = listOf(engine(voices = listOf(localVoice), isSystemDefault = false))
-        val entries = listOf(ListenPreferenceEntry(localVoice.toRoute()))
-        val resolved = candidates(engines, localConsent, entries)
-
-        val summary = listenNarrationSummary("en-US", engines, localConsent, resolved, entries)
-
-        assertNull(summary.narratableRoute)
-        assertTrue(summary.headline.contains("system default"))
-        assertTrue(summary.steps.any { it.contains("Text-to-speech output") && it.contains("preferred engine") })
-        assertTrue(summary.steps.any { it.contains("Sample still works") })
-    }
-
-    @Test
-    fun narrationSummaryGivesVoiceDataStepsWhenDataIsMissing() {
-        val engines = listOf(engine(voices = listOf(localVoice), state = SpeechEngineState.MissingData))
-        val entries = listOf(ListenPreferenceEntry(localVoice.toRoute()))
-        val resolved = candidates(engines, localConsent, entries)
-
-        val summary = listenNarrationSummary("en-US", engines, localConsent, resolved, entries)
-
-        assertTrue(summary.headline.contains("voice data is missing"))
-        assertTrue(summary.steps.any { it.contains("Install voice data") && it.contains("Refresh engines") })
-    }
-
-    @Test
-    fun narrationSummaryAsksForConsentBeforeLocalNarration() {
-        val engines = listOf(engine(voices = listOf(localVoice)))
-        val entries = listOf(ListenPreferenceEntry(localVoice.toRoute()))
-        val resolved = candidates(engines, ListenConsentState(), entries)
-
-        val summary = listenNarrationSummary("en-US", engines, ListenConsentState(), resolved, entries)
-
-        assertTrue(summary.headline.contains("isn't approved"))
-        assertTrue(summary.steps.any { it.contains("Consent and privacy") })
-    }
-
-    @Test
-    fun narrationSummaryAsksToAddOrEnableLocalGoogleVoice() {
-        val engines = listOf(engine(voices = listOf(onlineVoice, localVoice)))
-
-        val missingEntries = listOf(ListenPreferenceEntry(onlineVoice.toRoute()))
-        val missingCandidates = candidates(engines, onlineConsent, missingEntries)
-        val addSummary = listenNarrationSummary("en-US", engines, onlineConsent, missingCandidates, missingEntries)
-        assertTrue(addSummary.steps.any { it.contains("Add a local Google voice") })
-        assertTrue(addSummary.steps.any { it.contains("Sample still works") })
-
-        val disabledEntries = listOf(
-            ListenPreferenceEntry(onlineVoice.toRoute()),
-            ListenPreferenceEntry(localVoice.toRoute(), enabled = false),
-        )
-        val disabledCandidates = candidates(engines, onlineConsent, disabledEntries)
-        val enableSummary = listenNarrationSummary("en-US", engines, onlineConsent, disabledCandidates, disabledEntries)
-        assertTrue(enableSummary.steps.any { it.contains("Enable a local Google voice") })
-    }
-
-    @Test
-    fun narrationSummaryExplainsMissingLocalVoiceDataWhenOnlyOnlineExists() {
-        val engines = listOf(engine(voices = listOf(onlineVoice)))
-        val entries = listOf(ListenPreferenceEntry(onlineVoice.toRoute()))
-        val resolved = candidates(engines, onlineConsent, entries)
-
-        val summary = listenNarrationSummary("en-US", engines, onlineConsent, resolved, entries)
-
-        assertTrue(summary.steps.any { it.contains("No local Google voice is installed") })
-        assertTrue(summary.steps.any { it.contains("Install voice data") })
-    }
-
-    @Test
     fun sharedEligibilityCopyMatchesOwnerDecision() {
         val lower = LISTEN_ELIGIBILITY_EXPLANATION.lowercase()
         assertTrue(lower.contains("downloaded google voice"))
@@ -330,10 +233,9 @@ class ListenEligibilityCopyTest {
     fun engineDetailExplainsPreviewOnlyAndMissingPrerequisites() {
         val external = engine("com.example.tts", "Example TTS", listOf(externalLocalVoice))
         assertTrue(listenEngineDetail(external, "en-US", onlineConsent).orEmpty().contains("Sample only"))
-        assertTrue(
-            listenEngineDetail(engine(voices = listOf(localVoice)), "en-US", ListenConsentState())
-                .orEmpty().contains("Approve Google speech engine"),
-        )
+        val unapprovedDetail = listenEngineDetail(engine(voices = listOf(localVoice)), "en-US", ListenConsentState())
+        assertTrue(unapprovedDetail.orEmpty().contains("Approve Google speech engine"))
+        assertTrue(unapprovedDetail.orEmpty().contains("Voice access & privacy"))
         assertTrue(
             listenEngineDetail(engine(voices = listOf(localVoice), isSystemDefault = false), "en-US", localConsent)
                 .orEmpty().contains("preferred engine"),
@@ -388,11 +290,11 @@ class ListenEligibilityCopyTest {
     }
 
     @Test
-    fun staleConsentSaveMessageIsHiddenAfterControllerClearsFailure() {
+    fun consentSaveFailureStaysVisibleUntilControllerClearsIt() {
         val failure = "Consent couldn't be saved. Your previous permission was kept. Check storage and try again."
         assertEquals(failure, listenVisiblePreviewMessage(failure, failure))
-        assertNull(listenVisiblePreviewMessage(failure, null))
-        assertEquals(failure, listenVisiblePreviewMessage(failure, "Preparing narration."))
+        assertEquals(failure, listenVisiblePreviewMessage(failure, null))
+        assertEquals(failure, listenVisiblePreviewMessage("Preparing narration.", failure))
         assertEquals(
             "Voice consent saved. Tap Listen to start narration.",
             listenVisiblePreviewMessage("Voice consent saved. Tap Listen to start narration.", null),
@@ -402,6 +304,7 @@ class ListenEligibilityCopyTest {
             listenVisiblePreviewMessage("Narration isn't available right now.", null),
         )
         assertNull(listenVisiblePreviewMessage("  ", null))
+        assertNull(listenVisiblePreviewMessage(null, null))
     }
 
     @Test

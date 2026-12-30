@@ -78,3 +78,12 @@ fun localSignOutResultMessage(kind: MemberSignOutKind, clearOutcome: VaultClearO
 /** A late callback from a previous account generation must not touch the new account. */
 fun isAccountSwitchStale(resultGeneration: Long, currentGeneration: Long): Boolean =
     resultGeneration != currentGeneration
+
+/** Confirmed-rejected or locally expired saved logins are durably cleared only in Persistent mode. */
+internal suspend fun clearRejectedSavedCredential(
+    mode: NativeAuthMode,
+    owner: MemberVaultOwner?,
+): VaultClearOutcome? {
+    if (mode != NativeAuthMode.Persistent || owner == null) return null
+    return owner.invalidate()
+}

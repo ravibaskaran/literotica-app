@@ -173,6 +173,7 @@ class ListenPlaybackController(
     private var serviceStarting = false
     private var pendingServiceStart: (() -> Unit)? = null
     private var pendingFallbackMessage: String? = null
+    private var pendingConsentGrant: ListenConsentState? = null
     private var audioStopUncertain = false
 
     init {
@@ -245,26 +246,31 @@ class ListenPlaybackController(
         if (!platform.saveConsent(value)) {
             val message = if (narrowing) {
                 consent.value = failClosed
+                pendingConsentGrant = null
                 "Speech consent was revoked for this session, but the revocation couldn't be saved. Broader permission stays blocked; retry saving."
             } else {
+                pendingConsentGrant = value
                 "Consent couldn't be saved. Your previous permission was kept. Check storage and try again."
             }
             reportConsentSaveFailure(message)
             return false
         }
+        pendingConsentGrant = null
         consent.value = value
         clearConsentSaveError()
         return true
     }
 
     fun retryPendingConsentSave(): Boolean {
-        val current = consent.value
-        if (!platform.saveConsent(current)) {
+        val target = pendingConsentGrant ?: consent.value
+        if (!platform.saveConsent(target)) {
             reportConsentSaveFailure(
                 "Speech consent couldn't be saved. Broader permission stays blocked; check storage and retry saving.",
             )
             return false
         }
+        pendingConsentGrant = null
+        consent.value = target
         clearConsentSaveError()
         return true
     }
@@ -275,9 +281,10 @@ class ListenPlaybackController(
     }
 
     private fun clearConsentSaveError() {
+        val previous = consentSaveError.value
         consentSaveError.value = null
-        val currentMessage = state.value.message.orEmpty()
-        if (currentMessage.contains("couldn't be saved") || currentMessage.contains("revocation couldn't be saved")) {
+        val currentMessage = state.value.message ?: return
+        if (currentMessage == previous || isConsentSaveErrorMessage(currentMessage)) {
             state.value = state.value.copy(message = null)
         }
     }
@@ -319,7 +326,7 @@ class ListenPlaybackController(
         }
         preferences.value = updated
         clearSaveErrorMessage()
-        pauseForSettingsChange()
+        pauseForSettingsChange(normalized)
     }
 
     fun resetRoutePreferences(localeTag: String) {
@@ -331,24 +338,164 @@ class ListenPlaybackController(
         }
         preferences.value = updated
         clearSaveErrorMessage()
-        pauseForSettingsChange()
+        pauseForSettingsChange(normalized)
     }
+
+    /**
+     * Validate a voice against current discovery, consent, preferences and local-only policy,
+     * then move it to the front without dropping disabled or removed entries.
+     */
+    fun applyNarrativeVoice(localeTag: String, route: SpeechRoute): ListenVoiceApplyOutcome {
+        val normalized = normalizeLocaleTag(localeTag)
+        if (normalized.isEmpty() || !speechLanguageMatches(route.localeTag, normalized)) {
+            return ListenVoiceApplyOutcome.Invalid
+        }
+        if (route.networkRequired) return ListenVoiceApplyOutcome.Invalid
+        if (engines.value.isEmpty()) return ListenVoiceApplyOutcome.Invalid
+        val engine = engines.value.firstOrNull { it.enginePackage == route.enginePackage }
+            ?: return ListenVoiceApplyOutcome.Invalid
+        if (engine.state != SpeechEngineState.Ready || !engine.isSystemDefault) {
+            return ListenVoiceApplyOutcome.Invalid
+        }
+        val key = routeKey(route)
+        if (engine.voices.none { routeKey(it.toRoute()) == key }) return ListenVoiceApplyOutcome.Invalid
+        val policy = document?.sourcePolicy ?: DefaultListenSourcePolicy
+        if (evaluateSourceNarrativePolicy(policy, route) != SourceNarrativeDecision.Allowed) {
+            return ListenVoiceApplyOutcome.Invalid
+        }
+        val originalCandidates = resolveRouteCandidates(
+            localeTag = normalized,
+            engines = engines.value,
+            consent = consent.value,
+            preferences = preferences.value,
+            offline = !platform.online(),
+        )
+        val originalUsable = usableRouteCandidates(originalCandidates)
+            .filter { evaluateSourceNarrativePolicy(policy, it.route) == SourceNarrativeDecision.Allowed }
+        val liveRouteKey = if (
+            state.value.workId != null &&
+            state.value.status !in setOf(
+                ListenPlaybackStatus.Idle,
+                ListenPlaybackStatus.Completed,
+                ListenPlaybackStatus.Failed,
+                ListenPlaybackStatus.Exhausted,
+            )
+        ) {
+            state.value.routeKey
+        } else {
+            null
+        }
+        val currentKey = liveRouteKey ?: originalUsable.firstOrNull()?.route?.let(::routeKey)
+        if (currentKey == key && key !in excludedRouteKeys) return ListenVoiceApplyOutcome.Unchanged
+        val baseEntries = ensurePreferenceEntries(preferences.value, normalized, engines.value, consent.value)
+        val entries = if (baseEntries.any { routeKey(it.route) == key }) {
+            baseEntries
+        } else {
+            if (preferences.value.routesByLanguage[normalized] != null) return ListenVoiceApplyOutcome.Invalid
+            baseEntries + ListenPreferenceEntry(route)
+        }
+        val fromIndex = entries.indexOfFirst { routeKey(it.route) == key }
+        if (fromIndex < 0) return ListenVoiceApplyOutcome.Invalid
+        val reordered = reorderPreference(entries, fromIndex, 0)
+        val updated = preferences.value.copy(
+            routesByLanguage = preferences.value.routesByLanguage + (normalized to reordered),
+        )
+        val candidates = resolveRouteCandidates(
+            localeTag = normalized,
+            engines = engines.value,
+            consent = consent.value,
+            preferences = updated,
+            offline = !platform.online(),
+        )
+        val target = candidates.firstOrNull { routeKey(it.route) == key }
+            ?: return ListenVoiceApplyOutcome.Invalid
+        if (!target.enabled || !target.authorized || target.availability != null) {
+            return ListenVoiceApplyOutcome.Invalid
+        }
+        if (!platform.savePreferences(updated)) {
+            state.value = state.value.copy(message = "Voice selection couldn't be saved. Check storage and try again.")
+            return ListenVoiceApplyOutcome.SaveFailed
+        }
+        preferences.value = updated
+        clearSaveErrorMessage()
+        cancelPreview("Voice changed. Tap Play in Reader to restart.")
+        if (state.value.isActive) {
+            pauseSession(
+                ListenPauseReason.User,
+                "Voice changed. Tap Play in Reader to restart.",
+                stopService = true,
+            )
+        }
+        currentRoute = null
+        excludedRouteKeys = emptySet()
+        attemptedRouteKeys = emptySet()
+        failureEpisodeStartedAt = null
+        failureEpisodeAttempts = 0
+        failureEpisodeProviderAttempts = mutableMapOf()
+        pendingFallbackMessage = null
+        state.value = state.value.copy(
+            routeKey = key,
+            excludedRouteKeys = emptySet(),
+            attemptedRouteKeys = emptySet(),
+            lastFallbackReason = null,
+        )
+        return ListenVoiceApplyOutcome.Applied
+    }
+
+    fun notificationsAllowed(): Boolean = platform.notificationsAllowed()
+
+    fun currentAudioOutput(): AudioOutputState = platform.currentOutput()
 
     private fun clearSaveErrorMessage() {
         val current = state.value.message ?: return
+        // A consent save failure stays visible until a later consent save succeeds or is retried.
+        if (consentSaveError.value != null && current == consentSaveError.value) return
         if (current.contains("couldn't be saved") || current.contains("couldn't be reset")) {
             state.value = state.value.copy(message = null)
         }
     }
 
-    private fun pauseForSettingsChange() {
-        if (!state.value.isActive) return
-        pauseSession(
-            ListenPauseReason.User,
-            "Voice settings changed. Tap Play to restart.",
-            stopService = true,
-        )
+    private fun isConsentSaveErrorMessage(message: String): Boolean =
+        message.contains("consent", ignoreCase = true) &&
+            (message.contains("couldn't be saved") || message.contains("revocation couldn't be saved"))
+
+    private fun pauseForSettingsChange(localeTag: String) {
+        if (state.value.isActive) {
+            pauseSession(
+                ListenPauseReason.User,
+                "Voice settings changed. Tap Play to restart.",
+                stopService = true,
+            )
+        }
         currentRoute = null
+        excludedRouteKeys = emptySet()
+        attemptedRouteKeys = emptySet()
+        resetFailureEpisode()
+        pendingFallbackMessage = null
+        val doc = document
+        val locale = normalizeLocaleTag(doc?.languageTag ?: localeTag)
+        val policy = doc?.sourcePolicy ?: DefaultListenSourcePolicy
+        val nextRouteKey = if (locale.isEmpty()) {
+            null
+        } else {
+            usableRouteCandidates(
+                resolveRouteCandidates(
+                    locale,
+                    engines.value,
+                    consent.value,
+                    preferences.value,
+                    offline = !platform.online(),
+                ),
+            ).map { it.route }
+                .firstOrNull { evaluateSourceNarrativePolicy(policy, it) == SourceNarrativeDecision.Allowed }
+                ?.let(::routeKey)
+        }
+        state.value = state.value.copy(
+            routeKey = nextRouteKey,
+            excludedRouteKeys = emptySet(),
+            attemptedRouteKeys = emptySet(),
+            lastFallbackReason = null,
+        )
     }
 
     fun setRate(rate: Float) {

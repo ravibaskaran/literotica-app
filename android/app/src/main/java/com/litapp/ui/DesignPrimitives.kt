@@ -7,12 +7,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -333,6 +338,129 @@ enum class TagChipVariant { Navigation, Selectable, Removable, Static }
 
 enum class SourceKind { Website, Local }
 
+/** Complete accessible description for a chip; selection/role state is left to Compose semantics. */
+internal fun tagChipDescription(
+    label: String,
+    count: Int?,
+    variant: TagChipVariant,
+    a11yLabel: String? = null,
+): String = a11yLabel ?: buildString {
+    append(label)
+    if (count != null && count > 0) append(", $count")
+    if (variant == TagChipVariant.Navigation) append(", opens story search")
+    if (variant == TagChipVariant.Removable) append(", remove filter")
+}
+
+/** Nearest step index; a stored value may sit between steps or be non-finite. */
+internal fun nearestStepIndex(steps: List<Float>, value: Float): Int {
+    if (steps.isEmpty() || !value.isFinite()) return 0
+    return steps.indices.minByOrNull { kotlin.math.abs(steps[it] - value) } ?: 0
+}
+
+/** One step away from [value], clamped to [steps]; empty lists return [value] unchanged. */
+internal fun steppedValue(steps: List<Float>, value: Float, delta: Int): Float {
+    if (steps.isEmpty()) return value
+    val index = (nearestStepIndex(steps, value) + delta).coerceIn(0, steps.lastIndex)
+    return steps[index]
+}
+
+internal data class StepperAvailability(
+    val index: Int,
+    val canDecrease: Boolean,
+    val canIncrease: Boolean,
+)
+
+internal fun stepperAvailability(steps: List<Float>, value: Float): StepperAvailability {
+    if (steps.isEmpty()) return StepperAvailability(index = 0, canDecrease = false, canIncrease = false)
+    val index = nearestStepIndex(steps, value)
+    return StepperAvailability(
+        index = index,
+        canDecrease = index > 0,
+        canIncrease = index < steps.lastIndex,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChoiceFlowRow(
+    modifier: Modifier = Modifier,
+    selectableGroup: Boolean = false,
+    content: @Composable FlowRowScope.() -> Unit,
+) {
+    val gap = LocalDensityTokens.current.gridGap
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (selectableGroup) Modifier.selectableGroup() else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        content = content,
+    )
+}
+
+/** Shared labelled minus/plus row; buttons expose action names and disabled endpoints. */
+@Composable
+internal fun ChoiceStepperRow(
+    label: String,
+    value: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clearAndSetSemantics { contentDescription = "$label, $value" },
+        ) {
+            Text(label, color = palette.ink, style = AppType.control)
+            Text(
+                value,
+                color = palette.mut,
+                style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
+            )
+        }
+        ChoiceStepButton("Decrease $label", "-", canDecrease, onDecrease, palette)
+        ChoiceStepButton("Increase $label", "+", canIncrease, onIncrease, palette)
+    }
+}
+
+@Composable
+private fun ChoiceStepButton(
+    label: String,
+    glyph: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    palette: Palette,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(shape)
+            .background(palette.panel, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            glyph,
+            color = if (enabled) palette.act else palette.mut,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
 @Composable
 internal fun TagChip(
     label: String,
@@ -371,14 +499,10 @@ internal fun TagChip(
         TagChipVariant.Navigation -> palette.ink
         TagChipVariant.Static -> palette.mut
     }
-    val description = a11yLabel ?: buildString {
-        append(label)
-        if (count != null && count > 0) append(", $count")
-        if (variant == TagChipVariant.Navigation) append(", opens story search")
-        if (variant == TagChipVariant.Removable) append(", remove filter")
-    }
+    val description = tagChipDescription(label, count, variant, a11yLabel)
     val outer = modifier
         .heightIn(min = if (interactive) 48.dp else 34.dp)
+        .widthIn(min = if (interactive) 48.dp else 0.dp)
         .then(
             when {
                 variant == TagChipVariant.Static -> Modifier
@@ -434,8 +558,7 @@ internal fun TagChip(
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                     fontWeight = if (variant == TagChipVariant.Static) FontWeight.Medium else FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true,
                 )
                 if (count != null && count > 0) {
                     Text(

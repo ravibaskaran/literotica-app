@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -55,7 +54,21 @@ import kotlinx.coroutines.launch
 
 private const val CONTESTS_URL = "https://www.literotica.com/contests/"
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+internal data class ContestsEmptyCopy(val title: String, val body: String)
+
+internal fun contestsEmptyCopy(categoryFiltered: Boolean): ContestsEmptyCopy = if (categoryFiltered) {
+    ContestsEmptyCopy(
+        title = "No contest winners",
+        body = "No winners matched this category filter.",
+    )
+} else {
+    ContestsEmptyCopy(
+        title = "No contest winners",
+        body = "No contest winners are available to show.",
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ContestsScreen(
     state: AppState,
@@ -185,17 +198,16 @@ internal fun ContestsScreen(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ChoiceFlowRow(
+                modifier = Modifier.padding(bottom = 6.dp),
             ) {
                 if (state.liveCategories.isNotEmpty()) {
                     FlowChip(
                         label = "Category: $selectedCategoryName ▾",
-                        selected = state.contestsCategoryId != null,
+                        selected = false,
                         palette = palette,
                         onClick = { showCategorySheet = true },
+                        role = Role.Button,
                     )
                 }
                 TextButton(
@@ -245,10 +257,11 @@ internal fun ContestsScreen(
             }
         } else if (state.contestsItems.isEmpty() && state.contestsError == null && state.contestsChallengeUrl == null) {
             item {
+                val emptyCopy = contestsEmptyCopy(categoryFiltered = state.contestsCategoryId != null)
                 EmptyStateIllustration(
                     icon = LitIcons.Trophy,
-                    title = "No contest winners",
-                    body = "No winners matched this category filter.",
+                    title = emptyCopy.title,
+                    body = emptyCopy.body,
                     palette = palette,
                 )
             }
@@ -294,9 +307,10 @@ internal fun ContestsScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = palette.bg,
         ) {
+            val sheetGap = density.gridGap
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(sheetGap),
             ) {
                 item {
                     Text(
@@ -309,27 +323,33 @@ internal fun ContestsScreen(
                     )
                 }
                 item {
-                    FlowChip(
+                    TagChip(
                         label = "All categories",
-                        selected = state.contestsCategoryId == null,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = state.contestsCategoryId == null,
+                        role = Role.RadioButton,
+                        fillWidth = true,
                         onClick = {
                             showCategorySheet = false
                             scope.launch { state.setContestsCategory(null) }
                         },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 items(state.liveCategories, key = { it.id }) { category ->
-                    FlowChip(
+                    TagChip(
                         label = category.name,
-                        selected = state.contestsCategoryId == category.id,
+                        variant = TagChipVariant.Selectable,
                         palette = palette,
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = state.contestsCategoryId == category.id,
+                        role = Role.RadioButton,
+                        fillWidth = true,
                         onClick = {
                             showCategorySheet = false
                             scope.launch { state.setContestsCategory(category.id) }
                         },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 item { Spacer(Modifier.height(20.dp)) }

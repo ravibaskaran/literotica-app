@@ -47,6 +47,8 @@ import com.litapp.account.credentialPresenceAfterClearAttempt
 import com.litapp.account.credentialPresenceForReadResult
 import com.litapp.account.credentialReadFailureMessage
 import com.litapp.account.localSignOutResultMessage
+import com.litapp.account.clearRejectedSavedCredential
+import com.litapp.account.memberCheckOutcomeForRecheck
 import com.litapp.account.memberLoginGate
 import com.litapp.account.shouldCallRemoteLogout
 import com.litapp.account.signOutKindForCurrentState
@@ -68,6 +70,7 @@ import com.litapp.account.VaultFailureReason
 import com.litapp.account.VaultReadOutcome
 import com.litapp.account.isDurableSuccess
 import com.litapp.account.logoutWarningForClear
+import com.litapp.account.savedLoginClearWarningFor
 import com.litapp.account.activityEmptyMessage
 import com.litapp.account.applyDeliberateOpen
 import com.litapp.account.canUseMemberCredentials
@@ -253,6 +256,7 @@ import com.litapp.data.readingStatusFromRow
 import com.litapp.data.StorageStats
 import com.litapp.data.Work
 import com.litapp.data.isDeferredMedia
+import com.litapp.listen.AudioOutputState
 import com.litapp.listen.ListenActiveRange
 import com.litapp.listen.ListenAnchor
 import com.litapp.listen.ListenConsentChoice
@@ -268,6 +272,7 @@ import com.litapp.listen.ListenPreferenceEntry
 import com.litapp.listen.ListenPreferences
 import com.litapp.listen.ListenTimerOption
 import com.litapp.listen.ListenTimerState
+import com.litapp.listen.ListenVoiceApplyOutcome
 import com.litapp.listen.productionListenDocument
 import com.litapp.listen.SpeechEngineInstall
 import com.litapp.listen.SpeechRoute
@@ -503,6 +508,7 @@ class AppState(
             val previous = tabState
             if (value == Route.Appearance && previous != Route.Appearance) appearanceFrom = previous
             if (value == Route.AdvancedFilters && previous != Route.AdvancedFilters) filtersFrom = previous
+            if (value != Route.ListeningSettings) listenVoicePickerOpen = false
             tabState = value
             if (value != Route.Reader) invalidateReaderOpen()
         }
@@ -973,7 +979,14 @@ class AppState(
     var listenFollowSuspended by mutableStateOf(false)
         private set
     var listenPreviewMessage by mutableStateOf<String?>(null)
+    var listenNotificationsAllowed by mutableStateOf<Boolean?>(null)
+        private set
+    var listenAudioOutput by mutableStateOf<AudioOutputState?>(null)
+        private set
     private var listenPreviewRequestToken = 0L
+    private var listeningSettingsFrom: Route = Route.Reader
+    var listenVoicePickerOpen by mutableStateOf(false)
+        private set
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadLoops = mutableMapOf<String, Long>()
     private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1266,6 +1279,42 @@ class AppState(
         } else if (message == null) {
             listenPreviewMessage = null
         }
+    }
+
+    fun applyListenVoice(localeTag: String, route: SpeechRoute): ListenVoiceApplyOutcome {
+        val controller = listenController ?: return ListenVoiceApplyOutcome.Invalid
+        val outcome = controller.applyNarrativeVoice(localeTag, route)
+        listenPreferences = controller.preferences.value
+        listenState = controller.state.value
+        if (outcome == ListenVoiceApplyOutcome.Applied || outcome == ListenVoiceApplyOutcome.Unchanged) {
+            listenPreviewRequestToken += 1
+            listenPreviewMessage = null
+        } else if (outcome == ListenVoiceApplyOutcome.SaveFailed) {
+            listenPreviewMessage = controller.state.value.message
+                ?: "Voice selection couldn't be saved. Check storage and try again."
+        }
+        return outcome
+    }
+
+    fun refreshListenEnvironment() {
+        val controller = listenController
+        listenNotificationsAllowed = controller?.notificationsAllowed()
+        listenAudioOutput = controller?.currentAudioOutput()
+    }
+
+    fun openListeningSettings(from: Route = tab) {
+        listeningSettingsFrom = if (from == Route.ListeningSettings) Route.Reader else from
+        listenVoicePickerOpen = false
+        tab = Route.ListeningSettings
+    }
+
+    fun openListenVoicePicker() {
+        listenVoicePickerOpen = true
+    }
+
+    fun closeListenVoicePicker() {
+        listenVoicePickerOpen = false
+        cancelListenPreview()
     }
 
     fun resetListenRoutePreferences(localeTag: String) {
@@ -2308,11 +2357,11 @@ class AppState(
     // Member Account, Activity, and read-only Lists (RR-08, RR-11, P6-01)
     private val memberScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val memberCoordinator = MemberSessionCoordinator()
-    /** Process-scoped SessionOnly memory/quarantine owner shared across Activity recreation. */
+    /** Process-scoped memory/quarantine owner shared across Activity recreation. */
     private val memberSessionState = MemberSessionStateRegistry.forProcess()
-    /** A usable approved verifier adapter is not wired in this build (A-03 blocked). */
+    /** H-02 v2 fresh-session exchange and member read adapter are installed in production. */
     private val identityVerifierInstalled = APPROVED_IDENTITY_VERIFIER_INSTALLED
-    /** No approved password-free restart proof exists; keep Persistent (A) off. */
+    /** H-02 v2 cold restore rechecks a saved JWT through the approved member read. */
     private val identityRestartProofApproved = APPROVED_RESTART_PROOF_INSTALLED
     private var memberRestoreAttempted = false
     var memberVaultClearPending by mutableStateOf(vaultOwner?.hasPendingClear() == true)
@@ -4759,6 +4808,8 @@ class AppState(
             memberSessionStatus = MemberSessionStatus.SignedOut
             return
         }
+        val priorPresence = memberCredentialPresence
+        val priorReason = memberCredentialFailureReason
         val candidateCheck = checkActivationCandidate(session, System.currentTimeMillis() / 1000L)
         if (candidateCheck != ActivationCandidateCheck.Eligible) {
             memberSessionState.onExpired(session)
@@ -4774,6 +4825,7 @@ class AppState(
             memberChallengeGeneration = -1L
             syncPendingRoutesFromCoordinator()
             memberAuthError = candidateCheckMessage(candidateCheck)
+            clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             return
         }
         // H-02 v2: a held session is rechecked only through the session-dependent member read.
@@ -4842,6 +4894,7 @@ class AppState(
                 memberChallengeGeneration = -1L
                 syncPendingRoutesFromCoordinator()
                 memberAuthError = recheck.decision.explanation
+                clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             }
             is NativeMemberRecheckOutcome.Unconfirmed -> {
                 memberSessionState.clear()
@@ -4863,7 +4916,7 @@ class AppState(
                     return
                 }
                 memberCoordinator.finishVerification(generation)
-                memberCoordinator.applyCheckOutcome(generation, MemberCheckOutcome.IdentityUnconfirmed)
+                memberCoordinator.applyCheckOutcome(generation, memberCheckOutcomeForRecheck(recheck.decision))
                 memberSessionStatus = memberCoordinator.status
                 memberQuarantined = memberCoordinator.quarantined
                 memberChallengeUrl = null
@@ -4904,6 +4957,34 @@ class AppState(
         memberAuthError = message.ifBlank { "Could not verify this session. Try again." }
     }
 
+    /** A confirmed-invalid saved login must not retry on every launch. */
+    private suspend fun clearInvalidSavedCredential(
+        clearGeneration: Long,
+        priorPresence: MemberCredentialPresence,
+        priorReason: VaultFailureReason?,
+    ) {
+        if (memberLoginPolicy.mode != NativeAuthMode.Persistent) return
+        if (priorPresence != MemberCredentialPresence.Present &&
+            priorPresence != MemberCredentialPresence.ReadFailed
+        ) return
+        val owner = vaultOwner ?: return
+        val outcome = withContext(NonCancellable) {
+            clearRejectedSavedCredential(memberLoginPolicy.mode, owner)
+        }
+        if (isAccountSwitchStale(clearGeneration, memberCoordinator.generation) || memberSession != null) return
+        if (outcome == null && owner.isAvailable) return
+        val effectiveOutcome = outcome ?: VaultClearOutcome.Cleared
+        memberVaultClearPending = owner.hasPendingClear()
+        memberCredentialPresence = credentialPresenceAfterClearAttempt(effectiveOutcome, priorPresence)
+        memberCredentialFailureReason = if (memberCredentialPresence == MemberCredentialPresence.Absent) {
+            null
+        } else {
+            priorReason
+        }
+        memberPersistenceWarning = savedLoginClearWarningFor(effectiveOutcome)
+        memberSessionSavedForCurrentAccount = false
+    }
+
     private fun candidateCheckMessage(check: ActivationCandidateCheck): String {
         val sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly
         return when (check) {
@@ -4913,14 +4994,14 @@ class AppState(
             -> if (sessionOnly) {
                 "Your sign-in session expired or has no valid expiry. Sign in again."
             } else {
-                "Your saved session is expired or has no valid expiry. Sign in again or remove the saved login."
+                "Your saved session expired or is no longer valid. Sign in again."
             }
             ActivationCandidateCheck.InvalidToken,
             ActivationCandidateCheck.InvalidSubject,
             -> if (sessionOnly) {
                 "This sign-in could not be verified. Sign in again."
             } else {
-                "Saved login could not be verified. Sign in again or remove the saved login."
+                "Saved login could not be verified. Sign in again."
             }
             ActivationCandidateCheck.Eligible -> ""
         }
@@ -6990,6 +7071,10 @@ class AppState(
     }
 
     fun backToTab() {
+        if (tab == Route.ListeningSettings && listenVoicePickerOpen) {
+            closeListenVoicePicker()
+            return
+        }
         invalidateReaderOpen()
         tab = when (tab) {
             Route.Details -> {
@@ -7048,7 +7133,11 @@ class AppState(
             Route.Reader -> readerFrom
             Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights -> Route.Library
             Route.Appearance -> appearanceFrom.takeIf { it != Route.Appearance } ?: Route.Library
-            Route.Contents, Route.Find, Route.ReaderSettings, Route.ListeningSettings -> Route.Reader
+            Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
+            Route.ListeningSettings -> {
+                listenVoicePickerOpen = false
+                listeningSettingsFrom.takeIf { it != Route.ListeningSettings } ?: Route.Reader
+            }
             Route.SaveDestination -> when {
                 saveFrom == Route.Details && selected == null -> Route.Browse
                 else -> saveFrom

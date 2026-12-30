@@ -2,8 +2,6 @@ package com.litapp.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +33,6 @@ import com.litapp.core.filterAndSortTags
 import kotlinx.coroutines.launch
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 internal fun TagsHubScreen(
     state: AppState,
     palette: Palette,
@@ -96,10 +93,9 @@ internal fun TagsHubScreen(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ChoiceFlowRow(
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    selectableGroup = true,
                 ) {
                     TagChip(
                         label = "Most used",
@@ -119,6 +115,8 @@ internal fun TagsHubScreen(
                         a11yLabel = "Sort alphabetically",
                         onClick = { state.chooseTagsHubSort(TagSort.Alphabetical) },
                     )
+                }
+                ChoiceFlowRow(modifier = Modifier.padding(bottom = 8.dp)) {
                     TagChip(
                         label = "Multi-select",
                         variant = TagChipVariant.Selectable,

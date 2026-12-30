@@ -7,8 +7,8 @@ import com.litapp.core.MemberReadIssue
  * H-02 identity policy. List success, decoded JWT claims, a fresh login response
  * and local expiry are never independent identity confirmation. H-02 v2 uses an
  * application trust decision: a fresh attempt-bound issuance followed by a
- * session-dependent Current Activity member read. Cold restore remains separate
- * and fail-closed until an approved restart proof exists.
+ * session-dependent Current Activity member read. Cold restore revalidates a
+ * saved JWT through the same member read and stays fail-closed on any non-accepted result.
  */
 internal enum class IdentityConfirmationMethod {
     IndependentApproved,
@@ -389,33 +389,33 @@ private fun identityExplanationFor(
         if (sessionOnly) {
             "Couldn't reach Literotica to confirm this session. Retry when connected."
         } else {
-            "Couldn't reach Literotica to confirm your session. Your saved login is quarantined on this device; " +
+            "Could not reach Literotica to confirm your session. Your saved login is kept on this device; " +
                 "retry when connected."
         }
     IdentityTransientReason.Timeout ->
         if (sessionOnly) {
             "Literotica took too long to confirm this session. Retry when connected."
         } else {
-            "Literotica took too long to confirm your session. Your saved login is quarantined on this device; " +
+            "Literotica timed out while confirming your session. Your saved login is kept on this device; " +
                 "retry when connected."
         }
     IdentityTransientReason.RateLimited ->
         if (sessionOnly) {
             "Literotica is rate limiting requests. Retry later."
         } else {
-            "Literotica is rate limiting identity checks. Your saved login is quarantined on this device; retry later."
+            "Literotica is rate limiting identity checks. Your saved login is kept on this device; retry later."
         }
     IdentityTransientReason.ServiceUnavailable ->
         if (sessionOnly) {
             "Literotica could not confirm this session right now. Retry later."
         } else {
-            "Literotica could not confirm your session right now. Your saved login is quarantined on this device; " +
+            "Literotica could not confirm your session right now. Your saved login is kept on this device; " +
                 "retry later."
         }
     IdentityTransientReason.NotFound ->
         if (sessionOnly) {
             "The confirmation check was not available. Retry later."
         } else {
-            "The identity check was not available. Your saved login is quarantined on this device; retry later."
+            "The identity check was not available. Your saved login is kept on this device; retry later."
         }
 }
