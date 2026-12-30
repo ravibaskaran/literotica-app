@@ -12,6 +12,7 @@
 | Version | versionCode 34 / versionName `0.5.0` |
 | Source commit | `850dfcb51f6c2d1a95ea34e4b107ae82354592d3` |
 | Source tree | `281b0033f47a0a15649d923dc7ee09dcae248728` |
+| Remote source commit (tree-identical) | `1ce2fb2936d3cfbc02fc74290244800e57420be0` |
 | Signed APK | `.cache/release/litapp-0.5.0-arm64-v8a-signed.apk`, 4,685,743 bytes |
 | APK SHA-256 | `ED7FECCCB40B409D163F8C07CF96CD5DC4E706CC74EDDE2A8B9E6E4AEAE583D8` |
 | Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
