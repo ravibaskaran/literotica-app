@@ -105,6 +105,12 @@ private class ProseSaveSession(
         lastCommittedCandidate = candidate
     }
 
+    suspend fun awaitSavedCount(count: Int, timeoutMillis: Long = 5_000L) {
+        withTimeout(timeoutMillis) {
+            while (saved.size < count) delay(10L)
+        }
+    }
+
     suspend fun cancelPipeline() {
         pipeline?.cancelAndJoin()
         pipeline = null
@@ -151,7 +157,8 @@ class ProseViewportSavePipelineTest {
         session.emit(ProseViewportCandidate(4L, 2L))
         delay(2L)
         session.emit(ProseViewportCandidate(7L, 19L))
-        delay(180L)
+        session.awaitSavedCount(1)
+        delay(80L)
 
         assertEquals(
             listOf(SavedProseSample(ProseViewportCandidate(7L, 19L), 0L)),
@@ -170,9 +177,11 @@ class ProseViewportSavePipelineTest {
         session.emit(initial)
         delay(2L)
         session.emit(ProseViewportCandidate(8L, 3L))
-        delay(140L)
+        session.awaitSavedCount(1)
+        delay(20L)
         session.emit(initial)
-        delay(140L)
+        session.awaitSavedCount(2)
+        delay(80L)
 
         assertEquals(
             listOf(
@@ -211,7 +220,8 @@ class ProseViewportSavePipelineTest {
         session.emit(ProseViewportCandidate(2L, 0L))
         delay(2L)
         session.emit(ProseViewportCandidate(6L, 15L))
-        delay(160L)
+        session.awaitSavedCount(1)
+        delay(80L)
 
         assertEquals(1, session.saved.size)
         session.pause()
@@ -257,7 +267,8 @@ class ProseViewportSavePipelineTest {
         session.emit(ProseViewportCandidate(2L, 14L))
         delay(2L)
         session.emit(ProseViewportCandidate(2L, 21L))
-        delay(180L)
+        session.awaitSavedCount(1)
+        delay(80L)
         assertEquals(
             listOf(SavedProseSample(ProseViewportCandidate(2L, 21L), selectionGeneration = 4L)),
             session.saved,
@@ -346,7 +357,8 @@ class ProseViewportSavePipelineTest {
         assertTrue("new sampler baseline after selection must not save", session.saved.isEmpty())
 
         session.emit(ProseViewportCandidate(14L, 9L))
-        delay(160L)
+        session.awaitSavedCount(1)
+        delay(80L)
         assertEquals(
             listOf(SavedProseSample(ProseViewportCandidate(14L, 9L), selectionGeneration = 1L)),
             session.saved,
@@ -366,7 +378,8 @@ class ProseViewportSavePipelineTest {
         assertEquals(ProseViewportCandidate(20L, 7L), session.savedAnchor)
 
         session.emit(ProseViewportCandidate(4L, 12L))
-        delay(160L)
+        session.awaitSavedCount(1)
+        delay(80L)
         assertEquals(
             listOf(SavedProseSample(ProseViewportCandidate(4L, 12L), 0L)),
             session.saved,

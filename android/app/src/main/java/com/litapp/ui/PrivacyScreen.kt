@@ -68,6 +68,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     var pendingRestorePreview by remember { mutableStateOf<RestorePreview?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var litxdbWithdrawOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         failed = runCatching { state.refreshStorageStats() }.isFailure
@@ -257,6 +258,49 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         SectionHeading("Privacy", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note("Your library, reading positions and history stay on this device.", palette)
         Note("Choose Save my login on this device to stay signed in after a restart. Signing out keeps your library.", palette)
+
+        SectionHeading("LitXDB search", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
+        Note(
+            "LitXDB 18+ confirmation: ${litxdbTermsStatusLabel(state.litxdbTermsStatus)}. " +
+                "LitXDB is disabled in this build; official Literotica search stays unchanged.",
+            palette,
+        )
+        state.litxdbTermsMessage?.let { message ->
+            Note(
+                message,
+                palette,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        AppButton(
+            label = if (state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED) {
+                "Withdraw 18+ confirmation"
+            } else {
+                "Review 18+ confirmation"
+            },
+            onClick = {
+                if (state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED) {
+                    litxdbWithdrawOpen = true
+                } else {
+                    state.requestLitxdbTermsPrompt()
+                }
+            },
+            palette = palette,
+            style = AppButtonStyle.Secondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    if (litxdbWithdrawOpen) {
+        LitxdbWithdrawConfirmDialog(
+            palette = palette,
+            onDismiss = { litxdbWithdrawOpen = false },
+            onConfirm = {
+                litxdbWithdrawOpen = false
+                state.withdrawLitxdbTerms()
+            },
+        )
     }
 
     pendingExport?.let { export ->

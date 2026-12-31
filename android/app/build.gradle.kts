@@ -17,8 +17,8 @@ android {
         applicationId = "com.litapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.5.0"
+        versionCode = 35
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -93,3 +93,4 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
     testImplementation("junit:junit:4.13.2")
 }
+

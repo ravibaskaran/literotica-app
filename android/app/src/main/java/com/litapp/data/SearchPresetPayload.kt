@@ -1,6 +1,10 @@
 package com.litapp.data
 
+import com.litapp.core.LITXDB_MAX_TAG_GROUPS
 import com.litapp.core.LitLanguage
+import com.litapp.core.litxdbSupportsLanguage
+import com.litapp.core.normalizedLitxdbOptions
+import com.litapp.core.validateLitxdbSpec
 import com.litapp.core.validateSearchExclusions
 
 /** Decoded, validated saved-search payload. Version 1 is the only shape. */
@@ -40,6 +44,13 @@ internal object SearchPresetCodec {
         if (payload.query.length > MAX_QUERY_CHARS) {
             return "Search query must be $MAX_QUERY_CHARS characters or fewer."
         }
+        if (payload.spec.engine == SearchEngine.LitXdb) {
+            if (!litxdbSupportsLanguage(payload.languageId)) {
+                return "LitXDB doesn't support the selected language."
+            }
+            validateLitxdbSpec(payload.spec)?.let { return it }
+            return validateSearchExclusions(payload.spec.filters)
+        }
         val filters = payload.spec.filters
         filterSetError(filters.categories, "categories")?.let { return it }
         filterSetError(filters.tags, "tags")?.let { return it }
@@ -51,7 +62,11 @@ internal object SearchPresetCodec {
         if (filters.liveSort != null && filters.liveSort.trim().length > MAX_FILTER_ITEM_CHARS) {
             return "Sort must be $MAX_FILTER_ITEM_CHARS characters or fewer."
         }
-        return validateSearchExclusions(filters)
+        validateSearchExclusions(filters)?.let { return it }
+        if (!payload.spec.litxdb.isDefault) {
+            return "Literotica searches cannot include LitXDB options."
+        }
+        return null
     }
 
     /** Compatibility wrapper for valid searches; throws with the rejection reason otherwise. */
@@ -63,34 +78,46 @@ internal object SearchPresetCodec {
 
     fun encodeOrError(query: String, spec: SearchSpec, languageId: Int): SearchPresetEncodeResult {
         val normalizedQuery = query.trim()
-        val normalizedSpec = spec.copy(
+        val validationSpec = spec.copy(
             query = normalizedQuery,
             filters = spec.filters.normalizedForPayload(),
         )
+        validate(SavedSearchPayload(normalizedQuery, validationSpec, languageId))?.let {
+            return SearchPresetEncodeResult.Rejected(it)
+        }
+        val normalizedSpec = validationSpec.copy(
+            litxdb = when (validationSpec.engine) {
+                SearchEngine.LitXdb -> normalizedLitxdbOptions(validationSpec.litxdb)
+                SearchEngine.Literotica -> LitXdbSearchOptions()
+            },
+        )
         val candidate = SavedSearchPayload(normalizedQuery, normalizedSpec, languageId)
         validate(candidate)?.let { return SearchPresetEncodeResult.Rejected(it) }
-        val payload = MiniJson.encode(
-            linkedMapOf(
-                "version" to VERSION,
-                "query" to normalizedQuery,
-                "scope" to normalizedSpec.scope.name,
-                "sort" to normalizedSpec.sort.name,
-                "filters" to linkedMapOf(
-                    "categories" to normalizedSpec.filters.categories.sorted(),
-                    "author" to normalizedSpec.filters.author,
-                    "tags" to normalizedSpec.filters.tags.sorted(),
-                    "popular" to normalizedSpec.filters.popular,
-                    "winner" to normalizedSpec.filters.winner,
-                    "editorsChoice" to normalizedSpec.filters.editorsChoice,
-                    "liveSort" to normalizedSpec.filters.liveSort,
-                    "excludedTags" to normalizedSpec.filters.excludedTags.sorted(),
-                    "excludedCategories" to normalizedSpec.filters.excludedCategories.sorted(),
-                    "hideRead" to normalizedSpec.filters.hideRead,
-                    "exactPhrase" to normalizedSpec.filters.exactPhrase,
-                ),
-                "languageId" to languageId,
+        val root = linkedMapOf<String, Any?>(
+            "version" to VERSION,
+            "query" to normalizedQuery,
+            "scope" to normalizedSpec.scope.name,
+            "sort" to normalizedSpec.sort.name,
+            "filters" to linkedMapOf(
+                "categories" to normalizedSpec.filters.categories.sorted(),
+                "author" to normalizedSpec.filters.author,
+                "tags" to normalizedSpec.filters.tags.sorted(),
+                "popular" to normalizedSpec.filters.popular,
+                "winner" to normalizedSpec.filters.winner,
+                "editorsChoice" to normalizedSpec.filters.editorsChoice,
+                "liveSort" to normalizedSpec.filters.liveSort,
+                "excludedTags" to normalizedSpec.filters.excludedTags.sorted(),
+                "excludedCategories" to normalizedSpec.filters.excludedCategories.sorted(),
+                "hideRead" to normalizedSpec.filters.hideRead,
+                "exactPhrase" to normalizedSpec.filters.exactPhrase,
             ),
+            "languageId" to languageId,
         )
+        if (normalizedSpec.engine == SearchEngine.LitXdb) {
+            root["engine"] = normalizedSpec.engine.name
+            root["litxdb"] = encodeLitxdbOptions(normalizedSpec.litxdb)
+        }
+        val payload = MiniJson.encode(root)
         if (!withinPayloadCap(payload)) {
             return SearchPresetEncodeResult.Rejected(
                 "This search is too large to save (maximum 16 KB).",
@@ -147,13 +174,44 @@ internal object SearchPresetCodec {
         excludedCategories = normalizeFilterSet(excludedCategories),
     )
 
+    private fun encodeLitxdbOptions(options: LitXdbSearchOptions): Map<String, Any?> =
+        linkedMapOf<String, Any?>(
+            "minRating" to options.minRating,
+            "minWords" to options.minWords,
+            "maxWords" to options.maxWords,
+            "includeSeries" to options.includeSeries,
+            "sort" to options.sort.name,
+            "categories" to options.categories.sorted(),
+            "tagGroups" to options.tagGroups.map { group ->
+                linkedMapOf(
+                    "tags" to group.tags.sorted(),
+                    "logic" to group.logic.name,
+                )
+            },
+            "excludedTags" to options.excludedTags.sorted(),
+        )
+
+    private val ROOT_KEYS = setOf(
+        "version", "query", "scope", "sort", "filters", "languageId", "engine", "litxdb",
+    )
+    private val FILTER_KEYS = setOf(
+        "categories", "author", "tags", "popular", "winner", "editorsChoice",
+        "liveSort", "excludedTags", "excludedCategories", "hideRead", "exactPhrase",
+    )
+
     private fun decodeRoot(root: Map<*, *>): SavedSearchPayload {
+        for (key in root.keys) {
+            if (key !is String || key !in ROOT_KEYS) fail()
+        }
         if (readInt(root, "version") != VERSION) fail()
         val query = readQuery(root)
         val scope = parseEnum<SearchScope>(root["scope"] as? String ?: "") ?: fail()
         val sort = parseEnum<SearchSort>(root["sort"] as? String ?: "") ?: fail()
         val languageId = readInt(root, "languageId")
         val filtersJson = root["filters"] as? Map<*, *> ?: fail()
+        for (key in filtersJson.keys) {
+            if (key !is String || key !in FILTER_KEYS) fail()
+        }
         val filters = SearchFilters(
             categories = readStringSet(filtersJson, "categories"),
             author = readOptionalString(filtersJson, "author"),
@@ -167,13 +225,96 @@ internal object SearchPresetCodec {
             hideRead = readBoolean(filtersJson, "hideRead"),
             exactPhrase = readBoolean(filtersJson, "exactPhrase"),
         )
+        val engine = readEngine(root)
+        val litxdb = readLitxdb(root, engine)
         val payload = SavedSearchPayload(
             query = query,
-            spec = SearchSpec(query = query, scope = scope, sort = sort, filters = filters),
+            spec = SearchSpec(
+                query = query,
+                scope = scope,
+                sort = sort,
+                filters = filters,
+                engine = engine,
+                litxdb = litxdb,
+            ),
             languageId = languageId,
         )
         if (validate(payload) != null) fail()
         return payload
+    }
+
+    private val LITXDB_OPTION_KEYS = setOf(
+        "minRating",
+        "minWords",
+        "maxWords",
+        "includeSeries",
+        "sort",
+        "categories",
+        "tagGroups",
+        "excludedTags",
+    )
+
+    private fun readEngine(root: Map<*, *>): SearchEngine {
+        if (!root.containsKey("engine")) return SearchEngine.Literotica
+        val raw = root["engine"] as? String ?: fail()
+        return parseEnum<SearchEngine>(raw) ?: fail()
+    }
+
+    private fun readLitxdb(root: Map<*, *>, engine: SearchEngine): LitXdbSearchOptions {
+        if (!root.containsKey("litxdb")) {
+            if (engine == SearchEngine.LitXdb) fail()
+            return LitXdbSearchOptions()
+        }
+        val raw = root["litxdb"] as? Map<*, *> ?: fail()
+        return readLitxdbOptions(raw)
+    }
+
+    private fun readLitxdbOptions(json: Map<*, *>): LitXdbSearchOptions {
+        for (key in json.keys) {
+            if (key !is String || key !in LITXDB_OPTION_KEYS) fail()
+        }
+        return LitXdbSearchOptions(
+            minRating = readOptionalInt(json, "minRating"),
+            minWords = readOptionalInt(json, "minWords"),
+            maxWords = readOptionalInt(json, "maxWords"),
+            includeSeries = readBoolean(json, "includeSeries"),
+            sort = readLitxdbSort(json),
+            categories = readStringSet(json, "categories"),
+            tagGroups = readLitxdbTagGroups(json),
+            excludedTags = readStringSet(json, "excludedTags"),
+        )
+    }
+
+    private fun readLitxdbSort(json: Map<*, *>): LitXdbSort {
+        if (!json.containsKey("sort")) return LitXdbSort.Rating
+        val raw = json["sort"] as? String ?: fail()
+        return parseEnum<LitXdbSort>(raw) ?: fail()
+    }
+
+    private fun readLitxdbTagGroups(json: Map<*, *>): List<LitXdbTagGroup> {
+        if (!json.containsKey("tagGroups")) return emptyList()
+        val raw = json["tagGroups"] ?: fail()
+        val array = raw as? List<*> ?: fail()
+        if (array.size > LITXDB_MAX_TAG_GROUPS) fail()
+        return array.map { item ->
+            val group = item as? Map<*, *> ?: fail()
+            for (key in group.keys) {
+                if (key !is String || (key != "tags" && key != "logic")) fail()
+            }
+            if (!group.containsKey("tags") || !group.containsKey("logic")) fail()
+            val tags = readStringSet(group, "tags")
+            val logicRaw = group["logic"] as? String ?: fail()
+            val logic = parseEnum<LitXdbTagLogic>(logicRaw) ?: fail()
+            LitXdbTagGroup(tags = tags, logic = logic)
+        }
+    }
+
+    private fun readOptionalInt(json: Map<*, *>, key: String): Int? {
+        if (!json.containsKey(key)) return null
+        val value = json[key] ?: return null
+        val raw = value as? Long ?: fail()
+        if (raw < Int.MIN_VALUE || raw > Int.MAX_VALUE) fail()
+        return raw.toInt()
     }
 
     private class InvalidPayload : Exception()

@@ -6,6 +6,7 @@ import java.util.concurrent.Future
 
 enum class SearchScope { Stories, Poetry, Members }
 enum class SearchSort { Title, WordCount }
+enum class SearchEngine { Literotica, LitXdb }
 
 /** Immutable committed request. Its value equality is the identity used to bind continuations. */
 data class SearchFilters(
@@ -36,6 +37,8 @@ data class SearchSpec(
     val scope: SearchScope = SearchScope.Stories,
     val sort: SearchSort = SearchSort.Title,
     val filters: SearchFilters = SearchFilters(),
+    val engine: SearchEngine = SearchEngine.Literotica,
+    val litxdb: LitXdbSearchOptions = LitXdbSearchOptions(),
 ) {
     fun unsupportedConstraint(capabilities: SearchSourceCapabilities): SearchConstraint? = when {
         query.isNotBlank() && SearchConstraint.Words !in capabilities.supportedConstraints -> SearchConstraint.Words

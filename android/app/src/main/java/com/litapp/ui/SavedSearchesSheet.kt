@@ -35,9 +35,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.litapp.core.LitLanguage
+import com.litapp.core.SearchEnginePreferenceOption
 import com.litapp.core.describeSearchSummary
 import com.litapp.data.SavedSearch
+import com.litapp.data.SearchEngine
 import com.litapp.data.SearchPresetCodec
+import com.litapp.litxdb.LitxdbProviderAvailability
+import com.litapp.litxdb.LitXdbTermsStatus
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -48,6 +52,7 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
     var showSaveDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedSearch?>(null) }
     var deleteTarget by remember { mutableStateOf<SavedSearch?>(null) }
+    var showWithdrawDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -69,6 +74,101 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Done", color = palette.act, fontWeight = FontWeight.Bold)
                 }
+            }
+            FieldLabel("Default engine", palette)
+            Text(
+                SEARCH_ENGINE_PRECEDENCE_COPY,
+                color = palette.mut,
+                style = AppType.supporting,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+            )
+            ChoiceFlowRow(
+                selectableGroup = true,
+                modifier = Modifier.padding(bottom = 2.dp),
+            ) {
+                SearchEnginePreferenceOption.entries.forEach { option ->
+                    val label = searchEnginePreferenceChoiceLabel(option)
+                    TagChip(
+                        label = label,
+                        variant = TagChipVariant.Selectable,
+                        palette = palette,
+                        selected = state.searchEnginePreference.option == option,
+                        role = Role.RadioButton,
+                        a11yLabel = "Default engine $label",
+                        onClick = { state.setSearchEnginePreference(option) },
+                    )
+                }
+            }
+            val disabledAvailability = state.litxdbAvailability as? LitxdbProviderAvailability.Disabled
+            val engineNotice = state.searchEngineNotice
+            if (disabledAvailability != null && disabledAvailability.message != engineNotice) {
+                Text(
+                    disabledAvailability.message,
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            engineNotice?.let { notice ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        notice,
+                        color = palette.acc,
+                        style = AppType.supporting,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    TextButton(
+                        onClick = state::clearSearchEngineNotice,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Dismiss", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "LitXDB 18+ confirmation: ${litxdbTermsStatusLabel(state.litxdbTermsStatus)}",
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED) {
+                    TextButton(
+                        onClick = { showWithdrawDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Withdraw", color = palette.acc, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    TextButton(
+                        onClick = state::requestLitxdbTermsPrompt,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Review 18+ confirmation", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            state.litxdbTermsMessage?.let { message ->
+                Text(
+                    message,
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             TextButton(
                 onClick = {
@@ -97,10 +197,11 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                     modifier = Modifier.padding(vertical = 10.dp),
                 )
             } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 440.dp).fillMaxWidth()) {
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp).fillMaxWidth()) {
                     items(state.savedSearches, key = { it.id }) { saved ->
                         val payload = remember(saved.payload) { SearchPresetCodec.decode(saved.payload) }
                         val pinned = state.pinnedSavedSearchId == saved.id
+                        val engineLabel = payload?.let { searchEngineLabel(it.spec.engine) } ?: "unreadable"
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -123,8 +224,19 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                                 }
                             }
                             Text(
-                                payload?.let { describeSearchSummary(it.spec, it.languageId) }
-                                    ?: "Saved search data could not be read.",
+                                payload?.let {
+                                    if (it.spec.engine == SearchEngine.LitXdb) {
+                                        litxdbSearchSummary(it.spec.litxdb, it.spec.filters, it.query)
+                                    } else {
+                                        describeSearchSummary(it.spec, it.languageId)
+                                    }
+                                } ?: "Saved search data could not be read.",
+                                color = palette.mut,
+                                style = AppType.supporting,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                            Text(
+                                "Engine: $engineLabel",
                                 color = palette.mut,
                                 style = AppType.supporting,
                                 modifier = Modifier.padding(top = 2.dp),
@@ -222,6 +334,16 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 scope.launch {
                     if (state.renameSavedSearch(target.id, name)) renameTarget = null
                 }
+            },
+        )
+    }
+    if (showWithdrawDialog) {
+        LitxdbWithdrawConfirmDialog(
+            palette = palette,
+            onDismiss = { showWithdrawDialog = false },
+            onConfirm = {
+                showWithdrawDialog = false
+                state.withdrawLitxdbTerms()
             },
         )
     }

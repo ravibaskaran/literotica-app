@@ -74,6 +74,7 @@ import com.litapp.core.clearedQueryTerms
 import com.litapp.core.describeSearchRestrictions
 import com.litapp.core.exactPhraseDraft
 import com.litapp.core.hasLocalResultFilters
+import com.litapp.core.pluralize
 import com.litapp.core.searchDraftHasConstraints
 import com.litapp.core.searchEmptyMessage
 import com.litapp.core.searchHiddenNote
@@ -81,11 +82,15 @@ import com.litapp.core.searchResultRangeText
 import com.litapp.core.swapQueryToAuthor
 import com.litapp.data.ReadingEstimate
 import com.litapp.data.ReadingStatus
+import com.litapp.data.SearchEngine
 import com.litapp.data.SearchFilters
 import com.litapp.data.SearchSort
 import com.litapp.data.Work
 import com.litapp.data.searchRowReadingText
 import com.litapp.data.wordCountLabel
+import com.litapp.litxdb.LitxdbDisabledReason
+import com.litapp.litxdb.LitxdbProviderAvailability
+import com.litapp.litxdb.LitXdbTermsStatus
 import kotlinx.coroutines.launch
 
 @Composable
@@ -138,8 +143,10 @@ fun SearchScreen(state: AppState, palette: Palette) {
         counts = resultCounts,
     )
     val emptyMessage = searchEmptyMessage(resultsState, resultCounts)
-    val showRecovery = resultsState == SearchResultsState.EmptyServerResults
-    val availableTimeOption = state.availableTimeOption
+    val isLitxdb = state.searchEngine == SearchEngine.LitXdb
+    val activeLitxdbOptions = state.searchSpec.litxdb
+    val showRecovery = resultsState == SearchResultsState.EmptyServerResults && !isLitxdb
+    val availableTimeOption = if (isLitxdb) null else state.availableTimeOption
     val availableTimeResult = remember(
         availableTimeOption,
         state.searchPage.works,
@@ -206,10 +213,12 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     ) {
                         Text("Saved", color = palette.act, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    DiscoveryFiltersTrigger(
-                        palette = palette,
-                        onClick = state::openSearchFilters,
-                    )
+                    if (!isLitxdb) {
+                        DiscoveryFiltersTrigger(
+                            palette = palette,
+                            onClick = state::openSearchFilters,
+                        )
+                    }
                 }
             }
             // Compact tonal search input with IME submit + trailing icon button
@@ -243,12 +252,92 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 minHeight = 48.dp,
                 modifier = Modifier.focusRequester(focusRequester).padding(bottom = 8.dp),
             )
-            // NX-01: compact result controls; duration presets live only inside Filters.
-            val currentSortText = state.searchSpec.filters.liveSort?.let(::liveSortLabel)
-                ?: when (state.searchSpec.sort) {
-                    SearchSort.WordCount -> "Longest first"
-                    SearchSort.Title -> "Title A-Z"
+            // LX-04: checked one-of-many engine chiclets; switching never searches.
+            ChoiceFlowRow(
+                selectableGroup = true,
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) {
+                listOf(SearchEngine.Literotica, SearchEngine.LitXdb).forEach { engine ->
+                    val unavailable = engine == SearchEngine.LitXdb && !state.litxdbEnabledForSearch
+                    val label = searchEngineLabel(engine)
+                    TagChip(
+                        label = label,
+                        variant = TagChipVariant.Selectable,
+                        palette = palette,
+                        selected = state.searchEngine == engine,
+                        role = Role.RadioButton,
+                        a11yLabel = if (unavailable) "Search engine $label, unavailable" else "Search engine $label",
+                        onClick = { state.selectSearchEngine(engine) },
+                    )
                 }
+            }
+            val availability = state.litxdbAvailability
+            val engineNotice = state.searchEngineNotice
+            if (availability is LitxdbProviderAvailability.Disabled && availability.message != engineNotice) {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Text(
+                        availability.message,
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    if (availability.reason == LitxdbDisabledReason.TermsRequired &&
+                        state.litxdbTermsStatus != LitXdbTermsStatus.CONFIRMED
+                    ) {
+                        TextButton(
+                            onClick = state::requestLitxdbTermsPrompt,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Review 18+ confirmation", color = palette.act, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            engineNotice?.let { notice ->
+                AccentStatusBanner(
+                    isChallenge = false,
+                    title = "Search engine",
+                    body = notice,
+                    palette = palette,
+                    modifier = Modifier
+                        .padding(bottom = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    if (state.searchEngine == SearchEngine.LitXdb) {
+                        AppButton(
+                            label = "Switch to Literotica",
+                            onClick = { state.selectSearchEngine(SearchEngine.Literotica) },
+                            palette = palette,
+                            style = AppButtonStyle.Secondary,
+                        )
+                    }
+                    AppButton(
+                        label = "Dismiss",
+                        onClick = state::clearSearchEngineNotice,
+                        palette = palette,
+                        style = AppButtonStyle.Text,
+                    )
+                }
+            }
+            if (!state.litxdbTermsPromptVisible) {
+                state.litxdbTermsMessage?.let { message ->
+                    Text(
+                        message,
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+            // NX-01: compact result controls; duration presets live only inside Filters.
+            val currentSortText = effectiveSearchSortLabel(
+                filters = state.searchSpec.filters,
+                sort = state.searchSpec.sort,
+                engine = state.searchEngine,
+                litxdb = activeLitxdbOptions,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +349,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     style = AppType.supporting,
                     modifier = Modifier.weight(1f),
                 )
-                if (availableTimeOption == null) {
+                if (!isLitxdb && availableTimeOption == null) {
                     FlowChip(
                         label = "Time limit +",
                         selected = false,
@@ -269,6 +358,25 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         modifier = Modifier.heightIn(min = 48.dp),
                         role = Role.Button,
                         a11yLabel = "Add a time limit",
+                    )
+                }
+            }
+            if (isLitxdb) {
+                AppButton(
+                    label = "Edit LitXDB filters",
+                    onClick = state::openSearchFilters,
+                    palette = palette,
+                    style = AppButtonStyle.Secondary,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                state.litxdbDraftError?.let { error ->
+                    Text(
+                        error,
+                        color = palette.acc,
+                        style = AppType.supporting,
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -314,7 +422,10 @@ fun SearchScreen(state: AppState, palette: Palette) {
             val active = state.searchSpec.filters
             val activeQuery = state.searchSpec.query
             val filterChips = remember(active) { activeFilterChips(active) }
-            if (activeQuery.isNotBlank() || filterChips.isNotEmpty() || availableTimeOption != null) {
+            val litxdbChips = remember(state.searchEngine, activeLitxdbOptions) {
+                if (isLitxdb) litxdbActiveFilterChips(activeLitxdbOptions) else emptyList()
+            }
+            if (activeQuery.isNotBlank() || filterChips.isNotEmpty() || litxdbChips.isNotEmpty() || availableTimeOption != null) {
                 ChoiceFlowRow(
                     modifier = Modifier.padding(bottom = 6.dp),
                 ) {
@@ -336,18 +447,44 @@ fun SearchScreen(state: AppState, palette: Palette) {
                             a11yLabel = "Remove search term $activeQuery",
                         )
                     }
-                    filterChips.forEach { (label, removeAction) ->
+                    if (!isLitxdb) {
+                        filterChips.forEach { (label, removeAction) ->
+                            TagChip(
+                                label = label,
+                                variant = TagChipVariant.Removable,
+                                palette = palette,
+                                onRemove = { state.removeSearchFilterChip(removeAction(active)) },
+                                a11yLabel = "Remove filter $label",
+                            )
+                        }
+                    }
+                    litxdbChips.forEach { chip ->
                         TagChip(
-                            label = label,
+                            label = chip.label,
                             variant = TagChipVariant.Removable,
                             palette = palette,
-                            onRemove = { state.removeSearchFilterChip(removeAction(active)) },
-                            a11yLabel = "Remove filter $label",
+                            onRemove = {
+                                state.editLitxdbOptions(chip.updated)
+                                state.applyLitxdbOptions()
+                            },
+                            a11yLabel = "Remove filter ${chip.label}",
+                        )
+                    }
+                    if (isLitxdb && active.hideRead) {
+                        TagChip(
+                            label = "Hide read",
+                            variant = TagChipVariant.Removable,
+                            palette = palette,
+                            onRemove = {
+                                state.editSearchFilters(active.copy(hideRead = false))
+                                state.applyLitxdbOptions()
+                            },
+                            a11yLabel = "Remove filter Hide read",
                         )
                     }
                 }
             }
-            if (hasLocalResultFilters(active)) {
+            if (!isLitxdb && hasLocalResultFilters(active)) {
                 Text(
                     "Excluded tags/categories and Hide read apply to loaded results only.",
                     color = palette.mut,
@@ -377,7 +514,12 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     }
                 }
             }
-            if (state.searchHasSubmitted && (state.searchPage.works.isNotEmpty() || resultCounts.hiddenOnPage > 0)) {
+            if (state.searchHasSubmitted && (
+                    state.searchPage.works.isNotEmpty() ||
+                        resultCounts.hiddenOnPage > 0 ||
+                        (isLitxdb && state.searchHiddenCount > 0)
+                    )
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -392,7 +534,35 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         )
                     }
                 }
-                if (resultCounts.hiddenOnPage > 0 && state.searchPage.works.isNotEmpty()) {
+                if (isLitxdb) {
+                    Text(
+                        "LitXDB reports ${pluralize(resultCounts.serverTotal, "result")} total; " +
+                            "${pluralize(state.searchPage.works.size, "visible row")} on this page.",
+                        color = palette.mut,
+                        style = AppType.supporting,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    if (state.searchHiddenCount > 0) {
+                        val readHidden = resultCounts.readHiddenOnPage
+                        val providerHidden = (state.searchHiddenCount - readHidden).coerceAtLeast(0)
+                        val reasons = buildList {
+                            if (providerHidden > 0) {
+                                add("invalid, unsupported, unavailable, or duplicate entries are hidden")
+                            }
+                            if (readHidden > 0) add("read stories are hidden by Hide read")
+                        }
+                        Text(
+                            "${pluralize(state.searchHiddenCount, "LitXDB item")} on this page not shown: " +
+                                reasons.joinToString("; ") + ".",
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+                if (!isLitxdb && resultCounts.hiddenOnPage > 0 && state.searchPage.works.isNotEmpty()) {
                     searchHiddenNote(resultCounts)?.let { note ->
                         Text(
                             note,
@@ -420,14 +590,23 @@ fun SearchScreen(state: AppState, palette: Palette) {
             }
         } else if (state.searchFailure != null || state.searchChallengeUrl != null) {
             item {
-                LiveStatusBanner(
-                    error = state.searchFailure,
-                    challengeUrl = state.searchChallengeUrl,
-                    palette = palette,
-                    onRetry = state::searchAgain,
-                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.searchAgain() } },
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    LiveStatusBanner(
+                        error = state.searchFailure,
+                        challengeUrl = state.searchChallengeUrl,
+                        palette = palette,
+                        onRetry = state::searchAgain,
+                        onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.searchAgain() } },
+                    )
+                    if (isLitxdb) {
+                        AppButton(
+                            label = "Switch to Literotica",
+                            onClick = { state.selectSearchEngine(SearchEngine.Literotica) },
+                            palette = palette,
+                            style = AppButtonStyle.Secondary,
+                        )
+                    }
+                }
             }
             if (displayWorks.isNotEmpty()) items(displayWorks, key = { it.id }) { work ->
                 SearchResultRow(
@@ -486,9 +665,13 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 EmptyStateIllustration(
                     icon = Icons.Filled.Search,
                     title = "Find your next story",
-                    body = "Enter a keyword, or tap Filters to narrow by tags, categories, author, or sort.",
+                    body = if (isLitxdb) {
+                        "Enter a keyword, or tap Edit LitXDB filters to narrow by rating, length, categories, or tags."
+                    } else {
+                        "Enter a keyword, or tap Filters to narrow by tags, categories, author, or sort."
+                    },
                     palette = palette,
-                    ctaLabel = "Open filters",
+                    ctaLabel = if (isLitxdb) "Edit LitXDB filters" else "Open filters",
                     onCta = state::openSearchFilters,
                 )
             }
@@ -515,7 +698,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text("Edit filters", color = palette.act)
+                            Text(if (isLitxdb) "Edit LitXDB filters" else "Edit filters", color = palette.act)
                         }
                     }
                 }
@@ -530,6 +713,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     palette = palette,
                     onEdit = state::openSearchFilters,
                     onClear = state::clearSearchFilters,
+                    editLabel = if (isLitxdb) "Edit LitXDB filters" else "Edit filters",
                 )
             }
         } else {
@@ -652,9 +836,18 @@ private fun SearchResultRow(
         saved = saved,
     )
 }
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchFiltersScreen(state: AppState, palette: Palette) {
+    if (state.searchEngine == SearchEngine.LitXdb) {
+        LitxdbFiltersScreen(state, palette)
+    } else {
+        OfficialSearchFiltersScreen(state, palette)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OfficialSearchFiltersScreen(state: AppState, palette: Palette) {
     val density = LocalDensityTokens.current
     val stackedFields = LocalDensity.current.fontScale >= 1.5f
     val categories = remember(state.liveCategories) { state.liveCategories.map { it.name }.sorted() }
@@ -663,13 +856,18 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
     var excludeCategoryMode by remember { mutableStateOf(false) }
     var showSavedSearches by remember { mutableStateOf(false) }
 
+    // Audit #4: explicit live-sort values override any legacy spec.sort fallback.
     val sortChoices = listOf(
-        null to "Relevance",
+        "relevant" to "Relevance",
         "date desc" to "Newest",
         "vote desc" to "Votes",
         "comments desc" to "Comments",
         "date asc" to "Oldest",
     )
+    val effectiveSortChoice = draft.liveSort?.trim()?.takeIf { it.isNotEmpty() } ?: when (state.searchDraftSort) {
+        SearchSort.WordCount -> "vote desc"
+        SearchSort.Title -> "relevant"
+    }
     val activeCount = draft.categories.size +
         draft.excludedCategories.size +
         (if (state.searchAdvancedTagsText.isNotBlank()) 1 else 0) +
@@ -710,6 +908,18 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    }
+                }
+                if (!state.litxdbTermsPromptVisible) {
+                    state.litxdbTermsMessage?.let { message ->
+                        Text(
+                            message,
+                            color = palette.mut,
+                            style = AppType.supporting,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                 }
@@ -821,7 +1031,7 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
                             label = label,
                             variant = TagChipVariant.Selectable,
                             palette = palette,
-                            selected = draft.liveSort == value,
+                            selected = effectiveSortChoice == value,
                             role = Role.RadioButton,
                             a11yLabel = "Sort by $label",
                             onClick = { state.editSearchFilters(draft.copy(liveSort = value)) },
@@ -1068,16 +1278,6 @@ fun SearchFiltersScreen(state: AppState, palette: Palette) {
     }
 }
 
-private fun liveSortLabel(value: String): String = when (value) {
-    "date desc" -> "Newest"
-    "date asc" -> "Oldest"
-    "vote desc" -> "Votes (high)"
-    "vote asc" -> "Votes (low)"
-    "comments desc" -> "Comments"
-    "comments asc" -> "Comments (low)"
-    else -> "Relevance"
-}
-
 @Composable
 private fun SearchRecoveryBlock(
     state: AppState,
@@ -1198,7 +1398,12 @@ private fun SearchRecoveryBlock(
 }
 
 @Composable
-private fun EmptySearchResults(palette: Palette, onEdit: () -> Unit, onClear: () -> Unit) {
+private fun EmptySearchResults(
+    palette: Palette,
+    onEdit: () -> Unit,
+    onClear: () -> Unit,
+    editLabel: String = "Edit filters",
+) {
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1208,7 +1413,7 @@ private fun EmptySearchResults(palette: Palette, onEdit: () -> Unit, onClear: ()
             title = "No matching stories",
             body = "Try another term or remove a filter.",
             palette = palette,
-            ctaLabel = "Edit filters",
+            ctaLabel = editLabel,
             onCta = onEdit,
         )
         TextButton(onClick = onClear) {

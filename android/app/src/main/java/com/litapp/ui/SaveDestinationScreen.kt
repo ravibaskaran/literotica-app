@@ -56,26 +56,55 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val saved = state.isSaved(work)
-    var memberListIds by remember(work.id) { mutableStateOf<Set<Long>>(emptySet()) }
-    var membershipLoaded by remember(work.id) { mutableStateOf(false) }
-    var membershipError by remember(work.id) { mutableStateOf<String?>(null) }
+    val revision = state.listsRevision
+    var membership by remember(work.id) {
+        mutableStateOf(
+            SaveDestinationMembershipState(
+                key = SaveDestinationMembershipPolicy.key(work.id, revision),
+                loading = true,
+            ),
+        )
+    }
     var membershipRetry by remember(work.id) { mutableStateOf(0) }
     var busyKey by remember(work.id) { mutableStateOf<String?>(null) }
-    var actionError by remember(work.id) { mutableStateOf<String?>(null) }
+    var feedback by remember(work.id) { mutableStateOf<SaveDestinationFeedback?>(null) }
     var browserNotice by remember(work.id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(work.id, state.lists, membershipRetry) {
+    LaunchedEffect(work.id, revision, membershipRetry) {
+        val (loading, request) = SaveDestinationMembershipPolicy.beginLoad(membership, work.id, revision)
+        membership = loading
         try {
-            memberListIds = state.listIdsContaining(work.id)
-            membershipLoaded = true
-            membershipError = null
+            val ids = state.listIdsContaining(work.id, revision)
+            membership = SaveDestinationMembershipPolicy.completeLoad(
+                state = membership,
+                request = request,
+                liveWorkId = state.saveSheetWork?.id,
+                liveRevision = state.listsRevision,
+                result = ids,
+            )
+            if (ids == null) {
+                // A stale read (revision moved) is rejected above; a null at the live
+                // revision becomes a retryable error instead of an endless spinner.
+                membership = SaveDestinationMembershipPolicy.failLoad(
+                    state = membership,
+                    request = request,
+                    liveWorkId = state.saveSheetWork?.id,
+                    liveRevision = state.listsRevision,
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            membershipError = "Couldn't check this work's device lists."
+            membership = SaveDestinationMembershipPolicy.failLoad(
+                state = membership,
+                request = request,
+                liveWorkId = state.saveSheetWork?.id,
+                liveRevision = state.listsRevision,
+            )
         }
     }
-    val membershipMessage = membershipError
+    val membershipError = SaveDestinationMembershipPolicy.errorFor(membership, work.id, revision)
+    val memberListIds = SaveDestinationMembershipPolicy.memberListIdsFor(membership, work.id, revision)
 
     Column(
         modifier = modifier
@@ -111,15 +140,20 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
             enabled = busyKey == null,
             onToggle = {
                 if (busyKey == null) {
+                    val target = SaveDestinationMembershipPolicy.savedTarget(saved)
                     busyKey = "saved"
-                    actionError = null
+                    feedback = null
                     scope.launch {
                         try {
-                            state.toggleSaved(work)
+                            val result = state.setSavedExplicit(work, target)
+                            feedback = SaveDestinationMembershipPolicy.savedFeedback(result, target)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            actionError = "Couldn't update saved works on this device."
+                            feedback = SaveDestinationMembershipPolicy.savedFeedback(
+                                SaveDestinationMutationResult.Failed(),
+                                target,
+                            )
                         } finally {
                             busyKey = null
                         }
@@ -129,10 +163,10 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
         )
         Hairline(palette)
         when {
-            membershipMessage != null -> {
+            membershipError != null -> {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
-                        membershipMessage,
+                        membershipError,
                         color = palette.acc,
                         style = AppType.supporting,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -140,8 +174,11 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
                     AppButton(
                         label = "Retry",
                         onClick = {
-                            membershipLoaded = false
-                            membershipError = null
+                            membership = SaveDestinationMembershipPolicy.invalidate(
+                                membership,
+                                work.id,
+                                state.listsRevision,
+                            )
                             membershipRetry++
                         },
                         palette = palette,
@@ -151,7 +188,7 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
                 }
                 Hairline(palette)
             }
-            !membershipLoaded -> {
+            memberListIds == null -> {
                 Text(
                     "Checking device lists…",
                     color = palette.mut,
@@ -175,19 +212,41 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
                         enabled = busyKey == null,
                         palette = palette,
                         onToggle = {
-                            if (busyKey == null) {
-                                val shouldRemove = list.id in memberListIds
+                            val target = SaveDestinationMembershipPolicy.listToggleTarget(
+                                membership,
+                                work.id,
+                                state.listsRevision,
+                                list.id,
+                            )
+                            if (busyKey == null && target != null) {
+                                val listName = list.name
                                 busyKey = "list:${list.id}"
-                                actionError = null
+                                feedback = null
                                 scope.launch {
                                     try {
-                                        if (shouldRemove) state.removeFromList(list.id, work.id)
-                                        else state.addToList(list.id, work.id)
-                                        memberListIds = state.listIdsContaining(work.id)
+                                        val result = when (target) {
+                                            SaveDestinationListTarget.Add ->
+                                                state.addToListExplicit(list.id, work.id)
+                                            SaveDestinationListTarget.Remove ->
+                                                state.removeFromListExplicit(list.id, work.id)
+                                        }
+                                        feedback = SaveDestinationMembershipPolicy.listFeedback(result, listName, target)
+                                        if (SaveDestinationMembershipPolicy.mutationCommitted(result)) {
+                                            membership = SaveDestinationMembershipPolicy.invalidate(
+                                                membership,
+                                                work.id,
+                                                state.listsRevision,
+                                            )
+                                            membershipRetry++
+                                        }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        actionError = "Couldn't update ${list.name}."
+                                        feedback = SaveDestinationMembershipPolicy.listFeedback(
+                                            SaveDestinationMutationResult.Failed(),
+                                            listName,
+                                            target,
+                                        )
                                     } finally {
                                         busyKey = null
                                     }
@@ -199,15 +258,50 @@ fun SaveDestinationScreen(state: AppState, palette: Palette, modifier: Modifier 
                 }
             }
         }
-        actionError?.let { message ->
-            Text(
-                message,
-                color = palette.acc,
-                style = AppType.supporting,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        feedback?.let { message ->
+            Column(modifier = Modifier.padding(top = 8.dp)) {
+                Text(
+                    message.message,
+                    color = palette.acc,
+                    style = AppType.supporting,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                val retry = message.retry
+                if (retry != null) {
+                    AppButton(
+                        label = "Retry",
+                        onClick = {
+                            if (busyKey == null) {
+                                busyKey = if (retry == SaveDestinationRetry.SavedWorks) "retry:saved" else "retry:lists"
+                                scope.launch {
+                                    try {
+                                        val refreshed = when (retry) {
+                                            SaveDestinationRetry.SavedWorks -> state.refreshSavedWorks()
+                                            SaveDestinationRetry.Lists -> {
+                                                state.refreshLists()
+                                                true
+                                            }
+                                        }
+                                        if (refreshed) {
+                                            feedback = null
+                                            if (retry == SaveDestinationRetry.Lists) membershipRetry++
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        // Keep the refresh failure visible so Retry can run again.
+                                    } finally {
+                                        busyKey = null
+                                    }
+                                }
+                            }
+                        },
+                        palette = palette,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
 
         Text(

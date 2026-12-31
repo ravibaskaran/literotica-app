@@ -407,7 +407,7 @@ private fun ColumnScope.AppRootContent(
             state.tab == Route.AdvancedFilters -> SearchFiltersScreen(state, palette)
             state.tab == Route.Library -> LibraryScreen(state, palette, libraryList)
             state.tab == Route.Appearance -> AppearanceScreen(state, palette)
-            state.tab == Route.Details -> DetailsScreen(state, palette, scope)
+            state.tab == Route.Details -> DetailsScreen(state, palette, scope, catalogue)
             state.tab == Route.StoryComments -> StoryCommentsScreen(state, palette)
             state.tab == Route.HelpEditorial -> HelpAndEditorialScreen(palette)
             state.tab == Route.Reader -> ReaderScreen(
@@ -433,6 +433,7 @@ private fun ColumnScope.AppRootContent(
     if (state.tab in TOP_LEVEL && layout == NavigationLayout.BottomBar) {
         BottomBar(current = state.tab, palette = palette, onSelect = onSelectDestination)
     }
+    LitxdbTermsDialog(state, palette)
 }
 
 @Composable
@@ -644,6 +645,7 @@ private fun DetailsScreen(
     state: AppState,
     palette: Palette,
     scope: kotlinx.coroutines.CoroutineScope,
+    catalogue: LiveCatalogueNavigation,
 ) {
     val work = state.selected ?: return
     val partialIncomplete = state.isPartialWork(work.id)
@@ -667,7 +669,9 @@ private fun DetailsScreen(
 
     val density = LocalDensityTokens.current
     val dark = LocalIsDarkTheme.current
+    val listState = catalogue.detailsList(work.id)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(density.sectionGap),
     ) {

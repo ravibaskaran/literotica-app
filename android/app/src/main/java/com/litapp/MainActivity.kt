@@ -30,6 +30,7 @@ import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
 import com.litapp.ui.LightPalette
+import com.litapp.ui.LitxdbTermsPreferences
 import com.litapp.ui.MemberSeenMarkerPreferences
 import com.litapp.ui.Palette
 import com.litapp.ui.ReaderSettingsStore
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 seenMarkerStore = seenMarkerStore,
                 networkStatus = { connectionRef.get() },
                 listenController = ListenPlaybackRuntime.controller(applicationContext),
+                litxdbTermsStore = LitxdbTermsPreferences(applicationContext),
             )
         }
         appState = state

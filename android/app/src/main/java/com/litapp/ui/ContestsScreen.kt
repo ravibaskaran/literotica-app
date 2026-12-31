@@ -235,14 +235,16 @@ internal fun ContestsScreen(
                 onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
-            LiveStatusBanner(
-                error = state.contestsError,
-                challengeUrl = state.contestsChallengeUrl,
-                palette = palette,
-                onRetry = { scope.launch { state.loadContests(reset = true) } },
-                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadContests(reset = true) } },
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            if (state.contestsItems.isEmpty()) {
+                LiveStatusBanner(
+                    error = state.contestsError,
+                    challengeUrl = state.contestsChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.loadContests(reset = true) } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadContests(reset = true) } },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
         if (state.contestsLoading && state.contestsItems.isEmpty()) {
             item {
@@ -277,6 +279,20 @@ internal fun ContestsScreen(
                 onToggleInfo = { state.toggleStoryInfo(contestsInfoKey, winner.workId) },
             ) {
                 state.launchUiLoad { state.openStoryFromSubmission(winner) }
+            }
+        }
+        if (state.contestsItems.isNotEmpty() &&
+            (state.contestsError != null || state.contestsChallengeUrl != null)
+        ) {
+            item {
+                LiveStatusBanner(
+                    error = state.contestsError,
+                    challengeUrl = state.contestsChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.loadMoreContests() } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.loadMoreContests() } },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
         }
         if (state.contestsPage < state.contestsTotalPages) {

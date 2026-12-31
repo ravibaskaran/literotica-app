@@ -50,4 +50,22 @@ class SharedStoryLinkTest {
         assertFalse(shouldIgnoreSharedOpen("story", "other", "lit:other", "lit:second"))
         assertFalse(shouldIgnoreSharedOpen("story", null, null, null))
     }
+
+    @Test
+    fun rejectsArchiveAndHostedLookalikesAndPreservesExactSlugCase() {
+        val lookalikes = listOf(
+            "https://archive.literotica.com/s/story",
+            "https://hosted.literotica.com/s/story",
+            "https://www.literotica.com.evil.test/s/story",
+            "https://www.literotica.com/s/story/extra",
+            "https://www.literotica.com/s/story?download=1",
+            "https://www.literotica.com/s/story#hosted",
+            "https://litxdb.com/s/story",
+        )
+        lookalikes.forEach { raw ->
+            assertNull("expected rejection for $raw", parseSharedStorySlug(raw))
+        }
+        assertEquals("Story_One-2", parseSharedStorySlug("https://www.literotica.com/s/Story_One-2"))
+        assertTrue(parseSharedStorySlug("https://www.literotica.com/s/Story_One-2") != "story_one-2")
+    }
 }

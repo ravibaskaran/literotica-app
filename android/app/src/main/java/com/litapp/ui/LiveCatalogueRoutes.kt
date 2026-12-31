@@ -79,13 +79,61 @@ internal val liveCatalogueRoutes = setOf(
     Route.NewStories,
 )
 
+internal object LiveListStatePolicy {
+    fun detailsKey(workId: String): String = "details:$workId"
+    fun detailsKey(workId: Long): String = detailsKey(workId.toString())
+
+    fun seriesKey(seriesId: Int?, seriesTitle: String): String {
+        val id = seriesId?.takeIf { it > 0 }
+        return if (id != null) "series:$id" else "series-title:${seriesTitle.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")}"
+    }
+
+    fun authorKey(authorId: Int, username: String): String {
+        val id = authorId.takeIf { it > 0 }
+        return if (id != null) "author:$id" else "author-name:${username.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")}"
+    }
+}
+
+internal class KeyedUiState<T : Any>(private val create: () -> T) {
+    private val states = LinkedHashMap<String, T>()
+
+    fun stateFor(key: String): T {
+        states[key]?.let { return it }
+        return create().also { value ->
+            if (states.size >= 16) {
+                val oldest = states.keys.firstOrNull() ?: return@also
+                states.remove(oldest)
+            }
+            states[key] = value
+        }
+    }
+}
+
 internal class LiveCatalogueNavigation {
     val categoryList = LazyListState()
+    private val categoryFeedStates = KeyedUiState<LazyListState> { LazyListState() }
     val tagsHubList = LazyListState()
     val authorsHubList = LazyListState()
     val contestsList = LazyListState()
     val newStoriesList = LazyListState()
     val browseTopStoriesList = LazyListState()
+    private val detailsStates = KeyedUiState<LazyListState> { LazyListState() }
+    private val seriesStates = KeyedUiState<LazyListState> { LazyListState() }
+    private val authorStates = KeyedUiState<LazyListState> { LazyListState() }
+
+    fun detailsList(workId: String): LazyListState =
+        detailsStates.stateFor(LiveListStatePolicy.detailsKey(workId))
+
+    fun detailsList(workId: Long): LazyListState = detailsList(workId.toString())
+
+    fun categoryFeedList(categoryId: Int, order: String, period: String): LazyListState =
+        categoryFeedStates.stateFor("feed:$categoryId|$order|$period")
+
+    fun seriesList(seriesId: Int?, seriesTitle: String): LazyListState =
+        seriesStates.stateFor(LiveListStatePolicy.seriesKey(seriesId, seriesTitle))
+
+    fun authorList(authorId: Int, username: String): LazyListState =
+        authorStates.stateFor(LiveListStatePolicy.authorKey(authorId, username))
 
     fun back(state: AppState) {
         when (state.tab) {
@@ -138,6 +186,7 @@ internal fun LiveCatalogueScreen(
                 onMore = { scope.launch { state.loadMoreLiveFeed() } },
                 onRetry = { scope.launch { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
                 onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.openLiveCategoryFeed(liveCat, state.liveFeedOrder, state.liveFeedPeriod) } },
+                onVerifyMore = { url -> state.openCloudflareVerify(url) { state.loadMoreLiveFeed() } },
                 onOpenSubmission = { sub -> state.launchUiLoad { state.openStoryFromSubmission(sub) } },
                 onDismissReaderError = state::dismissLiveReaderError,
                 onRetryReader = { state.launchUiLoad { state.retryLastLiveSubmission() } },
@@ -149,10 +198,23 @@ internal fun LiveCatalogueScreen(
                 mixedLanguageCaveat = state.language != LitLanguage.English,
                 savedIds = state.downloadedIds,
                 palette = palette,
+                listState = nav.categoryFeedList(
+                    liveCat.id,
+                    state.liveFeedOrder.name,
+                    state.liveFeedPeriod.name,
+                ),
             )
         }
-        Route.Series -> LiveSeriesScreen(state, palette)
-        Route.Author -> LiveAuthorScreen(state, palette)
+        Route.Series -> LiveSeriesScreen(
+            state,
+            palette,
+            nav.seriesList(state.liveSeriesId, state.liveSeriesTitle.ifBlank { state.liveSeriesMeta?.title.orEmpty() }),
+        )
+        Route.Author -> LiveAuthorScreen(
+            state,
+            palette,
+            nav.authorList(state.liveAuthorProfile?.userId ?: 0, state.liveAuthorProfile?.username.orEmpty()),
+        )
         Route.TagsHub -> TagsHubScreen(state, palette, nav.tagsHubList)
         Route.AuthorsHub -> AuthorsHubScreen(state, palette, nav.authorsHubList)
         Route.Contests -> ContestsScreen(state, palette, nav.contestsList)
@@ -357,6 +419,7 @@ private fun BrowseTopStoriesSurface(
         onMore = { scope.launch { state.loadMoreLiveFeed() } },
         onRetry = { scope.launch { state.reloadLiveFeedInPlace() } },
         onVerifyFeed = { url -> state.openCloudflareVerify(url) { state.reloadLiveFeedInPlace() } },
+        onVerifyMore = { url -> state.openCloudflareVerify(url) { state.loadMoreLiveFeed() } },
         onOpenSubmission = { sub -> state.launchUiLoad { state.openStoryFromSubmission(sub) } },
         onDismissReaderError = state::dismissLiveReaderError,
         onRetryReader = { state.launchUiLoad { state.retryLastLiveSubmission() } },
@@ -480,7 +543,7 @@ private fun AllHubsDialog(
 }
 
 @Composable
-private fun LiveSeriesScreen(state: AppState, palette: Palette) {
+private fun LiveSeriesScreen(state: AppState, palette: Palette, listState: LazyListState) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
     val seriesInfo = state.currentLiveSeriesInfo()
@@ -502,6 +565,7 @@ private fun LiveSeriesScreen(state: AppState, palette: Palette) {
         state.syncStoryInfo(seriesInfoKey, seriesWorkIds)
     }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
@@ -788,7 +852,7 @@ private fun SeriesMetadataBlock(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiveAuthorScreen(state: AppState, palette: Palette) {
+private fun LiveAuthorScreen(state: AppState, palette: Palette, listState: LazyListState) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
     val context = LocalContext.current
@@ -814,6 +878,7 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = density.gutter),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
@@ -872,25 +937,27 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 onRetry = { state.launchUiLoad { state.retryLastLiveSubmission() } },
                 onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.retryLastLiveSubmission() } },
             )
-            LiveStatusBanner(
-                error = state.liveAuthorError,
-                challengeUrl = state.liveAuthorChallengeUrl,
-                palette = palette,
-                onRetry = {
-                    scope.launch {
-                        state.openLiveAuthor(
-                            profile.userId,
-                            profile.username,
-                            from = state.authorOriginRoute(),
-                        )
-                    }
-                },
-                onVerifyInApp = { url ->
-                    state.openCloudflareVerify(url) {
-                        state.openLiveAuthor(profile.userId, profile.username, from = state.authorOriginRoute())
-                    }
-                },
-            )
+            if (state.liveAuthorWorks.isEmpty()) {
+                LiveStatusBanner(
+                    error = state.liveAuthorError,
+                    challengeUrl = state.liveAuthorChallengeUrl,
+                    palette = palette,
+                    onRetry = {
+                        scope.launch {
+                            state.openLiveAuthor(
+                                profile.userId,
+                                profile.username,
+                                from = state.authorOriginRoute(),
+                            )
+                        }
+                    },
+                    onVerifyInApp = { url ->
+                        state.openCloudflareVerify(url) {
+                            state.openLiveAuthor(profile.userId, profile.username, from = state.authorOriginRoute())
+                        }
+                    },
+                )
+            }
             if (stats.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -1038,6 +1105,22 @@ private fun LiveAuthorScreen(state: AppState, palette: Palette) {
                 onToggleInfo = { state.toggleStoryInfo(authorInfoKey, sub.workId) },
             ) {
                 state.launchUiLoad { state.openStoryFromSubmission(sub) }
+            }
+        }
+        if (state.liveAuthorWorks.isNotEmpty() &&
+            (state.liveAuthorError != null || state.liveAuthorChallengeUrl != null)
+        ) {
+            item {
+                LiveStatusBanner(
+                    error = state.liveAuthorError,
+                    challengeUrl = state.liveAuthorChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.loadMoreLiveAuthorWorks() } },
+                    onVerifyInApp = { url ->
+                        state.openCloudflareVerify(url) { state.loadMoreLiveAuthorWorks() }
+                    },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
         }
         if (state.liveAuthorPage < state.liveAuthorTotalPages) {

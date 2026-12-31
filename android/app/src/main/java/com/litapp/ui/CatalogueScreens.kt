@@ -244,6 +244,7 @@ internal fun LiveCategoryFeedScreen(
     onMore: () -> Unit,
     onRetry: () -> Unit,
     onVerifyFeed: ((String) -> Unit)? = null,
+    onVerifyMore: ((String) -> Unit)? = null,
     onOpenSubmission: (LiveSubmission) -> Unit,
     onDismissReaderError: () -> Unit,
     onRetryReader: (() -> Unit)? = null,
@@ -339,14 +340,16 @@ internal fun LiveCategoryFeedScreen(
                 onRetry = onRetryReader,
                 onVerifyInApp = onVerifyReader,
             )
-            LiveStatusBanner(
-                error = error,
-                challengeUrl = challengeUrl,
-                palette = palette,
-                onRetry = onRetry,
-                onVerifyInApp = onVerifyFeed,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            if (items.isEmpty()) {
+                LiveStatusBanner(
+                    error = error,
+                    challengeUrl = challengeUrl,
+                    palette = palette,
+                    onRetry = onRetry,
+                    onVerifyInApp = onVerifyFeed,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
         if (loading && items.isEmpty()) {
             item {
@@ -430,6 +433,18 @@ internal fun LiveCategoryFeedScreen(
                     onToggleInfo = storyInfoState?.let { st ->
                         { st.toggleStoryInfo(feedInfoKey, sub.workId) }
                     },
+                )
+            }
+        }
+        if (items.isNotEmpty() && (error != null || challengeUrl != null)) {
+            item {
+                LiveStatusBanner(
+                    error = error,
+                    challengeUrl = challengeUrl,
+                    palette = palette,
+                    onRetry = onMore,
+                    onVerifyInApp = onVerifyMore,
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
         }

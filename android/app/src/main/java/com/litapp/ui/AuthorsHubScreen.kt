@@ -159,14 +159,16 @@ internal fun AuthorsHubScreen(
                 AuthorsHubTab.New -> Unit
                 AuthorsHubTab.Random -> Unit
             }
-            LiveStatusBanner(
-                error = state.authorsHubError,
-                challengeUrl = state.authorsHubChallengeUrl,
-                palette = palette,
-                onRetry = { scope.launch { state.reloadAuthorsHub() } },
-                onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.reloadAuthorsHub() } },
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            if (state.authorsHubItems.isEmpty()) {
+                LiveStatusBanner(
+                    error = state.authorsHubError,
+                    challengeUrl = state.authorsHubChallengeUrl,
+                    palette = palette,
+                    onRetry = { scope.launch { state.reloadAuthorsHub() } },
+                    onVerifyInApp = { url -> state.openCloudflareVerify(url) { state.reloadAuthorsHub() } },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
         if (state.authorsHubLoading && state.authorsHubItems.isEmpty()) {
             item {
@@ -206,6 +208,40 @@ internal fun AuthorsHubScreen(
                 state.launchUiLoad {
                     state.openLiveAuthor(author.userId, author.username, from = Route.AuthorsHub)
                 }
+            }
+        }
+        if (state.authorsHubItems.isNotEmpty() &&
+            (state.authorsHubError != null || state.authorsHubChallengeUrl != null)
+        ) {
+            item {
+                LiveStatusBanner(
+                    error = state.authorsHubError,
+                    challengeUrl = state.authorsHubChallengeUrl,
+                    palette = palette,
+                    onRetry = {
+                        scope.launch {
+                            if (state.authorsHubRetryReload) {
+                                state.reloadAuthorsHub()
+                            } else if (state.authorsHubTab == AuthorsHubTab.Random) {
+                                state.loadMoreRandomAuthors()
+                            } else {
+                                state.loadMoreAuthorsHub()
+                            }
+                        }
+                    },
+                    onVerifyInApp = { url ->
+                        state.openCloudflareVerify(url) {
+                            if (state.authorsHubRetryReload) {
+                                state.reloadAuthorsHub()
+                            } else if (state.authorsHubTab == AuthorsHubTab.Random) {
+                                state.loadMoreRandomAuthors()
+                            } else {
+                                state.loadMoreAuthorsHub()
+                            }
+                        }
+                    },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
         }
         if (state.authorsHubTab == AuthorsHubTab.Random) {
