@@ -479,8 +479,10 @@ if (-not (Test-Path -LiteralPath $ApkPath)) {
     throw "Input APK not found: $ApkPath. Run .\gradlew.bat :app:assembleRelease first."
 }
 
-# Load optional root keystore.properties without printing secret values.
-$propsPath = Join-Path $repoRoot "keystore.properties"
+# Load optional root keystore.properties (Gradle's signing path) without printing
+# secret values. Fall back to the legacy android/keystore.properties location.
+$rootPropsPath = Join-Path $repoRoot "keystore.properties"
+$propsPath = if (Test-Path -LiteralPath $rootPropsPath) { $rootPropsPath } else { Join-Path $repoRoot "android\keystore.properties" }
 $props = @{}
 if (Test-Path -LiteralPath $propsPath) {
     Get-Content -LiteralPath $propsPath | ForEach-Object {
@@ -601,8 +603,8 @@ if ($WriteProperties) {
         "storePassword=$storePass"
         "keyAlias=$Alias"
         "keyPassword=$keyPass"
-    ) | Set-Content -LiteralPath $propsPath -Encoding UTF8
-    Write-Output "Wrote gitignored $propsPath"
+    ) | Set-Content -LiteralPath $rootPropsPath -Encoding UTF8
+    Write-Output "Wrote gitignored $rootPropsPath"
 }
 
 Verify-Apk $OutApk
