@@ -52,6 +52,24 @@ class SharedStoryLinkTest {
     }
 
     @Test
+    fun slugNormalizersRejectTraversalQueriesFragmentsAndPercentEncoding() {
+        val unsafe = listOf(
+            "story?x=1",
+            "story#part",
+            "story%2Fextra",
+            "../story",
+            "a/b",
+            "story and more",
+        )
+        unsafe.forEach { raw ->
+            assertEquals("", normalizeLiveSlug("https://www.literotica.com/s/$raw"))
+            assertEquals("", LiteroticaApiClient.normalizeStorySlug(raw))
+        }
+        assertEquals("my-story", normalizeLiveSlug("https://www.literotica.com/s/my-story"))
+        assertEquals("MyStory_1", LiteroticaApiClient.normalizeStorySlug(" /MyStory_1/ "))
+    }
+
+    @Test
     fun rejectsArchiveAndHostedLookalikesAndPreservesExactSlugCase() {
         val lookalikes = listOf(
             "https://archive.literotica.com/s/story",

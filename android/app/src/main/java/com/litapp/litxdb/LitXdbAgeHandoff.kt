@@ -2,11 +2,12 @@ package com.litapp.litxdb
 
 // Pure LitXDB age handoff policy. No Android imports so JVM tests can verify
 // that only the affirmative 18+ status is conveyed, never age, DOB, identity,
-// credentials, queries, filters or history. No verified LitXDB age handoff
-// mechanism exists yet, so production defaults to the unsupported mechanism
-// and keeps the live provider path disabled.
+// credentials, queries, filters or history. The live public probe on
+// 2026-12-31 returned HTTP 200 from /api/search with no age header, cookie or
+// parameter, so production uses the local-only gate. The controller defaults
+// remain fail-closed unless MainActivity explicitly enables the provider.
 
-const val LITXDB_LIVE_NETWORK_POLICY_APPROVED = false
+const val LITXDB_LIVE_NETWORK_POLICY_APPROVED = true
 
 private const val MESSAGE_PROVIDER_DISABLED = "LitXDB is currently unavailable."
 private const val MESSAGE_TERMS_REQUIRED = "Confirm you're 18 or older to use LitXDB."

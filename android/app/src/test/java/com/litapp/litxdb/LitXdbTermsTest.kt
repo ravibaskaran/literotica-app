@@ -40,12 +40,11 @@ class LitXdbTermsTest {
     fun disclosureTextAndNoticeVersionAreExact() {
         val expected =
             "I confirm I'm 18 or older.\n\n" +
-                "If you choose LitXDB, LitApp will automatically share your 18+ confirmation with LitXDB. " +
-                "We won't send your exact age or date of birth. Your search words and filters are sent only when you search. " +
-                "Suggestions are optional."
+                "LitApp checks this confirmation on this device only. It does not send your 18+ confirmation, exact age or " +
+                "date of birth to LitXDB. Your search words and filters are sent only when you search. Suggestions are optional."
         val repository = LitXdbTermsRepository(FakeTermsStore(), "guest-local-a")
 
-        assertEquals(1, LITXDB_NOTICE_VERSION)
+        assertEquals(2, LITXDB_NOTICE_VERSION)
         assertEquals(expected, LITXDB_DISCLOSURE_TEXT)
         assertEquals(expected, repository.disclosureText())
     }
@@ -86,21 +85,21 @@ class LitXdbTermsTest {
             "{\"confirmed\":true,\"noticeVersion\":1}",
             "litxdb-terms",
             "litxdb-terms|confirmed=1",
-            "litxdb-terms|confirmed=1|notice=1|age=18",
-            "litxdb-terms|confirmed=1|notice=1|dob=1990-01-01",
-            "litxdb-terms|confirmed=1|notice=1|",
-            "litxdb-terms|confirmed=1|notice=1|confirmed=1",
-            "litxdb-terms|notice=1|confirmed=1",
-            "litxdb-terms|confirmed=yes|notice=1",
-            "litxdb-terms|confirmed=true|notice=1",
+            "litxdb-terms|confirmed=1|notice=2|age=18",
+            "litxdb-terms|confirmed=1|notice=2|dob=1990-01-01",
+            "litxdb-terms|confirmed=1|notice=2|",
+            "litxdb-terms|confirmed=1|notice=2|confirmed=1",
+            "litxdb-terms|notice=2|confirmed=1",
+            "litxdb-terms|confirmed=yes|notice=2",
+            "litxdb-terms|confirmed=true|notice=2",
             "litxdb-terms|confirmed=1|notice=one",
             "litxdb-terms|confirmed=1|notice=-1",
-            "litxdb-terms|confirmed=1|notice=01",
-            "litxdb-terms|confirmed=1|notice=1 ",
-            " litxdb-terms|confirmed=1|notice=1",
+            "litxdb-terms|confirmed=1|notice=02",
+            "litxdb-terms|confirmed=1|notice=2 ",
+            " litxdb-terms|confirmed=1|notice=2",
             "litxdb-terms|confirmed=1|notice=99999999999999999999",
-            "litxdb-terms-v2|confirmed=1|notice=1",
-            "litxdb-terms|confirmed=1|notice=1\n",
+            "litxdb-terms-v2|confirmed=1|notice=2",
+            "litxdb-terms|confirmed=1|notice=2\n",
         )
 
         badPayloads.forEach { raw ->
@@ -159,7 +158,7 @@ class LitXdbTermsTest {
 
         assertTrue(repository.confirm())
         assertTrue(repository.isAllowed)
-        assertEquals("litxdb-terms|confirmed=1|notice=1", store.values["guest-local-a"])
+        assertEquals("litxdb-terms|confirmed=1|notice=2", store.values["guest-local-a"])
         assertEquals(LitXdbTermsPolicy.accept(), LitXdbTermsPolicy.decode(store.values["guest-local-a"]))
         assertTrue(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
     }
@@ -168,7 +167,7 @@ class LitXdbTermsTest {
     fun encodedPayloadHasOnlyFlagAndNoticeVersion() {
         val encoded = LitXdbTermsPolicy.encode(LitXdbTermsPolicy.accept())
 
-        assertEquals(listOf("litxdb-terms", "confirmed=1", "notice=1"), encoded.split('|'))
+        assertEquals(listOf("litxdb-terms", "confirmed=1", "notice=2"), encoded.split('|'))
         val lower = encoded.lowercase()
         listOf("age", "dob", "birth", "identity", "18").forEach { forbidden ->
             assertFalse("unexpected $forbidden in $encoded", lower.contains(forbidden))
@@ -215,11 +214,28 @@ class LitXdbTermsTest {
         assertFalse(repository.withdraw())
         assertFalse(repository.isAllowed)
         assertNotNull(store.values["guest-local-a"])
+        assertEquals(LitXdbTermsStatus.DECLINED, LitXdbTermsPolicy.status(store.values["guest-local-a"]))
 
         store.failClear = false
         assertTrue(repository.withdraw())
         assertFalse(repository.isAllowed)
         assertNull(store.values["guest-local-a"])
+        assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
+    }
+
+    @Test
+    fun clearAndTombstoneFailureStillBlocksNewRepositoryForSameStore() {
+        val store = FakeTermsStore()
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+        store.failClear = true
+        store.failWrite = true
+        assertFalse(repository.withdraw())
+        assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
+
+        store.failWrite = false
+        store.failClear = false
+        assertTrue(LitXdbTermsRepository(store, "guest-local-a").withdraw())
         assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
     }
 

@@ -97,6 +97,7 @@ import kotlinx.coroutines.launch
 fun SearchScreen(state: AppState, palette: Palette) {
     val scope = rememberCoroutineScope()
     val density = LocalDensityTokens.current
+    val activity = androidx.activity.compose.LocalActivity.current
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var showSavedSearches by remember { mutableStateOf(false) }
@@ -105,7 +106,9 @@ fun SearchScreen(state: AppState, palette: Palette) {
     }
     DisposableEffect(state) {
         onDispose {
-            if (state.tab !in setOf(Route.Details, Route.AdvancedFilters, Route.Reader, Route.CloudflareVerify)) {
+            if (activity?.isChangingConfigurations != true &&
+                state.tab !in setOf(Route.Details, Route.AdvancedFilters, Route.Reader, Route.CloudflareVerify)
+            ) {
                 state.cancelSearch()
             }
         }
@@ -250,7 +253,8 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 },
                 a11yLabel = "Search stories",
                 minHeight = 48.dp,
-                modifier = Modifier.focusRequester(focusRequester).padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
+                inputModifier = Modifier.focusRequester(focusRequester),
             )
             // LX-04: checked one-of-many engine chiclets; switching never searches.
             ChoiceFlowRow(
@@ -465,7 +469,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                             palette = palette,
                             onRemove = {
                                 state.editLitxdbOptions(chip.updated)
-                                state.applyLitxdbOptions()
+                                state.applyLitxdbOptions(state.searchSpec.query)
                             },
                             a11yLabel = "Remove filter ${chip.label}",
                         )
@@ -477,7 +481,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                             palette = palette,
                             onRemove = {
                                 state.editSearchFilters(active.copy(hideRead = false))
-                                state.applyLitxdbOptions()
+                                state.applyLitxdbOptions(state.searchSpec.query)
                             },
                             a11yLabel = "Remove filter Hide read",
                         )

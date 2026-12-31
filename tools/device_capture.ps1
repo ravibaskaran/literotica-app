@@ -37,6 +37,10 @@ if ($LASTEXITCODE -ne 0) {
 if (-not ($deviceList -match ("(?m)^" + [regex]::Escape($Serial) + "\s+device\s*$"))) {
     throw "device '$Serial' is not connected in adb device state"
 }
+$packageFlags = ((& $Adb -s $Serial shell dumpsys package $Package 2>&1) -join "`n")
+if ($LASTEXITCODE -ne 0 -or $packageFlags -notmatch '(?m)^\s*pkgFlags=\[.*\bDEBUGGABLE\b') {
+    throw "installed $Package is not a debuggable build; the route intent extra is ignored on release APKs, so route captures would be false evidence"
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($OutDir)) {

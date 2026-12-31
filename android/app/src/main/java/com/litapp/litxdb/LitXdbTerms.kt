@@ -3,13 +3,12 @@ package com.litapp.litxdb
 // Pure local LitXDB 18+ confirmation policy. No Android imports so JVM tests can
 // exercise fail-closed storage, notice versioning, withdrawal and scope isolation.
 
-const val LITXDB_NOTICE_VERSION = 1
+const val LITXDB_NOTICE_VERSION = 2
 
 const val LITXDB_DISCLOSURE_TEXT =
     "I confirm I'm 18 or older.\n\n" +
-        "If you choose LitXDB, LitApp will automatically share your 18+ confirmation with LitXDB. " +
-        "We won't send your exact age or date of birth. Your search words and filters are sent only when you search. " +
-        "Suggestions are optional."
+        "LitApp checks this confirmation on this device only. It does not send your 18+ confirmation, exact age or " +
+        "date of birth to LitXDB. Your search words and filters are sent only when you search. Suggestions are optional."
 
 private const val PAYLOAD_PREFIX = "litxdb-terms"
 private const val CONFIRMED_KEY = "confirmed="
@@ -108,14 +107,19 @@ class LitXdbTermsRepository(
     private var blockAfterFailedWithdrawal = false
 
     val isAllowed: Boolean
-        get() = !blockAfterFailedWithdrawal && LitXdbTermsPolicy.canEnable(readStored())
+        get() = !blockAfterFailedWithdrawal &&
+            scopeKey !in failedWithdrawalScopes(store) &&
+            LitXdbTermsPolicy.canEnable(readStored())
 
     fun confirm(): Boolean {
         val encoded = LitXdbTermsPolicy.encode(LitXdbTermsPolicy.accept())
         val written = runCatching { store.write(scopeKey, encoded) }.getOrDefault(false)
         if (!written) return false
         val allowed = LitXdbTermsPolicy.canEnable(readStored())
-        if (allowed) blockAfterFailedWithdrawal = false
+        if (allowed) {
+            blockAfterFailedWithdrawal = false
+            failedWithdrawalScopes(store).remove(scopeKey)
+        }
         return allowed
     }
 
@@ -123,13 +127,30 @@ class LitXdbTermsRepository(
         val cleared = runCatching { store.clear(scopeKey) }.getOrDefault(false)
         if (cleared && !LitXdbTermsPolicy.canEnable(readStored())) {
             blockAfterFailedWithdrawal = false
+            failedWithdrawalScopes(store).remove(scopeKey)
             return true
         }
+        // When deletion fails, try to replace the affirmative record with a
+        // durable non-affirmative tombstone so a restart cannot re-enable it.
+        runCatching {
+            store.write(scopeKey, LitXdbTermsPolicy.encode(LitXdbTermsPolicy.withdraw()))
+        }
         blockAfterFailedWithdrawal = true
+        failedWithdrawalScopes(store).add(scopeKey)
         return false
     }
 
     fun disclosureText(): String = LITXDB_DISCLOSURE_TEXT
 
     private fun readStored(): String? = runCatching { store.read(scopeKey) }.getOrNull()
+
+    private companion object {
+        private val failedWithdrawalStores =
+            java.util.Collections.synchronizedMap(java.util.WeakHashMap<LitXdbTermsStore, MutableSet<String>>())
+
+        fun failedWithdrawalScopes(store: LitXdbTermsStore): MutableSet<String> =
+            synchronized(failedWithdrawalStores) {
+                failedWithdrawalStores.getOrPut(store) { java.util.Collections.synchronizedSet(mutableSetOf()) }
+            }
+    }
 }

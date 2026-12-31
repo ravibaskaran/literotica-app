@@ -99,6 +99,52 @@ class AuditReader0_4_21Test {
     }
 
     @Test
+    fun explicitSelectionWinsOverOlderPassivePositionForReflowRestore() {
+        assertEquals(
+            ProseRestoreTarget(40L, 9L),
+            resolveProseRestoreTarget(
+                passivePosition = ReaderPositionTarget(20L, 20L),
+                focusOrdinal = 20L,
+                restoredOrdinal = 10L,
+                selectedOffset = 9L,
+                selectedOrdinal = 40L,
+                hasExplicitSelection = true,
+                passiveSinceSelection = false,
+            ),
+        )
+        assertEquals(
+            ProseRestoreTarget(20L, 20L),
+            resolveProseRestoreTarget(
+                passivePosition = ReaderPositionTarget(20L, 20L),
+                focusOrdinal = 20L,
+                restoredOrdinal = 10L,
+                selectedOffset = 9L,
+                selectedOrdinal = 40L,
+                hasExplicitSelection = true,
+                passiveSinceSelection = true,
+            ),
+        )
+    }
+
+    @Test
+    fun paginatedDisplayPageUsesPassivePositionInsteadOfOlderFocus() {
+        val layout = paginatedLayout()
+        val third = anchorForDisplayPage(layout, 2)!!
+        assertEquals(
+            2,
+            resolveReaderDisplayPageIndex(
+                layout,
+                focusOrdinal = 0L,
+                selectedOrdinal = 0L,
+                selectedOffset = 0L,
+                passivePosition = ReaderPositionTarget(third.ordinal, third.utf16Offset.toLong()),
+                hasExplicitSelection = false,
+                passiveSinceSelection = false,
+            ),
+        )
+    }
+
+    @Test
     fun initialAndClampedRestoreTargetsStayUnchanged() {
         assertNull(resolveProseRestoreTarget(null, null, null, 0L))
         assertEquals(

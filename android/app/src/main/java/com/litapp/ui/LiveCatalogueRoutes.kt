@@ -98,7 +98,10 @@ internal class KeyedUiState<T : Any>(private val create: () -> T) {
     private val states = LinkedHashMap<String, T>()
 
     fun stateFor(key: String): T {
-        states[key]?.let { return it }
+        states.remove(key)?.let { existing ->
+            states[key] = existing
+            return existing
+        }
         return create().also { value ->
             if (states.size >= 16) {
                 val oldest = states.keys.firstOrNull() ?: return@also
@@ -126,8 +129,8 @@ internal class LiveCatalogueNavigation {
 
     fun detailsList(workId: Long): LazyListState = detailsList(workId.toString())
 
-    fun categoryFeedList(categoryId: Int, order: String, period: String): LazyListState =
-        categoryFeedStates.stateFor("feed:$categoryId|$order|$period")
+    fun categoryFeedList(categoryId: Int, languageId: Int, order: String, period: String): LazyListState =
+        categoryFeedStates.stateFor("feed:$categoryId|$languageId|$order|$period")
 
     fun seriesList(seriesId: Int?, seriesTitle: String): LazyListState =
         seriesStates.stateFor(LiveListStatePolicy.seriesKey(seriesId, seriesTitle))
@@ -200,6 +203,7 @@ internal fun LiveCatalogueScreen(
                 palette = palette,
                 listState = nav.categoryFeedList(
                     liveCat.id,
+                    state.language.id,
                     state.liveFeedOrder.name,
                     state.liveFeedPeriod.name,
                 ),

@@ -412,7 +412,10 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 value = persistOptIn,
                                 role = Role.Checkbox,
                                 onValueChange = { persistOptIn = it },
-                            ),
+                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "Save my login on this device"
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(

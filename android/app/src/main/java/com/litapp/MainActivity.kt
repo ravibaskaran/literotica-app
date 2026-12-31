@@ -26,6 +26,7 @@ import com.litapp.core.Repo
 import com.litapp.account.MemberVaultOwnerRegistry
 import com.litapp.core.TokenVault
 import com.litapp.listen.ListenPlaybackRuntime
+import com.litapp.litxdb.LocalOnlyLitxdbAgeHandoff
 import com.litapp.ui.AppRoot
 import com.litapp.ui.AppState
 import com.litapp.ui.DarkPalette
@@ -108,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 networkStatus = { connectionRef.get() },
                 listenController = ListenPlaybackRuntime.controller(applicationContext),
                 litxdbTermsStore = LitxdbTermsPreferences(applicationContext),
+                litxdbProviderEnabled = true,
+                litxdbNetworkPolicyApproved = true,
+                litxdbMechanism = LocalOnlyLitxdbAgeHandoff,
             )
         }
         appState = state

@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -57,6 +58,9 @@ data class LitxdbHttpResponse(
 
 interface LitxdbHttpTransport {
     fun execute(request: LitxdbHttpRequest): LitxdbHttpResponse
+
+    /** Cancels any blocking call owned by this transport without changing allowlist policy. */
+    fun cancelActive() {}
 }
 
 /** Pure URL allowlist: exact https://litxdb.com origin, exact paths, query only for tag/author prefixes. */
@@ -241,6 +245,10 @@ sealed interface LitxdbLookupOutcome {
 }
 
 class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
+    fun cancelActive() {
+        transport.cancelActive()
+    }
+
     fun search(
         query: String,
         options: LitXdbSearchOptions,
@@ -327,6 +335,14 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
 
 /** Isolated OkHttp transport for https://litxdb.com only. No cookies, credentials, redirects or retries. */
 class LitxdbOkHttpTransport : LitxdbHttpTransport {
+    private val activeLock = Any()
+    private val activeCalls = mutableSetOf<Call>()
+
+    override fun cancelActive() {
+        val calls = synchronized(activeLock) { activeCalls.toList() }
+        calls.forEach { it.cancel() }
+    }
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -349,8 +365,10 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
             LitxdbHttpMethod.GET -> builder.get()
             LitxdbHttpMethod.POST -> builder.post(request.body.orEmpty().toRequestBody(LITXDB_JSON_MEDIA_TYPE))
         }
+        val call = client.newCall(builder.build())
+        synchronized(activeLock) { activeCalls += call }
         return try {
-            client.newCall(builder.build()).execute().use { response ->
+            call.execute().use { response ->
                 val headers = LinkedHashMap<String, String>()
                 for (index in 0 until response.headers.size) {
                     headers[response.headers.name(index)] = response.headers.value(index)
@@ -391,6 +409,8 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
             throw e
         } catch (e: Exception) {
             LitxdbHttpResponse(status = 0, error = e.javaClass.simpleName)
+        } finally {
+            synchronized(activeLock) { activeCalls -= call }
         }
     }
 

@@ -634,9 +634,13 @@ fn downloaded_work_id(value: &str) -> Result<(), String> {
     // Downloaded works are live-site copies; bundled `work:` identities stay
     // out of backup restore so restore cannot masquerade as a bundled work.
     let valid = value.strip_prefix("lit:").is_some_and(|slug| {
-        !slug.trim().is_empty()
-            && slug == slug.trim()
-            && !slug.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        let bytes = slug.as_bytes();
+        !bytes.is_empty()
+            && bytes.len() <= 200
+            && bytes[0].is_ascii_alphanumeric()
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
     }) || value.strip_prefix("url:").is_some_and(|hash| {
         hash.len() == 64
             && hash

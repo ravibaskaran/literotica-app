@@ -2283,12 +2283,12 @@ class AppState(
     suspend fun reloadAuthorsHub(): Boolean = fetchAuthorsHubPage(page = 1, append = false)
 
     suspend fun loadMoreAuthorsHub() {
-        if (authorsHubLoading || authorsHubPage >= authorsHubTotalPages) return
+        if (authorsHubLoading || authorsHubRetryReload || authorsHubPage >= authorsHubTotalPages) return
         fetchAuthorsHubPage(page = authorsHubPage + 1, append = true)
     }
 
     suspend fun loadMoreRandomAuthors() {
-        if (authorsHubTab != AuthorsHubTab.Random || authorsHubLoading) return
+        if (authorsHubTab != AuthorsHubTab.Random || authorsHubLoading || authorsHubRetryReload) return
         fetchAuthorsHubPage(page = 1, append = true)
     }
 
@@ -2493,6 +2493,7 @@ class AppState(
         private set
     private var memberPendingSignOutKind: MemberSignOutKind? = null
     private var lastMemberSignOutKind: MemberSignOutKind? = null
+    private var memberAuthOutcomeVersion = 0L
     private var memberChallengeFromSignIn = false
     private var memberChallengeGeneration: Long = -1L
     val memberLoginPolicy: MemberLoginPolicy
@@ -2894,23 +2895,39 @@ class AppState(
     }
 
     suspend fun addToListExplicit(listId: Long, workId: String): SaveDestinationMutationResult {
-        val written = runCatching { repo.addToList(listId, workId) }.isSuccess
+        val written = try {
+            repo.addToList(listId, workId)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         if (!written) return SaveDestinationMutationResult.failed()
         return refreshListsAfterMutation()
     }
 
     suspend fun removeFromListExplicit(listId: Long, workId: String): SaveDestinationMutationResult {
-        val written = runCatching { repo.removeFromList(listId, workId) }.isSuccess
+        val written = try {
+            repo.removeFromList(listId, workId)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         if (!written) return SaveDestinationMutationResult.failed()
         return refreshListsAfterMutation()
     }
 
-    private suspend fun refreshListsAfterMutation(): SaveDestinationMutationResult =
-        if (runCatching { refreshLists() }.isSuccess) {
-            SaveDestinationMutationResult.Committed
-        } else {
-            SaveDestinationMutationResult.refreshFailed()
-        }
+    private suspend fun refreshListsAfterMutation(): SaveDestinationMutationResult = try {
+        refreshLists()
+        SaveDestinationMutationResult.Committed
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        SaveDestinationMutationResult.refreshFailed()
+    }
 
     suspend fun refreshSavedWorks(): Boolean = runCatching { saved = repo.listWorks("saved") }.isSuccess
 
@@ -3244,7 +3261,7 @@ class AppState(
         contestsLoading = false
         contestsError = null
         contestsChallengeUrl = null
-        searchGeneration = searchRequests.cancel()
+        searchGeneration = cancelSearchRequests()
         requestedSearchCursor = null
         searchPending = false
         searchCancelled = false
@@ -4690,6 +4707,7 @@ class AppState(
 
     private fun clearMemberPrivateState(status: MemberSessionStatus = MemberSessionStatus.SignedOut) {
         memberCoordinator.nextGeneration()
+        apiClient?.clearCloudflareClearance()
         memberSession = null
         memberSessionStatus = status
         memberQuarantined = false
@@ -4744,22 +4762,23 @@ class AppState(
     ) {
         if (invalidation == null) return
         val owner = vaultOwner ?: return
+        val outcomeVersion = memberAuthOutcomeVersion
         memberScope.launch {
             val outcome = owner.completeInvalidation(invalidation)
             memberVaultClearPending = owner.hasPendingClear()
-            if (outcome != null && memberCoordinator.generation == generation) {
+            if (outcome != null && memberCoordinator.generation == generation &&
+                memberAuthOutcomeVersion == outcomeVersion
+            ) {
                 if (outcome.isDurableSuccess()) {
                     memberCredentialPresence = credentialPresenceAfterClearAttempt(outcome, priorPresence)
                     memberCredentialFailureReason = null
                 }
-                if (memberSession == null) {
-                    memberPersistenceWarning = if (signInFence && !outcome.isDurableSuccess()) {
-                        "Previous saved login couldn't be cleared. Retry cleanup."
-                    } else {
-                        logoutWarningForClear(outcome)
+                if (signInFence) {
+                    if (!outcome.isDurableSuccess()) {
+                        memberPersistenceWarning = "Previous saved login couldn't be cleared. Retry cleanup."
                     }
-                } else if (signInFence && !outcome.isDurableSuccess()) {
-                    memberPersistenceWarning = "Previous saved login couldn't be cleared. Retry cleanup."
+                } else if (memberSession == null) {
+                    memberPersistenceWarning = logoutWarningForClear(outcome)
                 }
             }
         }
@@ -4783,7 +4802,7 @@ class AppState(
                         if (outcome.isDurableSuccess()) {
                             memberCredentialPresence = MemberCredentialPresence.Absent
                             memberCredentialFailureReason = null
-                            memberPersistenceWarning = null
+                            if (memberSessionSavedForCurrentAccount) memberPersistenceWarning = null
                         } else {
                             memberCredentialPresence = credentialPresenceAfterClearAttempt(outcome, priorPresence)
                             memberCredentialFailureReason = priorReason
@@ -5417,7 +5436,7 @@ class AppState(
             memberAuthError = loginPolicy.explanation
             return
         }
-        handleLitxdbUserChanged(rotateScope = false)
+        memberAuthOutcomeVersion++
         val priorPresence = memberCredentialPresence
         lastMemberSignOutKind = null
         val vaultFence = if (persistOptIn) beginMemberVaultFence(loginPolicy) else null
@@ -5455,6 +5474,7 @@ class AppState(
                         memberSession = candidate
                         memberQuarantined = memberCoordinator.quarantined
                         memberSessionStatus = memberCoordinator.status
+                        memberAuthOutcomeVersion++
                         handleLitxdbUserChanged(rotateScope = true)
                         syncPendingRoutesFromCoordinator()
                         true
@@ -5554,10 +5574,12 @@ class AppState(
                     }
                 }
             }
+            memberAuthOutcomeVersion++
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             if (memberAuthOps.isCurrent(authOp)) memberAuthError = "Could not sign in. Try again."
+            memberAuthOutcomeVersion++
         } finally {
             if (memberAuthOps.finish(authOp)) memberAuthBusy = false
             if (memberCredentialPresence == MemberCredentialPresence.Checking &&
@@ -5575,6 +5597,7 @@ class AppState(
     /** Explicit sign-in cancel: drops the in-flight attempt, fences a Persistent-mode vault save, and keeps Library. */
     fun cancelMemberSignIn() {
         nativeAuthOrchestrator.cancelPendingAttempt()
+        memberAuthOutcomeVersion++
         val priorPresence = memberCredentialPresence
         val vaultFence = beginMemberVaultFence(memberLoginPolicy)
         clearMemberPrivateState(MemberSessionStatus.SignedOut)
@@ -5588,6 +5611,7 @@ class AppState(
     suspend fun removeSavedMemberLogin() {
         if (memberRemovalBusy) return
         if (!canOfferRemoveSavedLogin(memberCredentialPresence)) return
+        memberAuthOutcomeVersion++
         val priorPresence = memberCredentialPresence
         val priorReason = memberCredentialFailureReason
         memberRemovalBusy = true
@@ -5635,6 +5659,7 @@ class AppState(
     suspend fun signOutActiveMember() {
         if (memberSignOutBusy) return
         handleLitxdbUserChanged(rotateScope = true)
+        memberAuthOutcomeVersion++
         val priorPresence = memberCredentialPresence
         val priorReason = memberCredentialFailureReason
         val signOutKind = signOutKindForCurrentState(
@@ -6189,9 +6214,15 @@ class AppState(
             active = decision.engine,
             perEngine = mapOf(decision.engine to SearchEngineSnapshot(engine = decision.engine)),
         )
+        if (decision.engine == SearchEngine.LitXdb) {
+            searchDraftFilters = SearchFilters(hideRead = searchDraftFilters.hideRead)
+            searchAdvancedTagsText = ""
+            searchAdvancedExcludedTagsText = ""
+        }
         searchSpec = searchSpec.copy(
             engine = decision.engine,
             litxdb = if (decision.engine == SearchEngine.LitXdb) litxdbDraftOptions else LitXdbSearchOptions(),
+            filters = if (decision.engine == SearchEngine.LitXdb) searchDraftFilters else searchSpec.filters,
         )
         searchEngineNotice = if (decision.fellBackToOfficial) decision.explanation else null
     }
@@ -6241,6 +6272,7 @@ class AppState(
         }
         litxdbTermsPromptVisible = false
         litxdbTermsMessage = null
+        searchEngineNotice = null
         return true
     }
 
@@ -6250,11 +6282,18 @@ class AppState(
         litxdbAgeHandoffController?.withdraw()
         refreshLitxdbAvailability()
         disableLitxdbProviderState()
+        if (cleared) searchEngineNotice = null
         litxdbTermsMessage = if (cleared) "18+ confirmation withdrawn." else "Couldn't clear your 18+ confirmation. Retry."
         return cleared
     }
 
+    private fun cancelSearchRequests(): Long {
+        litxdbClient?.cancelActive()
+        return searchRequests.cancel()
+    }
+
     private fun invalidateLitxdbLookups() {
+        litxdbClient?.cancelActive()
         litxdbLookupGeneration++
         litxdbLookupLoading = false
         litxdbCategories = emptyList()
@@ -6275,7 +6314,7 @@ class AppState(
         litxdbDescriptions = emptyMap()
         litxdbWorkIds = emptySet()
         if (wasLitxdbActive) {
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             applySearchEngineSnapshot(outcome.sessions.snapshot(SearchEngine.Literotica))
         } else {
@@ -6423,7 +6462,7 @@ class AppState(
     }
 
     private fun applySearchEngineSnapshot(snapshot: SearchEngineSnapshot) {
-        searchGeneration = searchRequests.cancel()
+        searchGeneration = cancelSearchRequests()
         requestedSearchCursor = null
         invalidateLitxdbLookups()
         searchEngine = snapshot.engine
@@ -6506,9 +6545,9 @@ class AppState(
         litxdbLookupMessage = null
     }
 
-    fun applyLitxdbOptions() {
+    fun applyLitxdbOptions(queryOverride: String? = null) {
         if (searchEngine != SearchEngine.LitXdb) return
-        val query = cleanedQueryTerms(searchAdvancedQuery)
+        val query = cleanedQueryTerms(queryOverride ?: searchAdvancedQuery)
         val candidate = SearchSpec(
             query = query,
             scope = searchSpec.scope,
@@ -6607,6 +6646,7 @@ class AppState(
         lastRemovedSearchConstraint = null
         val query = cleanedQueryTerms(searchDraftQuery)
         searchDraftQuery = query
+        searchAdvancedQuery = query
         searchSpec = searchSpec.copy(query = query)
         searchHasSubmitted = true
         requestSearch(resetPosition = true)
@@ -6820,7 +6860,7 @@ class AppState(
         searchPresetMessage = "Applied \"${saved.name}\"."
         if (spec.engine == SearchEngine.LitXdb) {
             // Preset load never submits or transmits an age handoff by itself.
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchEngineNotice = null
             searchHasSubmitted = false
@@ -7050,7 +7090,7 @@ class AppState(
         )
         val unsupported = spec.unsupportedConstraint(capabilities)
         if (unsupported != null) {
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchHasSubmitted = true
             searchPending = false
@@ -7061,7 +7101,7 @@ class AppState(
             return
         }
         if (cursor != null && cursor.spec != spec) {
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchPending = false
             searchCancelled = false
@@ -7111,6 +7151,7 @@ class AppState(
                 mapCategoryIds = { labels -> literoticaCategoryIds(labels, liveCats) },
             )
         }
+        litxdbClient?.cancelActive()
         val request = searchRequests.submit(
             spec = spec,
             search = {
@@ -7246,7 +7287,7 @@ class AppState(
     private fun requestLitxdbSearch(spec: SearchSpec, cursor: SearchCursor?, resetPosition: Boolean) {
         val availability = litxdbAvailability
         if (availability !is LitxdbProviderAvailability.Available) {
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchHasSubmitted = true
             searchPending = false
@@ -7258,7 +7299,7 @@ class AppState(
             return
         }
         validateLitxdbRequest(spec, languageId)?.let { message ->
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchHasSubmitted = true
             searchPending = false
@@ -7275,7 +7316,7 @@ class AppState(
             litxdbSupportsLanguage(languageId),
         )
         if (controller == null || decision == null || !decision.canProceed) {
-            searchGeneration = searchRequests.cancel()
+            searchGeneration = cancelSearchRequests()
             requestedSearchCursor = null
             searchHasSubmitted = true
             searchPending = false
@@ -7294,6 +7335,7 @@ class AppState(
         searchUnsupportedConstraint = null
         val pageSize = cursor?.pageSize?.coerceIn(1, LITXDB_PAGE_SIZE) ?: LITXDB_PAGE_SIZE
         val pageIndex = cursor?.let { (it.offset.coerceAtLeast(0) / pageSize) } ?: 0
+        litxdbClient?.cancelActive()
         val request = searchRequests.submit(
             spec = spec,
             search = {
@@ -7974,7 +8016,7 @@ class AppState(
 
     fun cancelSearch() {
         if (!searchPending) return
-        searchGeneration = searchRequests.cancel()
+        searchGeneration = cancelSearchRequests()
         searchPending = false
         searchCancelled = true
     }
@@ -8178,7 +8220,7 @@ class AppState(
                 liveReaderError = null
                 liveReaderChallengeUrl = null
                 lastSharedStorySlug = null
-            } else if (tab == Route.Reader) {
+            } else if (tab == Route.Reader || tab == Route.Search) {
                 sharedStoryNotice = null
                 liveReaderChallengeUrl = result.challengeUrl
                 liveReaderError = result.message ?: SHARED_STORY_UNAVAILABLE
@@ -8189,7 +8231,7 @@ class AppState(
             throw cancelled
         } catch (_: Exception) {
             if (!isReaderOpenCurrent(request)) return
-            if (tab == Route.Reader) {
+            if (tab == Route.Reader || tab == Route.Search) {
                 liveReaderChallengeUrl = null
                 liveReaderError = SHARED_STORY_UNAVAILABLE
             } else {
@@ -8304,7 +8346,11 @@ class AppState(
         if (tab == Route.CloudflareVerify) {
             tab = cloudflareVerifyReturnTo
         }
-        retry?.invoke()
+        try {
+            retry?.invoke()
+        } finally {
+            apiClient?.clearCloudflareClearance()
+        }
     }
 
     internal suspend fun openReader(
@@ -9200,12 +9246,22 @@ class AppState(
 
     /** Explicit saved target avoids double-flipping when a committed write's read-back fails. */
     suspend fun setSavedExplicit(work: Work, target: Boolean): SaveDestinationMutationResult {
-        val written = runCatching { repo.setSaved(work.id, target) }.isSuccess
+        val written = try {
+            repo.setSaved(work.id, target)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         if (!written) return SaveDestinationMutationResult.failed()
         saved = if (target) saved.filterNot { it.id == work.id } + work else saved.filterNot { it.id == work.id }
-        return if (runCatching { saved = repo.listWorks("saved") }.isSuccess) {
+        return try {
+            saved = repo.listWorks("saved")
             SaveDestinationMutationResult.Committed
-        } else {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             SaveDestinationMutationResult.refreshFailed()
         }
     }

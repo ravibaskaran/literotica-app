@@ -181,7 +181,7 @@ if ($Mode -eq "host") {
         Add-Scenario "DEVICE_INTERACTIVE_SCENARIOS" "OPEN"
         Complete-Run 1 "source" "" "" "" "QA: HOST FAIL - test_host.ps1 missing"
     }
-    $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $hostScript)
+    $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $hostScript, "-RepoRoot", $repoRoot)
     if ($CargoPath -ne "") { $argList += @("-CargoPath", $CargoPath) }
     if ($GradlePath -ne "") { $argList += @("-GradlePath", $GradlePath) }
     $hostQaDir = Join-Path $qaDir "host"

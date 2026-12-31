@@ -135,6 +135,8 @@ class LiteroticaApiClient(
         if (userAgent.isNotBlank()) {
             cloudflareUserAgent = userAgent
         }
+        // Replace, never merge with, an earlier clearance from another retry/account.
+        cloudflareCookies.clear()
         cookies.forEach { (name, value) ->
             if (isClearanceCookieName(name) && value.isNotBlank()) {
                 cloudflareCookies[name] = value
@@ -697,7 +699,8 @@ class LiteroticaApiClient(
     }
 
     fun fetchSimilarStories(slug: String): LiveResult<List<LiveSubmission>> {
-        val cleanSlug = slug.trim().trim('/')
+        val cleanSlug = normalizeStorySlug(slug)
+        if (cleanSlug.isEmpty()) return LiveResult.NotFound("Requested story or item was not found.")
         val url = "${config.apiV3BaseUrl}stories/$cleanSlug/similar"
         return when (val res = executeGet(publicClient, url)) {
             is LiveResult.Ok -> runCatching {
@@ -758,7 +761,7 @@ class LiteroticaApiClient(
     }
 
     fun fetchStoryComments(slug: String, page: Int = 1): LiveResult<LivePagedComments> {
-        val cleanSlug = slug.trim().trim('/')
+        val cleanSlug = normalizeStorySlug(slug)
         if (cleanSlug.isEmpty()) return LiveResult.NotFound("Requested story or item was not found.")
         val safePage = page.coerceAtLeast(1)
         val paramsJson = JSONObject().put("page", safePage).toString()
@@ -1226,7 +1229,10 @@ class LiteroticaApiClient(
         internal const val AUTHORS_PAGE_SIZE = 50
         internal const val MAX_STORY_PAGES = 200
 
-        internal fun normalizeStorySlug(raw: String): String = raw.trim().trim('/')
+        internal fun normalizeStorySlug(raw: String): String {
+            val slug = raw.trim().trim('/')
+            return if (isSafeStorySlug(slug)) slug else ""
+        }
 
         internal fun validateStoryPageCount(pagesCount: Int?): Boolean =
             pagesCount != null && pagesCount in 1..MAX_STORY_PAGES

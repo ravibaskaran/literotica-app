@@ -283,7 +283,7 @@ function New-FakeReleaseRepo([string]$caseDir, [string]$mappingId) {
 function Invoke-SignCase($fx, [string[]]$extraArgs) {
     $badging = "package: name='com.litapp' versionCode='1' versionName='0.0.1'`nnative-code: 'arm64-v8a'"
     $env = @{ "JAVA_HOME" = $fx.FakeJdk; "ANDROID_HOME" = $fx.FakeSdk; "QA_STUB_BADGING" = $badging }
-    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $fx.Repo "tools\sign_release.ps1"), "-OutApk", $fx.Apk) + $extraArgs
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $fx.Repo "tools\sign_release.ps1"), "-OutApk", $fx.Apk, "-ExpectedSigner", $fx.Signer) + $extraArgs
     return Invoke-ChildEnv $winPs $args $env
 }
 

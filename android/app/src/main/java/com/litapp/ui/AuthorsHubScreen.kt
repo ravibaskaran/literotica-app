@@ -244,7 +244,11 @@ internal fun AuthorsHubScreen(
                 )
             }
         }
-        if (state.authorsHubTab == AuthorsHubTab.Random) {
+        if (state.authorsHubTab == AuthorsHubTab.Random &&
+            !state.authorsHubRetryReload &&
+            state.authorsHubError == null &&
+            state.authorsHubChallengeUrl == null
+        ) {
             item {
                 OutlinedButton(
                     onClick = { scope.launch { state.loadMoreRandomAuthors() } },
@@ -262,7 +266,11 @@ internal fun AuthorsHubScreen(
                     )
                 }
             }
-        } else if (state.authorsHubPage < state.authorsHubTotalPages) {
+        } else if (state.authorsHubPage < state.authorsHubTotalPages &&
+            !state.authorsHubRetryReload &&
+            state.authorsHubError == null &&
+            state.authorsHubChallengeUrl == null
+        ) {
             item {
                 OutlinedButton(
                     onClick = { scope.launch { state.loadMoreAuthorsHub() } },

@@ -32,7 +32,8 @@ param(
     [switch]$WriteProperties,
     [switch]$VerifyOnly,
     [switch]$WriteChecksums,
-    [switch]$Force
+    [switch]$Force,
+    [string]$ExpectedSigner = "97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,9 +83,17 @@ function Verify-Apk([string]$path) {
         throw "zipalign 16 KiB alignment check failed for $path"
     }
     Write-Output "Verifying signature: $path"
-    & $apksigner verify --print-certs $path
+    $signerOutput = (& $apksigner verify --print-certs $path) -join "`n"
     if ($LASTEXITCODE -ne 0) {
         throw "apksigner verification failed for $path"
+    }
+    $signerMatches = [regex]::Matches($signerOutput, "certificate SHA-256 digest: ([0-9a-fA-F]{64})")
+    if ($signerMatches.Count -ne 1) {
+        throw "expected exactly one signer certificate in $path, found $($signerMatches.Count)"
+    }
+    $actualSigner = $signerMatches[0].Groups[1].Value.ToLowerInvariant()
+    if ($actualSigner -cne $ExpectedSigner.ToLowerInvariant()) {
+        throw "signer certificate mismatch for $path`: actual=$actualSigner expected=$($ExpectedSigner.ToLowerInvariant())"
     }
     $item = Get-Item -LiteralPath $path
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -470,8 +479,8 @@ if (-not (Test-Path -LiteralPath $ApkPath)) {
     throw "Input APK not found: $ApkPath. Run .\gradlew.bat :app:assembleRelease first."
 }
 
-# Load optional android/keystore.properties without printing secret values.
-$propsPath = Join-Path $repoRoot "android\keystore.properties"
+# Load optional root keystore.properties without printing secret values.
+$propsPath = Join-Path $repoRoot "keystore.properties"
 $props = @{}
 if (Test-Path -LiteralPath $propsPath) {
     Get-Content -LiteralPath $propsPath | ForEach-Object {
@@ -584,7 +593,7 @@ try {
     }
 }
 
-# Step 4: Optionally write gitignored android/keystore.properties for Gradle release signing.
+# Step 4: Optionally write gitignored root keystore.properties for Gradle release signing.
 if ($WriteProperties) {
     $escapedStore = $KeystorePath.Replace('\', '\\')
     @(

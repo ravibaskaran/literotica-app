@@ -19,10 +19,15 @@ private class FakeTransport(
     private val handler: (LitxdbHttpRequest) -> LitxdbHttpResponse = { error("unexpected request") },
 ) : LitxdbHttpTransport {
     val requests = mutableListOf<LitxdbHttpRequest>()
+    var cancelCalls = 0
 
     override fun execute(request: LitxdbHttpRequest): LitxdbHttpResponse {
         requests.add(request)
         return handler(request)
+    }
+
+    override fun cancelActive() {
+        cancelCalls += 1
     }
 }
 
@@ -631,5 +636,13 @@ class LitXdbClientTest {
         val badPath = transport.execute(LitxdbHttpRequest(LitxdbHttpMethod.GET, "https://litxdb.com/api/other"))
         assertEquals(0, badPath.status)
         assertNotNull(badPath.error)
+    }
+
+    @Test
+    fun cancelActiveIsDelegatedToTransport() {
+        val transport = FakeTransport()
+        val client = LitxdbSearchClient(transport)
+        client.cancelActive()
+        assertEquals(1, transport.cancelCalls)
     }
 }

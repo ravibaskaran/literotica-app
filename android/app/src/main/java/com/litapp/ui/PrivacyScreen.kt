@@ -262,7 +262,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         SectionHeading("LitXDB search", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note(
             "LitXDB 18+ confirmation: ${litxdbTermsStatusLabel(state.litxdbTermsStatus)}. " +
-                "LitXDB is disabled in this build; official Literotica search stays unchanged.",
+                "The confirmation stays on this device; LitXDB search uses it only after you choose that engine.",
             palette,
         )
         state.litxdbTermsMessage?.let { message ->

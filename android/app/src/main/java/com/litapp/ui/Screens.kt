@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -2766,12 +2767,16 @@ private fun ReaderScreen(
                 )
             }
         }
+        if (paginatedLayout != null) return@LaunchedEffect
         val liveReader = state.reader?.takeIf { it.epoch == reader.epoch } ?: reader
         val target = resolveProseRestoreTarget(
             liveReader.passivePosition,
             liveReader.focusOrdinal,
             liveReader.restored?.ordinal,
             liveReader.selectedOffset,
+            selectedOrdinal = liveReader.selectedOrdinal,
+            hasExplicitSelection = liveReader.hasExplicitSelection,
+            passiveSinceSelection = liveReader.passiveSinceSelection,
         )
         if (target != null) {
             val targetIndex = target.ordinal.let { ordinal ->
@@ -2795,7 +2800,7 @@ private fun ReaderScreen(
     // Persist the paragraph and UTF-16 character nearest the top of the visible
     // prose. Ignore the initial/programmatic restoration viewport until its
     // scroll has completed, and only accept rows whose text has actually laid out.
-    if (reader.work.contentType != "poetry") {
+    if (reader.work.contentType != "poetry" && paginatedLayout == null) {
         LaunchedEffect(reader.epoch, reader.selectionGeneration, restoreIndex, settings) {
             val workId = reader.work.id
             val revisionId = reader.manifest.revisionId
@@ -3678,9 +3683,18 @@ internal fun resolveProseRestoreTarget(
     focusOrdinal: Long?,
     restoredOrdinal: Long?,
     selectedOffset: Long,
+    selectedOrdinal: Long? = focusOrdinal,
+    hasExplicitSelection: Boolean = false,
+    passiveSinceSelection: Boolean = false,
 ): ProseRestoreTarget? {
-    val ordinal = readerResumeOrdinal(passivePosition, focusOrdinal, restoredOrdinal) ?: return null
-    return ProseRestoreTarget(ordinal, readerResumeOffset(passivePosition, selectedOffset))
+    val useSelection = hasExplicitSelection && !passiveSinceSelection && selectedOrdinal != null
+    val ordinal = if (useSelection) {
+        selectedOrdinal
+    } else {
+        readerResumeOrdinal(passivePosition, focusOrdinal, restoredOrdinal)
+    } ?: return null
+    val offset = if (useSelection) selectedOffset else readerResumeOffset(passivePosition, selectedOffset)
+    return ProseRestoreTarget(ordinal, offset)
 }
 
 internal fun resolveReaderDisplayPageIndex(
@@ -3697,7 +3711,8 @@ internal fun resolveReaderDisplayPageIndex(
     val ordinal = if (useSelection) {
         selectedOrdinal!!
     } else {
-        focusOrdinal ?: layout.pages.first().startAnchor.ordinal
+        readerResumeOrdinal(passivePosition, focusOrdinal, layout.pages.first().startAnchor.ordinal)
+            ?: layout.pages.first().startAnchor.ordinal
     }
     val offset = if (useSelection) selectedOffset else readerResumeOffset(passivePosition, selectedOffset)
     return (resolveDisplayPage(layout, ordinal, offset).pageIndex ?: 0)
@@ -3724,8 +3739,9 @@ private fun BlockText(
     onLayout: (TextLayoutResult?) -> Unit = {},
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val latestOnLayout by rememberUpdatedState(onLayout)
     DisposableEffect(block.ordinal, layoutEpoch) {
-        onDispose { onLayout(null) }
+        onDispose { latestOnLayout(null) }
     }
     val size = ReaderSettings.BASE_TEXT_SP * settings.fontScale
     val style = TextStyle(

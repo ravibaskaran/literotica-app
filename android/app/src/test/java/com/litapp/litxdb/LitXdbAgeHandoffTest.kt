@@ -49,8 +49,8 @@ private fun allowedController(
 
 class LitXdbAgeHandoffTest {
     @Test
-    fun productionDefaultsUseUnsupportedMechanismAndStayDisabled() {
-        assertFalse(LITXDB_LIVE_NETWORK_POLICY_APPROVED)
+    fun productionDefaultsKeepControllerFailClosedWhilePolicyApproved() {
+        assertTrue(LITXDB_LIVE_NETWORK_POLICY_APPROVED)
         assertEquals(LitXdbAgeHandoffMode.Unsupported, UnsupportedLitxdbAgeHandoff.mode)
         assertEquals(
             LitXdbAgeHandoffResult.Unsupported,
@@ -67,6 +67,7 @@ class LitXdbAgeHandoffTest {
         val networkDefault = litxdbProviderAvailability(
             termsStatus = LitXdbTermsStatus.CONFIRMED,
             mode = LitXdbAgeHandoffMode.AgeOnlyRequest,
+            networkPolicyApproved = false,
             providerEnabled = true,
         ) as LitxdbProviderAvailability.Disabled
         assertEquals(LitxdbDisabledReason.NetworkPolicyUnconfirmed, networkDefault.reason)
@@ -99,6 +100,33 @@ class LitXdbAgeHandoffTest {
         assertFalse(controller.isActive)
         assertFalse(controller.isConveyed)
         assertFalse(controller.retryAvailable)
+    }
+
+    @Test
+    fun approvedLocalOnlyProductionWiringIsAvailableWithoutClaimingTransmission() {
+        val availability = litxdbProviderAvailability(
+            termsStatus = LitXdbTermsStatus.CONFIRMED,
+            mode = LocalOnlyLitxdbAgeHandoff.mode,
+            networkPolicyApproved = true,
+            providerEnabled = true,
+        )
+        assertEquals(LitxdbProviderAvailability.Available, availability)
+
+        val controller = LitxdbAgeHandoffController(
+            initialMechanism = LocalOnlyLitxdbAgeHandoff,
+            networkPolicyApproved = true,
+            providerEnabled = true,
+            scopeKey = "guest-local-a",
+        )
+        val outcome = controller.activateFromExplicitSelection(LitXdbTermsStatus.CONFIRMED)
+        assertTrue(outcome.active)
+        assertFalse(outcome.conveyed)
+        assertFalse(outcome.pending)
+        assertFalse(outcome.retryAvailable)
+        assertEquals(LitXdbAgeHandoffResult.LocalOnly, outcome.result)
+        val action = controller.prepareFirstDeliberateAction(LitXdbTermsStatus.CONFIRMED)
+        assertTrue(action.canProceed)
+        assertFalse(action.outcome.conveyed)
     }
 
     @Test

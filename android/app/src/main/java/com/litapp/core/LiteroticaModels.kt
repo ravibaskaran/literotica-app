@@ -787,12 +787,20 @@ internal fun normalizeMemberListSlugForList(raw: String?): String {
 internal fun canonicalStoryUrl(slug: String): String =
     "https://www.literotica.com/s/" + slug.trim().trim('/')
 
-internal fun normalizeLiveSlug(raw: String): String = raw
-    .removePrefix("https://www.literotica.com/s/")
-    .removePrefix("https://www.literotica.com/i/")
-    .removePrefix("https://literotica.com/s/")
-    .removePrefix("https://literotica.com/i/")
-    .trim('/')
+private val STORY_SLUG_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$")
+
+internal fun isSafeStorySlug(slug: String): Boolean = STORY_SLUG_PATTERN.matches(slug)
+
+internal fun normalizeLiveSlug(raw: String): String {
+    val slug = raw
+        .trim()
+        .removePrefix("https://www.literotica.com/s/")
+        .removePrefix("https://www.literotica.com/i/")
+        .removePrefix("https://literotica.com/s/")
+        .removePrefix("https://literotica.com/i/")
+        .trim('/')
+    return if (isSafeStorySlug(slug)) slug else ""
+}
 
 internal sealed interface StrictIntValue {
     data object Absent : StrictIntValue

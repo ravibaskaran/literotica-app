@@ -781,6 +781,7 @@ internal fun TonalField(
     placeholder: String,
     palette: Palette,
     modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     trailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -827,7 +828,7 @@ internal fun TonalField(
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
                 visualTransformation = visualTransformation,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = a11yLabel },
+                modifier = Modifier.fillMaxWidth().then(inputModifier).semantics { contentDescription = a11yLabel },
             )
         }
         if (trailing != null) trailing()

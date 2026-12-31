@@ -56,7 +56,8 @@ param(
     [string]$ExpectedVersionName = "",
     [string]$FreshTargetDir = "",
     [string]$FreshOutputDir = "",
-    [string]$CargoPath = ""
+    [string]$CargoPath = "",
+    [string]$ExpectedSigner = "97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -322,6 +323,22 @@ try {
             "apk=$apkLibHash ($apkLibLength bytes), fresh=$freshHash ($freshLength bytes)")
     }
     Write-Output "APK packaged library matches fresh native build (byte-exact)."
+
+    $apksigner = Join-Path (Join-Path $env:ANDROID_HOME "build-tools\36.0.0") "apksigner.bat"
+    if (-not (Test-Path -LiteralPath $apksigner)) { throw "Required tool not found: $apksigner" }
+    $signerCheck = Invoke-Tool $apksigner @("verify", "--print-certs", $apkFull)
+    if ($signerCheck.ExitCode -ne 0) {
+        throw "apksigner verification failed (exit $($signerCheck.ExitCode)): $($signerCheck.Text)"
+    }
+    $signerMatches = [regex]::Matches($signerCheck.Text, "certificate SHA-256 digest: ([0-9a-fA-F]{64})")
+    if ($signerMatches.Count -ne 1) {
+        throw "expected exactly one signer certificate in APK, found $($signerMatches.Count)"
+    }
+    $actualSigner = $signerMatches[0].Groups[1].Value.ToLowerInvariant()
+    if ($actualSigner -cne $ExpectedSigner.ToLowerInvariant()) {
+        throw "APK signer certificate mismatch: actual=$actualSigner expected=$($ExpectedSigner.ToLowerInvariant())"
+    }
+    Write-Output "APK signer: $actualSigner"
 
     $badging = Invoke-Tool $aapt2 @("dump", "badging", $apkFull)
     if ($badging.ExitCode -ne 0) {
