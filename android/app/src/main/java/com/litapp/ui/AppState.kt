@@ -6703,7 +6703,13 @@ class AppState(
         litxdbLookupMessage = null
         launchUiLoad {
             val client = litxdbClient ?: LitxdbSearchClient(LitxdbOkHttpTransport()).also { litxdbClient = it }
-            val outcome = withContext(Dispatchers.IO) { block(client) }
+            val outcome = try {
+                withContext(Dispatchers.IO) { block(client) }
+            } catch (cancelled: CancellationException) {
+                // A shared cancelActive() (search submission, switch, user cancel) is not a lookup failure.
+                if (generation == litxdbLookupGeneration) litxdbLookupLoading = false
+                throw cancelled
+            }
             if (generation != litxdbLookupGeneration) return@launchUiLoad
             litxdbLookupLoading = false
             when (outcome) {

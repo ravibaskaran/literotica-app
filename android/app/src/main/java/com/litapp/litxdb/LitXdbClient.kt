@@ -12,10 +12,21 @@ import com.litapp.data.LitXdbSearchOptions
 import com.litapp.data.LitXdbSearchPage
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509TrustManager
 import okhttp3.Call
 import okhttp3.CookieJar
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,6 +64,7 @@ data class LitxdbHttpResponse(
     val status: Int,
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,
+    /** Stable [LitxdbErrorCode] value; never exception text or input data. */
     val error: String? = null,
 )
 
@@ -230,7 +242,11 @@ sealed interface LitxdbClientOutcome {
     data class Success(val parsed: LitxdbParsedPage) : LitxdbClientOutcome
     data class RateLimited(val retryAfterSeconds: Int? = null, val message: String) : LitxdbClientOutcome
     data class Challenge(val message: String) : LitxdbClientOutcome
-    data class Unavailable(val message: String, val retryable: Boolean) : LitxdbClientOutcome
+    data class Unavailable(
+        val message: String,
+        val retryable: Boolean,
+        val failure: LitxdbTransportFailure? = null,
+    ) : LitxdbClientOutcome
     data class Schema(val message: String) : LitxdbClientOutcome
     data class Rejected(val message: String) : LitxdbClientOutcome
 }
@@ -239,7 +255,11 @@ sealed interface LitxdbLookupOutcome {
     data class Success(val suggestions: List<LitXdbLookupSuggestion>) : LitxdbLookupOutcome
     data class RateLimited(val retryAfterSeconds: Int? = null, val message: String) : LitxdbLookupOutcome
     data class Challenge(val message: String) : LitxdbLookupOutcome
-    data class Unavailable(val message: String, val retryable: Boolean) : LitxdbLookupOutcome
+    data class Unavailable(
+        val message: String,
+        val retryable: Boolean,
+        val failure: LitxdbTransportFailure? = null,
+    ) : LitxdbLookupOutcome
     data class Schema(val message: String) : LitxdbLookupOutcome
     data class Rejected(val message: String) : LitxdbLookupOutcome
 }
@@ -292,15 +312,12 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return BodyResult.Failure(HttpFailure.Unavailable("LitXDB request failed.", retryable = true))
+            return BodyResult.Failure(unavailable(LitxdbTransportFailure.UnknownIo))
         }
-        if (response.error != null) {
-            val failure = when (response.error) {
-                "disallowed_request" -> HttpFailure.Rejected("LitXDB request was not allowed.")
-                "response_too_large" -> HttpFailure.Unavailable("LitXDB response is too large.", retryable = false)
-                else -> HttpFailure.Unavailable("LitXDB request failed.", retryable = response.status == 0)
-            }
-            return BodyResult.Failure(failure)
+        val error = response.error
+        if (error != null) {
+            if (error == LitxdbErrorCode.CANCELLED) throw CancellationException("LitXDB request cancelled")
+            return BodyResult.Failure(failureForTransportError(error, response.status))
         }
         val headers = response.headers
         if (headerValue(headers, "cf-mitigated")?.trim()?.equals("challenge", ignoreCase = true) == true) {
@@ -308,6 +325,7 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
         }
         when (response.status) {
             200 -> Unit
+            408 -> return BodyResult.Failure(unavailable(LitxdbTransportFailure.Timeout))
             403 -> return BodyResult.Failure(HttpFailure.Challenge("LitXDB requires a browser check."))
             429 -> return BodyResult.Failure(
                 HttpFailure.RateLimited(
@@ -319,7 +337,7 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
                 HttpFailure.Unavailable("LitXDB is temporarily unavailable.", retryable = true)
             )
             in 400..499 -> return BodyResult.Failure(HttpFailure.Rejected("LitXDB rejected the request."))
-            0 -> return BodyResult.Failure(HttpFailure.Unavailable("LitXDB request failed.", retryable = true))
+            0 -> return BodyResult.Failure(unavailable(LitxdbTransportFailure.UnknownIo))
             else -> return BodyResult.Failure(HttpFailure.Rejected("Unexpected LitXDB response status."))
         }
         val declared = headerValue(headers, "content-length")?.trim()?.toLongOrNull()
@@ -336,40 +354,72 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
     }
 }
 
-/** Isolated OkHttp transport for https://litxdb.com only. No cookies, credentials, redirects or retries. */
-class LitxdbOkHttpTransport : LitxdbHttpTransport {
+/**
+ * Isolated OkHttp transport for https://litxdb.com only. No cookies, credentials or redirects.
+ * Connection recovery may try another system address before a request is written; the per-request
+ * guard refuses every retry or follow-up after the first outbound request.
+ */
+class LitxdbOkHttpTransport internal constructor(
+    dns: Dns = Dns.SYSTEM,
+    socketFactory: SocketFactory? = null,
+    sslSocketFactory: SSLSocketFactory? = null,
+    trustManager: X509TrustManager? = null,
+    connectionRecovery: Boolean = true,
+    connectTimeoutMillis: Long = 10_000,
+    readTimeoutMillis: Long = 15_000,
+    writeTimeoutMillis: Long = 10_000,
+    callTimeoutMillis: Long = 20_000,
+) : LitxdbHttpTransport {
+    constructor() : this(
+        Dns.SYSTEM,
+        null,
+        null,
+        null,
+        true,
+        10_000,
+        15_000,
+        10_000,
+        20_000,
+    )
+
     private val activeLock = Any()
-    private val activeCalls = mutableSetOf<Call>()
+    private val activeCalls = mutableMapOf<Call, LitxdbReplayGuard>()
 
     override fun cancelActive() {
-        val calls = synchronized(activeLock) { activeCalls.toList() }
-        calls.forEach { it.cancel() }
+        val active = synchronized(activeLock) { activeCalls.toList() }
+        active.forEach { (call, guard) ->
+            guard.requestCancel()
+            call.cancel()
+        }
     }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .retryOnConnectionFailure(false)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = litxdbHttpClient(
+        dns = dns,
+        socketFactory = socketFactory,
+        sslSocketFactory = sslSocketFactory,
+        trustManager = trustManager,
+        connectionRecovery = connectionRecovery,
+        connectTimeoutMillis = connectTimeoutMillis,
+        readTimeoutMillis = readTimeoutMillis,
+        writeTimeoutMillis = writeTimeoutMillis,
+        callTimeoutMillis = callTimeoutMillis,
+    )
 
     override fun execute(request: LitxdbHttpRequest): LitxdbHttpResponse {
         if (!isAllowedLitxdbRequest(request)) {
-            return LitxdbHttpResponse(status = 0, error = "disallowed_request")
+            return LitxdbHttpResponse(status = 0, error = LitxdbErrorCode.DISALLOWED_REQUEST)
         }
+        val guard = LitxdbReplayGuard()
         val builder = Request.Builder()
             .url(request.url)
             .header("Accept", "application/json")
+            .tag(LitxdbReplayGuard::class.java, guard)
         when (request.method) {
             LitxdbHttpMethod.GET -> builder.get()
             LitxdbHttpMethod.POST -> builder.post(request.body.orEmpty().toRequestBody(LITXDB_JSON_MEDIA_TYPE))
         }
         val call = client.newCall(builder.build())
-        synchronized(activeLock) { activeCalls += call }
+        synchronized(activeLock) { activeCalls[call] = guard }
         return try {
             call.execute().use { response ->
                 val headers = LinkedHashMap<String, String>()
@@ -386,7 +436,7 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
                             status = response.code,
                             headers = headers,
                             body = null,
-                            error = "response_too_large",
+                            error = LitxdbErrorCode.RESPONSE_TOO_LARGE,
                         )
                     } else {
                         val bytes = responseBody.byteStream().use { readBounded(it, LITXDB_MAX_RESPONSE_BYTES) }
@@ -395,7 +445,7 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
                                 status = response.code,
                                 headers = headers,
                                 body = null,
-                                error = "response_too_large",
+                                error = LitxdbErrorCode.RESPONSE_TOO_LARGE,
                             )
                         } else {
                             LitxdbHttpResponse(
@@ -410,8 +460,24 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: LitxdbReplayBlockedException) {
+            if (call.isCanceled()) {
+                LitxdbHttpResponse(status = 0, error = litxdbErrorCodeFor(e, call, guard))
+            } else {
+                val stored = guard.lastResponseOrNull
+                if (stored != null) {
+                    LitxdbHttpResponse(
+                        status = stored.status,
+                        headers = stored.headers,
+                        body = null,
+                        error = null,
+                    )
+                } else {
+                    LitxdbHttpResponse(status = 0, error = LitxdbErrorCode.IO_FAILURE)
+                }
+            }
         } catch (e: Exception) {
-            LitxdbHttpResponse(status = 0, error = e.javaClass.simpleName)
+            LitxdbHttpResponse(status = 0, error = litxdbErrorCodeFor(e, call, guard))
         } finally {
             synchronized(activeLock) { activeCalls -= call }
         }
@@ -432,6 +498,55 @@ class LitxdbOkHttpTransport : LitxdbHttpTransport {
     }
 }
 
+private fun litxdbHttpClient(
+    dns: Dns,
+    socketFactory: SocketFactory?,
+    sslSocketFactory: SSLSocketFactory?,
+    trustManager: X509TrustManager?,
+    connectionRecovery: Boolean,
+    connectTimeoutMillis: Long,
+    readTimeoutMillis: Long,
+    writeTimeoutMillis: Long,
+    callTimeoutMillis: Long,
+): OkHttpClient {
+    require((sslSocketFactory == null) == (trustManager == null)) {
+        "sslSocketFactory and trustManager must be provided together"
+    }
+    val builder = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .cookieJar(CookieJar.NO_COOKIES)
+        .retryOnConnectionFailure(connectionRecovery)
+        .dns(dns)
+        .addNetworkInterceptor(LitxdbReplayBlockingInterceptor())
+        .connectTimeout(connectTimeoutMillis, TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
+        .writeTimeout(writeTimeoutMillis, TimeUnit.MILLISECONDS)
+        .callTimeout(callTimeoutMillis, TimeUnit.MILLISECONDS)
+    if (socketFactory != null) builder.socketFactory(socketFactory)
+    if (sslSocketFactory != null && trustManager != null) {
+        builder.sslSocketFactory(sslSocketFactory, trustManager)
+    }
+    return builder.build()
+}
+
+private fun litxdbErrorCodeFor(e: Exception, call: Call, guard: LitxdbReplayGuard): String = when {
+    call.isCanceled() && (guard.cancelRequested || Thread.currentThread().isInterrupted) ->
+        LitxdbErrorCode.CANCELLED
+    // OkHttp cancels the call when the call deadline expires; that is a timeout, not a caller cancellation.
+    call.isCanceled() -> LitxdbErrorCode.TIMEOUT
+    e is InterruptedException || Thread.currentThread().isInterrupted -> LitxdbErrorCode.CANCELLED
+    e is LitxdbReplayBlockedException -> LitxdbErrorCode.IO_FAILURE
+    e is UnknownHostException -> LitxdbErrorCode.DNS_FAILURE
+    e is SocketTimeoutException -> LitxdbErrorCode.TIMEOUT
+    e is InterruptedIOException -> LitxdbErrorCode.TIMEOUT
+    e is SSLException -> LitxdbErrorCode.TLS_FAILURE
+    e is ConnectException -> LitxdbErrorCode.CONNECT_FAILURE
+    e is NoRouteToHostException -> LitxdbErrorCode.CONNECT_FAILURE
+    e is SocketException -> LitxdbErrorCode.CONNECT_FAILURE
+    else -> LitxdbErrorCode.IO_FAILURE
+}
+
 private sealed interface BodyResult {
     data class Body(val text: String) : BodyResult
     data class Failure(val failure: HttpFailure) : BodyResult
@@ -440,22 +555,60 @@ private sealed interface BodyResult {
 private sealed interface HttpFailure {
     data class RateLimited(val retryAfterSeconds: Int?, val message: String) : HttpFailure
     data class Challenge(val message: String) : HttpFailure
-    data class Unavailable(val message: String, val retryable: Boolean) : HttpFailure
+    data class Unavailable(
+        val message: String,
+        val retryable: Boolean,
+        val failure: LitxdbTransportFailure? = null,
+    ) : HttpFailure
     data class Rejected(val message: String) : HttpFailure
 }
 
 private fun HttpFailure.toClientOutcome(): LitxdbClientOutcome = when (this) {
     is HttpFailure.RateLimited -> LitxdbClientOutcome.RateLimited(retryAfterSeconds = retryAfterSeconds, message = message)
     is HttpFailure.Challenge -> LitxdbClientOutcome.Challenge(message)
-    is HttpFailure.Unavailable -> LitxdbClientOutcome.Unavailable(message = message, retryable = retryable)
+    is HttpFailure.Unavailable -> LitxdbClientOutcome.Unavailable(
+        message = message,
+        retryable = retryable,
+        failure = failure,
+    )
     is HttpFailure.Rejected -> LitxdbClientOutcome.Rejected(message)
 }
 
 private fun HttpFailure.toLookupOutcome(): LitxdbLookupOutcome = when (this) {
     is HttpFailure.RateLimited -> LitxdbLookupOutcome.RateLimited(retryAfterSeconds = retryAfterSeconds, message = message)
     is HttpFailure.Challenge -> LitxdbLookupOutcome.Challenge(message)
-    is HttpFailure.Unavailable -> LitxdbLookupOutcome.Unavailable(message = message, retryable = retryable)
+    is HttpFailure.Unavailable -> LitxdbLookupOutcome.Unavailable(
+        message = message,
+        retryable = retryable,
+        failure = failure,
+    )
     is HttpFailure.Rejected -> LitxdbLookupOutcome.Rejected(message)
+}
+
+private fun unavailable(failure: LitxdbTransportFailure, retryable: Boolean = true): HttpFailure.Unavailable =
+    HttpFailure.Unavailable(
+        message = when (failure) {
+            LitxdbTransportFailure.Dns -> "Couldn't find LitXDB. Check your connection and try again."
+            LitxdbTransportFailure.Connect -> "Couldn't connect to LitXDB. Check your connection and try again."
+            LitxdbTransportFailure.Tls -> "Couldn't make a secure connection to LitXDB. Try again later."
+            LitxdbTransportFailure.Timeout -> "LitXDB didn't respond in time. Try again."
+            LitxdbTransportFailure.Cancelled, LitxdbTransportFailure.UnknownIo ->
+                "Couldn't reach LitXDB. Check your connection and try again."
+        },
+        retryable = retryable,
+        failure = failure,
+    )
+
+private fun failureForTransportError(code: String, status: Int): HttpFailure = when (code) {
+    LitxdbErrorCode.DISALLOWED_REQUEST -> HttpFailure.Rejected("LitXDB request was not allowed.")
+    LitxdbErrorCode.RESPONSE_TOO_LARGE -> HttpFailure.Unavailable("LitXDB response is too large.", retryable = false)
+    LitxdbErrorCode.DNS_FAILURE, "UnknownHostException" -> unavailable(LitxdbTransportFailure.Dns)
+    LitxdbErrorCode.CONNECT_FAILURE, "ConnectException" -> unavailable(LitxdbTransportFailure.Connect)
+    LitxdbErrorCode.TLS_FAILURE, "SSLHandshakeException" -> unavailable(LitxdbTransportFailure.Tls)
+    LitxdbErrorCode.TIMEOUT, "SocketTimeoutException", "InterruptedIOException" ->
+        unavailable(LitxdbTransportFailure.Timeout)
+    LitxdbErrorCode.IO_FAILURE -> unavailable(LitxdbTransportFailure.UnknownIo)
+    else -> unavailable(LitxdbTransportFailure.UnknownIo, retryable = status == 0)
 }
 
 private fun headerValue(headers: Map<String, String>, name: String): String? =

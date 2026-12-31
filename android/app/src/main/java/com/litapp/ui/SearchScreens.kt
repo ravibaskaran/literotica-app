@@ -149,6 +149,11 @@ fun SearchScreen(state: AppState, palette: Palette) {
     val isLitxdb = state.searchEngine == SearchEngine.LitXdb
     val activeLitxdbOptions = state.searchSpec.litxdb
     val showRecovery = resultsState == SearchResultsState.EmptyServerResults && !isLitxdb
+    // P1: one LitXDB filter action per state, so "Edit LitXDB filters" never renders twice.
+    val litxdbFilterAction = LitxdbFilterActionPolicy.forState(
+        resultsState = resultsState,
+        hasRows = state.searchPage.works.isNotEmpty(),
+    )
     val availableTimeOption = if (isLitxdb) null else state.availableTimeOption
     val availableTimeResult = remember(
         availableTimeOption,
@@ -366,13 +371,15 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 }
             }
             if (isLitxdb) {
-                AppButton(
-                    label = "Edit LitXDB filters",
-                    onClick = state::openSearchFilters,
-                    palette = palette,
-                    style = AppButtonStyle.Secondary,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
+                if (litxdbFilterAction == LitxdbFilterAction.Header) {
+                    AppButton(
+                        label = "Edit LitXDB filters",
+                        onClick = state::openSearchFilters,
+                        palette = palette,
+                        style = AppButtonStyle.Secondary,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
                 state.litxdbDraftError?.let { error ->
                     Text(
                         error,
@@ -670,7 +677,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                     icon = Icons.Filled.Search,
                     title = "Find your next story",
                     body = if (isLitxdb) {
-                        "Enter a keyword, or tap Edit LitXDB filters to narrow by rating, length, categories, or tags."
+                        "Enter a keyword, or narrow by rating, length, categories, or tags."
                     } else {
                         "Enter a keyword, or tap Filters to narrow by tags, categories, author, or sort."
                     },

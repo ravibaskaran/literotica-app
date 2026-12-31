@@ -1,5 +1,6 @@
 package com.litapp.data
 
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -104,6 +105,8 @@ class StorySearchRequests(
                     publishIfCurrent(request) { onResult(page) }
                 } catch (cancelled: InterruptedException) {
                     Thread.currentThread().interrupt()
+                } catch (cancelled: CancellationException) {
+                    // A shared client cancelled by a newer submission or by the user is not a failure.
                 } catch (error: Throwable) {
                     publishIfCurrent(request) { onFailure(error) }
                 } finally {
