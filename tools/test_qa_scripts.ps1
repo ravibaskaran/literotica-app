@@ -534,25 +534,148 @@ if (Should-Run "t10-missing-attributes") {
     Add-Check "t10-missing-attributes" ($res.Exit -eq 1 -and $res.Output -match "missing failures attribute") ("exit=$($res.Exit)")
 }
 
+function New-CargoStub([string]$path, [string[]]$testLines) {
+    # No parenthesized block: the echoed target lines contain "(" and ")".
+    $lines = @("@echo off", 'if not "%1"=="test" exit /b 0', 'if "%CARGO_STUB_EMPTY%"=="1" exit /b 0')
+    foreach ($l in $testLines) { $lines += ("echo " + $l) }
+    $lines += "exit /b 0"
+    Set-Content -LiteralPath $path -Encoding ASCII -Value $lines
+}
+
+# Same target/result shape as a real `cargo test --workspace` run (126 tests), with optional
+# one missing target or one target that reports zero tests.
+function Get-CargoStubTargetLines([string]$omitTarget = "", [string]$emptyTarget = "") {
+    $specs = @(
+        @("unittests", "src\lib.rs", "litapp_core", 62),
+        @("tests", "tests\api_flow.rs", "api_flow", 3),
+        @("tests", "tests\cover_vectors.rs", "cover_vectors", 2),
+        @("tests", "tests\live_partial.rs", "live_partial", 10),
+        @("tests", "tests\long_chapter.rs", "long_chapter", 1),
+        @("tests", "tests\reading_journal.rs", "reading_journal", 6),
+        @("tests", "tests\recovery_backup.rs", "recovery_backup", 21),
+        @("tests", "tests\store_flow.rs", "store_flow", 16),
+        @("tests", "tests\upgrade_migration.rs", "upgrade_migration", 4),
+        @("unittests", "src\lib.rs", "litapp_ffi", 1)
+    )
+    $lines = @()
+    foreach ($spec in $specs) {
+        if ($spec[2] -eq $omitTarget) { continue }
+        $count = if ($spec[2] -eq $emptyTarget) { 0 } else { $spec[3] }
+        # Real cargo shape: "Running unittests src\lib.rs (...)" vs "Running tests\api_flow.rs (...)".
+        $label = if ($spec[0] -eq "unittests") { "unittests " } else { "" }
+        $lines += ("     Running {0}{1} (.cache\cargo-target\debug\deps\{2}-0123456789abcdef.exe)" -f $label, $spec[1], $spec[2])
+        $lines += ("test result: ok. {0} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" -f $count)
+    }
+    $lines += "   Doc-tests litapp_core"
+    $lines += "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+    $lines += "   Doc-tests litapp_ffi"
+    $lines += "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+    return $lines
+}
+
 function Invoke-TestHostCargoStub([string]$caseName, [string[]]$testLines) {
     $case = New-CaseDir $caseName
     $fakeRepo = New-FakeRepo $case
     $stubCargo = Join-Path $case "cargo-stub.cmd"
-    $lines = @("@echo off", 'if "%1"=="test" (', '  if "%CARGO_STUB_EMPTY%"=="1" exit /b 0')
-    foreach ($l in $testLines) { $lines += ("  echo " + $l) }
-    $lines += @(')', 'exit /b 0')
-    Set-Content -LiteralPath $stubCargo -Encoding ASCII -Value $lines
+    New-CargoStub $stubCargo $testLines
     $qaPath = Join-Path $case "qa"
     $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipAndroid", "-RepoRoot", $fakeRepo, "-CargoPath", $stubCargo, "-QaDir", $qaPath)
     return $r
 }
 if (Should-Run "t11-cargo-ignored-tests") {
-    $res = Invoke-TestHostCargoStub "t11-cargo-ignored-tests" @("test result: ok. 5 passed; 0 failed; 1 ignored")
-    Add-Check "t11-cargo-ignored-tests" ($res.Exit -eq 1 -and $res.Output -match "FAIL cargo test") ("exit=$($res.Exit)")
+    $ignoredLines = @(Get-CargoStubTargetLines)
+    $replaced = $false
+    for ($i = 0; $i -lt $ignoredLines.Count; $i++) {
+        if (-not $replaced -and $ignoredLines[$i] -match '^test result: ok\. 62 passed; 0 failed; 0 ignored') {
+            $ignoredLines[$i] = "test result: ok. 61 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out"
+            $replaced = $true
+        }
+    }
+    $res = Invoke-TestHostCargoStub "t11-cargo-ignored-tests" $ignoredLines
+    Add-Check "t11-cargo-ignored-tests" ($res.Exit -eq 1 -and $res.Output -match "ignored=1" -and $res.Output -notmatch "missing: ") ("exit=$($res.Exit)")
 }
 if (Should-Run "t12-cargo-malformed-output") {
     $res = Invoke-TestHostCargoStub "t12-cargo-malformed-output" @("garbage output without results")
     Add-Check "t12-cargo-malformed-output" ($res.Exit -eq 1 -and $res.Output -match "malformed output") ("exit=$($res.Exit)")
+}
+
+# ---- T13-T17: cargo target validation and sanitized per-suite manifest ----
+if (Should-Run "t13-cargo-target-missing") {
+    $res = Invoke-TestHostCargoStub "t13-cargo-target-missing" (Get-CargoStubTargetLines -omitTarget "recovery_backup")
+    Add-Check "t13-cargo-target-missing" ($res.Exit -eq 1 -and $res.Output -match "missing: tests:recovery_backup") ("exit=$($res.Exit)")
+}
+if (Should-Run "t14-cargo-target-zero-tests") {
+    $res = Invoke-TestHostCargoStub "t14-cargo-target-zero-tests" (Get-CargoStubTargetLines -emptyTarget "long_chapter")
+    Add-Check "t14-cargo-target-zero-tests" ($res.Exit -eq 1 -and $res.Output -match "zero tests: tests:long_chapter") ("exit=$($res.Exit)")
+}
+if (Should-Run "t15-android-suite-floor") {
+    $case = New-CaseDir "t15-android-suite-floor"
+    $fakeRepo = New-FakeRepo $case
+    $resultsDir = Join-Path $fakeRepo "android\app\build\test-results\testDebugUnitTest"
+    $target = Join-Path $resultsDir "TEST-com.litapp.Stub.xml"
+    $payload = Join-Path $case "payload.xml"
+    Write-XmlPayload $payload 2
+    $stubGradle = Join-Path $case "gradle-stub.cmd"
+    New-StubCmd $stubGradle @("`"{0}`" -NoProfile -Command `"Copy-Item -LiteralPath '{1}' -Destination '{2}' -Force; (Get-Item -LiteralPath '{2}').LastWriteTimeUtc = [datetime]::UtcNow`"" -f $winPs, $payload, $target)
+    $stubCargo = Join-Path $case "cargo-stub.cmd"
+    New-CargoStub $stubCargo (Get-CargoStubTargetLines)
+    $qaPath = Join-Path $case "qa"
+    $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-RepoRoot", $fakeRepo, "-CargoPath", $stubCargo, "-GradlePath", $stubGradle, "-QaDir", $qaPath)
+    $manifest = $null
+    $mp = Join-Path $qaPath "host-test-manifest.json"
+    if (Test-Path -LiteralPath $mp -PathType Leaf) { try { $manifest = Get-Content -LiteralPath $mp -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $manifest = $null } }
+    $targetCount = -1
+    $suiteCount = -1
+    if ($null -ne $manifest) { $targetCount = @($manifest.cargo.targets).Count; $suiteCount = @($manifest.android.suites).Count }
+    $ok = ($r.Exit -eq 1) -and ($r.Output -match "below expected minimum") -and ($null -ne $manifest) -and
+        ($manifest.fullRun -eq $true) -and ($targetCount -eq 12) -and ($suiteCount -eq 1)
+    Add-Check "t15-android-suite-floor" $ok ("exit=$($r.Exit) targets=$targetCount suites=$suiteCount")
+}
+if (Should-Run "t16-manifest-sanitized") {
+    $res = Invoke-TestHostStub "t16-manifest-sanitized" "ok" "valid" @()
+    $mp = Join-Path $res.QaDir "host-test-manifest.json"
+    $raw = ""
+    $manifest = $null
+    if (Test-Path -LiteralPath $mp -PathType Leaf) {
+        $raw = Get-Content -LiteralPath $mp -Raw -Encoding UTF8
+        try { $manifest = $raw | ConvertFrom-Json } catch { $manifest = $null }
+    }
+    $ok = ($res.Exit -eq 2) -and ($null -ne $manifest) -and ($manifest.fullRun -eq $false) -and
+        ($manifest.cargo.ran -eq $false) -and (@($manifest.android.suites).Count -eq 1) -and
+        ([string]$manifest.android.suites[0].name -eq "com.litapp.Stub") -and ([int]$manifest.android.suites[0].tests -eq 2) -and
+        ($raw -notmatch [regex]::Escape($root)) -and ($raw -notmatch [regex]::Escape($env:USERPROFILE))
+    Add-Check "t16-manifest-sanitized" $ok ("exit=$($res.Exit) manifestBytes=$($raw.Length)")
+}
+if (Should-Run "t17-stale-manifest-not-reused") {
+    $case = New-CaseDir "t17-stale-manifest-not-reused"
+    $fakeRepo = New-FakeRepo $case
+    $qa = Join-Path $case "qa"
+    New-Item -ItemType Directory -Force -Path $qa | Out-Null
+    $mp = Join-Path $qa "host-test-manifest.json"
+    Set-Content -LiteralPath $mp -Value '{"schema":1,"fullRun":true,"android":{"ran":true,"suiteCount":133,"suites":[{"name":"com.stale.OldTest","tests":1}]}}' -Encoding ASCII
+    $stub = Join-Path $case "gradle-stub.cmd"
+    New-StubCmd $stub @("exit /b 0")
+    $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-RepoRoot", $fakeRepo, "-GradlePath", $stub, "-QaDir", $qa)
+    $raw = ""
+    $manifest = $null
+    if (Test-Path -LiteralPath $mp -PathType Leaf) {
+        $raw = Get-Content -LiteralPath $mp -Raw -Encoding UTF8
+        try { $manifest = $raw | ConvertFrom-Json } catch { $manifest = $null }
+    }
+    $ok = ($r.Exit -eq 1) -and ($r.Output -match "Android test results missing or empty") -and ($null -ne $manifest) -and
+        ($manifest.android.ran -eq $false) -and ($raw -notmatch "com\.stale\.OldTest")
+    Add-Check "t17-stale-manifest-not-reused" $ok ("exit=$($r.Exit) ran=$($manifest.android.ran)")
+}
+if (Should-Run "t18-stale-manifest-clear-failure") {
+    $case = New-CaseDir "t18-stale-manifest-clear-failure"
+    $fakeRepo = New-FakeRepo $case
+    $qa = Join-Path $case "qa"
+    $mp = Join-Path $qa "host-test-manifest.json"
+    New-Item -ItemType Directory -Force -Path $mp | Out-Null
+    Set-Content -LiteralPath (Join-Path $mp "keep.txt") -Value "x" -Encoding ASCII
+    $r = Invoke-Child $winPs @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $testHost, "-SkipRust", "-SkipAndroid", "-RepoRoot", $fakeRepo, "-QaDir", $qa)
+    $ok = ($r.Exit -eq 1) -and ($r.Output -match "cannot remove stale manifest")
+    Add-Check "t18-stale-manifest-clear-failure" $ok ("exit=$($r.Exit)")
 }
 
 # ---- S1-S3: sign_release.ps1 fast-path reuse refusal/verification (stub tools) ----

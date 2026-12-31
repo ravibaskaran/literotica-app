@@ -1354,12 +1354,23 @@ fun LitxdbFiltersScreen(state: AppState, palette: Palette) {
 
                     SectionHeading("LitXDB 18+ confirmation", palette, modifier = Modifier.padding(bottom = 2.dp))
                     Text(
-                        litxdbTermsStatusLabel(state.litxdbTermsStatus),
+                        if (state.litxdbWithdrawalFailed) {
+                            LITXDB_WITHDRAWAL_NOT_SAVED_LABEL
+                        } else {
+                            litxdbTermsStatusLabel(state.litxdbTermsStatus)
+                        },
                         color = palette.ink,
                         style = AppType.control,
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
-                    if (state.litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED) {
+                    if (state.litxdbWithdrawalFailed) {
+                        AppButton(
+                            label = "Retry withdrawal",
+                            onClick = { state.withdrawLitxdbTerms() },
+                            palette = palette,
+                            style = AppButtonStyle.Secondary,
+                        )
+                    } else if (state.litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED) {
                         Text(
                             "Withdrawing turns off LitXDB and returns to Literotica without deleting your Library.",
                             color = palette.mut,

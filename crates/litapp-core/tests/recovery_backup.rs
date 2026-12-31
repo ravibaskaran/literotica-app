@@ -2018,3 +2018,85 @@ fn local_writes_refuse_metadata_beyond_the_text_budget() {
     drop(store);
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// Cross-language error-copy coupling with the Kotlin Privacy screen. `PrivacyScreen.kt`
+/// matches these exact substrings and shows its own copy instead of the raw core text, so
+/// rewording either core message must fail here before it silently changes the screen.
+#[test]
+fn core_backup_errors_keep_the_substrings_the_privacy_screen_matches() {
+    let folder = temp_folder("error-copy-coupling");
+
+    // 1. A bundled downloaded work whose cover key already belongs to another local work.
+    let source_path = folder.join("source.db");
+    let mut source = Store::open(source_path.to_str().unwrap()).unwrap();
+    source.seed(&seed_payload()).unwrap();
+    publish_export_eligible_work(&mut source, "lit:coupling-import", "Coupling prose.");
+    let export = source.export_local_metadata_backup().unwrap();
+    assert!(
+        export.backup_json.contains("\"exportedAtMillis\":"),
+        "Kotlin backupPayloadIdentity masks this exact field name"
+    );
+
+    let target_path = folder.join("target.db");
+    let mut target = Store::open(target_path.to_str().unwrap()).unwrap();
+    target.seed(&seed_payload()).unwrap();
+    let local_id = "lit:coupling-local";
+    target
+        .upsert_live_work(&LiveWorkPayload {
+            work_id: local_id.into(),
+            cover_key: local_id.into(),
+            title: "Coupling Local".into(),
+            author: "A. Reed".into(),
+            category: "FICTION".into(),
+            content_type: "story".into(),
+            source_id: "coupling-local".into(),
+            chapters: vec![SeedChapter {
+                title: "One".into(),
+                paragraphs: vec!["Coupling local prose.".into()],
+            }],
+            mark_downloaded: false,
+            download_generation: None,
+        })
+        .unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&export.backup_json).unwrap();
+    value["downloadedWorks"][0]["coverKey"] = serde_json::json!(local_id);
+    let conflict_bytes = serde_json::to_vec(&value).unwrap();
+    let conflict = match target.preview_local_metadata_restore(&conflict_bytes) {
+        Ok(_) => panic!("a cover key collision must be refused"),
+        Err(error) => error,
+    };
+    assert!(
+        conflict.contains("conflicts with an existing local work"),
+        "Kotlin BACKUP_CONFLICT_MESSAGE no longer matches the core error: {conflict}"
+    );
+
+    // 2. Local metadata over the export budget.
+    let budget_path = folder.join("budget.db");
+    let mut budget = Store::open(budget_path.to_str().unwrap()).unwrap();
+    budget.seed(&seed_payload()).unwrap();
+    let manifest = budget.open_reader("work:alpha").unwrap().unwrap();
+    let note = "n".repeat(16 * 1024);
+    {
+        let conn = rusqlite::Connection::open(&budget_path).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        for _ in 0..128 {
+            tx.execute(
+                "INSERT INTO bookmark(work_id, revision_id, ordinal, text_hash, utf16_offset, lead, note, created_at)
+                 VALUES ('work:alpha', ?1, 0, '0000000000000000', 0, '', ?2, 0)",
+                rusqlite::params![manifest.revision_id, note],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let size_error = budget.export_local_metadata_backup().unwrap_err();
+    assert!(
+        size_error.contains("local backup metadata exceeds size limit"),
+        "Kotlin BACKUP_EXPORT_TOO_LARGE_MESSAGE no longer matches the core error: {size_error}"
+    );
+
+    drop(budget);
+    drop(target);
+    drop(source);
+    fs::remove_dir_all(folder).unwrap();
+}

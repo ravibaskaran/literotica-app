@@ -86,6 +86,19 @@ object LitXdbTermsPolicy {
         record != null && record.confirmed && record.noticeVersion in 0 until LITXDB_NOTICE_VERSION
 }
 
+/**
+ * What storage actually accepted during a withdrawal.
+ *
+ * Only [CLEARED] erased the record. [REPLACED] wrote a verified non-affirmative
+ * record in its place, which denies a restart but leaves the old value unerased.
+ * [UNSAVED] reached no durable storage; only this process blocks the scope.
+ */
+enum class LitXdbWithdrawalOutcome {
+    CLEARED,
+    REPLACED,
+    UNSAVED,
+}
+
 /** Scoped local persistence supplied by the caller (guest profile or local opaque profile). */
 interface LitXdbTermsStore {
     fun read(scopeKey: String): String?
@@ -123,22 +136,33 @@ class LitXdbTermsRepository(
         return allowed
     }
 
-    fun withdraw(): Boolean {
+    /**
+     * Withdraws the confirmation and reports what storage accepted. A failed
+     * removal always blocks this process, and is backed by a durable
+     * non-affirmative record only when a fresh read verifies that record.
+     */
+    fun withdrawOutcome(): LitXdbWithdrawalOutcome {
         val cleared = runCatching { store.clear(scopeKey) }.getOrDefault(false)
         if (cleared && !LitXdbTermsPolicy.canEnable(readStored())) {
             blockAfterFailedWithdrawal = false
             failedWithdrawalScopes(store).remove(scopeKey)
-            return true
+            return LitXdbWithdrawalOutcome.CLEARED
         }
         // When deletion fails, try to replace the affirmative record with a
         // durable non-affirmative tombstone so a restart cannot re-enable it.
-        runCatching {
+        val replaced = runCatching {
             store.write(scopeKey, LitXdbTermsPolicy.encode(LitXdbTermsPolicy.withdraw()))
-        }
+        }.getOrDefault(false) && LitXdbTermsPolicy.status(readStored()) == LitXdbTermsStatus.DECLINED
         blockAfterFailedWithdrawal = true
         failedWithdrawalScopes(store).add(scopeKey)
-        return false
+        return if (replaced) LitXdbWithdrawalOutcome.REPLACED else LitXdbWithdrawalOutcome.UNSAVED
     }
+
+    /**
+     * True only when the stored record was erased. Callers that show copy must
+     * use [withdrawOutcome], which also reports a durable replacement record.
+     */
+    fun withdraw(): Boolean = withdrawOutcome() == LitXdbWithdrawalOutcome.CLEARED
 
     fun disclosureText(): String = LITXDB_DISCLOSURE_TEXT
 

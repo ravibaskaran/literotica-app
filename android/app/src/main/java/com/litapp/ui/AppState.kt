@@ -227,6 +227,7 @@ import com.litapp.litxdb.LitXdbTermsPolicy
 import com.litapp.litxdb.LitXdbTermsRepository
 import com.litapp.litxdb.LitXdbTermsStatus
 import com.litapp.litxdb.LitXdbTermsStore
+import com.litapp.litxdb.LitXdbWithdrawalOutcome
 import com.litapp.litxdb.LitxdbActivationOutcome
 import com.litapp.litxdb.LitxdbAgeHandoffController
 import com.litapp.litxdb.LitXdbAgeHandoffMode
@@ -616,11 +617,112 @@ class AppState(
     var pendingBackupExport by mutableStateOf<BackupExportResult?>(null)
     var pendingBackupRestoreJson by mutableStateOf<String?>(null)
     var pendingBackupRestorePreview by mutableStateOf<RestorePreview?>(null)
+    var backupOperationBusy by mutableStateOf(false)
+        private set
+    var backupWriteRetry by mutableStateOf<BackupWriteRetry?>(null)
+        private set
+    var backupStatusMessage by mutableStateOf<String?>(null)
+    var backupErrorMessage by mutableStateOf<String?>(null)
+    /** True only after the restore committed but refreshing visible app state failed; Retry never reapplies restore. */
+    var backupRestoreRefreshFailed by mutableStateOf(false)
+        private set
+    private var backupRestorePreviousSelectedList: LocalList? = null
 
     /** Drops both halves of a staged restore so a dismissed or stale preview cannot resurface. */
     fun clearBackupRestore() {
         pendingBackupRestoreJson = null
         pendingBackupRestorePreview = null
+    }
+
+    fun requestBackupExportPreview() {
+        if (backupOperationBusy) return
+        backupOperationBusy = true
+        backupWriteRetry = null
+        backupStatusMessage = null
+        backupErrorMessage = null
+        pendingBackupExport = null
+        uiScope.launch {
+            try {
+                pendingBackupExport = exportLocalMetadataBackup()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                backupErrorMessage = backupExportErrorMessage(error)
+            } finally {
+                backupOperationBusy = false
+            }
+        }
+    }
+
+    fun cancelBackupExport() {
+        val hadStaged = pendingBackupExport != null || backupWriteRetry != null
+        pendingBackupExport = null
+        backupWriteRetry = null
+        backupErrorMessage = null
+        if (hadStaged) backupStatusMessage = backupCancelledMessage(isExport = true)
+    }
+
+    fun startBackupExportWrite(destinationUri: String, sink: BackupByteSink) {
+        val staged = pendingBackupExport ?: return
+        writeStagedBackup(staged, destinationUri, sink)
+    }
+
+    fun retryBackupWrite(sink: BackupByteSink) {
+        val retry = backupWriteRetry ?: return
+        writeStagedBackup(retry.export, retry.destinationUri, sink)
+    }
+
+    private fun writeStagedBackup(staged: BackupExportResult, destinationUri: String, sink: BackupByteSink) {
+        if (backupOperationBusy) return
+        backupOperationBusy = true
+        // Close the preview once the write starts so a late Cancel cannot be silently overwritten.
+        pendingBackupExport = null
+        backupStatusMessage = null
+        backupErrorMessage = null
+        uiScope.launch {
+            try {
+                // Never write previewed text: permission, revision or metadata changes refresh it.
+                val fresh = exportLocalMetadataBackup()
+                if (!isStagedExportStillCurrent(staged, fresh)) {
+                    pendingBackupExport = fresh
+                    backupWriteRetry = null
+                    backupStatusMessage = BACKUP_PREVIEW_CHANGED_MESSAGE
+                    return@launch
+                }
+                val outcome = sink.write(fresh.backupJson.toByteArray(Charsets.UTF_8), destinationUri)
+                val feedback = backupWriteFeedback(outcome, fresh)
+                backupStatusMessage = feedback.statusMessage
+                backupErrorMessage = feedback.errorMessage
+                backupWriteRetry = if (feedback.keepRetry) BackupWriteRetry(fresh, destinationUri) else null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                backupErrorMessage = backupExportErrorMessage(error)
+            } finally {
+                backupOperationBusy = false
+            }
+        }
+    }
+
+    fun startBackupRestore(backupJson: String) {
+        if (backupOperationBusy) return
+        clearBackupRestore()
+        backupOperationBusy = true
+        pendingBackupExport = null
+        backupWriteRetry = null
+        backupStatusMessage = null
+        backupErrorMessage = null
+        uiScope.launch {
+            try {
+                backupStatusMessage = buildRestoreDoneMessage(restoreLocalMetadataBackup(backupJson))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                backupErrorMessage = backupRestoreErrorMessage()
+            } finally {
+                backupOperationBusy = false
+            }
+        }
     }
 
     /** Private local lists, and the works in the one being viewed. */
@@ -692,6 +794,9 @@ class AppState(
     var litxdbTermsPromptVisible by mutableStateOf(false)
         private set
     var litxdbTermsMessage by mutableStateOf<String?>(null)
+        private set
+    /** True when withdrawal reached no durable record; the UI offers an explicit retry. */
+    var litxdbWithdrawalFailed by mutableStateOf(false)
         private set
     var litxdbAvailability by mutableStateOf<LitxdbProviderAvailability>(
         LitxdbProviderAvailability.Disabled(
@@ -6209,6 +6314,7 @@ class AppState(
     }
 
     private fun restoreLitxdbState(rawPreference: String?) {
+        litxdbWithdrawalFailed = false
         searchEnginePreference = decodeSearchEnginePreference(rawPreference)
         refreshLitxdbAvailability()
         val decision = resolveDefaultEngine(searchEnginePreference, litxdbEnabledForSearch)
@@ -6278,19 +6384,26 @@ class AppState(
         }
         litxdbTermsPromptVisible = false
         litxdbTermsMessage = null
+        litxdbWithdrawalFailed = false
         searchEngineNotice = null
         return true
     }
 
     fun withdrawLitxdbTerms(): Boolean {
         ensureLitxdbController()
-        val cleared = litxdbTermsRepository?.withdraw() == true
+        val outcome = litxdbTermsRepository?.withdrawOutcome() ?: LitXdbWithdrawalOutcome.UNSAVED
         litxdbAgeHandoffController?.withdraw()
         refreshLitxdbAvailability()
         disableLitxdbProviderState()
-        if (cleared) searchEngineNotice = null
-        litxdbTermsMessage = if (cleared) "18+ confirmation withdrawn." else "Couldn't clear your 18+ confirmation. Retry."
-        return cleared
+        litxdbWithdrawalFailed = outcome == LitXdbWithdrawalOutcome.UNSAVED
+        if (outcome == LitXdbWithdrawalOutcome.CLEARED) searchEngineNotice = null
+        litxdbTermsMessage = when (outcome) {
+            LitXdbWithdrawalOutcome.CLEARED -> "18+ confirmation withdrawn."
+            LitXdbWithdrawalOutcome.REPLACED ->
+                "18+ confirmation withdrawn. A disabled record stays on this device because it couldn't be erased."
+            LitXdbWithdrawalOutcome.UNSAVED -> "Couldn't clear your 18+ confirmation. Retry."
+        }
+        return outcome == LitXdbWithdrawalOutcome.CLEARED
     }
 
     private fun cancelSearchRequests(): Long {
@@ -6339,6 +6452,8 @@ class AppState(
                 litxdbScopeKey = store.rotateScope()
                 store.clear(previous)
                 litxdbTermsRepository = LitXdbTermsRepository(store, litxdbScopeKey)
+                litxdbWithdrawalFailed = false
+                litxdbTermsMessage = null
             }
         }
         refreshLitxdbAvailability()
@@ -8394,14 +8509,21 @@ class AppState(
         val blocks = if (window == null) repo.loadAllBlocks(manifest.revisionId) else emptyList()
         val stored = repo.getPosition(work.id)
         val located = stored?.let { repo.locate(work.id, it) }
+        var historyFailed = false
         try {
             repo.touchHistory(work.id)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Reading continues when history cannot be recorded.
+            historyFailed = true
         }
-        history = repo.listWorks("history")
+        try {
+            history = repo.listWorks("history")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            historyFailed = true
+        }
         val start = resolveReaderStart(
             startOrdinal = startOrdinal,
             startOffset = startOffset,
@@ -8432,7 +8554,7 @@ class AppState(
             restoredAnchor = stored,
             selectedOrdinal = focus,
             selectedOffset = start.offset,
-            message = start.message,
+            message = readerOpenMessage(start.message, historyFailed),
             focusOrdinal = focus,
             window = window,
             hasExplicitSelection = false,
@@ -8923,10 +9045,27 @@ class AppState(
                     passiveSinceSelection = true,
                 )
             }
+            if (readerEpoch == epoch) clearReaderProgressFailure()
             noteReaderActivity()
             true
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (!isRecoverableReaderFailure(failure)) throw failure
+            if (readerEpoch == epoch) showReaderPersistenceFailure(ReaderPersistenceFailure.Progress)
             false
+        }
+    }
+
+    private fun showReaderPersistenceFailure(failure: ReaderPersistenceFailure) {
+        val current = reader ?: return
+        readerPersistenceNotice(failure, current.message)?.let { notice ->
+            reader = current.copy(message = notice)
+        }
+    }
+
+    private fun clearReaderProgressFailure() {
+        val current = reader ?: return
+        if (current.message == ReaderPersistenceFailure.Progress.message) {
+            reader = current.copy(message = null)
         }
     }
 
@@ -9296,47 +9435,87 @@ class AppState(
             repo.restoreLocalMetadataBackup(backupJson)
         }
         withContext(NonCancellable) {
-            try {
-                val updatedWorks = withContext(Dispatchers.IO) { repo.listWorks("all") }
-                val updatedSaved = withContext(Dispatchers.IO) { repo.listWorks("saved") }
-                val updatedHistory = withContext(Dispatchers.IO) { repo.listWorks("history") }
-                val updatedOffline = withContext(Dispatchers.IO) { repo.listWorks("offline") }
-                val updatedLists = withContext(Dispatchers.IO) { repo.lists() }
-                val currentSelectedList = selectedList?.let { current ->
-                    updatedLists.firstOrNull { it.id == current.id } ?: updatedLists.firstOrNull { it.name == current.name }
-                }
-                val updatedListItems = currentSelectedList?.let { list ->
-                    withContext(Dispatchers.IO) { repo.listItems(list.id) }
-                }.orEmpty()
-                val updatedStats = withContext(Dispatchers.IO) { repo.storageStats() }
-                reloadReadingStates()
-                works = updatedWorks
-                saved = updatedSaved
-                history = updatedHistory
-                offline = updatedOffline
-                lists = updatedLists
-                listsRevision += 1
-                localListMemberWorkIds = withContext(Dispatchers.IO) {
-                    runCatching {
-                        updatedLists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
-                    }.getOrDefault(localListMemberWorkIds)
-                }
-                selectedList = currentSelectedList
-                listItems = updatedListItems
-                storageStats = updatedStats
-                selected = selected?.let { current -> updatedWorks.firstOrNull { it.id == current.id } ?: current }
-                invalidateReaderOpen()
-                cancelReaderPageFetch()
-                reader = null
-                contents = null
-                readerTimeline = null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // The restore already committed; return its honest summary even if a refresh read fails.
-            }
+            backupRestorePreviousSelectedList = selectedList
+            invalidateStaleBackupState()
+            refreshBackupRestoreState()
         }
         return summary
+    }
+
+    /** Retry only the post-restore view refresh; the restore transaction is never re-applied. */
+    suspend fun retryBackupRestoreRefresh(): Boolean {
+        if (backupOperationBusy) return backupRestoreRefreshFailed
+        backupOperationBusy = true
+        return try {
+            withContext(NonCancellable) { refreshBackupRestoreState() }
+        } finally {
+            backupOperationBusy = false
+        }
+    }
+
+    private fun invalidateStaleBackupState() {
+        invalidateReaderOpen()
+        cancelReaderPageFetch()
+        reader = null
+        readerFetchState = null
+        contents = null
+        readerTimeline = null
+        works = emptyList()
+        saved = emptyList()
+        history = emptyList()
+        offline = emptyList()
+        readingStates = emptyMap()
+        storageStats = null
+        listsRevision += 1
+        selectedList = null
+        listItems = emptyList()
+        lists = emptyList()
+        localListMemberWorkIds = emptySet()
+    }
+
+    private suspend fun refreshBackupRestoreState(): Boolean {
+        val outcome = loadBackupRestoreRefresh(
+            previousSelectedList = backupRestorePreviousSelectedList,
+            readWorks = { withContext(Dispatchers.IO) { repo.listWorks("all") } },
+            readSaved = { withContext(Dispatchers.IO) { repo.listWorks("saved") } },
+            readHistory = { withContext(Dispatchers.IO) { repo.listWorks("history") } },
+            readOffline = { withContext(Dispatchers.IO) { repo.listWorks("offline") } },
+            readLists = { withContext(Dispatchers.IO) { repo.lists() } },
+            readListItems = { listId -> withContext(Dispatchers.IO) { repo.listItems(listId) } },
+            readMemberWorkIds = { lists ->
+                withContext(Dispatchers.IO) {
+                    lists.flatMap { list -> repo.listItems(list.id).map { it.id } }.toSet()
+                }
+            },
+            readStorageStats = { withContext(Dispatchers.IO) { repo.storageStats() } },
+            reloadReadingStates = {
+                readingStates = withContext(Dispatchers.IO) { repo.listReadingStates() }
+                    .associateBy { it.workId }
+            },
+        )
+        return when (outcome) {
+            is BackupRestoreRefreshOutcome.Refreshed -> {
+                val data = outcome.data
+                works = data.works
+                saved = data.saved
+                history = data.history
+                offline = data.offline
+                lists = data.lists
+                listsRevision += 1
+                localListMemberWorkIds = data.localListMemberWorkIds
+                selectedList = data.selectedList
+                listItems = data.listItems
+                storageStats = data.storageStats
+                selected = selected?.let { current -> data.works.firstOrNull { it.id == current.id } ?: current }
+                backupRestoreRefreshFailed = false
+                backupRestorePreviousSelectedList = null
+                true
+            }
+            BackupRestoreRefreshOutcome.Failed -> {
+                backupRestoreRefreshFailed = true
+                false
+            }
+        }
     }
 
     /**

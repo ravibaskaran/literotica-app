@@ -139,12 +139,25 @@ fun SavedSearchesSheet(state: AppState, palette: Palette, onDismiss: () -> Unit)
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "LitXDB 18+ confirmation: ${litxdbTermsStatusLabel(state.litxdbTermsStatus)}",
+                    "LitXDB 18+ confirmation: " + (
+                        if (state.litxdbWithdrawalFailed) {
+                            LITXDB_WITHDRAWAL_NOT_SAVED_LABEL
+                        } else {
+                            litxdbTermsStatusLabel(state.litxdbTermsStatus)
+                        }
+                        ),
                     color = palette.mut,
                     style = AppType.supporting,
                     modifier = Modifier.weight(1f),
                 )
-                if (state.litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED) {
+                if (state.litxdbWithdrawalFailed) {
+                    TextButton(
+                        onClick = { state.withdrawLitxdbTerms() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Retry withdrawal", color = palette.act, fontWeight = FontWeight.Bold)
+                    }
+                } else if (state.litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED) {
                     TextButton(
                         onClick = { showWithdrawDialog = true },
                         modifier = Modifier.heightIn(min = 48.dp),

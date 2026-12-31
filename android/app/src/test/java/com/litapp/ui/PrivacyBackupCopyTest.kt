@@ -8,6 +8,7 @@ import com.litapp.data.MAX_LOCAL_BACKUP_DOWNLOADED_WORKS
 import com.litapp.data.RestoreSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -153,11 +154,93 @@ class PrivacyBackupCopyTest {
 
     @Test
     fun exportDoneMessageReportsActualDownloadedTextInclusion() {
-        val included = buildExportDoneMessage(export(included = 2))
-        assertTrue(included.contains("Backup saved"))
+        val included = buildExportDoneMessage(export(included = 2), verified = true)
+        assertTrue(included.contains("Backup saved and verified"))
         assertTrue(included.contains("Downloaded stories: 2 included, 0 excluded."))
         assertFalse(included.contains("Metadata only"))
         assertFalse(included.contains("story text is excluded"))
+    }
+
+    @Test
+    fun unverifiedExportSaysWrittenButNotVerifiedAndNeverSaysSaved() {
+        val unverified = buildExportDoneMessage(export(included = 2), verified = false)
+        assertTrue(unverified.contains("could not be read back"))
+        assertFalse(unverified.contains("Backup saved"))
+        assertFalse(unverified.contains("verified ("))
+        assertEquals(BACKUP_WRITE_UNVERIFIED_MESSAGE, unverified.substringBefore(" ("))
+        // The counts and exclusion detail still reach the user either way.
+        assertTrue(unverified.contains("Downloaded stories: 2 included, 0 excluded."))
+    }
+
+    @Test
+    fun verifiedExportIsTheOnlyMessageThatClaimsVerification() {
+        val verified = buildExportDoneMessage(export(), verified = true)
+        assertTrue(verified.startsWith("Backup saved and verified ("))
+        assertFalse(verified.contains("could not be read back"))
+    }
+
+    @Test
+    fun failedWriteOffersRetryAndNeverReadsAsSaved() {
+        val feedback = backupWriteFeedback(BackupWriteOutcome.Failed(destinationOpened = true), export())
+        assertNull(feedback.statusMessage)
+        assertEquals(BACKUP_WRITE_FAILED_MESSAGE, feedback.errorMessage)
+        assertTrue(feedback.keepRetry)
+        assertTrue(BACKUP_WRITE_FAILED_MESSAGE.contains("may be incomplete"))
+    }
+
+    @Test
+    fun interruptedWriteWarnsTheDestinationMayBeIncompleteAndOffersRetry() {
+        val feedback = backupWriteFeedback(
+            BackupWriteOutcome.Cancelled(destinationOpened = true),
+            export(),
+        )
+        assertNull(feedback.statusMessage)
+        assertEquals(BACKUP_WRITE_INTERRUPTED_MESSAGE, feedback.errorMessage)
+        assertTrue(feedback.keepRetry)
+        assertTrue(BACKUP_WRITE_INTERRUPTED_MESSAGE.contains("may be incomplete"))
+    }
+
+    @Test
+    fun cancelBeforeTheDestinationIsOpenedIsNotARetry() {
+        val feedback = backupWriteFeedback(
+            BackupWriteOutcome.Cancelled(destinationOpened = false),
+            export(),
+        )
+        assertEquals("Export cancelled.", feedback.statusMessage)
+        assertNull(feedback.errorMessage)
+        assertFalse(feedback.keepRetry)
+    }
+
+    @Test
+    fun verifiedWriteReportsSuccessWithoutARetrySlot() {
+        val feedback = backupWriteFeedback(BackupWriteOutcome.Verified(12), export())
+        assertTrue(feedback.statusMessage!!.contains("Backup saved and verified"))
+        assertNull(feedback.errorMessage)
+        assertFalse(feedback.keepRetry)
+    }
+
+    @Test
+    fun writtenUnverifiedOutcomeKeepsTheUnverifiedWording() {
+        val feedback = backupWriteFeedback(BackupWriteOutcome.WrittenUnverified(12), export())
+        assertTrue(feedback.statusMessage!!.contains("could not be read back"))
+        assertNull(feedback.errorMessage)
+        assertFalse(feedback.keepRetry)
+    }
+
+    @Test
+    fun previewThatChangedUnderneathTheUserAsksForAnotherReview() {
+        assertTrue(BACKUP_PREVIEW_CHANGED_MESSAGE.contains("Review it again"))
+        assertFalse(BACKUP_PREVIEW_CHANGED_MESSAGE.contains("saved"))
+    }
+
+    @Test
+    fun restoreRefreshWarningStaysDistinctFromAFailedRestore() {
+        assertTrue(RESTORE_REFRESH_FAILED_MESSAGE.contains("Restore finished"))
+        assertTrue(RESTORE_REFRESH_FAILED_MESSAGE.contains("could not reload"))
+        assertTrue(RESTORE_REFRESH_FAILED_MESSAGE.contains("saved"))
+        assertFalse(RESTORE_REFRESH_FAILED_MESSAGE.contains("failed"))
+        assertFalse(buildRestoreDoneMessage(restoreSummary()).contains("reload"))
+        assertFalse(backupRestoreErrorMessage().contains("reload"))
     }
 
     @Test

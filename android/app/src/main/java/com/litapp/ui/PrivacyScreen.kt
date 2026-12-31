@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.litapp.data.BackupExportResult
 import com.litapp.data.MAX_LOCAL_BACKUP_BYTES
 import com.litapp.data.RestorePreview
@@ -41,6 +42,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,6 +61,18 @@ internal const val BACKUP_READ_FAILED_MESSAGE = "Could not read selected file."
 internal const val BACKUP_TOO_LARGE_MESSAGE = "Backup file exceeds maximum size."
 internal const val BACKUP_INVALID_FILE_MESSAGE = "Invalid or unsupported backup file. Current data is unchanged."
 internal const val BACKUP_WRITE_FAILED_MESSAGE = "Could not write the backup file. The destination file may be incomplete."
+internal const val BACKUP_WRITE_INTERRUPTED_MESSAGE =
+    "Export was interrupted. The destination file may be incomplete."
+// Only a read-back proves the copy; a written file the provider will not return is not verified.
+internal const val BACKUP_WRITE_UNVERIFIED_MESSAGE =
+    "Backup written, but the file could not be read back to verify it."
+internal const val BACKUP_PREVIEW_CHANGED_MESSAGE =
+    "Local data changed since the preview. Review it again before saving."
+internal const val BACKUP_RETRY_NOTE =
+    "Retry save writes to the same destination using your current local data."
+internal const val RESTORE_REFRESH_FAILED_MESSAGE =
+    "Restore finished, but this screen could not reload your data. Your restored data is saved; retry the refresh to show it."
+internal const val LITXDB_WITHDRAWAL_NOT_SAVED_LABEL = "withdrawal not saved"
 internal const val BACKUP_RESTORE_FAILED_MESSAGE = "Restore failed. Existing local data was preserved."
 internal const val BACKUP_CONFLICT_MESSAGE =
     "This backup conflicts with an existing local work. Current data is unchanged."
@@ -79,10 +93,15 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    // Reading the chosen file is short and harmless to repeat, so it stays here. The write
+    // itself runs on AppState, where rotation and navigation cannot cancel or duplicate it.
+    var readingRestoreFile by remember { mutableStateOf(false) }
     var litxdbWithdrawOpen by remember { mutableStateOf(false) }
+    val busy = state.backupOperationBusy || readingRestoreFile
+    val statusMessage = state.backupStatusMessage
+    val errorMessage = state.backupErrorMessage
+    val appContext = context.applicationContext
+    val backupSink = remember(appContext) { SafBackupByteSink(appContext) }
 
     // One load path for the first read and for Retry, so both report failure the same way.
     val loadStats: suspend () -> Boolean = {
@@ -103,39 +122,26 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val exportDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri: Uri? ->
-        val export = state.pendingBackupExport
-        state.pendingBackupExport = null
-        if (uri == null || export == null) {
-            statusMessage = backupCancelledMessage(isExport = true)
+        if (state.backupOperationBusy) return@rememberLauncherForActivityResult
+        if (uri == null) {
+            state.cancelBackupExport()
             return@rememberLauncherForActivityResult
         }
-        busy = true
-        errorMessage = null
-        statusMessage = null
-        scope.launch {
-            try {
-                writeTextToUri(context, uri, export.backupJson)
-                statusMessage = buildExportDoneMessage(export)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                errorMessage = BACKUP_WRITE_FAILED_MESSAGE
-            } finally {
-                busy = false
-            }
-        }
+        // AppState re-exports and compares with the staged preview before it opens the
+        // destination, so a permission, revision or metadata change cannot export stale text.
+        state.startBackupExportWrite(uri.toString(), backupSink)
     }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) {
-            statusMessage = backupCancelledMessage(isExport = false)
+            state.backupStatusMessage = backupCancelledMessage(isExport = false)
             return@rememberLauncherForActivityResult
         }
-        busy = true
-        errorMessage = null
-        statusMessage = null
+        readingRestoreFile = true
+        state.backupErrorMessage = null
+        state.backupStatusMessage = null
         scope.launch {
             try {
                 val json = readBoundedBackupText(context, uri)
@@ -146,9 +152,9 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 throw cancelled
             } catch (error: Exception) {
                 state.clearBackupRestore()
-                errorMessage = backupPreviewErrorMessage(error)
+                state.backupErrorMessage = backupPreviewErrorMessage(error)
             } finally {
-                busy = false
+                readingRestoreFile = false
             }
         }
     }
@@ -215,20 +221,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             label = if (busy) "Working…" else "Export backup",
             onClick = {
                 if (busy) return@AppButton
-                busy = true
-                errorMessage = null
-                statusMessage = null
-                scope.launch {
-                    try {
-                        state.pendingBackupExport = state.exportLocalMetadataBackup()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        errorMessage = backupExportErrorMessage(error)
-                    } finally {
-                        busy = false
-                    }
-                }
+                state.requestBackupExportPreview()
             },
             palette = palette,
             enabled = !busy,
@@ -239,8 +232,8 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             label = "Restore from file",
             onClick = {
                 if (busy) return@AppButton
-                errorMessage = null
-                statusMessage = null
+                state.backupErrorMessage = null
+                state.backupStatusMessage = null
                 openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             },
             palette = palette,
@@ -268,14 +261,52 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
+        if (state.backupWriteRetry != null) {
+            AppButton(
+                label = "Retry save",
+                onClick = {
+                    if (busy) return@AppButton
+                    state.retryBackupWrite(backupSink)
+                },
+                palette = palette,
+                style = AppButtonStyle.Secondary,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+            Note(BACKUP_RETRY_NOTE, palette)
+        }
+        if (state.backupRestoreRefreshFailed) {
+            Note(
+                RESTORE_REFRESH_FAILED_MESSAGE,
+                palette,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            AppButton(
+                label = "Retry refresh",
+                onClick = { state.launchUiLoad { retryBackupRestoreRefresh() } },
+                palette = palette,
+                style = AppButtonStyle.Secondary,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            )
+        }
 
         SectionHeading("Privacy", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note("Your library, reading positions and history stay on this device.", palette)
         Note("Choose Save my login on this device to stay signed in after a restart. Signing out keeps your library.", palette)
 
         SectionHeading("LitXDB search", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
+        val litxdbStatusText = if (state.litxdbWithdrawalFailed) {
+            LITXDB_WITHDRAWAL_NOT_SAVED_LABEL
+        } else {
+            litxdbTermsStatusLabel(state.litxdbTermsStatus)
+        }
         Note(
-            "LitXDB 18+ confirmation: ${litxdbTermsStatusLabel(state.litxdbTermsStatus)}. " +
+            "LitXDB 18+ confirmation: $litxdbStatusText. " +
                 "The confirmation stays on this device; LitXDB search uses it only after you choose that engine.",
             palette,
         )
@@ -288,16 +319,16 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         }
         Spacer(Modifier.height(6.dp))
         AppButton(
-            label = if (state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED) {
-                "Withdraw 18+ confirmation"
-            } else {
-                "Review 18+ confirmation"
+            label = when {
+                state.litxdbWithdrawalFailed -> "Retry withdrawal"
+                state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED -> "Withdraw 18+ confirmation"
+                else -> "Review 18+ confirmation"
             },
             onClick = {
-                if (state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED) {
-                    litxdbWithdrawOpen = true
-                } else {
-                    state.requestLitxdbTermsPrompt()
+                when {
+                    state.litxdbWithdrawalFailed -> state.withdrawLitxdbTerms()
+                    state.litxdbTermsStatus == com.litapp.litxdb.LitXdbTermsStatus.CONFIRMED -> litxdbWithdrawOpen = true
+                    else -> state.requestLitxdbTermsPrompt()
                 }
             },
             palette = palette,
@@ -320,7 +351,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     state.pendingBackupExport?.let { export ->
         val preview = export.preview
         AlertDialog(
-            onDismissRequest = { state.pendingBackupExport = null },
+            onDismissRequest = { state.cancelBackupExport() },
             title = { Text("Export backup preview", color = palette.ink, style = AppType.storyTitle) },
             text = {
                 Column(
@@ -347,12 +378,15 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 }
             },
             confirmButton = {
-                TextButton(onClick = { exportDocumentLauncher.launch("litapp-backup.json") }) {
+                TextButton(onClick = {
+                    if (state.backupOperationBusy) return@TextButton
+                    exportDocumentLauncher.launch("litapp-backup.json")
+                }) {
                     Text("Choose file", color = palette.act)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { state.pendingBackupExport = null }) {
+                TextButton(onClick = { state.cancelBackupExport() }) {
                     Text("Cancel", color = palette.mut)
                 }
             },
@@ -403,22 +437,10 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             },
             confirmButton = {
                 TextButton(onClick = {
-                    state.clearBackupRestore()
-                    busy = true
-                    errorMessage = null
-                    statusMessage = null
-                    state.launchUiLoad {
-                        try {
-                            val summary = state.restoreLocalMetadataBackup(restoreJson)
-                            statusMessage = buildRestoreDoneMessage(summary)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            errorMessage = backupRestoreErrorMessage()
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    if (state.backupOperationBusy) return@TextButton
+                    // Runs on AppState: the busy flag and the messages survive rotation while
+                    // the core restore commits under NonCancellable.
+                    state.startBackupRestore(restoreJson)
                 }) {
                     Text("Replace metadata & restore", color = palette.acc)
                 }
@@ -433,13 +455,33 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     }
 }
 
-private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) = withContext(Dispatchers.IO) {
-    val stream = context.contentResolver.openOutputStream(uri, "wt")
-        ?: error("could not open destination file")
-    stream.use { out ->
-        out.write(text.toByteArray(Charsets.UTF_8))
-        out.flush()
-    }
+/**
+ * Android side of the export write, created from the application context so it outlives the
+ * screen; AppState runs the call, which is what keeps a rotation from cancelling it.
+ *
+ * shortcut: SAF has no atomic replace. The provider truncates when the output stream opens,
+ * so a write that dies midway leaves a partial file, which the outcome reports as such.
+ * Upgrade path: a sibling temp document plus provider replace, if SAF ever offers one.
+ */
+private class SafBackupByteSink(context: Context) : BackupByteSink {
+    private val resolver = context.contentResolver
+
+    override suspend fun write(payload: ByteArray, destinationUri: String): BackupWriteOutcome =
+        withContext(Dispatchers.IO) {
+            val uri = destinationUri.toUri()
+            writeBackupPayload(
+                payload = payload,
+                openOutput = {
+                    resolver.openOutputStream(uri, "wt")
+                        ?: throw IOException("could not open destination file")
+                },
+                openVerifyInput = {
+                    resolver.openInputStream(uri)
+                        ?: throw IOException("could not read destination file")
+                },
+                isCancelled = { !isActive },
+            )
+        }
 }
 
 private suspend fun readBoundedBackupText(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -485,10 +527,61 @@ internal fun backupExportExclusionDetail(export: BackupExportResult): String {
     return "Downloaded stories: ${p.downloadedWorkCount} included, $excluded excluded $details"
 }
 
-internal fun buildExportDoneMessage(export: BackupExportResult): String {
+/**
+ * Says exactly what the device can prove: a read-back comparison is "verified", a written
+ * file the provider will not return is not, and neither claims an atomic replacement.
+ */
+internal fun buildExportDoneMessage(export: BackupExportResult, verified: Boolean): String {
     val p = export.preview
-    val base = "Backup saved (${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists)."
+    val counts = "(${p.historyCount} history, ${p.positionCount} positions, ${p.bookmarkCount} bookmarks, ${p.listCount} lists)."
+    val base = if (verified) {
+        "Backup saved and verified $counts"
+    } else {
+        "$BACKUP_WRITE_UNVERIFIED_MESSAGE $counts"
+    }
     return "$base ${backupExportExclusionDetail(export)}"
+}
+
+/** What the Privacy screen should say after one write attempt, and whether it can be retried. */
+internal data class BackupWriteFeedback(
+    val statusMessage: String?,
+    val errorMessage: String?,
+    val keepRetry: Boolean,
+)
+
+/** One honest line per outcome; a failed, interrupted or unverified write never reads as saved. */
+internal fun backupWriteFeedback(
+    outcome: BackupWriteOutcome,
+    export: BackupExportResult,
+): BackupWriteFeedback = when (outcome) {
+    is BackupWriteOutcome.Verified -> BackupWriteFeedback(
+        statusMessage = buildExportDoneMessage(export, verified = true),
+        errorMessage = null,
+        keepRetry = false,
+    )
+    is BackupWriteOutcome.WrittenUnverified -> BackupWriteFeedback(
+        statusMessage = buildExportDoneMessage(export, verified = false),
+        errorMessage = null,
+        keepRetry = false,
+    )
+    is BackupWriteOutcome.Failed -> BackupWriteFeedback(
+        statusMessage = null,
+        errorMessage = BACKUP_WRITE_FAILED_MESSAGE,
+        keepRetry = true,
+    )
+    is BackupWriteOutcome.Cancelled -> if (outcome.destinationOpened) {
+        BackupWriteFeedback(
+            statusMessage = null,
+            errorMessage = BACKUP_WRITE_INTERRUPTED_MESSAGE,
+            keepRetry = true,
+        )
+    } else {
+        BackupWriteFeedback(
+            statusMessage = backupCancelledMessage(isExport = true),
+            errorMessage = null,
+            keepRetry = false,
+        )
+    }
 }
 
 internal fun restoreScopeCopy(): String =

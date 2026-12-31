@@ -7,11 +7,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class FakeTermsStore : LitXdbTermsStore {
-    val values = mutableMapOf<String, String>()
+private class FakeTermsStore(
+    val values: MutableMap<String, String> = mutableMapOf(),
+) : LitXdbTermsStore {
     var failRead = false
     var failWrite = false
     var failClear = false
+
+    /** Reports a successful write without persisting it, like a store whose commit lied. */
+    var dropWriteSilently = false
     var writes = 0
     var clears = 0
 
@@ -23,6 +27,7 @@ private class FakeTermsStore : LitXdbTermsStore {
     override fun write(scopeKey: String, value: String): Boolean {
         writes += 1
         if (failWrite) return false
+        if (dropWriteSilently) return true
         values[scopeKey] = value
         return true
     }
@@ -34,6 +39,10 @@ private class FakeTermsStore : LitXdbTermsStore {
         return true
     }
 }
+
+/** A second store over the same durable bytes, standing in for a process restart. */
+private fun restartStore(durable: MutableMap<String, String>): FakeTermsStore =
+    FakeTermsStore(durable)
 
 class LitXdbTermsTest {
     @Test
@@ -237,6 +246,98 @@ class LitXdbTermsTest {
         store.failClear = false
         assertTrue(LitXdbTermsRepository(store, "guest-local-a").withdraw())
         assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
+    }
+
+    @Test
+    fun booleanWithdrawNeverClaimsErasureWhenOnlyTheTombstonePersisted() {
+        val durable = mutableMapOf<String, String>()
+        val store = FakeTermsStore(durable)
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+
+        store.failClear = true
+        assertFalse(repository.withdraw())
+        assertFalse(repository.isAllowed)
+        assertEquals(LitXdbTermsStatus.DECLINED, LitXdbTermsPolicy.status(durable["guest-local-a"]))
+    }
+
+    @Test
+    fun verifiedTombstoneDeniesAfterRestartAndRetryStillErases() {
+        val durable = mutableMapOf<String, String>()
+        val store = FakeTermsStore(durable)
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+
+        store.failClear = true
+        assertEquals(LitXdbWithdrawalOutcome.REPLACED, repository.withdrawOutcome())
+        assertFalse(repository.isAllowed)
+        assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
+        assertEquals(LitXdbTermsStatus.DECLINED, LitXdbTermsPolicy.status(durable["guest-local-a"]))
+
+        // Restart: a fresh store reads the same durable bytes and must stay denied.
+        assertFalse(LitXdbTermsRepository(restartStore(durable), "guest-local-a").isAllowed)
+
+        // Explicit retry once storage recovers erases the record instead of replacing it.
+        store.failClear = false
+        assertEquals(LitXdbWithdrawalOutcome.CLEARED, repository.withdrawOutcome())
+        assertNull(durable["guest-local-a"])
+        assertFalse(LitXdbTermsRepository(restartStore(durable), "guest-local-a").isAllowed)
+    }
+
+    @Test
+    fun failedClearAndTombstoneBlockOnlyThisProcessAndCannotDenyAfterRestart() {
+        val durable = mutableMapOf<String, String>()
+        val store = FakeTermsStore(durable)
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+        val affirmative = durable["guest-local-a"]
+
+        store.failClear = true
+        store.failWrite = true
+        assertEquals(LitXdbWithdrawalOutcome.UNSAVED, repository.withdrawOutcome())
+        assertFalse(repository.isAllowed)
+        assertFalse(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
+        assertEquals(affirmative, durable["guest-local-a"])
+
+        // Documented limit: storage rejected both the removal and the tombstone, so
+        // the bytes a restart reads are still affirmative. The app must keep the
+        // failure visible and offer Retry instead of claiming the withdrawal held.
+        assertTrue(LitXdbTermsRepository(restartStore(durable), "guest-local-a").isAllowed)
+    }
+
+    @Test
+    fun tombstoneThatStorageDidNotPersistIsNotReportedAsDenied() {
+        val durable = mutableMapOf<String, String>()
+        val store = FakeTermsStore(durable)
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+
+        store.failClear = true
+        store.dropWriteSilently = true
+        assertEquals(LitXdbWithdrawalOutcome.UNSAVED, repository.withdrawOutcome())
+        assertFalse(repository.isAllowed)
+        assertEquals(LitXdbTermsStatus.CONFIRMED, LitXdbTermsPolicy.status(durable["guest-local-a"]))
+        assertTrue(LitXdbTermsRepository(restartStore(durable), "guest-local-a").isAllowed)
+    }
+
+    @Test
+    fun retryAfterUnsavedWithdrawalErasesOnceStorageRecovers() {
+        val durable = mutableMapOf<String, String>()
+        val store = FakeTermsStore(durable)
+        val repository = LitXdbTermsRepository(store, "guest-local-a")
+        assertTrue(repository.confirm())
+
+        store.failClear = true
+        store.failWrite = true
+        assertEquals(LitXdbWithdrawalOutcome.UNSAVED, repository.withdrawOutcome())
+        assertFalse(repository.withdraw())
+
+        store.failClear = false
+        store.failWrite = false
+        assertTrue(repository.withdraw())
+        assertNull(durable["guest-local-a"])
+        assertFalse(repository.isAllowed)
+        assertFalse(LitXdbTermsRepository(restartStore(durable), "guest-local-a").isAllowed)
     }
 
     @Test
