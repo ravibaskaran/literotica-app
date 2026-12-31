@@ -1,5 +1,45 @@
 # Release decision
 
+## 0.6.1 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+
+0.6.1 / versionCode 36 is host-verified, signed and preflight-verified as a candidate only. Source freeze `f822088f27fbb5561b411f84efcb1679f6cc972e` (tree `0a9f4b523dde8eabfdac66f656d5bc3254e34079`). The signed candidate is **NOT installed** and has no device/live acceptance evidence. **No REL-01 is requested or recorded for 0.6.1.** The 0.6.0 and earlier records below are historical for their own artifacts.
+
+### 0.6.1 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 36 / versionName `0.6.1` |
+| Source commit | `f822088f27fbb5561b411f84efcb1679f6cc972e` |
+| Source tree | `0a9f4b523dde8eabfdac66f656d5bc3254e34079` |
+| Signed APK | `.cache/release/litapp-0.6.1-arm64-v8a-signed.apk`, 4,751,279 bytes |
+| APK SHA-256 | `C4DC046306F19C0491CB7BB153CB3B7571200BA826DDEDD5F18F63C98ACA8406` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
+| Packaged liblitapp_ffi.so | 2,369,688 bytes, SHA-256 `89FBD938D6521DF585FF77EEFB0620E8F28DA7964855C76716BB8FD68B7E3BFA` |
+| R8 mapping ID in DEX | `a0055b9efda64d98201556e1206dd05e3019c67444ca0fa39659434b0c7f70f5` |
+| Final unsigned release APK | 4,732,132 bytes, SHA-256 `06A7611D98C22D41EE2816CCBA83E3F0A65756CDF5312F8DB5958CA8AAA740E0` |
+
+### 0.6.1 acceptance gates
+
+| Gate | Status | Observed result |
+|---|---|---|
+| Host source/tests | **PASS** | Frozen source `f822088`: Rust fmt/clippy and 119 tests; Android JVM 132 suites / 1176 tests, 0 failures/errors/skipped; lint 33 warnings / 33 hints / 0 errors; QA selftest 28 checks. Log `.cache/reader-run/061-host-chain2.log`; final native rebuild and release assemble rerun `.cache/reader-run/061-assemble-release2.log`. |
+| Signed artifact/preflight | **PASS** | `.cache/release/litapp-0.6.1-arm64-v8a-signed.apk` 4,751,279 bytes, SHA-256 `C4DC0463...8406`, signer `97890d7f...eaa0`, packaged native byte-exact against fresh build, mapping/DEX provenance and sidecars verified; preflight PASS (`.cache/reader-run/061-preflight.log`) after adding the pinned signer gate. |
+| Owner approvals | **APPLIED** | `AGENTS.md` narrow LitXDB network-policy exception remains applied; `android/app/build.gradle.kts` bumped to 0.6.1 / 36; 0.6.1 includes the owner-requested live LitXDB probe, verified `LocalOnly` + notice-version 2 enablement and audit fixes. |
+| Install and exact-digest identity | **OPEN** | Not installed; no base.apk digest or device evidence for 0.6.1 (Poco not connected; owner said it will be connected later). |
+| LitXDB live + age handoff | **HOST / PROBE PASS; DEVICE/LIVE OPEN** | `tools/litxdb_age_probe.py` sent one plain and one browser-like `POST /api/search` with no age parameter/cookie/credentials; both returned HTTP 200 JSON. Production uses `LocalOnlyLitxdbAgeHandoff`, `litxdbProviderEnabled=true`, network-policy approved, notice version 2; no age endpoint/header/cookie invented; no transmission or receipt claimed. Live UI/device acceptance remains OPEN. |
+| UX/device/live acceptance | **DEFERRED / OPEN** | 0.5.0 regression and 0.6.0/0.6.1 LitXDB checks remain in `.cache/reader-run/acceptance-0.6.0.md`; no phone/ADB operation or on-device live LitXDB check ran. |
+| Release decision | **NO-GO** | No REL-01 for 0.6.1; exact-candidate device/live acceptance must pass before any REL-01 request. |
+
+### 0.6.1 audit and LitXDB gate remediation
+
+- Verified local-only LitXDB gate: notice version 2 copy states local confirmation only; `LocalOnlyLitxdbAgeHandoff` wired in `MainActivity`; public bundle and live probe recorded in `docs/design/LITXDB.md`; probe script retained at `tools/litxdb_age_probe.py`.
+- LitXDB defects fixed: chip removal preserves committed query; cold start with LitXDB default clears official-only filters; in-flight OkHttp call cancels on cancel/switch/withdraw; failed sign-in no longer invalidates active handoff; LitXDB result open reports official Search challenge/retry through `liveReaderError`; confirmation clears stale engine notice; failed withdrawal writes a durable tombstone and blocks new repositories after restart.
+- Reader/account/catalogue defects fixed: paginated restore uses passive position; explicit selection wins over older passive target on reflow; vertical-only restore wait avoids paginated hang; signed-in vault cleanup preserves unsaved warning and fence publication is version-guarded; AuthorsHub failed reload blocks misleading load-more; keyed list state updates LRU and category feed keys include language; SaveDestination cancellation rethrows; BlockText disposal uses latest callback.
+- Search/accessibility fixes: `TonalField` applies the focus requester to the real input; Search rotation no longer cancels a pending search; Save-login checkbox merges its visible label for TalkBack.
+- Release tooling fixes: `release_preflight.ps1` and `sign_release.ps1` enforce the pinned signer (`-ExpectedSigner` default `97890d7f...eaa0`); signing reads root `keystore.properties` first (Gradle's path) with legacy `android/keystore.properties` fallback; `sign_release.ps1 -WriteProperties` writes root; `qa_runner.ps1` forwards `-RepoRoot`; device capture scripts refuse non-debuggable APKs; slug validation is strict; Cloudflare clearance replaces prior data and clears after retry/account transitions.
+- Known policy conflict requiring owner decision: `docs/design/REQUIREMENTS-RESET.md` and `ARCHITECTURE.md` describe metadata-only backup, while v2 backup includes downloaded story text only for works with explicit local export permission and the Privacy UI reports it. This build did not remove that existing v2 feature; reconcile the policy or remove the feature with owner sign-off.
+
 ## 0.6.0 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
 
 0.6.0 / versionCode 35 is host-verified, signed and preflight-verified as a candidate only. Source freeze `fe2d4daaf340728d5dc8ff9eec2cbaeba4650a0f` (tree `1464f7ff84545f7b562f61d72e7de36cf98f35e6`). The signed candidate is **NOT installed** and has no device/live acceptance evidence; the Poco was not connected. **No REL-01 is requested or recorded for 0.6.0.** The 0.5.0 and 0.4.23 records below are historical for their own artifacts.
@@ -93,7 +133,7 @@
 - **Owner explicit dispositions (2026-12-29):** accepted the DL-02 gap if no eligible work exists; accepted the LS-12 residual unverified lifecycle; accepted the unobserved interrupted Retry/manual verification and challenge round trip; accepted signed-in process death/account-switch risk; accepted destructive Clear-history confirmation, restore and error paths as unverified; accepted the non-blocking SaveDestination edge defects as Backlog follow-up. None of these is recorded as a test pass.
 - **Not observed / OPEN:** the items listed above remain unverified on their recorded terms. Do not interrupt the active session; routine logout retesting is excluded by owner request.
 - **WAIVED for this scope, not passes:** backup/restore handset testing, timing, temporary settings/network changes and NX-10 visual/accessibility comparisons.
-- **Accepted constraints:** session-only membership, metadata-only backup, transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
+- **Accepted constraints:** opt-in saved login, backup excludes app preferences and includes downloaded story text only for works with explicit export permission (policy conflict with REQUIREMENTS-RESET/ARCHITECTURE remains for owner decision), transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
 - **DEFERRED:** multi-page offline acquisition and online/external narration or fallback. **BLOCKED:** MX-05 conditional member reads and T-06 additional runtime test dependencies remain outside this release decision; DL-02 remains blocked by absence of an eligible work.
 - **Decision:** REL-01 is recorded for the exact verified digest above under the owner's conditional authorisation, after independent QA concurrence and verified signed/installed digest match. It is not distribution or publishing permission, and no APK upload, GitHub Release or pruning is authorised. A changed build needs fresh evidence; retention and publishing remain separate decisions.
 

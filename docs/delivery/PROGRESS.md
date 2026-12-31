@@ -1,4 +1,30 @@
-# Verification record - 0.6.0 (host verified, signed candidate; NOT installed; live/device OPEN)
+# Verification record - 0.6.1 (host verified, signed candidate; NOT installed; live/device OPEN)
+
+This 0.6.1 record sits above the historical 0.6.0, 0.5.0 and 0.4.23 records. Their results belong to their own artifacts and are not inherited.
+
+## 0.6.1 | Verified local-only LitXDB gate, audit remediation and release candidate
+
+**Status:** Source frozen at `f822088f27fbb5561b411f84efcb1679f6cc972e` (tree `0a9f4b523dde8eabfdac66f656d5bc3254e34079`) with `versionCode 36` / `versionName 0.6.1`. Signed candidate `.cache/release/litapp-0.6.1-arm64-v8a-signed.apk` passes preflight and is **NOT installed**. Device/live acceptance is OPEN; no REL-01.
+
+**Implemented and verified (host):**
+- LitXDB 18+ handoff: live probe `tools/litxdb_age_probe.py` sent one plain and one browser-like `POST https://litxdb.com/api/search` with no age parameter, cookie or credentials; both returned HTTP 200 JSON. Public bundle shows the 18+ gate is local-only `localStorage['litx.adult']`. `LITXDB_NOTICE_VERSION = 2` disclosure now states the confirmation stays on device and no confirmation/age/DOB is sent; `MainActivity` wires `LocalOnlyLitxdbAgeHandoff` with explicit provider/network enablement. No age endpoint/header/cookie invented; no transmission or receipt claimed.
+- Audit remediation: signer pin enforced in `release_preflight.ps1` and `sign_release.ps1`; root/legacy keystore properties path handled; qa_runner forwards `-RepoRoot`; device capture scripts reject non-debuggable APKs; strict story-slug validation in API URL construction and backup work IDs; Cloudflare clearance replaces old data and clears after retry/account changes; failed LitXDB withdrawal writes a durable tombstone and blocks across restarts. UI/state fixes: LitXDB chip removal preserves query, cold start clears official-only filters, cancellable OkHttp calls, failed sign-in keeps handoff, LitXDB results surface Search challenges, stale engine notice cleared, TonalField focus requester on real input, Search rotation cancellation guard, save-login checkbox semantics, Reader reflow/restore fixes, AuthorsHub load-more guard, vault cleanup/fence versioning, keyed list state LRU/language keys, SaveDestination cancellation rethrow, BlockText latest callback.
+- Known policy conflict retained for owner decision: v2 backup exports downloaded story text only with explicit local export permission despite metadata-only wording in `REQUIREMENTS-RESET.md`/`ARCHITECTURE.md`; not removed in this build.
+
+**Artifact identity (verified):**
+- `.cache/release/litapp-0.6.1-arm64-v8a-signed.apk` - 4,751,279 bytes; SHA-256 `C4DC046306F19C0491CB7BB153CB3B7571200BA826DDEDD5F18F63C98ACA8406`; signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`.
+- Packaged `lib/arm64-v8a/liblitapp_ffi.so` - 2,369,688 bytes; SHA-256 `89FBD938D6521DF585FF77EEFB0620E8F28DA7964855C76716BB8FD68B7E3BFA` (matches fresh/staged native bytes).
+- R8 mapping `pg_map_id` in DEX - `a0055b9efda64d98201556e1206dd05e3019c67444ca0fa39659434b0c7f70f5`.
+- Sidecars: `litapp-0.6.1-checksums.txt`, `-mapping.txt`, `-mapping.prt`, `-seeds.txt`, APK `.idsig`.
+- Final unsigned release rebuilt after native rebuild: 4,732,132 bytes; SHA-256 `06A7611D98C22D41EE2816CCBA83E3F0A65756CDF5312F8DB5958CA8AAA740E0`.
+
+**Host evidence (frozen source):**
+- Full offline chain (`.cache/reader-run/061-host-chain2.log`): `FMT=0 TEST=0 CLIPPY=0 GRADLE=0`; BUILD SUCCESSFUL in 10m 20s. Rust 119 tests passed, Clippy `-D warnings` clean; Android JVM **132 suites / 1176 tests / 0 failures / 0 errors / 0 skipped**; lint **33 warnings / 33 hints / 0 errors**.
+- Fresh native rebuild `.cache/reader-run/061-native.log`: 2,369,688 bytes SHA-256 `89FBD938...3BFA`; release assemble rerun `.cache/reader-run/061-assemble-release2.log` BUILD SUCCESSFUL in 1m 21s.
+- Signing `.cache/reader-run/061-sign2.log` and preflight `.cache/reader-run/061-preflight.log` PASS with pinned signer; QA selftest `.cache/reader-run/061-qa-selftest.log` 28 checks / 0 failed.
+
+**Not done / blocked:** 0.6.1 is NOT installed; no device/live acceptance ran; Poco is not connected. No latest-only pruning, APK upload, GitHub Release or REL-01 for 0.6.1.
+
 
 This 0.6.0 record sits above the historical 0.4.23 and 0.5.0 records. Their results belong to their own artifacts and are not inherited.
 

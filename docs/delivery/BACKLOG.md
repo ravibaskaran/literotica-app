@@ -6,26 +6,26 @@ Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance cr
 
 [Research](../design/LITXDB.md) · [12 acceptance stories](UX-0.6.0.md) · [Execution plan](IMPLEMENTATION-PLAN.md)
 
-Owner authorised 0.6.0 development while all 0.5.0 phone and owner-assisted acceptance is deferred. No phone, ADB, install or real-account work is in scope for this queue. Assume third-party LitXDB search/metadata use is permitted for planning; no outreach, partnership, provider sign-off or external approval task is scheduled. The owner approves the narrowly scoped LitXDB search network policy in principle; the `AGENTS.md` exception remains formally unconfirmed until the full proposal is confirmed, so live provider transport stays inactive. LX-01 and LX-03 can start together; lock shared contracts before consumers. Status reflects host evidence in Progress; live and device checks remain open.
+Owner authorised 0.6.0 development while all 0.5.0 phone and owner-assisted acceptance is deferred. No phone, ADB, install or real-account work is in scope for this queue. Assume third-party LitXDB search/metadata use is permitted for planning; no outreach, partnership, provider sign-off or external approval task is scheduled. The narrow LitXDB search network policy exception is applied in `AGENTS.md` with owner approval; live provider transport uses the verified local-only 18+ gate with notice version 2. LX-01 and LX-03 can start together; lock shared contracts before consumers. Status reflects host evidence in Progress; live and device checks remain open.
 
 P0 = minimum safe native search. P1 = advanced discovery. Dependencies are internal work order only; normal project change controls, testing and release authority still apply.
-Status note (0.6.0 signed candidate): Source frozen at fe2d4da / tree 1464f7ff, host chain PASS and signed candidate preflighted with owner-approved 0.6.0 / versionCode 35 bump and AGENTS network-policy exception. NOT installed; device/live OPEN. Production LitXDB remains disabled (providerEnabled=false, network policy code flag false, UnsupportedLitxdbAgeHandoff); public bundle suggests a local-only 18+ gate and LocalOnly + notice-version 2 copy is the recommended next step after owner/operator confirmation. Do not treat host implementation or unit tests as a live or release pass.
+Status note (0.6.1 candidate): Source frozen at f822088, full offline chain and signed preflight recorded in Progress/Readiness. 0.6.1 / versionCode 36 wires the verified `LocalOnly` 18+ gate and notice version 2 after a live probe found no age parameter required by the approved endpoints. NOT installed; device/live OPEN. Do not treat host implementation or unit tests as a live or release pass.
 
 
 | ID | Priority | Deliverable | Dependencies | Status |
 |---|---|---|---|---|
-| LX-01 | P0 | One-time 18+ confirmation, disclosure, upgrade and reset | None | Host implemented (UI entry in Privacy/Saved searches; live gate disabled) / device & live OPEN |
-| LX-02 | P0 | Isolated age handoff on selection, protocol validation and withdrawal | LX-01 | Host fail-closed policy; no verified age mechanism, live disabled / live BLOCKED |
+| LX-01 | P0 | One-time 18+ confirmation, disclosure, upgrade and reset | None | Host implemented, notice version 2, UI entry in Privacy/Saved searches / device & live OPEN |
+| LX-02 | P0 | Isolated age handoff on selection, protocol validation and withdrawal | LX-01 | Host implemented with verified LocalOnly gate (live probe 2026-12-31: HTTP 200, no age parameter) / live & device OPEN |
 | LX-03 | P0 | Provider abstraction with official regression coverage | None | Host implemented (Literotica provider wrapper + official request path) / device OPEN |
 | LX-04 | P0 | Selector, defaults and independent engine state | LX-02, LX-03 | Host implemented / live + device OPEN |
-| LX-05 | P0 | Isolated client, bounded paging and errors | LX-02, LX-03 | Host client/parser/paging implemented; live transport disabled / live BLOCKED |
+| LX-05 | P0 | Isolated client, bounded paging and errors | LX-02, LX-03 | Host client/parser/paging implemented; live probe reached /api/search; device/live acceptance OPEN |
 | LX-06 | P0 | Rating, words, series and sorting | LX-04, LX-05 | Host UI + validation implemented / live + device OPEN |
 | LX-07 | P1 | Tag groups, author/category controls, exclusions | LX-06 | Host UI implemented (author filtering unconfirmed/disabled) / live + device OPEN |
 | LX-08 | P1 | Optional explicit suggestions and taxonomy | LX-05 | Host explicit lookup UI implemented / live + device OPEN |
 | LX-09 | P0 | Engine-scoped presets and local preferences | LX-03, LX-04; extend for LX-07 if enabled | Host codec/summary/default preference implemented / device OPEN |
 | LX-10 | P0 | Official resolution and Library identity | LX-03, LX-05 | Host resolver + explicit open implemented / live + device OPEN |
 | LX-11 | QA | Integrated privacy, regression and device review | All P0 and enabled P1 rows | Host policies/tests reviewed; device/live OPEN |
-| LX-12 | Release | Staged enablement, rollback and decision | LX-11 | BLOCKED: production disabled; enabling approvals required |
+| LX-12 | Release | Staged enablement, rollback and decision | LX-11 | Host candidate built; device/live acceptance and REL-01 OPEN |
 
 **Not planned for LitXDB:** combined search, LitXDB accounts or uploads, cloud history, archive reading, provider audio, HTML extraction, a private proxy, automated challenges, new download eligibility or changes to account, member and offline search. **If the required age handoff is unsupported:** keep that path unavailable, record the specific behaviour and continue other implementation and synthetic tests. Never transmit an invented age field or count a local confirmation as a remote acceptance.
 
