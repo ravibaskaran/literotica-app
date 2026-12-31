@@ -141,7 +141,7 @@ internal class MemberSessionCoordinator {
             }
             MemberCheckOutcome.Unauthorized -> {
                 resetLocal(MemberSessionStatus.ExpiredOrRevoked)
-                memberSessionStatusFromCoordinator()
+                status
             }
             is MemberCheckOutcome.Challenge -> {
                 status = MemberSessionStatus.ChallengeRequired
@@ -168,8 +168,6 @@ internal class MemberSessionCoordinator {
             }
         }
     }
-
-    private fun memberSessionStatusFromCoordinator(): MemberSessionStatus = status
 
     fun markRejected(resultGeneration: Long): Boolean {
         if (!isCurrent(resultGeneration)) return false

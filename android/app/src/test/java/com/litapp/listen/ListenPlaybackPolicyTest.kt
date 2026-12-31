@@ -113,7 +113,7 @@ class ListenPlaybackPolicyTest {
         assertEquals(0L, remainingTimerMillis(timer, 999_000L))
         assertNull(remainingTimerMillis(startTimer(ListenTimerOption.EndOfPage, 0L), 10L))
         assertNull(remainingTimerMillis(startTimer(ListenTimerOption.Off, 0L), 10L))
-        assertNull(remainingTimerMillis(stopTimer(timer), 10L))
+        assertNull(remainingTimerMillis(ListenTimerState(), 10L))
     }
 
     @Test
@@ -127,14 +127,6 @@ class ListenPlaybackPolicyTest {
         assertTrue(timerExpired(later, 602_000L))
         assertFalse(timerExpired(startTimer(ListenTimerOption.EndOfPage, 0L), 10_000_000L))
         assertFalse(timerExpired(startTimer(ListenTimerOption.Off, 0L), 10_000_000L))
-    }
-
-    @Test
-    fun stopTimerResetsToOff() {
-        val stopped = stopTimer(startTimer(ListenTimerOption.Minutes15, 50L))
-        assertEquals(ListenTimerOption.Off, stopped.option)
-        assertNull(stopped.deadlineElapsedMs)
-        assertFalse(stopped.running)
     }
 
     @Test
@@ -344,14 +336,6 @@ class ListenPlaybackPolicyTest {
     }
 
     @Test
-    fun shouldPauseForFocusAllValues() {
-        assertFalse(shouldPauseForFocus(FocusLoss.None))
-        assertTrue(shouldPauseForFocus(FocusLoss.Transient))
-        assertTrue(shouldPauseForFocus(FocusLoss.Permanent))
-        assertTrue(shouldPauseForFocus(FocusLoss.Denied))
-    }
-
-    @Test
     fun focusActionLossAndDenial() {
         assertEquals(FocusAction.Pause, focusAction(FocusEvent.TransientLoss, currentlyPlaying = true))
         assertEquals(FocusAction.None, focusAction(FocusEvent.TransientLoss, currentlyPlaying = false))
@@ -382,37 +366,6 @@ class ListenPlaybackPolicyTest {
         assertNull(nextControlSegment(1, 2, 3))
         assertNull(nextControlSegment(0, 1, 0))
         assertNull(nextControlSegment(0, 1, -1))
-    }
-
-    @Test
-    fun shouldAdvanceAfterConfirmedRejectsStaleCallbacks() {
-        val state = playingState(segmentIndex = 2)
-        assertTrue(shouldAdvanceAfterConfirmed(state, 2, utteranceCurrent = true, generationCurrent = true))
-        assertFalse(shouldAdvanceAfterConfirmed(state, 2, utteranceCurrent = false, generationCurrent = true))
-        assertFalse(shouldAdvanceAfterConfirmed(state, 2, utteranceCurrent = true, generationCurrent = false))
-        assertFalse(shouldAdvanceAfterConfirmed(state, 1, utteranceCurrent = true, generationCurrent = true))
-    }
-
-    @Test
-    fun shouldAdvanceAfterConfirmedRequiresPlayingAndMatchingSegment() {
-        val preparing = playingState(status = ListenPlaybackStatus.Preparing, segmentIndex = 2)
-        assertFalse(shouldAdvanceAfterConfirmed(preparing, 2, true, true))
-
-        val paused = playingState(status = ListenPlaybackStatus.Paused, segmentIndex = 2)
-        assertFalse(shouldAdvanceAfterConfirmed(paused, 2, true, true))
-
-        val noSegment = playingState(status = ListenPlaybackStatus.Playing, segmentIndex = null)
-        assertFalse(shouldAdvanceAfterConfirmed(noSegment, 2, true, true))
-    }
-
-    @Test
-    fun safeResumeSegmentIndexRepeatsUnconfirmed() {
-        assertEquals(4, safeResumeSegmentIndex(confirmedSegmentIndex = 2, currentSegmentIndex = 4))
-        assertEquals(3, safeResumeSegmentIndex(confirmedSegmentIndex = 2, currentSegmentIndex = null))
-        assertEquals(1, safeResumeSegmentIndex(confirmedSegmentIndex = 0, currentSegmentIndex = null))
-        assertNull(safeResumeSegmentIndex(confirmedSegmentIndex = null, currentSegmentIndex = null))
-        assertNull(safeResumeSegmentIndex(confirmedSegmentIndex = -1, currentSegmentIndex = -1))
-        assertEquals(0, safeResumeSegmentIndex(confirmedSegmentIndex = -1, currentSegmentIndex = 0))
     }
 
     @Test

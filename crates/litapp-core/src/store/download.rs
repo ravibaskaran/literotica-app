@@ -450,6 +450,12 @@ impl Store {
              ON CONFLICT(work_id) DO UPDATE SET revision_id=excluded.revision_id",
             params![id, revision_id],
         ))?;
+        // A replacement revision never inherits the retired revision's grant.
+        // Only a row that already names this exact revision survives.
+        storage(tx.execute(
+            "DELETE FROM meta WHERE key = 'work_export_permission:' || ?1 AND value <> ?2",
+            params![id, super::export_permission_explicit(revision_id)],
+        ))?;
         before_commit();
         storage(tx.commit())?;
         Ok(revision_id)
@@ -575,18 +581,7 @@ impl Store {
             storage(tx.execute("DELETE FROM block_fts WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM chapter WHERE revision_id=?1", [revision_id]))?;
             storage(tx.execute("DELETE FROM block WHERE revision_id=?1", [revision_id]))?;
-            storage(tx.execute(
-                "DELETE FROM block_fts WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
-                [id],
-            ))?;
-            storage(tx.execute(
-                "DELETE FROM chapter WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
-                [id],
-            ))?;
-            storage(tx.execute(
-                "DELETE FROM block WHERE revision_id IN (SELECT id FROM revision WHERE work_id=?1 AND is_current=0)",
-                [id],
-            ))?;
+            super::cleanup_inactive_work_bodies(&tx, id).map_err(|_| CoreError::StorageFailure)?;
             storage(tx.execute("DELETE FROM downloaded_revision WHERE work_id=?1", [id]))?;
             // Keep the empty current-revision shell so history, saved work,
             // local lists, and anchors can still resolve to work metadata.
@@ -2527,6 +2522,67 @@ mod tests {
         assert_eq!(after.saved_bytes, 0);
         assert!(after.works.is_empty());
         assert_eq!(after.cache_bytes, cache_text.len() as i64);
+    }
+
+    #[test]
+    fn replacement_publish_clears_the_previous_export_grant() {
+        let (path, mut store) = db();
+        begin(&mut store, 1, 1, 1);
+        store
+            .stage_part(&part(&path, 1, 0, "first exportable copy"))
+            .unwrap();
+        let first = store.publish_download(&work(), 1).unwrap();
+        // Synthetic publish leaves blank author metadata, which backup
+        // validation rejects; give the fixture what a live save provides.
+        store
+            .conn
+            .execute(
+                "UPDATE work SET author='A. Reed', category='FICTION' WHERE id=?1",
+                [work()],
+            )
+            .unwrap();
+        store
+            .record_explicit_export_permission(&work(), first)
+            .unwrap();
+        let export = store.export_local_metadata_backup().unwrap();
+        assert_eq!(export.preview.downloaded_work_count, 1);
+        assert_eq!(export.excluded_downloaded_works_by_validation, 0);
+        assert!(export.backup_json.contains("first exportable copy"));
+
+        begin(&mut store, 2, 2, 1);
+        store
+            .stage_part(&part(&path, 2, 0, "replacement copy text"))
+            .unwrap();
+        let replacement = store.publish_download(&work(), 2).unwrap();
+        assert_ne!(replacement, first);
+
+        // The replacement does not inherit the retired revision's grant: the row
+        // is removed rather than left naming a revision that is gone.
+        let grants: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM meta WHERE key = 'work_export_permission:' || ?1",
+                [work()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(grants, 0);
+        assert!(store
+            .record_explicit_export_permission(&work(), first)
+            .is_err());
+
+        let export = store.export_local_metadata_backup().unwrap();
+        assert_eq!(export.preview.downloaded_work_count, 0);
+        assert_eq!(export.excluded_downloaded_works_by_permission, 1);
+        assert_eq!(export.excluded_downloaded_works_by_validation, 0);
+        assert!(!export.backup_json.contains("replacement copy text"));
+
+        store
+            .record_explicit_export_permission(&work(), replacement)
+            .unwrap();
+        let export = store.export_local_metadata_backup().unwrap();
+        assert_eq!(export.preview.downloaded_work_count, 1);
+        assert!(export.backup_json.contains("replacement copy text"));
     }
 }
 

@@ -969,7 +969,7 @@ class ListenPlaybackController(
             handleAttemptFailure(route, SpeechEngineError.EngineMismatch, token)
             return
         }
-        cancelAudioTimeouts()
+        cancelUtteranceTimeouts()
         val sequence = ++utteranceSequence
         val utteranceId = "lit-$token-$sequence-$index"
         pendingUtteranceId = utteranceId
@@ -1008,7 +1008,7 @@ class ListenPlaybackController(
 
     private fun handleSegmentDone(engine: ListenSpeechEngine, route: SpeechRoute, index: Int, token: Long) {
         if (token != generation || currentEngine !== engine) return
-        cancelAttemptTimeouts()
+        cancelUtteranceTimeouts()
         pendingUtteranceId = null
         pendingUtteranceIndex = null
         pendingUtteranceStarted = false
@@ -2134,7 +2134,7 @@ class ListenPlaybackController(
         return outcome
     }
 
-    private fun cancelAttemptTimeouts() {
+    private fun cancelUtteranceTimeouts() {
         audioTimeoutJob?.cancel()
         audioTimeoutJob = null
         segmentTimeoutJob?.cancel()
@@ -2144,14 +2144,7 @@ class ListenPlaybackController(
     private fun cancelAttemptJobs() {
         engineInitJob?.cancel()
         engineInitJob = null
-        cancelAttemptTimeouts()
-    }
-
-    private fun cancelAudioTimeouts() {
-        audioTimeoutJob?.cancel()
-        audioTimeoutJob = null
-        segmentTimeoutJob?.cancel()
-        segmentTimeoutJob = null
+        cancelUtteranceTimeouts()
     }
 
     private fun startTimerTicker() {

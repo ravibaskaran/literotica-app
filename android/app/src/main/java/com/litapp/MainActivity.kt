@@ -84,13 +84,13 @@ class MainActivity : ComponentActivity() {
         }
         applyWindowColors(this, if (dark) DarkPalette else LightPalette)
 
+        val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val retained = lastCustomNonConfigurationInstance as? RetainedApp
         val connectionRef = retained?.connectionRef ?: AtomicReference(currentDownloadConnection(this))
         this.connectionRef = connectionRef
         val state = retained?.state ?: run {
             val repo = Repo(File(filesDir, "litapp.db").absolutePath)
             val endpointConfig = EndpointConfig.load(this)
-            val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
             val apiClient = LiteroticaApiClient(endpointConfig, diagnosticsAllowed = debugBuild)
             if (debugBuild && intent?.getBooleanExtra("page_diagnostics", false) == true) {
                 apiClient.setStoryPageDiagnosticsEnabled(true)
@@ -156,8 +156,7 @@ class MainActivity : ComponentActivity() {
             }
             // The capture harness names a route through an intent extra. It is
             // honoured only in debuggable builds.
-            val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-            val route = if (debuggable) intent?.getStringExtra("route") else null
+            val route = if (debugBuild) intent?.getStringExtra("route") else null
             com.litapp.ui.DebugRouteEffect(state, route)
             val handledSharedId = remember { mutableStateOf(0L) }
             LaunchedEffect(state.ready) {

@@ -5,7 +5,10 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use super::{now_seconds, revision_owner, Store};
+use super::{
+    now_seconds, revision_owner, Store, MAX_ANCHOR_LEAD_CHARS, MAX_ANCHOR_OFFSET,
+    MAX_ANCHOR_ORDINAL,
+};
 use crate::anchor::{utf16_len, Anchor};
 use crate::backup::{MAX_TEXT_HASH_BYTES, MAX_WORK_ID_BYTES};
 
@@ -14,9 +17,6 @@ pub const MAX_HIGHLIGHT_NOTE_CHARS: usize = 4000;
 pub const MAX_HIGHLIGHT_COLOR_BYTES: usize = 32;
 pub const MAX_SESSION_ID_BYTES: usize = 80;
 
-const MAX_ANCHOR_LEAD_CHARS: usize = 48;
-const MAX_ANCHOR_ORDINAL: i64 = crate::backup::MAX_WORK_BLOCKS as i64;
-const MAX_ANCHOR_OFFSET: i64 = crate::backup::MAX_BLOCK_TEXT_BYTES as i64;
 const MAX_SESSION_ACTIVE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_SESSION_WORDS_ESTIMATE: i64 = 10_000_000;
 const MAX_SESSION_TIMESTAMP: i64 = 253_402_300_799_999;
@@ -600,8 +600,7 @@ impl Store {
         }
         let words = input.words_estimate;
         let now = now_seconds();
-        let inserted = self
-            .conn
+        self.conn
             .execute(
                 "INSERT OR IGNORE INTO reading_session(
                    work_id, revision_id, client_session_id, started_at, ended_at, active_ms, words_estimate, created_at
@@ -618,7 +617,6 @@ impl Store {
                 ],
             )
             .map_err(|e| format!("insert reading session: {e}"))?;
-        let _ = inserted;
         self.conn
             .query_row(
                 "SELECT id, work_id, revision_id, client_session_id, started_at, ended_at, active_ms, words_estimate, created_at

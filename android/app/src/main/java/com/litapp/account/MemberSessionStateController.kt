@@ -105,12 +105,7 @@ internal class MemberSessionStateController(
     fun onAccountSwitch() = clear()
 
     fun clear() {
-        synchronized(lock) {
-            memory.clear()
-            quarantined = false
-            persistence = MemberMemoryPersistence.SessionOnly
-            presence = MemberCredentialPresence.Absent
-        }
+        clearMatching(null)
     }
 
     fun isQuarantined(): Boolean = synchronized(lock) { quarantined }

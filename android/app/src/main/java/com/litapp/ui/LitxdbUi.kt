@@ -50,6 +50,7 @@ import com.litapp.data.SearchFilters
 import com.litapp.data.SearchSort
 import com.litapp.litxdb.LITXDB_DISCLOSURE_TEXT
 import com.litapp.litxdb.LitXdbTermsStatus
+import com.litapp.litxdb.LitxdbDisabledReason
 
 // Pure UI policy shared by Search, Filters, Saved searches and JVM tests.
 
@@ -280,6 +281,10 @@ internal fun litxdbTermsStatusLabel(status: LitXdbTermsStatus): String = when (s
     LitXdbTermsStatus.MISSING, LitXdbTermsStatus.DECLINED, LitXdbTermsStatus.INVALID -> "Not confirmed"
 }
 
+/** Only a missing confirmation is fixed by the terms dialog; every other block needs a different fix. */
+internal fun shouldOpenLitxdbTermsPrompt(reason: LitxdbDisabledReason?): Boolean =
+    reason == LitxdbDisabledReason.TermsRequired
+
 @Composable
 fun LitxdbTermsDialog(state: AppState, palette: Palette) {
     if (state.litxdbTermsPromptVisible) {
@@ -334,7 +339,7 @@ fun LitxdbTermsDialog(state: AppState, palette: Palette) {
                 ) {
                     Text(
                         "Confirm I'm 18 or older",
-                        color = palette.act,
+                        color = if (acknowledged) palette.act else palette.mut,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )

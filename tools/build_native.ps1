@@ -49,13 +49,16 @@ $triple = switch ($Abi) {
 $clang = Join-Path $bin "$triple$Api-clang.cmd"
 if (-not (Test-Path $clang)) { throw "linker not found: $clang" }
 
+$tripleUpper = $triple.ToUpper().Replace('-', '_')
+$tripleEnv = $triple.Replace('-', '_')
+
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $null
 $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $null
-Set-Item -Path "Env:CARGO_TARGET_$($triple.ToUpper().Replace('-','_'))_LINKER" -Value $clang
-Set-Item -Path "Env:CC_$($triple.Replace('-','_'))" -Value $clang
-Set-Item -Path "Env:AR_$($triple.Replace('-','_'))" -Value (Join-Path $bin "llvm-ar.exe")
+Set-Item -Path "Env:CARGO_TARGET_${tripleUpper}_LINKER" -Value $clang
+Set-Item -Path "Env:CC_$tripleEnv" -Value $clang
+Set-Item -Path "Env:AR_$tripleEnv" -Value (Join-Path $bin "llvm-ar.exe")
 # 16 KiB page support: align every LOAD segment to 16 KiB.
-Set-Item -Path "Env:CARGO_TARGET_$($triple.ToUpper().Replace('-','_'))_RUSTFLAGS" -Value "-C link-arg=-Wl,-z,max-page-size=16384"
+Set-Item -Path "Env:CARGO_TARGET_${tripleUpper}_RUSTFLAGS" -Value "-C link-arg=-Wl,-z,max-page-size=16384"
 
 Write-Output "building $triple with $clang (cargo: $cargo)"
 & $cargo build --release --locked --offline --target $triple -p litapp-ffi --manifest-path (Join-Path $root "Cargo.toml")

@@ -295,9 +295,12 @@ class LitxdbSearchClient(private val transport: LitxdbHttpTransport) {
             return BodyResult.Failure(HttpFailure.Unavailable("LitXDB request failed.", retryable = true))
         }
         if (response.error != null) {
-            return BodyResult.Failure(
-                HttpFailure.Unavailable("LitXDB request failed.", retryable = response.status == 0)
-            )
+            val failure = when (response.error) {
+                "disallowed_request" -> HttpFailure.Rejected("LitXDB request was not allowed.")
+                "response_too_large" -> HttpFailure.Unavailable("LitXDB response is too large.", retryable = false)
+                else -> HttpFailure.Unavailable("LitXDB request failed.", retryable = response.status == 0)
+            }
+            return BodyResult.Failure(failure)
         }
         val headers = response.headers
         if (headerValue(headers, "cf-mitigated")?.trim()?.equals("challenge", ignoreCase = true) == true) {

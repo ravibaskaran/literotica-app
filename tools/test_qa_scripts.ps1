@@ -13,7 +13,6 @@ param(
 
 $ErrorActionPreference = "Continue"
 $repo = Split-Path -Parent $PSScriptRoot
-$selfExe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $qaRunner = Join-Path $PSScriptRoot "qa_runner.ps1"
 $testHost = Join-Path $PSScriptRoot "test_host.ps1"
 $winPs = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -21,6 +20,8 @@ $stamp = (Get-Date -Format "yyyyMMdd-HHmmss-fff") + "-" + $PID
 $root = Join-Path $repo ".cache\qa-selftest\$stamp"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $script:results = New-Object System.Collections.Generic.List[object]
+$script:selectedCases = 0
+$script:knownCases = New-Object System.Collections.Generic.List[string]
 
 function Invoke-Child([string]$exe, [string[]]$arguments) {
     $global:LASTEXITCODE = $null
@@ -300,7 +301,11 @@ function Add-Check([string]$name, [bool]$passed, [string]$detail) {
     if ($passed) { Write-Output "PASS $name" } else { Write-Output "FAIL $name :: $detail" }
 }
 
-function Should-Run([string]$name) { return ($Only -eq "" -or $Only -eq $name) }
+function Should-Run([string]$name) {
+    $script:knownCases.Add($name)
+    if ($Only -ne "" -and $Only -eq $name) { $script:selectedCases += 1 }
+    return ($Only -eq "" -or $Only -eq $name)
+}
 
 # ---- R1: missing shell executable (restricted PATH simulation) ----
 if (Should-Run "r1-missing-shell") {
@@ -656,6 +661,11 @@ try {
     $cleanupDetail = $_.Exception.Message
 }
 Add-Check "scratch-cleanup" $cleanupOk $cleanupDetail
+
+if ($Only -ne "" -and $script:selectedCases -eq 0) {
+    Write-Output ("QA SELFTEST: FAIL - no case matched -Only '{0}'; nothing was run. Valid cases: {1}" -f $Only, ($script:knownCases -join ", "))
+    exit 1
+}
 
 $failedCount = @($script:results | Where-Object { -not $_.Passed }).Count
 Write-Output ("QA SELFTEST: {0} checks, {1} failed (scratch cleaned: {2})" -f $script:results.Count, $failedCount, $cleanupOk)

@@ -235,4 +235,84 @@ class PrivacyBackupCopyTest {
             ) == null,
         )
     }
+
+    @Test
+    fun previewErrorNeverEchoesRepoOrProviderText() {
+        assertEquals(
+            BACKUP_INVALID_FILE_MESSAGE,
+            backupPreviewErrorMessage(
+                Exception("core error in preview_local_metadata_restore: invalid backup format"),
+            ),
+        )
+        assertEquals(
+            BACKUP_READ_FAILED_MESSAGE,
+            backupPreviewErrorMessage(
+                java.io.IOException("Permission Denial: reading com.android.providers.media uri content://x"),
+            ),
+        )
+    }
+
+    @Test
+    fun previewErrorKeepsKnownUserFacingReadFailures() {
+        assertEquals(
+            BACKUP_TOO_LARGE_MESSAGE,
+            backupPreviewErrorMessage(Exception(BACKUP_TOO_LARGE_MESSAGE)),
+        )
+        assertEquals(
+            BACKUP_READ_FAILED_MESSAGE,
+            backupPreviewErrorMessage(Exception(BACKUP_READ_FAILED_MESSAGE)),
+        )
+    }
+
+    @Test
+    fun previewErrorFallsBackOnNullBlankOrEmptyMessage() {
+        assertEquals(BACKUP_INVALID_FILE_MESSAGE, backupPreviewErrorMessage(null))
+        assertEquals(BACKUP_INVALID_FILE_MESSAGE, backupPreviewErrorMessage(Exception("")))
+        assertEquals(BACKUP_INVALID_FILE_MESSAGE, backupPreviewErrorMessage(Exception("   ")))
+    }
+
+    @Test
+    fun writeFailedMessageDoesNotClaimTheDestinationIsUnchanged() {
+        assertTrue(BACKUP_WRITE_FAILED_MESSAGE.contains("may be incomplete"))
+        assertFalse(BACKUP_WRITE_FAILED_MESSAGE.contains("unchanged"))
+    }
+
+    @Test
+    fun restoreErrorHidesInternalDetail() {
+        assertEquals(BACKUP_RESTORE_FAILED_MESSAGE, backupRestoreErrorMessage())
+        assertFalse(backupRestoreErrorMessage().contains("core error"))
+    }
+
+    @Test
+    fun backupCopyStatesNotAllDownloadsAreExportable() {
+        assertTrue(BACKUP_METADATA_ONLY_COPY.contains("Not all downloads are exportable."))
+        assertTrue(BACKUP_EXPORT_POLICY_NOTE.contains("Not all downloads are exportable."))
+    }
+
+    @Test
+    fun previewErrorNamesAConflictWithoutEchoingCoreText() {
+        val conflict = Exception(
+            "core error in preview_local_metadata_restore: " +
+                "backup downloaded work conflicts with an existing local work",
+        )
+        assertEquals(BACKUP_CONFLICT_MESSAGE, backupPreviewErrorMessage(conflict))
+        assertFalse(backupPreviewErrorMessage(conflict).contains("core error"))
+    }
+
+    @Test
+    fun exportErrorNamesTheMetadataBudgetWithoutEchoingCoreText() {
+        assertEquals(
+            BACKUP_EXPORT_TOO_LARGE_MESSAGE,
+            backupExportErrorMessage(
+                Exception("core error in export_local_metadata_backup: local backup metadata exceeds size limit"),
+            ),
+        )
+        assertEquals(
+            BACKUP_EXPORT_FAILED_MESSAGE,
+            backupExportErrorMessage(
+                Exception("core error in export_local_metadata_backup: could not read local backup metadata"),
+            ),
+        )
+        assertEquals(BACKUP_EXPORT_FAILED_MESSAGE, backupExportErrorMessage(null))
+    }
 }

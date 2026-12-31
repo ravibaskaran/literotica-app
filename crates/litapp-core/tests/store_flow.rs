@@ -278,6 +278,9 @@ fn history_rows_report_the_chapter_and_percentage_of_the_saved_position() {
     let expected = ((second_chapter - manifest.chapters[1].first_ordinal + 1) * 100)
         / manifest.chapters[1].block_count;
     assert_eq!(row.progress_percent, Some(expected));
+    // chapterCount and pagesDone both count chapter rows, so the shared
+    // projection must not drift apart.
+    assert_eq!(row.chapter_count, row.pages_done);
 
     let opened = store.open_work("work:21").unwrap().unwrap();
     assert_eq!(opened.chapter_index, Some(1));

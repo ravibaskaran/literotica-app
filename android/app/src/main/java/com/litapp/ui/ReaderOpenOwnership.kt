@@ -39,9 +39,6 @@ internal class ReaderOpenOwnership {
         return true
     }
 
-    /** Cancels only the current request; stale cancellation never touches a newer owner. */
-    fun cancel(request: ReaderOpenRequest): Boolean = finish(request)
-
     /** Fences all in-flight opens (Back, language change, external navigation). */
     fun invalidate(): Boolean {
         val hadOwner = current != null

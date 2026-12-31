@@ -35,7 +35,6 @@ param(
 
 $ErrorActionPreference = "Continue"
 $scriptDir = $PSScriptRoot
-if (-not $scriptDir) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repoRoot = if ($RepoRoot -ne "") { $RepoRoot } else { Split-Path -Parent $scriptDir }
 $cacheRoot = Join-Path $repoRoot ".cache"
 $qaDir = if ($QaDir -ne "") { $QaDir } else { Join-Path $cacheRoot "qa" }
@@ -99,9 +98,7 @@ function Get-GitCommit {
 function Write-Ledger([string]$mode, [string]$testTarget, [string]$installedSha, [string]$installedVersionCode, [string]$installedVersionName, [int]$runExit) {
     try {
         $safeScenarios = foreach ($item in $scenarios) {
-            $code = [string]$item.Code
-            if ($allowedCodes -notcontains $code) { $code = "FAIL" }
-            [pscustomobject]@{ id = [string]$item.Id; code = $code }
+            [pscustomobject]@{ id = [string]$item.Id; code = [string]$item.Code }
         }
         $ledger = [pscustomobject]@{
             schema = 2

@@ -412,6 +412,40 @@ class LitXdbClientTest {
     }
 
     @Test
+    fun classifiesTransportPolicyAndOversizeErrorsWithoutRetry() {
+        fun searchWith(response: LitxdbHttpResponse): LitxdbClientOutcome =
+            LitxdbSearchClient(FakeTransport { response }).search("", LitXdbSearchOptions(), 0)
+
+        val disallowed = searchWith(LitxdbHttpResponse(status = 0, error = "disallowed_request"))
+        val disallowedRejected = disallowed as LitxdbClientOutcome.Rejected
+        assertEquals("LitXDB request was not allowed.", disallowedRejected.message)
+
+        val tooLarge = searchWith(LitxdbHttpResponse(status = 200, error = "response_too_large"))
+        val tooLargeUnavailable = tooLarge as LitxdbClientOutcome.Unavailable
+        assertFalse(tooLargeUnavailable.retryable)
+        assertEquals("LitXDB response is too large.", tooLargeUnavailable.message)
+
+        val lookupDisallowed = LitxdbSearchClient(
+            FakeTransport { LitxdbHttpResponse(status = 0, error = "disallowed_request") },
+        ).lookupTags("a")
+        assertEquals(
+            "LitXDB request was not allowed.",
+            (lookupDisallowed as LitxdbLookupOutcome.Rejected).message,
+        )
+
+        // A zero status would otherwise read as retryable; the size error must override it.
+        val lookupTooLarge = LitxdbSearchClient(
+            FakeTransport { LitxdbHttpResponse(status = 0, error = "response_too_large") },
+        ).lookupCategories() as LitxdbLookupOutcome.Unavailable
+        assertFalse(lookupTooLarge.retryable)
+        assertEquals("LitXDB response is too large.", lookupTooLarge.message)
+
+        // Any other transport error keeps the existing retryable mapping.
+        val otherError = searchWith(LitxdbHttpResponse(status = 0, error = "timeout"))
+        assertTrue((otherError as LitxdbClientOutcome.Unavailable).retryable)
+    }
+
+    @Test
     fun rejectsOversizedResponsesAndDeclaredContentLength() {
         val oversizedBody = "{" + " ".repeat(LITXDB_MAX_RESPONSE_BYTES) + "}"
         val byBody = FakeTransport { LitxdbHttpResponse(200, body = oversizedBody) }

@@ -23,9 +23,9 @@ sealed interface VaultWriteOutcome {
     data class Failed(val reason: VaultFailureReason) : VaultWriteOutcome
 }
 
-internal enum class VaultRecordState { Absent, Complete, Partial }
+private enum class VaultRecordState { Absent, Complete, Partial }
 
-internal fun vaultRecordState(ivBase64: String?, blobBase64: String?): VaultRecordState =
+private fun vaultRecordState(ivBase64: String?, blobBase64: String?): VaultRecordState =
     when {
         ivBase64 == null && blobBase64 == null -> VaultRecordState.Absent
         ivBase64.isNullOrBlank() || blobBase64.isNullOrBlank() -> VaultRecordState.Partial

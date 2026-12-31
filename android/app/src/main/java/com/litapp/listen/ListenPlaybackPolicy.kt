@@ -116,8 +116,6 @@ fun timerExpired(timer: ListenTimerState, nowElapsedMs: Long): Boolean {
     return timer.running && deadline != null && nowElapsedMs >= deadline
 }
 
-fun stopTimer(timer: ListenTimerState): ListenTimerState = ListenTimerState()
-
 // Only a recoverable live narration session may run a timer countdown. Terminal or cleared states
 // keep a pre-start timer choice without ticking until the next narration session starts.
 fun timerCanTick(status: ListenPlaybackStatus): Boolean = when (status) {
@@ -335,10 +333,6 @@ fun evaluateHeadphonesOnly(enabled: Boolean, output: AudioOutputState): Headphon
 fun routeLossRequiresPause(headphonesOnly: Boolean, output: AudioOutputState): Boolean =
     headphonesOnly && (output.uncertain || !output.hasProtectedHeadset)
 
-enum class FocusLoss { None, Transient, Permanent, Denied }
-
-fun shouldPauseForFocus(loss: FocusLoss): Boolean = loss != FocusLoss.None
-
 enum class FocusEvent { None, TransientLoss, PermanentLoss, Denial, Gain }
 
 enum class FocusAction { None, Pause, DoNotStart, Ignore }
@@ -358,25 +352,6 @@ fun nextControlSegment(current: Int?, direction: Int, count: Int): Int? {
     if (current == null) return if (direction == 1) 0 else null
     val target = current + direction
     return if (target in 0 until count) target else null
-}
-
-// Only a callback for the current utterance, current playback generation and matching segment may advance.
-fun shouldAdvanceAfterConfirmed(
-    state: ListenPlaybackState,
-    segmentIndex: Int,
-    utteranceCurrent: Boolean,
-    generationCurrent: Boolean,
-): Boolean = utteranceCurrent &&
-    generationCurrent &&
-    state.status == ListenPlaybackStatus.Playing &&
-    state.segmentIndex == segmentIndex
-
-// Repeat the unconfirmed segment rather than skipping it; only fall forward when no segment is in flight.
-fun safeResumeSegmentIndex(confirmedSegmentIndex: Int?, currentSegmentIndex: Int?): Int? {
-    val current = currentSegmentIndex?.takeIf { it >= 0 }
-    if (current != null) return current
-    val confirmed = confirmedSegmentIndex?.takeIf { it >= 0 }
-    return confirmed?.plus(1)
 }
 
 // Pause-like reasons keep work, route and anchor so resume repeats the interrupted sentence.

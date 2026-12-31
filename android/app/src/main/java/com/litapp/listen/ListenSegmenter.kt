@@ -42,9 +42,6 @@ fun segmentBlock(block: Block, maxChars: Int = DEFAULT_MAX_SEGMENT_CHARS): List<
     }
 }
 
-fun segmentBlocks(blocks: List<Block>, maxChars: Int = DEFAULT_MAX_SEGMENT_CHARS): List<SpeechSegment> =
-    blocks.flatMap { segmentBlock(it, maxChars) }
-
 private val ALWAYS_ABBREVIATIONS = setOf(
     "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "fig",
     "approx", "capt", "lt", "col", "gen", "rev", "hon",
@@ -306,16 +303,6 @@ fun confirmedAnchorAfterSegment(segment: SpeechSegment, next: SpeechSegment?): L
         ListenAnchor(segment.ordinal, segment.endOffset.toLong().coerceAtLeast(0L))
     }
 
-fun nextSentenceIndex(segments: List<SpeechSegment>, currentIndex: Int): Int? {
-    val next = currentIndex + 1
-    return if (next in segments.indices) next else null
-}
-
-fun previousSentenceIndex(segments: List<SpeechSegment>, currentIndex: Int): Int? {
-    val previous = currentIndex - 1
-    return if (previous in segments.indices) previous else null
-}
-
 fun nextParagraphStartIndex(segments: List<SpeechSegment>, currentIndex: Int): Int? {
     if (currentIndex !in segments.indices) return null
     val currentOrdinal = segments[currentIndex].ordinal
@@ -332,92 +319,4 @@ fun previousParagraphStartIndex(segments: List<SpeechSegment>, currentIndex: Int
         if (segments[index].isParagraphStart) return index
     }
     return null
-}
-
-fun isLastSegmentOfParagraph(segments: List<SpeechSegment>, index: Int): Boolean {
-    val segment = segments.getOrNull(index) ?: return false
-    if (segment.isParagraphEnd) return true
-    val next = segments.getOrNull(index + 1) ?: return true
-    return next.ordinal != segment.ordinal || next.isParagraphStart
-}
-
-enum class ListenCoverageStatus { Complete, Partial, Gap, Unavailable }
-
-data class ListenCoverage(
-    val status: ListenCoverageStatus,
-    val blockCount: Long,
-    val loadedOrdinals: Set<Long>,
-    val pagesTotal: Int,
-    val pagesDone: Int,
-    val reason: String? = null,
-)
-
-fun listenCoverage(
-    workId: String?,
-    currentWorkId: String?,
-    revisionId: Long,
-    currentRevisionId: Long?,
-    partial: Boolean,
-    pagesTotal: Int,
-    pagesDone: Int,
-    blockCount: Long,
-    loadedOrdinals: Set<Long>?,
-): ListenCoverage {
-    val safeBlockCount = blockCount.coerceAtLeast(0L)
-    val safePagesTotal = pagesTotal.coerceAtLeast(0)
-    val safePagesDone = pagesDone.coerceAtLeast(0)
-    val loaded = loadedOrdinals?.toSet() ?: emptySet()
-    val base = ListenCoverage(
-        status = ListenCoverageStatus.Unavailable,
-        blockCount = safeBlockCount,
-        loadedOrdinals = loaded,
-        pagesTotal = safePagesTotal,
-        pagesDone = safePagesDone,
-    )
-    if (workId != currentWorkId || currentRevisionId != revisionId) {
-        return base.copy(status = ListenCoverageStatus.Unavailable, reason = "Story changed.")
-    }
-    if (safeBlockCount <= 0L) return base
-    if (loadedOrdinals == null) return base.copy(status = ListenCoverageStatus.Complete)
-    if (partial && safePagesDone < safePagesTotal) {
-        return base.copy(status = ListenCoverageStatus.Partial)
-    }
-    val allLoaded = loaded.size.toLong() >= safeBlockCount &&
-        (0L until safeBlockCount).all { it in loaded }
-    return base.copy(
-        status = if (allLoaded) ListenCoverageStatus.Complete else ListenCoverageStatus.Gap,
-    )
-}
-
-fun nextListenableSegmentIndex(
-    segments: List<SpeechSegment>,
-    currentIndex: Int,
-    coverage: ListenCoverage,
-    isOrdinalLoaded: (Long) -> Boolean,
-): Int? {
-    if (coverage.status == ListenCoverageStatus.Unavailable) return null
-    if (currentIndex >= segments.size) return null
-    val nextIndex = if (currentIndex < 0) 0 else currentIndex + 1
-    val next = segments.getOrNull(nextIndex) ?: return null
-    val current = segments.getOrNull(currentIndex)
-    if (current != null) {
-        if (next.ordinal < current.ordinal) return null
-        // A missing paragraph ordinal is a gap; never jump over it.
-        if (next.ordinal > current.ordinal && next.ordinal != current.ordinal + 1L) return null
-    }
-    val available = when (coverage.status) {
-        ListenCoverageStatus.Unavailable -> false
-        ListenCoverageStatus.Complete ->
-            next.ordinal in coverage.loadedOrdinals || isOrdinalLoaded(next.ordinal)
-        ListenCoverageStatus.Partial, ListenCoverageStatus.Gap ->
-            next.ordinal in coverage.loadedOrdinals && isOrdinalLoaded(next.ordinal)
-    }
-    return if (available) nextIndex else null
-}
-
-fun coverageLabel(coverage: ListenCoverage): String? = when (coverage.status) {
-    ListenCoverageStatus.Complete -> "Complete copy"
-    ListenCoverageStatus.Partial -> "Loaded pages only"
-    ListenCoverageStatus.Gap -> "Passage not loaded"
-    ListenCoverageStatus.Unavailable -> coverage.reason ?: "Not available"
 }

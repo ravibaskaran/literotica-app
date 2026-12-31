@@ -31,7 +31,6 @@ function Stop-HostTest([string]$message, [int]$code = 1) {
 }
 
 $scriptDir = $PSScriptRoot
-if (-not $scriptDir) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $repoRoot = if ($RepoRoot -ne "") { $RepoRoot } else { Split-Path -Parent $scriptDir }
 if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) { Stop-HostTest "repo root not found: $repoRoot" }
 Set-Location -LiteralPath $repoRoot

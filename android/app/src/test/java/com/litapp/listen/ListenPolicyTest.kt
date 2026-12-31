@@ -417,7 +417,7 @@ class ListenPolicyTest {
         assertTrue(candidates.all { !it.authorized })
         assertTrue(candidates.all { it.availability == SpeechAvailabilityIssue.NotApproved })
         assertTrue(usableRouteCandidates(candidates).isEmpty())
-        assertNull(firstUsableRoute(candidates))
+        assertNull(usableRouteCandidates(candidates).firstOrNull())
     }
 
     @Test
@@ -589,7 +589,7 @@ class ListenPolicyTest {
         assertFalse(candidates[1].isDefaultGoogleOnline)
         assertTrue(candidates.none { it.route.enginePackage == "com.example.tts" })
         assertEquals(candidates, usableRouteCandidates(candidates))
-        assertEquals(first, firstUsableRoute(candidates))
+        assertEquals(first, usableRouteCandidates(candidates).firstOrNull())
     }
 
     @Test
@@ -606,7 +606,7 @@ class ListenPolicyTest {
         assertEquals(SpeechAvailabilityIssue.Offline, online.availability)
         assertTrue(online.authorized)
         assertFalse(usableRouteCandidates(candidates).contains(online))
-        val first = firstUsableRoute(candidates)
+        val first = usableRouteCandidates(candidates).firstOrNull()
         assertEquals(googleLocalVoice.toRoute(), first?.route)
         assertNull(first?.availability)
     }
@@ -625,7 +625,7 @@ class ListenPolicyTest {
         assertFalse(online.authorized)
         assertTrue(online.isDefaultGoogleOnline)
         assertFalse(usableRouteCandidates(candidates).contains(online))
-        assertEquals(googleLocalVoice.toRoute(), firstUsableRoute(candidates)?.route)
+        assertEquals(googleLocalVoice.toRoute(), usableRouteCandidates(candidates).firstOrNull()?.route)
     }
 
     @Test
@@ -725,7 +725,7 @@ class ListenPolicyTest {
         assertTrue(candidate.authorized)
         assertEquals(SpeechAvailabilityIssue.Disabled, candidate.availability)
         assertTrue(usableRouteCandidates(candidates).isEmpty())
-        assertNull(firstUsableRoute(candidates))
+        assertNull(usableRouteCandidates(candidates).firstOrNull())
     }
 
     @Test
@@ -745,7 +745,7 @@ class ListenPolicyTest {
             assertEquals(SpeechAvailabilityIssue.NotApproved, candidate.availability)
         }
         assertTrue(usableRouteCandidates(candidates).isEmpty())
-        assertNull(firstUsableRoute(candidates))
+        assertNull(usableRouteCandidates(candidates).firstOrNull())
         assertEquals(stored, prefs.entriesFor("en-US"))
     }
 
@@ -808,7 +808,7 @@ class ListenPolicyTest {
         assertFalse(external.authorized)
 
         assertEquals(listOf(local), usableRouteCandidates(candidates))
-        assertEquals(googleLocalVoice.toRoute(), firstUsableRoute(candidates)?.route)
+        assertEquals(googleLocalVoice.toRoute(), usableRouteCandidates(candidates).firstOrNull()?.route)
     }
 
     @Test
@@ -833,7 +833,7 @@ class ListenPolicyTest {
         )
         assertEquals(listOf(0, 1), candidates.map { it.preferenceIndex })
         assertEquals(listOf(googleLocalVoice.toRoute(), googleOnlineVoice.toRoute()), candidates.map { it.route })
-        assertEquals(googleLocalVoice.toRoute(), firstUsableRoute(candidates)?.route)
+        assertEquals(googleLocalVoice.toRoute(), usableRouteCandidates(candidates).firstOrNull()?.route)
         assertTrue(candidates[1].isDefaultGoogleOnline)
         assertEquals(stored, prefs.entriesFor("en-US"))
         assertEquals(1.25f, prefs.rate, 0.0001f)

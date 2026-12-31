@@ -611,6 +611,18 @@ class AppState(
     var storageStats by mutableStateOf<StorageStats?>(null)
         private set
 
+    // Staged backup work lives on AppState, not the Privacy screen, so an activity recreation
+    // during the file picker or the confirm dialog cannot discard what the user chose.
+    var pendingBackupExport by mutableStateOf<BackupExportResult?>(null)
+    var pendingBackupRestoreJson by mutableStateOf<String?>(null)
+    var pendingBackupRestorePreview by mutableStateOf<RestorePreview?>(null)
+
+    /** Drops both halves of a staged restore so a dismissed or stale preview cannot resurface. */
+    fun clearBackupRestore() {
+        pendingBackupRestoreJson = null
+        pendingBackupRestorePreview = null
+    }
+
     /** Private local lists, and the works in the one being viewed. */
     var lists by mutableStateOf<List<LocalList>>(emptyList())
         private set
@@ -2874,12 +2886,6 @@ class AppState(
         val items = withContext(Dispatchers.IO) { repo.listItems(list.id) }
         selectedList = list
         listItems = items
-    }
-
-    suspend fun listIdsContaining(workId: String): Set<Long> = withContext(Dispatchers.IO) {
-        lists.filter { list -> repo.listItems(list.id).any { it.id == workId } }
-            .map { it.id }
-            .toSet()
     }
 
     /** Revision-keyed read used by SaveDestination; null if lists changed while reading. */
@@ -6347,12 +6353,7 @@ class AppState(
             val availability = litxdbAvailability
             searchEngineNotice = (availability as? LitxdbProviderAvailability.Disabled)?.message
                 ?: "LitXDB is currently unavailable."
-            if ((availability as? LitxdbProviderAvailability.Disabled)?.reason in setOf(
-                    LitxdbDisabledReason.TermsRequired,
-                    LitxdbDisabledReason.AgeHandoffUnsupported,
-                    LitxdbDisabledReason.NetworkPolicyUnconfirmed,
-                )
-            ) {
+            if (shouldOpenLitxdbTermsPrompt((availability as? LitxdbProviderAvailability.Disabled)?.reason)) {
                 litxdbTermsPromptVisible = true
             }
             return false
@@ -6386,11 +6387,7 @@ class AppState(
             searchEngineNotice = (availability as? LitxdbProviderAvailability.Disabled)?.message
                 ?: "LitXDB is currently unavailable."
             if (target == SearchEngine.LitXdb &&
-                (availability as? LitxdbProviderAvailability.Disabled)?.reason in setOf(
-                    LitxdbDisabledReason.TermsRequired,
-                    LitxdbDisabledReason.AgeHandoffUnsupported,
-                    LitxdbDisabledReason.NetworkPolicyUnconfirmed,
-                )
+                shouldOpenLitxdbTermsPrompt((availability as? LitxdbProviderAvailability.Disabled)?.reason)
             ) {
                 litxdbTermsPromptVisible = true
             }
@@ -8101,6 +8098,7 @@ class AppState(
                     similarLoading = false
                     similarStories = emptyList()
                     similarError = null
+                    similarChallengeUrl = null
                     detailsDownloadMessage = null
                     detailsDownloadError = null
                     detailsDownloadChallengeUrl = null
@@ -8131,6 +8129,7 @@ class AppState(
                     similarLoading = false
                     similarStories = emptyList()
                     similarError = null
+                    similarChallengeUrl = null
                     detailsDownloadMessage = null
                     detailsDownloadError = null
                     detailsDownloadChallengeUrl = null
@@ -8395,7 +8394,13 @@ class AppState(
         val blocks = if (window == null) repo.loadAllBlocks(manifest.revisionId) else emptyList()
         val stored = repo.getPosition(work.id)
         val located = stored?.let { repo.locate(work.id, it) }
-        repo.touchHistory(work.id)
+        try {
+            repo.touchHistory(work.id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Reading continues when history cannot be recorded.
+        }
         history = repo.listWorks("history")
         val start = resolveReaderStart(
             startOrdinal = startOrdinal,

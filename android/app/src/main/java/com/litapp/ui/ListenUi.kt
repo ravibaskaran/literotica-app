@@ -58,18 +58,7 @@ import com.litapp.listen.timerLabel
 import com.litapp.listen.toRoute
 import kotlin.math.abs
 
-private val TIMER_CYCLE = listOf(
-    ListenTimerOption.Off,
-    ListenTimerOption.Minutes5,
-    ListenTimerOption.Minutes10,
-    ListenTimerOption.Minutes15,
-    ListenTimerOption.Minutes30,
-    ListenTimerOption.Minutes45,
-    ListenTimerOption.Minutes60,
-    ListenTimerOption.EndOfParagraph,
-    ListenTimerOption.EndOfPage,
-    ListenTimerOption.EndOfChapter,
-)
+private val TIMER_CYCLE = ListenTimerOption.entries
 
 internal const val LISTEN_ELIGIBILITY_EXPLANATION =
     "Stories use a downloaded Google voice. Other voices can only play a sample."

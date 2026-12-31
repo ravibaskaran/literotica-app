@@ -338,9 +338,6 @@ private fun routeAvailability(
 fun usableRouteCandidates(candidates: List<ListenRouteCandidate>): List<ListenRouteCandidate> =
     candidates.filter { it.enabled && it.authorized && it.availability == null }
 
-fun firstUsableRoute(candidates: List<ListenRouteCandidate>): ListenRouteCandidate? =
-    usableRouteCandidates(candidates).firstOrNull()
-
 fun issueLabel(issue: SpeechAvailabilityIssue?): String? = when (issue) {
     null -> null
     SpeechAvailabilityIssue.EngineAbsent -> "Engine not installed"

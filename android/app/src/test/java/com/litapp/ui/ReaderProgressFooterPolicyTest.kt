@@ -52,7 +52,7 @@ class ReaderProgressFooterPolicyTest {
     @Test
     fun uneven_paragraphs_drive_the_percent_not_block_count() {
         val counts = listOf(10L, 1L, 100L, 5L)
-        val read = cumulativeWordsRead(counts, currentBlockIndex = 2)
+        val read = wordsReadThroughBlock(cumulativeWordCounts(counts), 2)
         assertEquals(111L, read)
         assertEquals(
             "95% · 111 of 116 words",
@@ -133,20 +133,17 @@ class ReaderProgressFooterPolicyTest {
 
     @Test
     fun cumulative_words_prefix_sums_and_block_word_counting_preserve_clamps_and_skip_blanks() {
-        val counts = listOf(10L, 1L, 100L, 5L)
-        assertEquals(0L, cumulativeWordsRead(counts, -1))
-        assertEquals(10L, cumulativeWordsRead(counts, 0))
-        assertEquals(11L, cumulativeWordsRead(counts, 1))
-        assertEquals(116L, cumulativeWordsRead(counts, 99))
-        assertEquals(0L, cumulativeWordsRead(emptyList(), 3))
-        assertEquals(7L, cumulativeWordsRead(listOf(-4L, 0L, 7L), 2))
-
         val prefix = cumulativeWordCounts(listOf(10L, 1L, 100L, 5L))
         assertEquals(listOf(10L, 11L, 111L, 116L), prefix)
         assertEquals(111L, wordsReadThroughBlock(prefix, 2))
         assertEquals(116L, wordsReadThroughBlock(prefix, 99))
         assertEquals(0L, wordsReadThroughBlock(prefix, -1))
         assertEquals(0L, wordsReadThroughBlock(emptyList(), 0))
+
+        val negativeCounts = cumulativeWordCounts(listOf(-4L, 0L, 7L))
+        assertEquals(listOf(0L, 0L, 7L), negativeCounts)
+        assertEquals(7L, wordsReadThroughBlock(negativeCounts, 2))
+        assertEquals(listOf(0L), cumulativeWordCounts(listOf(-5L)))
 
         assertEquals(0L, countBlockWords(""))
         assertEquals(0L, countBlockWords("  \n\t "))

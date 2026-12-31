@@ -80,22 +80,6 @@ fun countBlockWords(text: String): Long {
 }
 
 /**
- * Words read through [currentBlockIndex] inclusive, summing measured block
- * counts only up to that block. Negative counts count as zero, an out of
- * range index clamps to the measured blocks, and no block past the current
- * one is touched, so the work stays bounded by the current position.
- */
-fun cumulativeWordsRead(blockWordCounts: List<Long>, currentBlockIndex: Int): Long {
-    if (blockWordCounts.isEmpty() || currentBlockIndex < 0) return 0L
-    val end = currentBlockIndex.coerceAtMost(blockWordCounts.lastIndex)
-    var sum = 0L
-    for (index in 0..end) {
-        sum += blockWordCounts[index].coerceAtLeast(0L)
-    }
-    return sum
-}
-
-/**
  * Prefix sums of measured block word counts, computed once per content
  * revision by the caller. Lookups through [wordsReadThroughBlock] are then
  * bounded per frame instead of rescanning the whole text on every scroll.

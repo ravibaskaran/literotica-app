@@ -50,13 +50,30 @@ fn export_permission_explicit(revision_id: i64) -> String {
     format!("{EXPORT_PERMISSION_EXPLICIT}{revision_id}")
 }
 
-const MAX_ANCHOR_LEAD_CHARS: usize = 48;
-const MAX_ANCHOR_ORDINAL: i64 = crate::backup::MAX_WORK_BLOCKS as i64;
-const MAX_ANCHOR_OFFSET: i64 = crate::backup::MAX_BLOCK_TEXT_BYTES as i64;
+pub(crate) const MAX_ANCHOR_LEAD_CHARS: usize = 48;
+pub(crate) const MAX_ANCHOR_ORDINAL: i64 = crate::backup::MAX_WORK_BLOCKS as i64;
+pub(crate) const MAX_ANCHOR_OFFSET: i64 = crate::backup::MAX_BLOCK_TEXT_BYTES as i64;
 const MAX_LOCAL_BACKUP_TEXT_BYTES: i64 = (MAX_BACKUP_BYTES / 8) as i64;
 const MAX_SEARCH_LIMIT: i64 = 200;
 const MAX_READ_BLOCKS_LIMIT: i64 = 256;
 const MAX_READ_BYTE_BUDGET: i64 = 1024 * 1024;
+
+/// Shared prelude for the two FTS queries: rejects a negative limit, strips
+/// quoting and wraps the term as one FTS5 phrase. `None` means the query holds
+/// no searchable text, so the caller returns no hits.
+fn search_phrase(query: &str, limit: i64) -> Result<Option<(String, i64)>, String> {
+    if limit < 0 {
+        return Err("search limit is invalid".into());
+    }
+    let trimmed = query.trim().replace('"', "");
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((
+        format!("\"{trimmed}\""),
+        limit.min(MAX_SEARCH_LIMIT),
+    )))
+}
 
 fn validate_work_id(value: &str, field: &str) -> Result<(), String> {
     if value.trim().is_empty() || value.len() > MAX_WORK_ID_BYTES {
@@ -277,8 +294,7 @@ const WORK_PROJECTION: &str = "w.id, w.cover_key, w.title, w.author, w.category,
      ORDER BY c.first_ordinal DESC LIMIT 1),
     (SELECT c.block_count FROM chapter c WHERE c.revision_id = r.id AND c.first_ordinal <= p.ordinal
      ORDER BY c.first_ordinal DESC LIMIT 1),
-    r.partial, r.pages_total,
-    (SELECT COUNT(*) FROM chapter c WHERE c.revision_id = r.id)";
+    r.partial, r.pages_total";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkRow {
@@ -699,10 +715,11 @@ fn validate_restore_download_collisions(
             .query_row(
                 "SELECT EXISTS(
                    SELECT 1 FROM work w
-                   WHERE w.id = ?1
-                     AND NOT EXISTS (SELECT 1 FROM downloaded_revision d WHERE d.work_id = w.id)
+                   WHERE (w.id = ?1
+                          AND NOT EXISTS (SELECT 1 FROM downloaded_revision d WHERE d.work_id = w.id))
+                      OR (w.cover_key = ?2 AND w.id <> ?1)
                  )",
-                params![work.work_id],
+                params![work.work_id, work.cover_key],
                 |row| row.get(0),
             )
             .map_err(|_| "could not inspect local work state".to_string())?;
@@ -742,7 +759,7 @@ fn work_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkRow> {
         progress_percent,
         partial: row.get::<_, i64>(16)? != 0,
         pages_total: row.get(17)?,
-        pages_done: row.get(18)?,
+        pages_done: row.get(8)?,
     })
 }
 
@@ -2859,14 +2876,9 @@ impl Store {
         query: &str,
         limit: i64,
     ) -> Result<Vec<SearchRow>, String> {
-        if limit < 0 {
-            return Err("search limit is invalid".into());
-        }
-        let limit = limit.min(MAX_SEARCH_LIMIT);
-        let trimmed = query.trim().replace('"', "");
-        if trimmed.is_empty() {
+        let Some((phrase, limit)) = search_phrase(query, limit)? else {
             return Ok(Vec::new());
-        }
+        };
         let mut stmt = self
             .conn
             .prepare(
@@ -2875,7 +2887,7 @@ impl Store {
             )
             .map_err(|e| format!("prepare search: {e}"))?;
         let rows = stmt
-            .query_map(params![format!("\"{trimmed}\""), work_id, limit], |row| {
+            .query_map(params![phrase, work_id, limit], |row| {
                 Ok(SearchRow {
                     ordinal: row.get(0)?,
                     snippet: row.get(1)?,
@@ -3064,14 +3076,9 @@ impl Store {
 
     /// Full-text search across every stored work, for the offline screen.
     pub fn search_all(&self, query: &str, limit: i64) -> Result<Vec<GlobalHit>, String> {
-        if limit < 0 {
-            return Err("search limit is invalid".into());
-        }
-        let limit = limit.min(MAX_SEARCH_LIMIT);
-        let trimmed = query.trim().replace('"', "");
-        if trimmed.is_empty() {
+        let Some((phrase, limit)) = search_phrase(query, limit)? else {
             return Ok(Vec::new());
-        }
+        };
         let mut stmt = self
             .conn
             .prepare(
@@ -3083,7 +3090,7 @@ impl Store {
             )
             .map_err(|e| format!("prepare search all: {e}"))?;
         let rows = stmt
-            .query_map(params![format!("\"{trimmed}\""), limit], |row| {
+            .query_map(params![phrase, limit], |row| {
                 Ok(GlobalHit {
                     work_id: row.get(0)?,
                     work_title: row.get(1)?,

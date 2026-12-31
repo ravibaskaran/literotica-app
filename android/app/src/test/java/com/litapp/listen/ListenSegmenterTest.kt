@@ -79,7 +79,6 @@ class ListenSegmenterTest {
         assertTrue(segmentBlock(block(0, "")).isEmpty())
         assertTrue(segmentBlock(block(0, "   \n\t  ")).isEmpty())
         assertTrue(segmentBlock(block(0, "\u00A0 \n")).isEmpty())
-        assertTrue(segmentBlocks(emptyList()).isEmpty())
     }
 
     @Test
@@ -314,25 +313,6 @@ class ListenSegmenterTest {
     }
 
     @Test
-    fun segmentBlocksFlattensInOrderAndResetsIndexPerBlock() {
-        val blocks = listOf(
-            block(2, "First part. Second part."),
-            block(1, "   "),
-            block(0, "Zero part. Another part."),
-        )
-        val segments = segmentBlocks(blocks, maxChars = 100)
-
-        assertEquals(listOf(2L, 2L, 0L, 0L), segments.map { it.ordinal })
-        assertEquals(listOf(0, 1, 0, 1), segments.map { it.indexInBlock })
-        assertEquals(
-            listOf("First part.", "Second part.", "Zero part.", "Another part."),
-            segments.map { it.text },
-        )
-        assertEquals(listOf(true, false, true, false), segments.map { it.isParagraphStart })
-        assertEquals(listOf(false, true, false, true), segments.map { it.isParagraphEnd })
-    }
-
-    @Test
     fun speechSegmentKeyCombinesOrdinalAndIndex() {
         val segments = segmentBlock(block(5, "Hello. World."))
         assertEquals(2, segments.size)
@@ -342,12 +322,10 @@ class ListenSegmenterTest {
 
     @Test
     fun findSegmentIndexForAnchorHandlesStartMidPastEndAndMissingOrdinal() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "First sentence. Second sentence."),
-                block(5, "Later paragraph."),
-            ),
-        )
+        val segments = listOf(
+            block(0, "First sentence. Second sentence."),
+            block(5, "Later paragraph."),
+        ).flatMap { segmentBlock(it) }
         assertEquals(3, segments.size)
         val first = segments[0]
 
@@ -373,12 +351,10 @@ class ListenSegmenterTest {
 
     @Test
     fun segmentStartAndConfirmedAnchorsUseNextStartOrCompletedEnd() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "One. Two."),
-                block(1, "Three."),
-            ),
-        )
+        val segments = listOf(
+            block(0, "One. Two."),
+            block(1, "Three."),
+        ).flatMap { segmentBlock(it) }
         assertEquals(3, segments.size)
         val first = segments[0]
         val second = segments[1]
@@ -392,40 +368,12 @@ class ListenSegmenterTest {
     }
 
     @Test
-    fun nextAndPreviousSentenceIndexWalkSequentially() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "Alpha. Beta."),
-                block(1, "Gamma."),
-            ),
-        )
-        assertEquals(3, segments.size)
-
-        assertEquals(0, nextSentenceIndex(segments, -1))
-        assertEquals(1, nextSentenceIndex(segments, 0))
-        assertEquals(2, nextSentenceIndex(segments, 1))
-        assertNull(nextSentenceIndex(segments, 2))
-        assertNull(nextSentenceIndex(segments, 99))
-        assertNull(nextSentenceIndex(emptyList(), -1))
-
-        assertNull(previousSentenceIndex(segments, 0))
-        assertNull(previousSentenceIndex(segments, -1))
-        assertEquals(0, previousSentenceIndex(segments, 1))
-        assertEquals(1, previousSentenceIndex(segments, 2))
-        assertEquals(2, previousSentenceIndex(segments, 3))
-        assertNull(previousSentenceIndex(segments, 99))
-    }
-
-    @Test
     fun paragraphNavigationFindsNextAndPreviousStarts() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "First paragraph has two sentences. It ends here."),
-                block(1, "Second paragraph is split " + "word ".repeat(20) + "end."),
-                block(2, "Third paragraph."),
-            ),
-            maxChars = 60,
-        )
+        val segments = listOf(
+            block(0, "First paragraph has two sentences. It ends here."),
+            block(1, "Second paragraph is split " + "word ".repeat(20) + "end."),
+            block(2, "Third paragraph."),
+        ).flatMap { segmentBlock(it, 60) }
         val firstOfOrdinal1 = segments.indexOfFirst { it.ordinal == 1L }
         val firstOfOrdinal2 = segments.indexOfFirst { it.ordinal == 2L }
 
@@ -449,334 +397,4 @@ class ListenSegmenterTest {
         assertNull(previousParagraphStartIndex(segments, 99))
     }
 
-    @Test
-    fun isLastSegmentOfParagraphIsTrueOnlyAtParagraphEnds() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "One. Two."),
-                block(1, "Three."),
-            ),
-        )
-        assertEquals(3, segments.size)
-        assertFalse(isLastSegmentOfParagraph(segments, 0))
-        assertTrue(isLastSegmentOfParagraph(segments, 1))
-        assertTrue(isLastSegmentOfParagraph(segments, 2))
-        assertFalse(isLastSegmentOfParagraph(segments, -1))
-        assertFalse(isLastSegmentOfParagraph(segments, 3))
-        assertFalse(isLastSegmentOfParagraph(emptyList(), 0))
-    }
-
-    @Test
-    fun listenCoverageCompleteCoversWindowedAndFullyLoadedCopies() {
-        val windowed = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 4L,
-            currentRevisionId = 4L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 12L,
-            loadedOrdinals = null,
-        )
-        assertEquals(ListenCoverageStatus.Complete, windowed.status)
-        assertEquals(12L, windowed.blockCount)
-        assertEquals(emptySet<Long>(), windowed.loadedOrdinals)
-        assertEquals(0, windowed.pagesTotal)
-        assertEquals(0, windowed.pagesDone)
-        assertNull(windowed.reason)
-
-        val loadedAll = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 4L,
-            currentRevisionId = 4L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 3L,
-            loadedOrdinals = setOf(0L, 1L, 2L),
-        )
-        assertEquals(ListenCoverageStatus.Complete, loadedAll.status)
-        assertEquals(setOf(0L, 1L, 2L), loadedAll.loadedOrdinals)
-        assertNull(loadedAll.reason)
-    }
-
-    @Test
-    fun listenCoverageUnavailableOnMismatchOrEmptyStory() {
-        val revisionMismatch = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 5L,
-            currentRevisionId = 4L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 10L,
-            loadedOrdinals = setOf(0L),
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, revisionMismatch.status)
-        assertEquals("Story changed.", revisionMismatch.reason)
-
-        val workMismatch = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:2",
-            revisionId = 5L,
-            currentRevisionId = 5L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 10L,
-            loadedOrdinals = null,
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, workMismatch.status)
-        assertEquals("Story changed.", workMismatch.reason)
-
-        val unknownRevision = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 5L,
-            currentRevisionId = null,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 10L,
-            loadedOrdinals = null,
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, unknownRevision.status)
-        assertEquals("Story changed.", unknownRevision.reason)
-
-        val empty = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 5L,
-            currentRevisionId = 5L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 0L,
-            loadedOrdinals = null,
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, empty.status)
-        assertNull(empty.reason)
-
-        val negative = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 5L,
-            currentRevisionId = 5L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = -3L,
-            loadedOrdinals = emptySet(),
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, negative.status)
-        assertEquals(0L, negative.blockCount)
-    }
-
-    @Test
-    fun listenCoverageReportsPartialAndGapStates() {
-        val partial = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = true,
-            pagesTotal = 5,
-            pagesDone = 2,
-            blockCount = 4L,
-            loadedOrdinals = setOf(0L, 1L),
-        )
-        assertEquals(ListenCoverageStatus.Partial, partial.status)
-        assertNull(partial.reason)
-        assertEquals(5, partial.pagesTotal)
-        assertEquals(2, partial.pagesDone)
-
-        val partialPagesMissing = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = true,
-            pagesTotal = 5,
-            pagesDone = 2,
-            blockCount = 4L,
-            loadedOrdinals = (0L until 4L).toSet(),
-        )
-        assertEquals(ListenCoverageStatus.Partial, partialPagesMissing.status)
-
-        val partialPagesDone = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = true,
-            pagesTotal = 3,
-            pagesDone = 3,
-            blockCount = 3L,
-            loadedOrdinals = (0L until 3L).toSet(),
-        )
-        assertEquals(ListenCoverageStatus.Complete, partialPagesDone.status)
-
-        val partialPagesDoneMissing = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = true,
-            pagesTotal = 3,
-            pagesDone = 3,
-            blockCount = 3L,
-            loadedOrdinals = setOf(0L, 2L),
-        )
-        assertEquals(ListenCoverageStatus.Gap, partialPagesDoneMissing.status)
-
-        val gap = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 3L,
-            loadedOrdinals = setOf(0L, 2L),
-        )
-        assertEquals(ListenCoverageStatus.Gap, gap.status)
-        assertNull(gap.reason)
-
-        val nothingLoaded = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 2L,
-            loadedOrdinals = emptySet(),
-        )
-        assertEquals(ListenCoverageStatus.Gap, nothingLoaded.status)
-    }
-
-    @Test
-    fun nextListenableSegmentIndexHonoursCoverageAndStopsAtGaps() {
-        val segments = segmentBlocks(
-            listOf(
-                block(0, "Zero."),
-                block(1, "One."),
-                block(2, "Two."),
-            ),
-        )
-        assertEquals(3, segments.size)
-        val complete = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 3L,
-            loadedOrdinals = null,
-        )
-        val loadedCalls = ArrayList<Long>()
-        assertEquals(
-            1,
-            nextListenableSegmentIndex(segments, 0, complete) { ordinal ->
-                loadedCalls += ordinal
-                ordinal <= 1L
-            },
-        )
-        assertEquals(listOf(1L), loadedCalls)
-        assertNull(nextListenableSegmentIndex(segments, 1, complete) { ordinal -> ordinal <= 1L })
-        assertEquals(0, nextListenableSegmentIndex(segments, -1, complete) { true })
-        assertNull(nextListenableSegmentIndex(segments, 2, complete) { true })
-        assertNull(nextListenableSegmentIndex(emptyList(), -1, complete) { true })
-
-        val partial = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = true,
-            pagesTotal = 5,
-            pagesDone = 2,
-            blockCount = 3L,
-            loadedOrdinals = setOf(0L, 1L),
-        )
-        assertEquals(ListenCoverageStatus.Partial, partial.status)
-        assertEquals(1, nextListenableSegmentIndex(segments, 0, partial) { it in setOf(0L, 1L) })
-        assertNull(nextListenableSegmentIndex(segments, 1, partial) { it in setOf(0L, 1L) })
-
-        val unavailable = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:2",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 3L,
-            loadedOrdinals = null,
-        )
-        assertEquals(ListenCoverageStatus.Unavailable, unavailable.status)
-        assertNull(nextListenableSegmentIndex(segments, 0, unavailable) { true })
-
-        val gappedSegments = segmentBlocks(
-            listOf(
-                block(0, "Zero."),
-                block(2, "Two."),
-            ),
-        )
-        val gapCoverage = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 3L,
-            loadedOrdinals = setOf(0L, 2L),
-        )
-        assertEquals(ListenCoverageStatus.Gap, gapCoverage.status)
-        assertNull(nextListenableSegmentIndex(gappedSegments, 0, gapCoverage) { true })
-
-        val longBlock = block(0, "word ".repeat(30).trim() + ".")
-        val longSegments = segmentBlock(longBlock, 50)
-        assertTrue(longSegments.size > 1)
-        val sameBlockCoverage = listenCoverage(
-            workId = "work:1",
-            currentWorkId = "work:1",
-            revisionId = 1L,
-            currentRevisionId = 1L,
-            partial = false,
-            pagesTotal = 0,
-            pagesDone = 0,
-            blockCount = 1L,
-            loadedOrdinals = setOf(0L),
-        )
-        assertEquals(
-            1,
-            nextListenableSegmentIndex(longSegments, 0, sameBlockCoverage) { it == 0L },
-        )
-    }
-
-    @Test
-    fun coverageLabelsAreConciseAndHonest() {
-        val work = "work:1"
-        val complete = listenCoverage(work, work, 1L, 1L, false, 0, 0, 2L, null)
-        val partial = listenCoverage(work, work, 1L, 1L, true, 4, 1, 2L, setOf(0L))
-        val gap = listenCoverage(work, work, 1L, 1L, false, 0, 0, 2L, setOf(0L))
-        val changed = listenCoverage(work, work, 2L, 1L, false, 0, 0, 2L, null)
-        val empty = listenCoverage(work, work, 1L, 1L, false, 0, 0, 0L, null)
-
-        assertEquals("Complete copy", coverageLabel(complete))
-        assertEquals("Loaded pages only", coverageLabel(partial))
-        assertEquals("Passage not loaded", coverageLabel(gap))
-        assertEquals("Story changed.", coverageLabel(changed))
-        assertEquals("Not available", coverageLabel(empty))
-    }
 }

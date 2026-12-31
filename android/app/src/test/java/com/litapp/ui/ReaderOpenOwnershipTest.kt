@@ -39,7 +39,7 @@ class ReaderOpenOwnershipTest {
         }
 
         fun cancel(request: ReaderOpenRequest): Boolean {
-            val cleared = ownership.cancel(request)
+            val cleared = ownership.finish(request)
             if (cleared) busy = false
             return cleared
         }

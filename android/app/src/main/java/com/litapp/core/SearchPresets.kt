@@ -138,7 +138,7 @@ internal fun describeSearchSummary(
     languageId: Int,
     availableTimeOption: AvailableTimeOption? = null,
 ): String =
-    if (describeSearchFilters(spec, availableTimeOption).isEmpty() && cleanedQueryTerms(spec.query).isEmpty()) {
+    if (describeSearchFilters(spec, availableTimeOption).isEmpty()) {
         "No filters"
     } else {
         describeSearchRestrictions(spec, languageId, availableTimeOption).joinToString(" · ")

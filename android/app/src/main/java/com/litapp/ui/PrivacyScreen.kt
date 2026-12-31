@@ -38,6 +38,7 @@ import com.litapp.data.RestorePreview
 import com.litapp.data.RestoreSummary
 import com.litapp.data.StorageStats
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,10 +49,26 @@ internal const val BACKUP_METADATA_ONLY_COPY =
         "and downloaded stories only when export is allowed for them. They don't include the reading queue, " +
         "saved searches or the default preset, discovery or hidden-story settings, reading insights, listening " +
         "timers, reader settings or presets, highlights or journal notes, credentials, tokens or sign-in details, " +
-        "browser data, private member feeds, or anchor excerpts."
+        "browser data, private member feeds, or anchor excerpts. Not all downloads are exportable."
 
 internal const val BACKUP_EXPORT_POLICY_NOTE =
     BACKUP_METADATA_ONLY_COPY + " Restoring replaces these on this device; existing local downloads not in the file stay."
+
+// The only failure texts readBoundedBackupText throws; anything else is provider or repo detail.
+internal const val BACKUP_READ_FAILED_MESSAGE = "Could not read selected file."
+internal const val BACKUP_TOO_LARGE_MESSAGE = "Backup file exceeds maximum size."
+internal const val BACKUP_INVALID_FILE_MESSAGE = "Invalid or unsupported backup file. Current data is unchanged."
+internal const val BACKUP_WRITE_FAILED_MESSAGE = "Could not write the backup file. The destination file may be incomplete."
+internal const val BACKUP_RESTORE_FAILED_MESSAGE = "Restore failed. Existing local data was preserved."
+internal const val BACKUP_CONFLICT_MESSAGE =
+    "This backup conflicts with an existing local work. Current data is unchanged."
+internal const val BACKUP_EXPORT_TOO_LARGE_MESSAGE =
+    "Too much local metadata to export. Reduce bookmark notes or lists and try again."
+internal const val BACKUP_EXPORT_FAILED_MESSAGE = "Could not prepare backup preview."
+
+// Exact substrings the core error carries; matched so the raw text itself never reaches the screen.
+private const val CORE_CONFLICT_TEXT = "conflicts with an existing local work"
+private const val CORE_EXPORT_SIZE_LIMIT_TEXT = "local backup metadata exceeds size limit"
 
 /**
  * Route 28, Privacy and storage. Reports what this device keeps and how much
@@ -63,23 +80,31 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var pendingExport by remember { mutableStateOf<BackupExportResult?>(null) }
-    var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
-    var pendingRestorePreview by remember { mutableStateOf<RestorePreview?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var litxdbWithdrawOpen by remember { mutableStateOf(false) }
 
+    // One load path for the first read and for Retry, so both report failure the same way.
+    val loadStats: suspend () -> Boolean = {
+        try {
+            state.refreshStorageStats()
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
+    }
     LaunchedEffect(Unit) {
-        failed = runCatching { state.refreshStorageStats() }.isFailure
+        failed = loadStats()
     }
     val stats = state.storageStats
 
     val exportDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri: Uri? ->
-        val export = pendingExport
-        pendingExport = null
+        val export = state.pendingBackupExport
+        state.pendingBackupExport = null
         if (uri == null || export == null) {
             statusMessage = backupCancelledMessage(isExport = true)
             return@rememberLauncherForActivityResult
@@ -94,7 +119,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                errorMessage = "Could not write the backup file. Existing data is unchanged."
+                errorMessage = BACKUP_WRITE_FAILED_MESSAGE
             } finally {
                 busy = false
             }
@@ -115,15 +140,13 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             try {
                 val json = readBoundedBackupText(context, uri)
                 val preview = state.previewLocalMetadataRestore(json)
-                pendingRestoreJson = json
-                pendingRestorePreview = preview
+                state.pendingBackupRestoreJson = json
+                state.pendingBackupRestorePreview = preview
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                pendingRestoreJson = null
-                pendingRestorePreview = null
-                errorMessage = error.message?.takeIf { it.isNotBlank() }
-                    ?: "Invalid or unsupported backup file. Current data is unchanged."
+                state.clearBackupRestore()
+                errorMessage = backupPreviewErrorMessage(error)
             } finally {
                 busy = false
             }
@@ -167,16 +190,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                     label = "Retry",
                     onClick = {
                         failed = false
-                        scope.launch {
-                            failed = try {
-                                state.refreshStorageStats()
-                                false
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                true
-                            }
-                        }
+                        scope.launch { failed = loadStats() }
                     },
                     palette = palette,
                     style = AppButtonStyle.Secondary,
@@ -206,11 +220,11 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 statusMessage = null
                 scope.launch {
                     try {
-                        pendingExport = state.exportLocalMetadataBackup()
+                        state.pendingBackupExport = state.exportLocalMetadataBackup()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        errorMessage = "Could not prepare backup preview."
+                    } catch (error: Exception) {
+                        errorMessage = backupExportErrorMessage(error)
                     } finally {
                         busy = false
                     }
@@ -303,10 +317,10 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         )
     }
 
-    pendingExport?.let { export ->
+    state.pendingBackupExport?.let { export ->
         val preview = export.preview
         AlertDialog(
-            onDismissRequest = { pendingExport = null },
+            onDismissRequest = { state.pendingBackupExport = null },
             title = { Text("Export backup preview", color = palette.ink, style = AppType.storyTitle) },
             text = {
                 Column(
@@ -338,7 +352,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingExport = null }) {
+                TextButton(onClick = { state.pendingBackupExport = null }) {
                     Text("Cancel", color = palette.mut)
                 }
             },
@@ -346,15 +360,12 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
         )
     }
 
-    val restorePreview = pendingRestorePreview
-    val restoreJson = pendingRestoreJson
+    val restorePreview = state.pendingBackupRestorePreview
+    val restoreJson = state.pendingBackupRestoreJson
     if (restorePreview != null && restoreJson != null) {
         val p = restorePreview.preview
         AlertDialog(
-            onDismissRequest = {
-                pendingRestorePreview = null
-                pendingRestoreJson = null
-            },
+            onDismissRequest = state::clearBackupRestore,
             title = { Text("Confirm restore", color = palette.ink, style = AppType.storyTitle) },
             text = {
                 Column(
@@ -392,8 +403,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
             },
             confirmButton = {
                 TextButton(onClick = {
-                    pendingRestorePreview = null
-                    pendingRestoreJson = null
+                    state.clearBackupRestore()
                     busy = true
                     errorMessage = null
                     statusMessage = null
@@ -403,9 +413,8 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                             statusMessage = buildRestoreDoneMessage(summary)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (error: Exception) {
-                            errorMessage = error.message?.takeIf { it.isNotBlank() }
-                                ?: "Restore failed. Existing local data was preserved."
+                        } catch (_: Exception) {
+                            errorMessage = backupRestoreErrorMessage()
                         } finally {
                             busy = false
                         }
@@ -415,10 +424,7 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    pendingRestorePreview = null
-                    pendingRestoreJson = null
-                }) {
+                TextButton(onClick = state::clearBackupRestore) {
                     Text("Cancel", color = palette.mut)
                 }
             },
@@ -438,7 +444,7 @@ private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) = w
 
 private suspend fun readBoundedBackupText(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
     val stream = context.contentResolver.openInputStream(uri)
-        ?: error("Could not read selected file.")
+        ?: error(BACKUP_READ_FAILED_MESSAGE)
     stream.use { input ->
         val buffer = ByteArray(8192)
         val out = ByteArrayOutputStream()
@@ -446,7 +452,7 @@ private suspend fun readBoundedBackupText(context: Context, uri: Uri): String = 
             val read = input.read(buffer)
             if (read == -1) break
             if (out.size() + read > MAX_LOCAL_BACKUP_BYTES) {
-                error("Backup file exceeds maximum size.")
+                error(BACKUP_TOO_LARGE_MESSAGE)
             }
             out.write(buffer, 0, read)
         }
@@ -509,6 +515,31 @@ internal fun buildRestoreDoneMessage(summary: RestoreSummary): String {
         "$withKept Skipped entries for ${summary.unavailableWorks} unavailable stories."
     } else withKept
 }
+
+/**
+ * Read failures keep their own copy, a core conflict gets its own, and everything else
+ * (including provider and repo text) falls back, so raw internal messages never reach the screen.
+ */
+internal fun backupPreviewErrorMessage(error: Exception?): String {
+    val message = error?.message
+    return when {
+        message == BACKUP_READ_FAILED_MESSAGE -> BACKUP_READ_FAILED_MESSAGE
+        message == BACKUP_TOO_LARGE_MESSAGE -> BACKUP_TOO_LARGE_MESSAGE
+        error is IOException -> BACKUP_READ_FAILED_MESSAGE
+        message?.contains(CORE_CONFLICT_TEXT) == true -> BACKUP_CONFLICT_MESSAGE
+        else -> BACKUP_INVALID_FILE_MESSAGE
+    }
+}
+
+/** Native export refuses over-budget metadata; name that cause instead of a generic failure. */
+internal fun backupExportErrorMessage(error: Exception?): String =
+    if (error?.message?.contains(CORE_EXPORT_SIZE_LIMIT_TEXT) == true) {
+        BACKUP_EXPORT_TOO_LARGE_MESSAGE
+    } else {
+        BACKUP_EXPORT_FAILED_MESSAGE
+    }
+
+internal fun backupRestoreErrorMessage(): String = BACKUP_RESTORE_FAILED_MESSAGE
 
 private fun themeName(mode: ThemeMode): String = when (mode) {
     ThemeMode.System -> "System"
