@@ -1,5 +1,42 @@
 # Release decision
 
+## 0.6.3 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+
+0.6.3 / versionCode 38 is a focused host-verified reliability-hardening candidate, **NOT installed**, with no device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.3.** The 0.6.2 and earlier records below are historical for their own artifacts and are not inherited.
+
+### 0.6.3 focused changes and policy preservation
+
+- **Backup export reliability:** the operation is owned by AppState (`requestBackupExportPreview`, `startBackupExportWrite`, `retryBackupWrite`, `cancelBackupExport`, `backupOperationBusy`), so rotation/navigation cannot cancel or duplicate it; the preview closes once the write starts. A fresh Rust export is compared with the staged preview (timestamp-masked envelope identity) before opening the destination, so permission/revision/metadata changes refresh the preview instead of exporting stale text. The writer (`BackupWritePolicy.kt`, pure Kotlin, host fake-stream tests) writes in chunks, reads the destination back where the provider permits, and distinguishes `Verified`, `WrittenUnverified`, `Failed`, `Cancelled(destinationOpened)`; copy never claims saved on failure/interruption and says the destination may be incomplete. A single bounded in-memory retry slot holds export + destination URI and is replaced/cleared by new export, restore, cancel or success. SAF truncation remains a documented provider limitation (no atomic replace promise).
+- **Restore refresh:** after a committed restore the reader/list/collection/reading-state/storage snapshot is invalidated and reloaded all-or-nothing through pure `loadBackupRestoreRefresh` (injected failed-read and cancellation tests). On failure the UI shows a distinct warning plus Retry refresh; Retry never reapplies the restore. Restore success stays distinct from refresh failure.
+- **Reader persistence:** openReader history touch and follow-up history list read failures no longer abort Reader; both keep Reader usable and add a truthful `ReaderPersistenceFailure.History` notice. `saveProsePosition` rethrows cancellation, keeps retrying, and shows a deduplicated `Progress` notice cleared by the next successful save. Normal return, member lists, search and local Listen paths are unchanged.
+- **LitXDB withdrawal:** `withdrawOutcome()` reports `CLEARED` (erased), `REPLACED` (clear failed but a verified non-affirmative tombstone makes restart denial durable), or `UNSAVED` (nothing durable; only in-process denial, limitation tested honestly). Boolean `withdraw()` never claims erasure. Failed states show "withdrawal not saved" and explicit **Retry withdrawal** in Privacy, LitXDB settings and Saved searches; failure state resets on scope rotation/restore. Notice version 2, local-only handoff (`LocalOnlyLitxdbAgeHandoff`), initial unchecked acknowledgement, no age transmission and pinned endpoints are unchanged; saved-login revalidation tests are untouched. No new live probes were run.
+- **Approved v2 backup preserved:** no change to exact current-revision `explicit:` export permission enforcement, grant clearing or restore-cannot-grant rules; no production grant issuer or UI was added (real backups remain metadata-only; v2 story text unreachable in shipped app); default exclusion and exclusion counts unchanged; no customer data in fixtures/tests.
+- **QA hardening:** `tools/test_host.ps1` checks the expected 12 Cargo test targets (missing target or zero-test target fails; additions only NOTE), applies full-run floors (Rust ≥110, Android ≥120 suites / ≥1050 tests), and writes a sanitized manifest `.cache/qa/host-test-manifest.json` (suite/class names, counts, relative target source names, generic failure/floor metadata; no absolute paths, usernames or stdout) on every validated exit path; stale manifest removal is fatal and manifest write failure fails the run. `test_qa_scripts.ps1` adds t11 isolation of ignored tests and cases t13-t18 (missing/zero-test target, suite floor, sanitized manifest, stale-manifest reuse refusal and clear failure); 34 checks total. No gate weakened.
+
+### 0.6.3 host evidence and reviews
+
+- Baseline `063-baseline-host.log`: Rust 126, Android 133 suites / 1174 tests, QA 28/0 (source equal to 0.6.2 main docs commit).
+- Final frozen host `.cache/reader-run/063-final-host.log`: cargo fmt PASS, cargo test 127 passed / 0 failed / 0 ignored, targets 12/12, clippy PASS; Android JVM 136 suites / 1212 tests, 0 failures/errors/skipped; HOST TESTS PASS. `063-final-qa.log`: 34 checks, 0 failed, scratch cleaned. `.cache/qa/host-test-manifest.json`: fullRun=true, cargo targets 12, missing 0, passed 127; Android suites 136, tests 1212. LintDebug SARIF: 32 warnings + 33 hints + 0 errors.
+- Build chain: `063-assemble-debug.log` BUILD SUCCESSFUL 8m; fresh native `063-native.log` 3 LOAD at 0x4000, JNI export verified, SHA-256 `2554CC0B...4090B` (2,369,432 bytes); `063-assemble-release.log` BUILD SUCCESSFUL 8m40s; `063-sign.log`; `063-preflight.log` PASS; `063-final-stages.txt` DEBUG=0 NATIVE=0 RELEASE=0 SIGN=0 PREFLIGHT=0. `.cache/reader-run/063-freeze.txt` records source freeze.
+- Independent read-only reviews: initial app review verified logic/permission/copy (FAIL to freeze only for harness/evidence, plus low/medium fixes); initial QA tools review failed the manifest-write false PASS and t11 isolation, both fixed. Final fresh read-only verification review after all fixes and final evidence: **PASS**, no material defect. Minor non-blocking residuals: SAF truncates an existing destination on open (honest copy + retry only, no atomic replace); process-death pending picker/preview state still clears; post-restore refresh failure clears visible lists/collections/reading states and warns on Privacy only (banner is not shown on Library/History); no production export grant UI/issuer; failed withdrawal with both clear and tombstone rejected cannot deny after restart (tested limitation); AppState orchestration cancel/race paths lack a Compose/Robolectric host seam; no host JVM file read/write test (no Robolectric/instrumented dependency); reader progress notice may replace a prior start notice; a rare stale-manifest removal failure message could include raw exception text in the manifest if a later manifest write succeeds (normal failure path writes no manifest); no per-class Android suite allowlist (floors + manifest only); no selftest case forces only the final manifest write failure. Visual/device/TalkBack checks remain OPEN; Codex device plan pre-staged at `.cache/reader-run/acceptance-0.6.3.md` (NOT RUN).
+
+### 0.6.3 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 38 / versionName `0.6.3` |
+| Source freeze committed for build | `cfc8a63ac23c3fc4ffaf7fc911aa8dce7915b64d` |
+| Source tree | `4f1160fc5be7fc75a9c73c89c34ead9393544b67` |
+| Signed APK | `.cache/release/litapp-0.6.3-arm64-v8a-signed.apk`, 4,767,663 bytes (+16,384 vs 0.6.2) |
+| APK SHA-256 | `689E5EA6BB4A3583AE72BAAAD8488AB4FBF543374BFE3342A6B9D3EF7B5682CB` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` (matches 0.6.2) |
+| Packaged liblitapp_ffi.so | 2,369,432 bytes, SHA-256 `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B` (unchanged native source) |
+| R8 mapping ID in DEX | `729243faead7a3b5a99fe98be232a964692cab4aa7ab34c3a4bc55d3bffe63f5` |
+| Final unsigned release APK | 4,748,260 bytes |
+| Sidecars | `.cache/release/litapp-0.6.3-checksums.txt`, `-mapping.txt` (59,053,508 bytes), `-mapping.prt` (5,737,224), `-seeds.txt` (112,662), `.idsig` (47,554) |
+| Device/live/visual/TalkBack | OPEN; no install; no REL-01 |
+
 ## 0.6.2 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
 
 0.6.2 / versionCode 37 is host-verified, signed and preflight-verified as a candidate only. Source freeze `25146bc6c2f1af8a582e0629716249d00519e11d` (tree `e4c31a91a5b06544b9620a76ac2589c22053a086`); later docs-only changes do not alter build inputs. The signed candidate is **NOT installed** and has no device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.2.** The 0.6.1 and earlier records below are historical for their own artifacts.

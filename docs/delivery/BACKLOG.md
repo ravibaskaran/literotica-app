@@ -2,6 +2,17 @@
 
 Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
+## 0.6.3 | Focused reliability hardening after 0.6.2 (host complete; device/live OPEN)
+
+- [x] Backup export reliability: AppState-owned rotation/navigation-safe write with busy guard, fresh-export identity check before opening destination, chunked write + provider read-back verification, honest verified/unverified/failed/interrupted copy, bounded in-memory retry, preview closed once write starts; host fake-stream tests.
+- [x] Restore refresh failure distinct from committed restore: stale reader/lists/collections/reading states cleared, all-or-nothing reload, warning + Retry refresh without reapplying restore, injected failed-read/cancellation tests.
+- [x] Reader history/progress persistence failures no longer abort Reader; cancellation rethrown; non-disruptive truthful notices; next success clears progress notice.
+- [x] LitXDB withdrawal outcomes CLEARED/REPLACED/UNSAVED with durable tombstone verification, restart durable-denial test and honest UNSAVED limitation; explicit Retry withdrawal in Privacy/LitXDB settings/Saved searches; failure state resets on scope rotation/restore.
+- [x] Approved v2 export permission enforcement and LitXDB notice v2/LocalOnly/saved-login revalidation preserved; no production grant issuer added; no new live probes.
+- [x] QA: 12-target Cargo validation, full-run floors, sanitized host manifest, stale manifest removal fatal/write failure fatal, 34 selftest checks; TOOLCHAIN updated.
+- [ ] Open device/product items carried: no production export-permission grant UI or issuer (v2 text unreachable in production); SAF truncates destination on open (no atomic replace; honest copy + Retry only); process-death pending backup picker/preview loss; post-restore refresh warning lives on Privacy only; failed withdrawal with both clear and tombstone rejected cannot deny after restart (tested limitation); dead non-LocalOnly handoff retry wrappers; no host JVM file/Compose runtime coverage; per-class Android suite allowlist not kept (floors + manifest only); reader progress notice may replace a prior start notice.
+- [ ] Device/live acceptance for 0.6.3 exact candidate (`.cache/reader-run/acceptance-0.6.3.md`, 15-minute smoke plan NOT RUN) and REL-01 only after all gates pass or explicit dispositions and independent QA agrees.
+
 ## 0.6.2 | Three-cycle maintenance after 0.6.1 (host complete; device/live OPEN)
 
 Owner decision (2026-12-31, final): retain permission-based v2 local backup with independent revision-specific export permission; no production export-permission issuer exists, so v2 text is excluded by default and every real backup is metadata-only. `docs/design/REQUIREMENTS-RESET.md` and `docs/design/ARCHITECTURE.md` reconciled; prior policy-conflict notes marked resolved.
