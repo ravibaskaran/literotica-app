@@ -1,8 +1,40 @@
 # Release decision
 
-## 0.6.3 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+## 0.6.4 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
 
-0.6.3 / versionCode 38 is a focused host-verified reliability-hardening candidate, **NOT installed**, with no device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.3.** The 0.6.2 and earlier records below are historical for their own artifacts and are not inherited.
+0.6.4 / versionCode 39 is a focused LitXDB connectivity and search-UX candidate. Source freeze `cd90cf483ec4ad8cab65b3ddf58d212afe9c5c47` (tree `6b08704189aa1f00215599a666197b4466906ba2`); host-verified, signed and preflight-verified as a candidate only. **NOT installed**; no 0.6.4 device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.4.** The 0.6.3 and earlier records below are historical for their own artifacts and are not inherited.
+
+### 0.6.4 changes and policy preservation
+
+- **Confirmed diagnosis:** 0.6.3 / 38 was installed on the Poco and smoke-tested separately. Official search returning to filtered results, signed-in collections, Reader, Library navigation and audible Listen passed, but LitXDB failed twice after local confirmation and the initial empty LitXDB state showed "Edit LitXDB filters" twice. Codex's temporary separate process using the signed APK's actual `LitxdbOkHttpTransport` (no browser, cookies, credentials, age fields, redirects, alternate servers or content captured) reproduced status 0 `ConnectException` for POST `/api/search` and GET `/api/categories` with the 0.6.3 client; enabling only connection recovery returned HTTP 200 via IPv4 for both (IPv6 first with ENETUNREACH failures, then IPv4 connected). Confirmed client connection-recovery defect.
+- **Transport fix:** `LitxdbOkHttpTransport` enables bounded standard OkHttp connection recovery across system-provided addresses for the same `https://litxdb.com` origin before request delivery. A per-request guard (network interceptor after connection before request write) permits exactly one outbound HTTP request per logical call and blocks automatic retries/follow-ups after send, preserving the first response status classification for blocked 408/503 Retry-After:0/421 paths. Public no-arg constructor keeps `Dns.SYSTEM`, system TLS trust, no redirects/cookies/credentials/clearance/proxies, exact allowlist and 10 s/15 s/10 s/20 s timeouts. No IPv4 forcing, address pinning, DNS replacement, browser headers, trust relaxation or client-wide changes; Literotica/auth retry policy unchanged.
+- **Failure feedback and cancellation:** typed non-sensitive transport categories (`Dns`, `Connect`, `Tls`, `Timeout`, `Cancelled`, `UnknownIo`) and practical retryable copy distinguish DNS/connect/unreachable/TLS/timeout/cancellation/unknown I/O from HTTP responses, malformed/schema, response cap and genuinely empty results; cancellation is rethrown and not published (and dropped silently by `StorySearchRequests`); `runLitxdbLookup` clears loading on cancellation and rethrows. 408 is retryable timeout; manual Retry, Retry-After parsing and explicit Switch remain. No raw exception text, addresses, queries, payloads, age status or account data in messages or logs.
+- **Duplicate filter control:** one pure `LitxdbFilterActionPolicy` chooses the results-header action or the empty/all-hidden CTA, so exactly one visible accessible "Edit LitXDB filters" action renders per state; initial copy no longer names a duplicate control. Official controls, chips, selected state and touch sizes unchanged.
+- **Policy preserved:** approved v2 exact-revision export permission enforcement, LitXDB notice version 2 / `LocalOnlyLitxdbAgeHandoff` / initially unchecked acknowledgement, saved-login revalidation and release safeguards unchanged; no production grant issuer/UI invented (real backups metadata-only); no live probe repeated.
+- **Tests and review:** 26 new tests (15 real `LitxdbOkHttpTransport` routing/replay cases against a synthetic loopback TLS fixture with injected DNS/socket; 11 classification cases; 3 UI policy cases; plus cancellation regression suite in `StorySearchRequestsTest` counted as the fourth new suite). Old first-address failure reproduced; IPv6-working-first, IPv4-only, all-routes-down, cancellation between attempts, post-send close with two viable routes (2 connections, 1 HTTP request), blocked 408/503 Retry-After:0 follow-ups, TLS/DNS/call-deadline/read-timeout/streamed-oversize classification all deterministic and synthetic-only. Independent read-only review PASS on transport/UI; Medium cancellation-integration finding fixed and verified; final focused run 91 tests / 0 failures. Device/wire confirmation remains OPEN; synthetic tests do not prove Android DNS/IPv6/IPv4 route ordering or real litxdb.com responses.
+- **Host evidence:** `.cache/reader-run/064-final-host.log`: Rust 127 passed / 0 failed / 0 ignored, targets 12/12, fmt/clippy pass; Android JVM 140 suites / 1244 tests, 0 failures/errors/skipped; `064-final-qa.log`: 34 checks, 0 failed; manifest fullRun=true. `064-assemble-debug.log` BUILD SUCCESSFUL 9m59s; lint 32 warnings + 33 hints/notes + 0 errors; fresh native `064-native.log` 2,369,432 bytes SHA-256 `2554CC0B...4090B` (3 LOAD 0x4000, JNI export verified); `064-assemble-release.log` 8m14s; `064-sign.log`; `064-preflight.log` PASS; all stage exits 0. Compared with 0.6.3 final historical counts: Rust 127 (same), Android 1212 → 1244 (+32 new tests in 4 new suites, 136 → 140 suites), QA 34 (same), lint findings unchanged. New 064 evidence is required; no prior artifact claims are inherited.
+- **Open/residual:** 0.6.4 device install/in-place update and five-minute focused retest on Poco `KRTCNJXCR4JZ55OV` OPEN (plan `.cache/reader-run/acceptance-0.6.4.md`); visual at 392 x 816 dp, light/dark, large type and TalkBack OPEN (UI-BASELINE search day/night and STORY-SEARCH 05-07 references; no LitXDB-specific render target); synthetic routing proof does not replace device/wire confirmation; guard conservatively refuses a pre-write retry window (never duplicates; may require manual retry); Retry-After seconds are parsed but not surfaced in copy; cancelled lookup while filters sheet remains composed may show existing empty-suggestions copy; prior 0.6.3/0.6.2/0.6.1 artifact checks remain OPEN unless separately dispositioned. No REL-01.
+
+### 0.6.4 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 39 / versionName `0.6.4` |
+| Source freeze committed for build | `cd90cf483ec4ad8cab65b3ddf58d212afe9c5c47` |
+| Source tree | `6b08704189aa1f00215599a666197b4466906ba2` |
+| Signed APK | `.cache/release/litapp-0.6.4-arm64-v8a-signed.apk`, 4,767,663 bytes (same size as 0.6.3 signed, different SHA) |
+| APK SHA-256 | `57B1F6A7D400EBCF84A238F0AD05583CD8785BDFA2810D44D7A1F7CD66CF8766` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` (matches 0.6.3) |
+| Packaged liblitapp_ffi.so | 2,369,432 bytes, SHA-256 `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B` (native source unchanged) |
+| R8 mapping ID in DEX | `ddffa284d6027e932d01c62ce8de9cf96ba7825db0b3f0af8b3bbeb224418af6` |
+| Final unsigned release APK | 4,748,260 bytes |
+| Sidecars | `.cache/release/litapp-0.6.4-checksums.txt`, `-mapping.txt` (59,097,077 bytes), `-mapping.prt` (5,743,612), `-seeds.txt` (113,040), `.idsig` (47,554) |
+| Device/live/visual/TalkBack | OPEN; no install; no REL-01 |
+
+## 0.6.3 status (historical; installed on Poco, smoke NO-GO; superseded by 0.6.4 for LitXDB failures)
+
+0.6.3 / versionCode 38 is a focused host-verified reliability-hardening candidate. **Corrected history:** after the earlier handoff's "NOT installed" status, 0.6.3 was installed in place on the Poco (pulled `base.apk` SHA-256 `689E5EA6BB4A3583AE72BAAAD8488AB4FBF543374BFE3342A6B9D3EF7B5682CB`) and smoke-tested (`.cache/reader-run/063-poco-smoke-result.md`). Official search returning to filtered results, signed-in Favorite Stories/Read Later/custom list, Reader, Library navigation and audible Listen passed; LitXDB failed twice after confirmation and the initial empty LitXDB state showed "Edit LitXDB filters" twice. Smoke was **NO-GO** for release; 0.6.4 addresses those two failures. Full device/live/visual/TalkBack acceptance for 0.6.3 remains OPEN/partial. **No REL-01 is requested or recorded for 0.6.3.** The 0.6.2 and earlier records below are historical for their own artifacts and are not inherited.
 
 ### 0.6.3 focused changes and policy preservation
 
@@ -35,7 +67,7 @@
 | R8 mapping ID in DEX | `729243faead7a3b5a99fe98be232a964692cab4aa7ab34c3a4bc55d3bffe63f5` |
 | Final unsigned release APK | 4,748,260 bytes |
 | Sidecars | `.cache/release/litapp-0.6.3-checksums.txt`, `-mapping.txt` (59,053,508 bytes), `-mapping.prt` (5,737,224), `-seeds.txt` (112,662), `.idsig` (47,554) |
-| Device/live/visual/TalkBack | OPEN; no install; no REL-01 |
+| Device/live/visual/TalkBack | Installed on Poco; smoke NO-GO (official flows pass, LitXDB failed twice, duplicate filter control); visual/TalkBack/live gaps OPEN; no REL-01 |
 
 ## 0.6.2 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
 

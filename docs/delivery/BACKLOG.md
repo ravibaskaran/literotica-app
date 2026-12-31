@@ -2,7 +2,19 @@
 
 Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
-## 0.6.3 | Focused reliability hardening after 0.6.2 (host complete; device/live OPEN)
+## 0.6.4 | LitXDB address fallback, failure feedback and single filter action (host complete; device/live OPEN)
+
+- [x] Confirmed diagnosis recorded: 0.6.3 client disabled connection recovery; IPv6 ENETUNREACH; enabling recovery returned HTTP 200 via IPv4 for search and categories; 0.6.3 smoke NO-GO and corrected history recorded.
+- [x] Transport: bounded standard OkHttp recovery for same `https://litxdb.com` origin plus per-request single-write guard (network interceptor) blocking post-send retries/follow-ups (408/503 Retry-After:0/421) and preserving first-response classification; system DNS/TLS, no redirects/cookies/credentials/clearance/proxies, exact allowlist, unchanged timeouts/deadline; Literotica/auth retry untouched.
+- [x] Failure feedback: typed non-sensitive categories (`Dns`, `Connect`, `Tls`, `Timeout`, `Cancelled`, `UnknownIo`) and practical copy; 408 retryable timeout; HTTP/schema/cap/empty distinct; cancellation rethrown and not published; `StorySearchRequests` drops cancellation silently; lookup loading resets on cancellation; no raw exception/address/query/payload/age/account data in messages or logs; Retry, Retry-After parsing and Switch preserved.
+- [x] UI: one visible accessible LitXDB filter action per state via `LitxdbFilterActionPolicy`; duplicate header action removed in initial empty state; copy shortened; official controls/chips/selected/touch sizes unchanged.
+- [x] Regression tests: 26 new tests in 4 new suites (15 real-transport synthetic loopback TLS routing/replay, 11 classification, 3 UI policy, 3 StorySearchRequests cancellation); focused 91 tests / 0 failures; independent read-only review PASS and Medium cancellation fix verified.
+- [x] Frozen host/QA/lint/native/debug/release/sign/preflight all pass; Rust 127 (12/12), Android 140 suites / 1244 tests, QA 34/0, lint 32 warnings + 33 hints/notes + 0 errors; candidate 0.6.4 / 39 signed at `.cache/release/litapp-0.6.4-arm64-v8a-signed.apk` (4,767,663 bytes, SHA-256 `57B1F6A7...CF8766`), native unchanged `2554CC0B...4090B`.
+- [x] Policy preserved: v2 exact-revision export permission, LitXDB notice v2/LocalOnly/unchecked acknowledgement, saved-login revalidation and release safeguards unchanged; no export grant issuer/UI invented; no live probe repeated.
+- [ ] Device/live: 0.6.4 exact-artifact in-place update and five-minute focused retest on Poco `KRTCNJXCR4JZ55OV` OPEN (`.cache/reader-run/acceptance-0.6.4.md`); real litxdb.com rows, one filter action, single filter, result/Back and engine switch; visual 392x816/light-dark/large-type/TalkBack OPEN; synthetic routing proof does not replace device/wire confirmation.
+- [ ] Residual product/technical items: guard conservative narrow pre-write retry window (never duplicates; manual retry may be needed); Retry-After seconds parsed but not surfaced in copy; cancelled lookup while filters sheet remains composed may show existing empty-suggestions copy; carried 0.6.3 residuals (no production export grant UI/issuer, SAF truncation no atomic replace, process-death pending backup loss, refresh warning Privacy-only, failed withdrawal tombstone limit, dead non-LocalOnly wrappers, no host JVM file/Compose runtime tests, per-class suite allowlist absent); REL-01 only after applicable gates/dispositions and independent QA agree.
+
+## 0.6.3 | Focused reliability hardening after 0.6.2 (historical; installed on Poco, smoke NO-GO; superseded for LitXDB by 0.6.4)
 
 - [x] Backup export reliability: AppState-owned rotation/navigation-safe write with busy guard, fresh-export identity check before opening destination, chunked write + provider read-back verification, honest verified/unverified/failed/interrupted copy, bounded in-memory retry, preview closed once write starts; host fake-stream tests.
 - [x] Restore refresh failure distinct from committed restore: stale reader/lists/collections/reading states cleared, all-or-nothing reload, warning + Retry refresh without reapplying restore, injected failed-read/cancellation tests.
@@ -11,7 +23,7 @@ Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance cr
 - [x] Approved v2 export permission enforcement and LitXDB notice v2/LocalOnly/saved-login revalidation preserved; no production grant issuer added; no new live probes.
 - [x] QA: 12-target Cargo validation, full-run floors, sanitized host manifest, stale manifest removal fatal/write failure fatal, 34 selftest checks; TOOLCHAIN updated.
 - [ ] Open device/product items carried: no production export-permission grant UI or issuer (v2 text unreachable in production); SAF truncates destination on open (no atomic replace; honest copy + Retry only); process-death pending backup picker/preview loss; post-restore refresh warning lives on Privacy only; failed withdrawal with both clear and tombstone rejected cannot deny after restart (tested limitation); dead non-LocalOnly handoff retry wrappers; no host JVM file/Compose runtime coverage; per-class Android suite allowlist not kept (floors + manifest only); reader progress notice may replace a prior start notice.
-- [ ] Device/live acceptance for 0.6.3 exact candidate (`.cache/reader-run/acceptance-0.6.3.md`, 15-minute smoke plan NOT RUN) and REL-01 only after all gates pass or explicit dispositions and independent QA agrees.
+- [ ] Device/live acceptance for 0.6.3 exact candidate: subsequently installed and smoke-tested (`.cache/reader-run/063-poco-smoke-result.md`) with official flows passing and LitXDB failing twice plus duplicate filter control; smoke NO-GO; 0.6.4 addresses both; remaining 0.6.3 visual/TalkBack/live gaps OPEN; no REL-01.
 
 ## 0.6.2 | Three-cycle maintenance after 0.6.1 (host complete; device/live OPEN)
 
