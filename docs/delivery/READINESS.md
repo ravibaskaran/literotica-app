@@ -1,6 +1,37 @@
 # Release decision
 
+## 0.6.2 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+
+0.6.2 / versionCode 37 is host-verified, signed and preflight-verified as a candidate only. Source freeze `25146bc6c2f1af8a582e0629716249d00519e11d` (tree `e4c31a91a5b06544b9620a76ac2589c22053a086`); later docs-only changes do not alter build inputs. The signed candidate is **NOT installed** and has no device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.2.** The 0.6.1 and earlier records below are historical for their own artifacts.
+
+### 0.6.2 approved policy and enforcement
+
+- Owner decision (2026-12-31, final): retain permission-based v2 local backup with independent, revision-specific export permission (`work_export_permission:<work_id> = explicit:<downloaded_revision_id>`). `docs/design/REQUIREMENTS-RESET.md` and `docs/design/ARCHITECTURE.md` reconciled; v1 metadata-only restore remains compatible; backups remain bounded to 16 MiB / 512 downloaded works.
+- Enforcement evidence (host, source review and tests): Rust export selects text only after an exact current-downloaded-revision grant match; missing, denied, legacy-allowed, inferred, malformed, stale and mismatched values exclude text while retaining metadata; replacement/removal/import clear grants; restore cannot grant re-export (tested with a previously authorised target); grants are never serialised; no credentials, private feeds, device paths or anchor excerpts appear in backups. The real app export path returns payload plus preview from one Rust call and Privacy writes that captured payload; the file picker chooses only a destination.
+- **Production grant-source limitation:** no trusted production issuer or UI exists for export permission (`record_explicit_export_permission` is called only by tests; JNI/Repo/AppState expose no bridge). Therefore no download is exportable in the shipped app and every real v2 backup is metadata-only. Reading, saving, downloading, listening, picking a file or restoring never infers permission. A future explicit per-download consent flow is a separate product decision; no grant source was invented.
+- Host chain evidence under `.cache/reader-run/`: `062-host-chain.log` (Rust fmt/test 126 passed/clippy; Android 133 suites / 1174 tests), `062-qa-selftest.log` (28/0), `062-native.log` (fresh arm64 build `2554CC0B...4090B`), `062-assemble-debug.log`, `062-assemble-release.log`, `062-sign.log`, `062-preflight.log` PASS, `062-android-stages.txt` all 0, plus cycle logs `062-c1-*`, `062-c2-*`, `062-c3-*` and `.cache/reader-run/ledger-0.6.2.md`. LintDebug SARIF: 32 warnings + 33 hints + 0 errors.
+- Independent reviews (read-only): C1 diff review PASS; C2 verification PASS; Cycle 3 fresh backup and journeys/QA reviews found no C1/C2 defect and confirmed enforcement above. Remaining non-blocking findings: post-commit restore refresh failure is swallowed (visible library may stay stale); export write is composition-scoped and destination truncation can leave an incomplete file on failure; no read-back verification of saved file; process-death pending picker state loss; dead non-LocalOnly handoff retry wrappers; withdrawal tombstone failure blocks only in-process; no host JVM test for file read/write (no Robolectric/instrumented dependency); metadata budget refusal on history write now degrades rather than crashing reader open; a future export-grant UI must also revisit reachability of v2 text.
+
+### 0.6.2 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 37 / versionName `0.6.2` |
+| Source freeze committed for build | `25146bc6c2f1af8a582e0629716249d00519e11d` |
+| Source tree | `e4c31a91a5b06544b9620a76ac2589c22053a086` |
+| Signed APK | `.cache/release/litapp-0.6.2-arm64-v8a-signed.apk`, 4,751,279 bytes (same size as 0.6.1 signed, different SHA) |
+| APK SHA-256 | `E5C0CA41003F0749788CB04DE26C0469A751F3C1EB3DCE7DB6ED5FCA0C1867F2` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` (matches 0.6.1 signer) |
+| Packaged liblitapp_ffi.so | 2,369,432 bytes, SHA-256 `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B` |
+| R8 mapping ID in DEX | `0352938b175eefeedf840b35ffc1b74742e1591d717676075b65d396cdf35b88` |
+| Final unsigned release APK | 4,731,876 bytes |
+| Sidecars | `.cache/release/litapp-0.6.2-checksums.txt`, `-mapping.txt`/`-mapping.prt`/`-seeds.txt`, `.idsig` |
+| Device/live/visual/TalkBack | OPEN; no install; no REL-01 |
+
 ## 0.6.1 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+
+Note (0.6.2 documentation pass): the 0.6.1 recorded freeze commit `f822088f27fbb5561b411f84efcb1679f6cc972e` is a dangling object; the reachable published source commit `2545e9a4a44ceaa96d43ae408e2174fd6a7059a9` has the identical tree `0a9f4b523dde8eabfdac66f656d5bc3254e34079`. Historical 0.6.1 test outcomes below are unchanged.
 
 0.6.1 / versionCode 36 is host-verified, signed and preflight-verified as a candidate only. Source freeze `f822088f27fbb5561b411f84efcb1679f6cc972e` (tree `0a9f4b523dde8eabfdac66f656d5bc3254e34079`). The signed candidate is **NOT installed** and has no device/live acceptance evidence. **No REL-01 is requested or recorded for 0.6.1.** The 0.6.0 and earlier records below are historical for their own artifacts.
 
@@ -38,7 +69,7 @@
 - Reader/account/catalogue defects fixed: paginated restore uses passive position; explicit selection wins over older passive target on reflow; vertical-only restore wait avoids paginated hang; signed-in vault cleanup preserves unsaved warning and fence publication is version-guarded; AuthorsHub failed reload blocks misleading load-more; keyed list state updates LRU and category feed keys include language; SaveDestination cancellation rethrows; BlockText disposal uses latest callback.
 - Search/accessibility fixes: `TonalField` applies the focus requester to the real input; Search rotation no longer cancels a pending search; Save-login checkbox merges its visible label for TalkBack.
 - Release tooling fixes: `release_preflight.ps1` and `sign_release.ps1` enforce the pinned signer (`-ExpectedSigner` default `97890d7f...eaa0`); signing reads root `keystore.properties` first (Gradle's path) with legacy `android/keystore.properties` fallback; `sign_release.ps1 -WriteProperties` writes root; `qa_runner.ps1` forwards `-RepoRoot`; device capture scripts refuse non-debuggable APKs; slug validation is strict; Cloudflare clearance replaces prior data and clears after retry/account transitions.
-- Known policy conflict requiring owner decision: `docs/design/REQUIREMENTS-RESET.md` and `ARCHITECTURE.md` describe metadata-only backup, while v2 backup includes downloaded story text only for works with explicit local export permission and the Privacy UI reports it. This build did not remove that existing v2 feature; reconcile the policy or remove the feature with owner sign-off.
+- Known policy conflict requiring owner decision (RESOLVED by owner decision 2026-12-31, implemented in 0.6.2): `docs/design/REQUIREMENTS-RESET.md` and `ARCHITECTURE.md` described metadata-only backup, while v2 backup includes downloaded story text only for works with explicit local export permission and the Privacy UI reports it. Owner approved retaining v2 with independent revision-specific export permission; docs reconciled. The 0.6.1 build did not remove that existing v2 feature.
 
 ## 0.6.0 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
 
@@ -133,7 +164,7 @@
 - **Owner explicit dispositions (2026-12-29):** accepted the DL-02 gap if no eligible work exists; accepted the LS-12 residual unverified lifecycle; accepted the unobserved interrupted Retry/manual verification and challenge round trip; accepted signed-in process death/account-switch risk; accepted destructive Clear-history confirmation, restore and error paths as unverified; accepted the non-blocking SaveDestination edge defects as Backlog follow-up. None of these is recorded as a test pass.
 - **Not observed / OPEN:** the items listed above remain unverified on their recorded terms. Do not interrupt the active session; routine logout retesting is excluded by owner request.
 - **WAIVED for this scope, not passes:** backup/restore handset testing, timing, temporary settings/network changes and NX-10 visual/accessibility comparisons.
-- **Accepted constraints:** opt-in saved login, backup excludes app preferences and includes downloaded story text only for works with explicit export permission (policy conflict with REQUIREMENTS-RESET/ARCHITECTURE remains for owner decision), transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
+- **Accepted constraints:** opt-in saved login, backup excludes app preferences and includes downloaded story text only for works with explicit export permission (policy conflict with REQUIREMENTS-RESET/ARCHITECTURE resolved by owner decision 2026-12-31 in 0.6.2: v2 retained), transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
 - **DEFERRED:** multi-page offline acquisition and online/external narration or fallback. **BLOCKED:** MX-05 conditional member reads and T-06 additional runtime test dependencies remain outside this release decision; DL-02 remains blocked by absence of an eligible work.
 - **Decision:** REL-01 is recorded for the exact verified digest above under the owner's conditional authorisation, after independent QA concurrence and verified signed/installed digest match. It is not distribution or publishing permission, and no APK upload, GitHub Release or pruning is authorised. A changed build needs fresh evidence; retention and publishing remain separate decisions.
 

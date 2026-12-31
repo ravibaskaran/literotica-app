@@ -2,6 +2,17 @@
 
 Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
+## 0.6.2 | Three-cycle maintenance after 0.6.1 (host complete; device/live OPEN)
+
+Owner decision (2026-12-31, final): retain permission-based v2 local backup with independent revision-specific export permission; no production export-permission issuer exists, so v2 text is excluded by default and every real backup is metadata-only. `docs/design/REQUIREMENTS-RESET.md` and `docs/design/ARCHITECTURE.md` reconciled; prior policy-conflict notes marked resolved.
+
+- [x] Policy reconciled and historical notes resolved (no production grant source invented; product follow-up for a future consent flow is separate).
+- [x] Cycle 1 whole-codebase simplification (Rust, Android data/Compose/Reader/Listen, QA tools) with independent review.
+- [x] Cycle 2 change-focused defect fixes and deterministic host regressions (grant clear on replacement, restore cover-key collision prediction, LitXDB transport error mapping, backup error/copy fixes, QA `-Only` false-green fix).
+- [x] Cycle 3 independent review and fixes (restore previously-authorised regression, 513 restore bound, metadata budget export/write refusals, strict backup DTO counts, LitXDB terms prompt only for TermsRequired, disabled Confirm colour, backup errors/copy/retained pending state, history write refusal no longer crashes reader open).
+- [ ] Open product/device items carried: no production export-permission grant UI or issuer (v2 text unreachable in production; describe separately); restore refresh ordering still swallows a post-commit read failure; export file write remains composition-scoped and unverified on device; failed non-LocalOnly handoff retry wrappers are dead code (unreachable under shipped LocalOnly); withdrawal tombstone failure blocks only in-process (documented); process-death pending backup state loss; export file read/write and rotation need device checks.
+- [ ] Device/live acceptance for 0.6.2 exact candidate (`.cache/reader-run/acceptance-0.6.2.md`) and REL-01 only after all gates pass or explicit dispositions.
+
 ## 0.6.0 | Active LitXDB and carry-over delivery queue
 
 [Research](../design/LITXDB.md) · [12 acceptance stories](UX-0.6.0.md) · [Execution plan](IMPLEMENTATION-PLAN.md)
