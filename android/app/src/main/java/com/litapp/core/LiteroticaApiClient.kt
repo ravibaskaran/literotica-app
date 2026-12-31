@@ -21,10 +21,76 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+
+internal enum class AuthRequestStage { Login, Check, Logout, MemberRestore }
+
+internal enum class AuthNetworkFailure { Dns, Timeout, Tls, Connect, Io }
+
+internal fun classifyAuthNetworkFailure(error: IOException): AuthNetworkFailure {
+    var cause: Throwable? = error
+    val seen = HashSet<Throwable>()
+    while (cause != null && seen.add(cause)) {
+        when (cause) {
+            is AuthReplayBlockedException -> return AuthNetworkFailure.Io
+            is UnknownHostException -> return AuthNetworkFailure.Dns
+            is SocketTimeoutException -> return AuthNetworkFailure.Timeout
+            is InterruptedIOException -> return AuthNetworkFailure.Timeout
+            is SSLException -> return AuthNetworkFailure.Tls
+            is ConnectException, is NoRouteToHostException, is SocketException ->
+                return AuthNetworkFailure.Connect
+        }
+        cause = cause.cause
+    }
+    return AuthNetworkFailure.Io
+}
+
+internal fun authNetworkMessage(stage: AuthRequestStage, failure: AuthNetworkFailure): String {
+    val prefix = when (stage) {
+        AuthRequestStage.Login -> "Sign-in network failure:"
+        AuthRequestStage.Check -> "Token verification network failure:"
+        AuthRequestStage.Logout -> "Sign-out network failure:"
+        AuthRequestStage.MemberRestore -> "Session verification network failure:"
+    }
+    val detail = when (failure) {
+        AuthNetworkFailure.Dns -> "DNS lookup failed. Check your connection and retry."
+        AuthNetworkFailure.Timeout -> "The connection timed out. Check your connection and retry."
+        AuthNetworkFailure.Tls -> "A secure connection could not be established. Retry later."
+        AuthNetworkFailure.Connect -> "Could not connect. Check your connection and retry."
+        AuthNetworkFailure.Io -> "The request could not be completed. Check your connection and retry."
+    }
+    return "$prefix $detail"
+}
+
+internal class AuthReplayBlockedException : InterruptedIOException("auth_replay_blocked")
+
+/** One tag per logical request. OkHttp may select another address before this is entered. */
+internal class AuthReplayGuard(val stage: AuthRequestStage) {
+    private val attempted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun beginAttempt() {
+        if (!attempted.compareAndSet(false, true)) throw AuthReplayBlockedException()
+    }
+}
+
+internal class AuthReplayBlockingInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val guard = chain.request().tag(AuthReplayGuard::class.java)
+            ?: throw AuthReplayBlockedException()
+        guard.beginAttempt()
+        return chain.proceed(chain.request())
+    }
+}
 
 enum class LiveSearchSort {
     Relevant,
@@ -195,21 +261,23 @@ class LiteroticaApiClient(
         }
         .build()
 
-    /**
-     * Creates a fresh isolated login attempt. Inherits pinned-origin checks,
-     * redirect policy, bounded timeout and no retry from [publicClient].
-     */
+    /** Creates an isolated login attempt with pre-send route recovery and replay blocking. */
     internal fun beginAuthAttempt(): AuthAttempt {
         val cookies = AuthAttemptCookieJar()
         if (cloudflareCookies.isNotEmpty()) {
             cookies.seedClearance(config.authBaseUrl, cloudflareCookies)
         }
-        val client = publicClient.newBuilder().cookieJar(cookies).build()
+        val client = authRecoveryClient(publicClient).newBuilder().cookieJar(cookies).build()
         return AuthAttempt(cookies, client)
     }
 
+    private fun authRecoveryClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .retryOnConnectionFailure(true)
+        .addNetworkInterceptor(AuthReplayBlockingInterceptor())
+        .build()
+
     internal fun logoutTransportPlan(): LogoutTransportPlan =
-        LogoutTransportPlan(client = publicClient, cookiesToClearAfter = null)
+        LogoutTransportPlan(client = authRecoveryClient(publicClient), cookiesToClearAfter = null)
 
     fun fetchCategories(languageId: Int = config.languageId): LiveResult<List<LiveCategory>> {
         val paramsJson = JSONObject()
@@ -860,7 +928,7 @@ class LiteroticaApiClient(
             val loginRequest = Request.Builder().url(loginUrl).post(body)
                 .header("Accept", "application/json")
                 .build()
-            when (val loginRes = executeAuthRequest(attempt.client, loginRequest)) {
+            when (val loginRes = executeAuthRequest(attempt.client, loginRequest, AuthRequestStage.Login)) {
                 is LiveResult.Ok -> when (validateLoginResponseBody(loginRes.value)) {
                     LoginBodyCheck.Accepted -> Unit
                     LoginBodyCheck.ChallengePage -> return FreshAuthTransportResult.ChallengeRequired(
@@ -894,7 +962,7 @@ class LiteroticaApiClient(
             val checkRequest = Request.Builder().url(checkUrl).get()
                 .header("Accept", "application/json")
                 .build()
-            val tokenRes = executeAuthRequest(attempt.client, checkRequest)
+            val tokenRes = executeAuthRequest(attempt.client, checkRequest, AuthRequestStage.Check)
             val rawToken = when (tokenRes) {
                 is LiveResult.Ok -> tokenRes.value
                 is LiveResult.ChallengeRequired -> return FreshAuthTransportResult.ChallengeRequired(
@@ -945,7 +1013,13 @@ class LiteroticaApiClient(
             .header("Accept", "application/json")
             .header("Authorization", token)
             .build()
-        return when (val res = executeRequest(publicClient, request, requireExactOk = true)) {
+        val client = authRecoveryClient(publicClient)
+        return when (val res = executeRequest(
+            client,
+            request,
+            requireExactOk = true,
+            authStage = AuthRequestStage.MemberRestore,
+        )) {
             is LiveResult.Ok -> when (val check = validateActivityWallBody(res.value)) {
                 is ActivityWallBodyResult.Valid -> MemberReadAcceptance.Accepted(check.dataCount)
                 is ActivityWallBodyResult.Rejected -> when (check.reason) {
@@ -977,7 +1051,7 @@ class LiteroticaApiClient(
         val url = "${config.authBaseUrl}session/logout"
         val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
         val res = try {
-            executePost(plan.client, url, body, jwt)
+            executePost(plan.client, url, body, jwt, authStage = AuthRequestStage.Logout)
         } finally {
             plan.cookiesToClearAfter?.clear()
         }
@@ -1099,14 +1173,19 @@ class LiteroticaApiClient(
         url: String,
         body: okhttp3.RequestBody,
         jwt: String? = null,
+        authStage: AuthRequestStage? = null,
     ): LiveResult<String> {
         val builder = Request.Builder().url(url).post(body)
             .header("Accept", "application/json")
         if (!jwt.isNullOrBlank()) builder.header("Authorization", jwt)
-        return executeRequest(client, builder.build())
+        return executeRequest(client, builder.build(), authStage = authStage)
     }
 
-    private fun executeAuthRequest(client: OkHttpClient, request: Request): LiveResult<String> {
+    private fun executeAuthRequest(
+        client: OkHttpClient,
+        request: Request,
+        stage: AuthRequestStage,
+    ): LiveResult<String> {
         if (!isExactPinnedOrigin(request.url, config.authBaseUrl)) {
             return LiveResult.Unavailable("Blocked unpinned origin.")
         }
@@ -1115,6 +1194,7 @@ class LiteroticaApiClient(
             request = request,
             requireExactOk = true,
             maxResponseBytes = MAX_AUTH_RESPONSE_BYTES,
+            authStage = stage,
         )
     }
 
@@ -1161,12 +1241,18 @@ class LiteroticaApiClient(
         request: Request,
         requireExactOk: Boolean = false,
         maxResponseBytes: Int = MAX_RESPONSE_BYTES,
+        authStage: AuthRequestStage? = null,
     ): LiveResult<String> {
         if (!isPinnedOrigin(request.url)) {
             return LiveResult.Unavailable("Blocked unpinned origin.")
         }
+        val taggedRequest = if (authStage != null) {
+            request.newBuilder().tag(AuthReplayGuard::class.java, AuthReplayGuard(authStage)).build()
+        } else {
+            request
+        }
         return try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(taggedRequest).execute().use { response ->
                 val code = response.code
                 val cfMitigated = response.header("Cf-Mitigated")?.trim().orEmpty()
                 val rawBody = readBoundedString(response.body, maxResponseBytes)
@@ -1193,8 +1279,11 @@ class LiteroticaApiClient(
                     else -> LiveResult.Unavailable("Literotica returned HTTP $code.")
                 }
             }
-        } catch (_: IOException) {
-            LiveResult.Offline("Could not reach Literotica. Check your connection and retry.")
+        } catch (error: IOException) {
+            val message = authStage?.let { stage ->
+                authNetworkMessage(stage, classifyAuthNetworkFailure(error))
+            } ?: "Could not reach Literotica. Check your connection and retry."
+            LiveResult.Offline(message)
         }
     }
 

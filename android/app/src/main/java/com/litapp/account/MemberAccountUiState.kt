@@ -1,5 +1,9 @@
 package com.litapp.account
 
+import com.litapp.core.AuthNetworkFailure
+import com.litapp.core.AuthRequestStage
+import com.litapp.core.authNetworkMessage
+
 /**
  * Top-level Account screen surface derived from session, status, saved-credential
  * presence and login policy. Keeps checking, guest, locked and verified states
@@ -89,6 +93,11 @@ internal data class MemberAuthRecovery(
     val isChallenge: Boolean,
 )
 
+// Only display messages generated from known stages and failure categories, never raw transport text.
+private val authConnectionErrors = AuthRequestStage.entries.flatMap { stage ->
+    AuthNetworkFailure.entries.map { failure -> authNetworkMessage(stage, failure) to failure }
+}.toMap()
+
 /**
  * Pure recovery copy classifier. Separates bad credentials, offline, timeout, manual
  * challenge, section denial and expiry without echoing raw errors or secrets into actions.
@@ -114,6 +123,17 @@ internal fun memberAuthRecovery(
             canRetry = false,
             requiresReEntry = !hasSession,
             isChallenge = true,
+        )
+    }
+    authConnectionErrors[error]?.let { failure ->
+        val timedOut = failure == AuthNetworkFailure.Timeout
+        return MemberAuthRecovery(
+            kind = if (timedOut) MemberAuthRecoveryKind.Timeout else MemberAuthRecoveryKind.Offline,
+            title = if (timedOut) "Connection timed out" else "Connection problem",
+            message = error,
+            canRetry = true,
+            requiresReEntry = !hasSession,
+            isChallenge = false,
         )
     }
     val badCredentials = lower.contains("invalid username or password") ||
@@ -177,7 +197,7 @@ internal fun memberAuthRecovery(
     ) {
         return MemberAuthRecovery(
             kind = MemberAuthRecoveryKind.Offline,
-            title = "Offline",
+            title = "Could not reach Literotica",
             message = "Could not reach Literotica. Check your connection and try again.",
             canRetry = true,
             requiresReEntry = !hasSession,

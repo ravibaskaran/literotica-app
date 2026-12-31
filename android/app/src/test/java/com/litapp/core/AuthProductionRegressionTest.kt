@@ -9,6 +9,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.Base64
 
 /**
@@ -108,15 +114,61 @@ class AuthProductionRegressionTest {
         val second = apiClient.beginAuthAttempt()
 
         assertFalse(first.client.followRedirects)
-        assertFalse(first.client.retryOnConnectionFailure)
+        assertTrue(first.client.retryOnConnectionFailure)
         assertEquals(20_000, first.client.callTimeoutMillis)
         assertSame(first.cookies, first.client.cookieJar)
         assertFalse(first.client.cookieJar === CookieJar.NO_COOKIES)
+        assertTrue(first.client.networkInterceptors.any { it is AuthReplayBlockingInterceptor })
         assertTrue(first.client !== second.client)
         assertTrue(first.client.cookieJar !== second.client.cookieJar)
 
         first.close()
         second.close()
+    }
+
+    @Test
+    fun authReplayGuardAllowsOnlyOneNetworkAttemptPerLogicalRequest() {
+        listOf(
+            AuthRequestStage.Login,
+            AuthRequestStage.Check,
+            AuthRequestStage.Logout,
+            AuthRequestStage.MemberRestore,
+        ).forEach { stage ->
+            val guard = AuthReplayGuard(stage)
+            guard.beginAttempt()
+            try {
+                guard.beginAttempt()
+                throw AssertionError("second $stage network attempt should be blocked")
+            } catch (blocked: AuthReplayBlockedException) {
+                assertEquals(AuthNetworkFailure.Io, classifyAuthNetworkFailure(blocked))
+            }
+        }
+    }
+
+    @Test
+    fun authNetworkFailureClassifierUsesNestedCausesAndStageSpecificSafeMessages() {
+        assertEquals(
+            AuthNetworkFailure.Dns,
+            classifyAuthNetworkFailure(IOException("wrapper", UnknownHostException("synthetic-host"))),
+        )
+        assertEquals(AuthNetworkFailure.Timeout, classifyAuthNetworkFailure(SocketTimeoutException("synthetic")))
+        assertEquals(AuthNetworkFailure.Tls, classifyAuthNetworkFailure(SSLException("synthetic")))
+        assertEquals(AuthNetworkFailure.Connect, classifyAuthNetworkFailure(ConnectException("synthetic")))
+        assertEquals(AuthNetworkFailure.Connect, classifyAuthNetworkFailure(SocketException("synthetic reset")))
+        assertEquals(AuthNetworkFailure.Io, classifyAuthNetworkFailure(IOException("synthetic")))
+
+        val messages = mapOf(
+            AuthRequestStage.Login to "Sign-in network failure:",
+            AuthRequestStage.Check to "Token verification network failure:",
+            AuthRequestStage.Logout to "Sign-out network failure:",
+            AuthRequestStage.MemberRestore to "Session verification network failure:",
+        )
+        messages.forEach { (stage, prefix) ->
+            val message = authNetworkMessage(stage, AuthNetworkFailure.Dns)
+            assertTrue(message.startsWith(prefix))
+            assertFalse(message.contains("synthetic-reader"))
+            assertFalse(message.contains("synthetic-password-not-real"))
+        }
     }
 
     @Test

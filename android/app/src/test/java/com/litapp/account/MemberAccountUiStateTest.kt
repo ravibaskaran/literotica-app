@@ -1,5 +1,8 @@
 package com.litapp.account
 
+import com.litapp.core.AuthNetworkFailure
+import com.litapp.core.AuthRequestStage
+import com.litapp.core.authNetworkMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -8,6 +11,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemberAccountUiStateTest {
+    @Test
+    fun connectionErrorsKeepSafeStageAndDoNotEchoAppendedDetails() {
+        for (stage in AuthRequestStage.entries) {
+            for (failure in AuthNetworkFailure.entries) {
+                val safe = authNetworkMessage(stage, failure)
+                fun recover(message: String) = memberAuthRecovery(
+                    message, null, MemberSessionStatus.SignedOut, hasSession = false, canShowCredentialForm = true,
+                )
+                val result = recover(safe)
+                assertEquals(safe, result.message)
+                assertTrue(result.canRetry)
+                assertTrue(result.requiresReEntry)
+                assertFalse(result.title == "Offline")
+                assertFalse(recover("$safe PRIVATE_MARKER").message.contains("PRIVATE_MARKER"))
+            }
+        }
+    }
+
 
     @Test
     fun surfaceMatrixKeepsVerifiedCheckingGuestLockedAndUnverifiedDistinct() {
@@ -659,7 +680,7 @@ class MemberAccountUiStateTest {
             canShowCredentialForm = true,
         )
         assertEquals(MemberAuthRecoveryKind.Offline, offline.kind)
-        assertEquals("Offline", offline.title)
+        assertEquals("Could not reach Literotica", offline.title)
         assertTrue(offline.canRetry)
 
         val timeout = memberAuthRecovery(
