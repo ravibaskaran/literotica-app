@@ -1,8 +1,15 @@
 # Open work
 
-Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
+Unchecked items are open; completed items record their context. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
 
-## 0.6.4 | LitXDB address fallback, failure feedback and single filter action (host complete; device/live OPEN)
+## 0.6.5 | Saved-login verification (host checked; focused device checks passed; release OPEN)
+
+- [x] Host: 20 focused tests; 140 JVM suites / 1247 tests; release build, signing and native preflight passed. Synthetic loopback verified route recovery and guarded POST behavior; full host results in [progress](PROGRESS.md).
+- [x] Poco: exact signed 0.6.5 / versionCode 40 installed in place over 0.6.4; signer, install time and installed base APK digest matched. Existing opt-in saved login remained signed in after force-stop/relaunch; Read Later loaded member rows without credential entry.
+- [ ] With owner approval, verify a fresh sign-in and any account recovery copy on 0.6.5. Do not disturb the existing account without permission. The original transient error was not reproduced.
+- [ ] Verify the applicable core journeys on the installed digest and record light/dark, large text and TalkBack checks or explicit dispositions. Reconcile remaining [release gates](READINESS.md) and obtain independent acceptance review. No REL-01 or publication. Evidence: `.cache/reader-run/065-poco-smoke-result.md`.
+
+## 0.6.4 | LitXDB address fallback, failure feedback and single filter action (host complete; focused device smoke passed; remaining gates OPEN)
 
 - [x] Confirmed diagnosis recorded: 0.6.3 client disabled connection recovery; IPv6 ENETUNREACH; enabling recovery returned HTTP 200 via IPv4 for search and categories; 0.6.3 smoke NO-GO and corrected history recorded.
 - [x] Transport: bounded standard OkHttp recovery for same `https://litxdb.com` origin plus per-request single-write guard (network interceptor) blocking post-send retries/follow-ups (408/503 Retry-After:0/421) and preserving first-response classification; system DNS/TLS, no redirects/cookies/credentials/clearance/proxies, exact allowlist, unchanged timeouts/deadline; Literotica/auth retry untouched.
@@ -11,7 +18,8 @@ Only unfinished work is listed. [Readiness](READINESS.md) owns the acceptance cr
 - [x] Regression tests: 26 new tests in 4 new suites (15 real-transport synthetic loopback TLS routing/replay, 11 classification, 3 UI policy, 3 StorySearchRequests cancellation); focused 91 tests / 0 failures; independent read-only review PASS and Medium cancellation fix verified.
 - [x] Frozen host/QA/lint/native/debug/release/sign/preflight all pass; Rust 127 (12/12), Android 140 suites / 1244 tests, QA 34/0, lint 32 warnings + 33 hints/notes + 0 errors; candidate 0.6.4 / 39 signed at `.cache/release/litapp-0.6.4-arm64-v8a-signed.apk` (4,767,663 bytes, SHA-256 `57B1F6A7...CF8766`), native unchanged `2554CC0B...4090B`.
 - [x] Policy preserved: v2 exact-revision export permission, LitXDB notice v2/LocalOnly/unchecked acknowledgement, saved-login revalidation and release safeguards unchanged; no export grant issuer/UI invented; no live probe repeated.
-- [ ] Device/live: 0.6.4 exact-artifact in-place update and five-minute focused retest on Poco `KRTCNJXCR4JZ55OV` OPEN (`.cache/reader-run/acceptance-0.6.4.md`); real litxdb.com rows, one filter action, single filter, result/Back and engine switch; visual 392x816/light-dark/large-type/TalkBack OPEN; synthetic routing proof does not replace device/wire confirmation.
+- [x] Device smoke: exact 0.6.4 / versionCode 39 installed in place over verified 0.6.3; signer, unchanged install time and installed APK digest matched. One filter action, live LitXDB search, rating filter, result/Reader/Back, retained filter and engine switching passed. Limited Library Continue reading populated. Evidence: `.cache/reader-run/064-poco-smoke-result.md`.
+- [ ] Device/live gaps: no populated official search in that run; session was shown expired and pre-install validity/save-login choice were unknown, so this cannot be attributed to upgrade. Wire address-family/request-count identity, 392x816 light/dark/large-type/TalkBack and other release gates remain OPEN. Synthetic routing proof is not wire confirmation; no REL-01.
 - [ ] Residual product/technical items: guard conservative narrow pre-write retry window (never duplicates; manual retry may be needed); Retry-After seconds parsed but not surfaced in copy; cancelled lookup while filters sheet remains composed may show existing empty-suggestions copy; carried 0.6.3 residuals (no production export grant UI/issuer, SAF truncation no atomic replace, process-death pending backup loss, refresh warning Privacy-only, failed withdrawal tombstone limit, dead non-LocalOnly wrappers, no host JVM file/Compose runtime tests, per-class suite allowlist absent); REL-01 only after applicable gates/dispositions and independent QA agree.
 
 ## 0.6.3 | Focused reliability hardening after 0.6.2 (historical; installed on Poco, smoke NO-GO; superseded for LitXDB by 0.6.4)
@@ -113,5 +121,3 @@ REL-01 is recorded in [Readiness](READINESS.md) for the exact verified digest un
 - **Listen:** online and external narration and automatic provider fallback remain deferred.
 - **MX-05:** no conditional member requests without supporting endpoint evidence. **T-06:** no new Compose/runtime test dependencies without approval.
 - **Operations:** release-folder pruning requires separate approval, measured installed digest and validated keep set. It is not a release test.
-
-

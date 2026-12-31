@@ -1,4 +1,25 @@
-# Verification record - 0.6.4 (host verified, signed candidate; NOT installed; live/device OPEN)
+# Verification record | 0.6.5 (40)
+
+## Authentication recovery and saved login
+
+**Source and artifact.** Commit `b2dda9e6128937dc1fccd5501ce33e78460e795d`, tree `db82e43a875adbe56f642d333cf8ecded41af3e0`. Local signed candidate `.cache/release/litapp-0.6.5-arm64-v8a-signed.apk`, package `com.litapp`, arm64-v8a, 4,767,663 bytes. Verified signer, version and all file digests against the retained checksum manifest. R8 mapping and native provenance are specific to this candidate.
+
+| Identifier | Value |
+|---|---|
+| Signed and installed SHA-256 | `3CF5788FB516826A53F0184BDF3BFC698F196C4016A83B053367E35E0CB5C07C` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
+| Packaged native SHA-256 | `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B` |
+| R8 mapping ID | `79de52eaf2da4674a7903898e855081a85f290c18e99d38cdc72f6d1e4c23a2e` |
+
+**Host.** 20 focused tests passed. Rust fmt, Clippy and 127 tests (12/12 targets) passed. All 1,247 Android JVM tests in 140 suites passed with no skips, failures or errors. QA harness: 34/34 passed. Debug assembly and release lint passed. Debug lint: 0 errors, 32 warnings and 33 hints. The first release build stopped at resource compiler startup. A single-worker retry succeeded, including release lint, packaging and signing. Preflight matched the freshly rebuilt native library with staging and the APK. Synthetic loopback using the compiled guard showed one POST for a successful fallback, HTTP 408 and a disconnect; the unguarded 408 control sent two. This is not a real-account wire trace. Independent review found no material defect in the changed authentication paths. The unit guard test alone is not an integration test.
+
+**Device and live account.** On the approved Poco, the installed APK matched the signed digest, with original install time preserved. Existing saved login survived the upgrade and a confirmed process restart. A signed-in Read Later request populated rows. No fresh credential exchange on 0.6.5. The original Offline report did not recur when the owner retried on 0.6.4, before this patch. A successful IPv4 TLS connection at that time does not establish the original failure's cause.
+
+**Prior record correction.** The 0.6.4 build-time NOT installed entries below predate the later device smoke. That candidate subsequently passed live LitXDB search, minimum rating, Reader navigation, single filter action and provider switching on the Poco. Its session-expired observation prompted the 0.6.5 work. Earlier passes do not count as 0.6.5 checks.
+
+**Evidence.** Final check logs: 065-final-host.log, 065-final-qa.log and 065-lint-debug.log. Local logs in `.cache/reader-run/`: `065-focused.log`, `065-assemble2.log`, `065-loopback.log`, `065-native.log`, `065-sign.log`, `065-preflight.log`, `064-poco-smoke-result.md` and `065-poco-smoke-result.md`. See [readiness](READINESS.md) for unverified gates. No REL-01 or public release.
+
+## Historical verification | 0.6.4
 
 This 0.6.4 record sits above the historical 0.6.3, 0.6.2, 0.6.1, 0.6.0, 0.5.0 and 0.4.23 records. Their results belong to their own artifacts and are not inherited. Detailed commands, counts, review findings and fixes are in `.cache/reader-run/ledger-0.6.4.md`; device plan `.cache/reader-run/acceptance-0.6.4.md`; continuation prompt `.cache/reader-run/Codex-0.6.4-handoff.md`.
 
@@ -199,4 +220,3 @@ See [remaining checks](READINESS.md#acceptance-gates-on-this-digest).
 | Library downloads (light/dark) | Pause/Resume/Cancel/Retry/Verify buttons, Wi-Fi toggle, disabled/queued/running/waiting/failed/challenge mapping tested | Real transfer state actions, notification permission, challenge handoff, TalkBack |
 | Device lists/History/Library empty (light/dark) | Loading/error/unavailable vs empty vs deferred-only vs filtered no-match distinctions; DeferredOnly exposes clear-history | Empty and deferred-only rendering, CTA destinations, clear-history confirmation, large type |
 | Account saved login (light/dark) | Persistent opt-in gate, remember checkbox, keystore token-vault write, ColdRestore member-read revalidation, durable clear on rejection/expiry, retryable transients, opt-out never writes vault; policy/orchestrator/state tests pass | Save my login opt-in, process death cold restore and rotation, opt-out returns guest, sign-out/removal preserves Library, offline/revoked/expired/malformed/challenge restore, save failure and cleanup retry, Privacy copy and TalkBack |
-

@@ -1,6 +1,15 @@
 # Release decision
 
-## 0.6.4 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+## 0.6.5 status (saved-login retest passed; release NO-GO)
+
+0.6.5 / versionCode 40 is a focused saved-login recovery/error-copy update. App source: `b2dda9e6128937dc1fccd5501ce33e78460e795d`. GitHub source synchronization is separate from a public release. The approved in-place Poco update from 0.6.4 to 0.6.5 was verified against the signed preflight candidate: installed base APK SHA-256 `3CF5788FB516826A53F0184BDF3BFC698F196C4016A83B053367E35E0CB5C07C` matched. Original install time was unchanged. This is a narrow account retest, not full release acceptance. **NO REL-01 is requested or recorded.**
+
+- **Observed on device:** signed-in state survived the update without credential entry, force-stop/relaunch confirmed a new process and signed-in state, and Read Later loaded member rows. The private retry on 0.6.4 succeeded before upgrade; the prior failure did not recur, so its underlying network cause remains unconfirmed. No sign-out, data clear, or fresh credential exchange was performed on 0.6.5.
+- **Host checks:** Rust fmt, Clippy and 127 tests (12/12 targets) passed. All 1,247 Android JVM tests in 140 suites passed with no skips, failures or errors. QA harness: 34/34 passed. Debug assembly and release lint passed. Debug lint: 0 errors, 32 warnings and 33 hints. Release build, signing, native preflight, artifact recheck and synthetic single-send regression checks passed. See [progress](PROGRESS.md).
+- **Acceptance still open:** fresh sign-in, other device journeys and broad smoke coverage; route-by-route visual checks at 392 x 816 dp in light/dark and large type; TalkBack; and live/provider acceptance as applicable. Account entry NATIVE-GUEST 29 and RECOVERY 36-38 changed classification/copy only; no visual comparison or live failure simulation was performed. Synthetic loopback is not device/network evidence. Prior candidate records remain historical and do not transfer acceptance to 0.6.5.
+- **Decision:** **NO-GO** until the applicable exact-candidate gates are reconciled and passed. No waiver or inherited owner disposition is applied.
+
+## 0.6.4 historical build-time status (superseded by subsequent focused smoke and 0.6.5)
 
 0.6.4 / versionCode 39 is a focused LitXDB connectivity and search-UX candidate. Source freeze `cd90cf483ec4ad8cab65b3ddf58d212afe9c5c47` (tree `6b08704189aa1f00215599a666197b4466906ba2`); host-verified, signed and preflight-verified as a candidate only. **NOT installed**; no 0.6.4 device, live, visual or TalkBack acceptance evidence. **No REL-01 is requested or recorded for 0.6.4.** The 0.6.3 and earlier records below are historical for their own artifacts and are not inherited.
 
@@ -236,4 +245,3 @@ Note (0.6.2 documentation pass): the 0.6.1 recorded freeze commit `f822088f27fbb
 - **Accepted constraints:** opt-in saved login, backup excludes app preferences and includes downloaded story text only for works with explicit export permission (policy conflict with REQUIREMENTS-RESET/ARCHITECTURE resolved by owner decision 2026-12-31 in 0.6.2: v2 retained), transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
 - **DEFERRED:** multi-page offline acquisition and online/external narration or fallback. **BLOCKED:** MX-05 conditional member reads and T-06 additional runtime test dependencies remain outside this release decision; DL-02 remains blocked by absence of an eligible work.
 - **Decision:** REL-01 is recorded for the exact verified digest above under the owner's conditional authorisation, after independent QA concurrence and verified signed/installed digest match. It is not distribution or publishing permission, and no APK upload, GitHub Release or pruning is authorised. A changed build needs fresh evidence; retention and publishing remain separate decisions.
-
