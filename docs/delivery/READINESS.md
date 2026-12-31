@@ -1,5 +1,35 @@
 # Release decision
 
+## 0.6.0 status (signed candidate, NOT installed; live/device OPEN; NO-GO)
+
+0.6.0 / versionCode 35 is host-verified, signed and preflight-verified as a candidate only. Source freeze `fe2d4daaf340728d5dc8ff9eec2cbaeba4650a0f` (tree `1464f7ff84545f7b562f61d72e7de36cf98f35e6`). The signed candidate is **NOT installed** and has no device/live acceptance evidence; the Poco was not connected. **No REL-01 is requested or recorded for 0.6.0.** The 0.5.0 and 0.4.23 records below are historical for their own artifacts.
+
+### 0.6.0 candidate identity
+
+| Check | Expected value |
+|---|---|
+| Package | `com.litapp`, arm64-v8a, minimum API 26 |
+| Version | versionCode 35 / versionName `0.6.0` |
+| Source commit | `fe2d4daaf340728d5dc8ff9eec2cbaeba4650a0f` |
+| Source tree | `1464f7ff84545f7b562f61d72e7de36cf98f35e6` |
+| Signed APK | `.cache/release/litapp-0.6.0-arm64-v8a-signed.apk`, 4,751,279 bytes |
+| APK SHA-256 | `AF44F14D07F2BEB118B75DDC8B7249F0E5D9DD75AED1D7E5C94CCD61B99D3848` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
+| Packaged liblitapp_ffi.so | 2,369,816 bytes, SHA-256 `4429F43F1966928978E580A038103AC9E7D2BA7CAB51D316CAF473A42D512627` |
+| R8 mapping ID in DEX | `7b34c487a7bd4c41aa2048ede49a1231603e1df2aaea62202d084b4ea0f8f3c2` |
+
+### 0.6.0 acceptance gates
+
+| Gate | Status | Observed result |
+|---|---|---|
+| Host source/tests | **PASS** | Frozen source `fe2d4da`: Rust fmt/clippy and 119 tests; Android JVM 132 suites / 1170 tests, 0 failures/errors/skipped; lint 65 findings, 0 errors; unsigned release 4,732,260 bytes; QA selftest 28 checks. Log `.cache/reader-run/060-host-chain2.log`. |
+| Signed artifact/preflight | **PASS** | `.cache/release/litapp-0.6.0-arm64-v8a-signed.apk` 4,751,279 bytes, SHA-256 `AF44F14D...D3848`, signer `97890d7f...eaa0`, packaged native byte-exact, mapping/DEX provenance and sidecars verified; preflight PASS (`.cache/reader-run/060-preflight.log`). |
+| Owner approvals | **APPLIED** | `AGENTS.md` narrow LitXDB network-policy exception applied and `android/app/build.gradle.kts` bumped to 0.6.0 / 35 with owner approval. Live provider remains disabled. |
+| Install and exact-digest identity | **OPEN** | Not installed; no base.apk digest or device evidence for 0.6.0 (Poco not connected). |
+| LitXDB live + age handoff | **BLOCKED** | Public bundle investigation indicates a local-only `litx.adult` gate; `LocalOnly` is recommended after owner/operator confirmation and notice-version 2 copy. Production remains `litxdbProviderEnabled=false`, `LITXDB_LIVE_NETWORK_POLICY_APPROVED=false`, `UnsupportedLitxdbAgeHandoff`; no live request or age endpoint was made/added. |
+| UX/device/live acceptance | **DEFERRED / OPEN** | 0.5.0 regression and 0.6.0 LitXDB checks remain in `.cache/reader-run/acceptance-0.6.0.md`; no phone/ADB operation or live LitXDB check ran. |
+| Release decision | **NO-GO** | No REL-01 for 0.6.0; exact-candidate device/live acceptance must pass before any REL-01 request. |
+
 ## 0.5.0 status (signed candidate, NOT installed; device OPEN; NO-GO)
 
 0.5.0 / versionCode 34 is host-verified, signed and preflight-verified as a candidate only (see [Progress](PROGRESS.md)). Source freeze `850dfcb51f6c2d1a95ea34e4b107ae82354592d3` (tree `281b0033f47a0a15649d923dc7ee09dcae248728`). The signed candidate is **NOT installed** and has no device/live acceptance evidence; the Poco was not connected and device testing is deferred until the owner reconnects it. **No REL-01 is requested or recorded for 0.5.0.** The 0.4.23 record below is historical evidence for its own digest and is not permission for this build.
@@ -65,3 +95,4 @@
 - **Accepted constraints:** session-only membership, metadata-only backup, transient app-private WebView cookie-store risk, legacy over-limit presets may not reopen. See [integration](NATIVE-INTEGRATION-EVIDENCE.md).
 - **DEFERRED:** multi-page offline acquisition and online/external narration or fallback. **BLOCKED:** MX-05 conditional member reads and T-06 additional runtime test dependencies remain outside this release decision; DL-02 remains blocked by absence of an eligible work.
 - **Decision:** REL-01 is recorded for the exact verified digest above under the owner's conditional authorisation, after independent QA concurrence and verified signed/installed digest match. It is not distribution or publishing permission, and no APK upload, GitHub Release or pruning is authorised. A changed build needs fresh evidence; retention and publishing remain separate decisions.
+

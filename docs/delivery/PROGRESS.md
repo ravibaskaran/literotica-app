@@ -1,3 +1,37 @@
+# Verification record - 0.6.0 (host verified, signed candidate; NOT installed; live/device OPEN)
+
+This 0.6.0 record sits above the historical 0.4.23 and 0.5.0 records. Their results belong to their own artifacts and are not inherited.
+
+## 0.6.0 | LitXDB native search, 0.5.0 carry-over fixes and approved release candidate
+
+**Status:** Source frozen at `fe2d4daaf340728d5dc8ff9eec2cbaeba4650a0f` (tree `1464f7ff84545f7b562f61d72e7de36cf98f35e6`) after owner approval of the proposed `versionCode 35` / `versionName 0.6.0` bump and narrow LitXDB network-policy exception (applied in `AGENTS.md` and `android/app/build.gradle.kts`). Signed candidate `.cache/release/litapp-0.6.0-arm64-v8a-signed.apk` exists and passed preflight, but is **NOT installed** (Poco not connected). Device/live acceptance is OPEN; live LitXDB remains disabled in production pending the age-handoff/copy approval.
+
+**Implemented (host-verified code and pure-policy tests):**
+- LX-01 terms record/store (`litxdb/LitXdbTerms.kt`, `ui/LitxdbTermsPreferences.kt`): versioned disclosure, strict payload, fail-closed status, per-scope storage; entry points in Privacy and Saved searches with an initially unchecked 18+ control and confirmation before saving; withdrawal clears and blocks; no age/DOB/identity fields.
+- LX-02/LX-04/LX-12 policy: `SearchEnginePolicy.kt`, `LitXdbAgeHandoff.kt`; production defaults remain `litxdbProviderEnabled=false`, `LITXDB_LIVE_NETWORK_POLICY_APPROVED=false` and `UnsupportedLitxdbAgeHandoff`; no age endpoint was invented. AppState gates, restore/first-action activation, retry/complete hooks, user-change/withdrawal invalidation and engine switching are wired without automatic fallback. See the age-handoff investigation in `docs/design/LITXDB.md` (public bundle shows a local-only `litx.adult` gate; `LocalOnly` is the recommended path, subject to owner/operator confirmation and notice-version 2 copy).
+- LX-03 provider seam: `data/StorySearchProvider.kt` (`SearchSpec.engine`, official wrapper, page/outcome model) integrated into `AppState.requestSearch`; official query, filters, sort, paging, local exclusions/hide-read and error outcomes unchanged; generation cancellation retained.
+- LX-05/08 isolated client/parser: `litxdb/LitXdbJson.kt`, `LitXdbClient.kt`; exact `https://litxdb.com` allowlist (`POST /api/search`, `GET /api/categories`, `/api/tags`, `/api/authors`), no redirects/cookies/credentials/retries, bounded bodies/timeouts, strict JSON, partial rejection, challenge/rate-limit/schema mapping; explicit-only lookups.
+- LX-06/07/08/09 UI: `ui/LitxdbUi.kt`, `SearchScreens.kt`, `SavedSearchesSheet.kt`; checked Literotica/LitXDB selectors, default/remember preference, LitXDB sort/rating/min-max words/series/categories/tag groups Any-All/excluded tags, author lookup note (filter unconfirmed), field-level validation, Apply/Back/Reset, removable chips, Hide read local control, provider total separate from visible rows, engine-labelled saved presets and LitXDB summaries; official sort label matches effective request sort.
+- LX-10 resolution: `core/LitXdbResolution.kt`; canonical official HTTPS `/s/` and exact-slug validation, hosted/gone/malformed/lookalike/slug-mismatch rejection, first-wins dedupe, metadata bounds; AppState opens LitXDB rows only on explicit selection through the existing official shared-story path (no bulk fetch, no Story-info fetch).
+- Codec: `SearchPresetPayload.kt` supports version-1 LitXDB payloads, rejects unknown keys/LitXDB unsupported languages, preserves legacy Literotica round trips; `LitxdbUiPolicyTest` and `SearchPresetCodecTest` cover the additions.
+- 0.5.0 carry-over fixes: SaveDestination revision/generation-keyed membership, explicit idempotent saved/list operations, mutation vs read-back separation and retry copy; Details/Series/Author/CategoryFeed scroll state keyed; AuthorsHub/Contests/Author footer error and append retry fixes; account audit fixes (sign-out kind for unverified states, opt-out vault fence skip, signed-in cleanup retry, presence updates, last sign-out copy, list revision bumps).
+- Independent QA (static, read-only): QA1 FAIL and QA2 PASS WITH FIXES findings were fixed; targeted recheck PASS WITH FIXES with all listed Medium findings fixed; residual low notes (no AppState/Compose integration tests for LitXDB UI, synchronous handoff mechanism comment, scroll rotation/dead helpers) remain documented below.
+
+**Artifact identity (verified):**
+- `.cache/release/litapp-0.6.0-arm64-v8a-signed.apk` - 4,751,279 bytes; SHA-256 `AF44F14D07F2BEB118B75DDC8B7249F0E5D9DD75AED1D7E5C94CCD61B99D3848`; signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`.
+- Packaged `lib/arm64-v8a/liblitapp_ffi.so` - 2,369,816 bytes; SHA-256 `4429F43F1966928978E580A038103AC9E7D2BA7CAB51D316CAF473A42D512627` (matches fresh/staged native bytes).
+- R8 mapping `pg_map_id` in DEX - `7b34c487a7bd4c41aa2048ede49a1231603e1df2aaea62202d084b4ea0f8f3c2`.
+- Sidecars present: `litapp-0.6.0-checksums.txt`, `-mapping.txt`, `-mapping.prt`, `-seeds.txt`, APK `.idsig`.
+
+**Host evidence (frozen source):**
+- Full offline chain (`.cache/reader-run/060-host-chain2.log`): `FMT=0 TEST=0 CLIPPY=0 GRADLE=0`; BUILD SUCCESSFUL in 8m 21s. Rust 119 tests passed, Clippy `-D warnings` clean; Android JVM **132 suites / 1170 tests / 0 failures / 0 errors / 0 skipped**; lint **65 findings / 0 errors**; unsigned release 4,732,260 bytes SHA-256 `B4706D7D477DC47C2FAFB768D0B7BEBE580E5CA9DEDA786A84C36F1C00737C36`.
+- Native rebuild from frozen source: 2,369,816 bytes, SHA-256 `4429F43F...512627`, 3 LOAD segments at 0x4000, JNI export verified (`.cache/reader-run/060-native.log`).
+- Signing (`.cache/reader-run/060-sign.log`) and preflight PASS (`.cache/reader-run/060-preflight.log`): package `com.litapp`, versionCode 35, versionName 0.6.0, arm64-v8a; native bytes byte-exact across fresh/staged/packaged; sidecars and mapping/DEX provenance verified.
+- QA tooling selftest: 28 checks, 0 failed (`.cache/reader-run/060-qa-selftest.log`).
+
+**Not done / blocked:** Poco `KRTCNJXCR4JZ55OV` was not connected (`adb devices -l` empty); 0.6.0 is NOT installed and no device/live acceptance was run. 0.6.0 device checks remain deferred in `.cache/reader-run/acceptance-0.6.0.md`; live LitXDB remains disabled/BLOCKED until age-handoff copy/mechanism and explicit live enablement are approved. No latest-only pruning, APK upload, GitHub Release or REL-01 for 0.6.0. Source docs commit follows; GitHub sync is recorded separately.
+
+
 # Verification record · 0.4.23
 
 Evidence below belongs to the [candidate and digest in Readiness](READINESS.md). This page records observations, not release permission.
@@ -69,3 +103,4 @@ See [remaining checks](READINESS.md#acceptance-gates-on-this-digest).
 | Library downloads (light/dark) | Pause/Resume/Cancel/Retry/Verify buttons, Wi-Fi toggle, disabled/queued/running/waiting/failed/challenge mapping tested | Real transfer state actions, notification permission, challenge handoff, TalkBack |
 | Device lists/History/Library empty (light/dark) | Loading/error/unavailable vs empty vs deferred-only vs filtered no-match distinctions; DeferredOnly exposes clear-history | Empty and deferred-only rendering, CTA destinations, clear-history confirmation, large type |
 | Account saved login (light/dark) | Persistent opt-in gate, remember checkbox, keystore token-vault write, ColdRestore member-read revalidation, durable clear on rejection/expiry, retryable transients, opt-out never writes vault; policy/orchestrator/state tests pass | Save my login opt-in, process death cold restore and rotation, opt-out returns guest, sign-out/removal preserves Library, offline/revoked/expired/malformed/challenge restore, save failure and cleanup retry, Privacy copy and TalkBack |
+
