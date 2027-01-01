@@ -1,14 +1,16 @@
 # Open work
 
-## 0.6.8 (43) | Host-verified signed candidate, NOT installed; device/visual gates OPEN
+## 0.6.8 (43) | Host-verified and installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN
 
 - [x] P0 [RD68](UX-0.6.8.md): paged Reader disclosure overflow at 392 x 816 dp and 150% text. Aggregate bounded disclosure region, measured paged budget, policy/state tests and QA recheck passed; rendered 392 x 816 dp 150% light/dark visual check remains OPEN.
 - [x] P0 [AUTH68](UX-0.6.8.md): saved-login reliability diagnosis and privacy-safe recovery model. Diagnosis model, production notice wiring, truthful local-expiry copy and synthetic tests passed; no data-loss root cause reproduced; owner observation remains OPEN.
 - [x] P1 [LX68](UX-0.6.8.md): `SwitchOnly` restoration and one-shot selection reliability. Visible draft/focus restoration, `None` no-switch, policy and dispatch-builder tests passed; real device exact wire count remains OPEN. The LitXDB local 18+ record observed on 0.6.7 still needs owner confirmation.
 - [x] P1 [DOC68](UX-0.6.8.md): documentation consistency. Real log names, correct 0.6.6 status, and results kept attached to their own artifacts.
-- [x] P0 REL68 host build/checks: 43 / 0.6.8 identity, source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef`, host chain, fresh native, signed artifact `FAADF5FC...412772`, preflight PASS; cleanup 382,016,590 bytes. Focused device pass remains OPEN and requires exact-digest owner approval.
+- [x] P0 REL68 host build/checks: 43 / 0.6.8 identity, source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef`, host chain, fresh native, signed artifact `FAADF5FC...412772`, preflight PASS; cleanup 382,016,590 bytes.
+- [x] P0 REL68 quick device smoke: installed in place on Poco over 0.6.7 with matching digest and preserved `firstInstallTime`; cold launch, Browse, Library, Settings/Back, Privacy copy, Account observed as `Signed in` without credential entry, saved Reader position and paged all-expanded navigation at current display passed; Reader mode restored to Scroll. `.cache/reader-run/068-device-smoke.md`.
+- [ ] P1 remaining 0.6.8 gates: 392 x 816 dp / 150% / light-dark visual override, TalkBack, password-manager Autofill, full visual and live exact LitXDB wire count remain OPEN. No REL-01.
 
-**Host complete; not installed.** 0.6.8 was not installed on the Poco; 0.6.7 remains installed. Device smoke, visual/TalkBack/Autofill and live wire proof remain OPEN; no REL-01. See [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md).
+**Host and quick device smoke complete; not release-approved.** 0.6.8 is installed on the Poco. Visual, TalkBack, Autofill and live wire proof remain OPEN; no REL-01. See [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md).
 
 ## 0.6.7 (42) | Host verified and installed on Poco; remaining gates OPEN
 
