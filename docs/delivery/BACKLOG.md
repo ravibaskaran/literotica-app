@@ -7,7 +7,7 @@
 - [x] P1 [TAG67](../../design-plans/067-tags.md): shared same-work tag preview in eligible story info panels and Reader Info; host policy tests.
 - [x] P1 [RD67](../../design-plans/067-reader.md): three inline Reader disclosures, collapsed by default in both modes; host policy tests; 392 x 816 visual/TalkBack remain OPEN.
 - [x] P1 [SET67](../../design-plans/067-settings.md): defaults hub, origin-aware Back and playback-aware language changes; host policy tests; long-label visual remains OPEN.
-- [x] P0 REL67 host build/checks: host, QA self-test, lint/assemble, fresh native, signed APK, sidecar verification and preflight passed; scratch cleanup complete (382,016,590 bytes). Device smoke, live proof, visual/TalkBack and source sync remain OPEN; [Execution prompt](OPENCODE-0.6.7.md).
+- [x] P0 REL67 host build/checks: host, QA self-test, lint/assemble, fresh native, signed APK, sidecar verification and preflight passed; scratch cleanup complete (382,016,590 bytes); Poco in-place smoke run with paged-layout finding, account sign-in observation and LitXDB confirmation-state note recorded in Progress; TalkBack, Autofill acceptance, exact wire count and source sync remain OPEN; [Execution prompt](OPENCODE-0.6.7.md).
 
 Prior uncompleted checks are recorded below; the owner does not want them to delay this work. They are not passes or distribution approval.
 
