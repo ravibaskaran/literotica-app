@@ -32,6 +32,10 @@ internal fun accountScreenSurface(
     hasSession && status == MemberSessionStatus.Verifying -> AccountScreenSurface.Checking
     hasSession && status == MemberSessionStatus.IdentityLocked -> AccountScreenSurface.LockedSavedCredential
     hasSession -> AccountScreenSurface.UnverifiedSession
+    // After confirmed local expiry/rejection the credential form must stay reachable even
+    // while a failed clear leaves a saved record present; shared feedback offers cleanup retry.
+    !hasSession && status == MemberSessionStatus.ExpiredOrRevoked &&
+        canShowCredentialForm -> AccountScreenSurface.SignInForm
     canOfferRemoveSavedLogin(presence) -> AccountScreenSurface.LockedSavedCredential
     canShowCredentialForm && !hasSession -> AccountScreenSurface.SignInForm
     !hasSession && status == MemberSessionStatus.ExpiredOrRevoked -> AccountScreenSurface.ExpiredSignedOut

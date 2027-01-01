@@ -388,6 +388,62 @@ class SavedLoginDiagnosisTest {
     }
 
     @Test
+    fun pendingClearOutranksEveryStoredReadOutcomeSoNoSavedLoginIsClaimed() {
+        val outcomes = listOf(
+            VaultReadOutcome.Restored(session),
+            VaultReadOutcome.TransientFailure(VaultFailureReason.KeyStoreUnavailable),
+            VaultReadOutcome.Unrecoverable(VaultFailureReason.CorruptRecord),
+            VaultReadOutcome.Absent,
+        )
+        outcomes.forEach { outcome ->
+            val diagnosis = savedLoginDiagnosisForRead(outcome, pendingClear = true)
+            assertEquals(SavedLoginDiagnosis.RemovedByUser, diagnosis)
+            assertNull(savedLoginExplanation(diagnosis))
+        }
+    }
+
+    @Test
+    fun checkOutcomeMappingCoversEveryMemberResultWithoutInventingIdentityLockCopy() {
+        assertEquals(SavedLoginDiagnosis.Restored, savedLoginDiagnosisForCheck(MemberCheckOutcome.Ok))
+        assertEquals(SavedLoginDiagnosis.ServerRejected, savedLoginDiagnosisForCheck(MemberCheckOutcome.Unauthorized))
+        listOf(
+            MemberCheckOutcome.Offline,
+            MemberCheckOutcome.NotFound,
+            MemberCheckOutcome.Unavailable,
+        ).forEach { outcome ->
+            assertEquals(SavedLoginDiagnosis.NetworkTemporary, savedLoginDiagnosisForCheck(outcome))
+        }
+        assertEquals(
+            SavedLoginDiagnosis.RateLimited,
+            savedLoginDiagnosisForCheck(MemberCheckOutcome.RateLimited),
+        )
+        assertEquals(
+            SavedLoginDiagnosis.VerificationChallenge,
+            savedLoginDiagnosisForCheck(MemberCheckOutcome.Challenge(null)),
+        )
+        assertNull(savedLoginDiagnosisForCheck(MemberCheckOutcome.IdentityUnconfirmed))
+    }
+
+    @Test
+    fun transientRecoveryCopyOnlyClaimsASavedLoginWhenTheRecordCanExist() {
+        listOf(SavedLoginDiagnosis.NetworkTemporary, SavedLoginDiagnosis.RateLimited).forEach { diagnosis ->
+            val sessionOnly = savedLoginExplanation(diagnosis, sessionOnly = true)!!
+            val saved = savedLoginExplanation(diagnosis, sessionOnly = false)!!
+            assertFalse(
+                "$diagnosis session-only copy claimed a saved login",
+                sessionOnly.contains("saved login", ignoreCase = true),
+            )
+            assertTrue(
+                "$diagnosis saved copy should say the saved login is kept",
+                saved.contains("saved login", ignoreCase = true),
+            )
+            assertTrue("$diagnosis session-only copy should still offer a retry", sessionOnly.contains("retry", ignoreCase = true))
+        }
+        val challenge = savedLoginExplanation(SavedLoginDiagnosis.VerificationChallenge, sessionOnly = false)!!
+        assertFalse(challenge.contains("saved login", ignoreCase = true))
+    }
+
+    @Test
     fun diagnosisCopyCarriesNoCredentialsCookiesOrResponseText() {
         val forbidden = listOf(session.jwt, session.username, "http", "cookie", "Bearer", "\n")
         SavedLoginDiagnosis.entries.mapNotNull { savedLoginExplanation(it) }.forEach { copy ->

@@ -602,6 +602,157 @@ class ReaderPagedLayoutPolicyViewportTest {
     }
 
     @Test
+    fun compactFoldCoverAndLargeTabletExtremesStaySafeAtMaximumTypography() {
+        val scale = 2f * ReaderSettings.FONT_RANGE.endInclusive
+        val lineSpacing = 1.9f
+        val paragraph = 30f
+        val margin = 32f
+        val narrow = budget(
+            width = 240f,
+            height = (320f - 48f - 56f).coerceAtLeast(1f),
+            scale = scale,
+            lineSpacing = lineSpacing,
+            margin = margin,
+            paragraph = paragraph,
+        )
+        assertFallback("240x320 fold cover at max typography", narrow)
+        assertTrue("fallback budget respects the char clamp", narrow.charBudget >= ReaderPagedLayoutPolicy.MIN_CHAR_BUDGET)
+
+        val compactFold = budget(
+            width = 280f,
+            height = (480f - 48f - 56f).coerceAtLeast(1f),
+            scale = scale,
+            lineSpacing = lineSpacing,
+            margin = margin,
+            paragraph = paragraph,
+        )
+        assertFallback("280x480 fold cover at max typography", compactFold)
+
+        listOf(1280f to 1600f, 2560f to 1600f).forEach { (width, screenHeight) ->
+            val height = screenHeight - 56f
+            val tablet = budget(
+                width = width,
+                height = height,
+                scale = scale,
+                lineSpacing = lineSpacing,
+                margin = margin,
+                paragraph = paragraph,
+            )
+            val label = "${width.toInt()}x${screenHeight.toInt()} tablet at max typography"
+            assertSafe(label, tablet)
+            assertPagedUsable(label, tablet, height, 21f * scale * lineSpacing)
+        }
+    }
+
+    @Test
+    fun scrollFallbackFlipsExactlyBelowOneFullProseLinePlusTheDisclosureFloor() {
+        val title = 76f
+        val header = 48f
+        val bottom = 56f
+        val paragraph = 18f
+        val base = budget(
+            width = 392f,
+            height = 1000f,
+            scale = 1f,
+            lineSpacing = 1.5f,
+            margin = 20f,
+            paragraph = paragraph,
+            title = title,
+            header = header,
+            bottom = bottom,
+        )
+        val bodyLine = 21f * 1.5f
+        assertEquals(title + (header + 14f) + bottom + 3f * paragraph, base.reservedHeightDp, 0.01f)
+        val threshold = base.reservedHeightDp + bodyLine + ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP
+
+        val atThreshold = budget(392f, threshold, 1f, 1.5f, 20f, paragraph, title, header, bottom)
+        assertFalse("threshold height must remain paged", atThreshold.useScrollFallback)
+        assertEquals(ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP, atThreshold.disclosureMaxHeightDp, 0.01f)
+        assertEquals(bodyLine, atThreshold.proseMinHeightDp, 0.01f)
+
+        val below = budget(392f, threshold - 0.5f, 1f, 1.5f, 20f, paragraph, title, header, bottom)
+        assertFallback("just below threshold", below)
+
+        val above = budget(392f, threshold + 140f, 1f, 1.5f, 20f, paragraph, title, header, bottom)
+        assertFalse(above.useScrollFallback)
+        assertPagedUsable("above threshold", above, threshold + 140f, bodyLine)
+        assertTrue(above.disclosureMaxHeightDp > atThreshold.disclosureMaxHeightDp)
+    }
+
+    @Test
+    fun readingPositionSurvivesPagedFallbackRoundTripWithAllThreePanelsExpanded() {
+        val blocks = (0 until 12).map { index ->
+            Block(
+                ordinal = index.toLong(),
+                chapterIndex = (index / 3).toLong(),
+                text = "Paragraph $index " + "word ".repeat(38),
+            )
+        }
+        val pagedBudget = budget(392f, 712f, 1.5f)
+        assertFalse(pagedBudget.useScrollFallback)
+        val paged = paginateBlocks(
+            blocks = blocks,
+            options = PaginationOptions(charBudget = pagedBudget.charBudget, paragraphGapChars = 10),
+            expectedBlockCount = 12L,
+        )
+        val fallbackBudget = budget(320f, 544f, 2.7f, 1.9f, 32f, 30f)
+        assertTrue(fallbackBudget.useScrollFallback)
+        val fallback = paginateBlocks(
+            blocks = blocks,
+            options = PaginationOptions(charBudget = fallbackBudget.charBudget, paragraphGapChars = 10),
+            expectedBlockCount = 12L,
+        )
+        val expanded = stateFor(7)
+        ReaderDisclosureSection.entries.forEach { section ->
+            assertTrue("$section must be expanded", expanded.isExpanded(section))
+        }
+        assertEquals(7, expanded.savedFlags)
+
+        listOf(5L to 12L, 9L to 0L, 11L to 150L).forEach { (ordinal, offset) ->
+            val pagedPage = displayPageForAnchor(paged, ordinal, offset)
+            assertNotNull("paged layout lost anchor $ordinal:$offset", pagedPage)
+            val fallbackPage = displayPageForAnchor(fallback, ordinal, offset)
+            assertNotNull("fallback layout lost anchor $ordinal:$offset", fallbackPage)
+            val resolvedFallbackPage = fallbackPage!!
+            val fallbackPageModel = fallback.page(resolvedFallbackPage)!!
+            assertTrue(
+                "fallback page $resolvedFallbackPage does not contain $ordinal:$offset",
+                fallbackPageModel.segments.any {
+                    it.ordinal == ordinal && offset >= it.startOffset && offset < it.endOffset
+                },
+            )
+            assertEquals(
+                "fallback resolver did not preserve $ordinal:$offset",
+                resolvedFallbackPage,
+                resolveReaderDisplayPageIndex(
+                    layout = fallback,
+                    focusOrdinal = null,
+                    selectedOrdinal = ordinal,
+                    selectedOffset = offset,
+                    passivePosition = null,
+                    hasExplicitSelection = true,
+                    passiveSinceSelection = false,
+                ),
+            )
+            assertEquals(
+                "returning to paged did not restore the page for $ordinal:$offset",
+                pagedPage,
+                resolveReaderDisplayPageIndex(
+                    layout = paged,
+                    focusOrdinal = null,
+                    selectedOrdinal = ordinal,
+                    selectedOffset = offset,
+                    passivePosition = null,
+                    hasExplicitSelection = true,
+                    passiveSinceSelection = false,
+                ),
+            )
+            val pageStart = anchorForDisplayPage(fallback, resolvedFallbackPage)!!
+            assertEquals(resolvedFallbackPage, displayPageForAnchor(fallback, pageStart))
+        }
+    }
+
+    @Test
     fun nonsenseAndHugeInputsStayFiniteNonNegativeAndDeterministic() {
         val baseline = budget(392f, 712f, 1f)
         assertEquals(baseline, budget(392f, 712f, 1f))

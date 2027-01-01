@@ -642,7 +642,11 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
             ""
         } else {
             recovery.message.ifBlank {
-                memberRecoveryMessage(status, sessionOnly = loginPolicy.mode == NativeAuthMode.SessionOnly).orEmpty()
+                memberRecoveryMessage(
+                    status,
+                    sessionOnly = loginPolicy.mode == NativeAuthMode.SessionOnly ||
+                        state.memberCredentialPresence != MemberCredentialPresence.Present,
+                ).orEmpty()
             }
         }
         val offerRetry = shouldOfferSessionRetry(recovery, retry, hasSession = session != null)

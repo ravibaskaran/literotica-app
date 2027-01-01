@@ -843,6 +843,7 @@ class AppState(
     private var litxdbTermsRepository: LitXdbTermsRepository? = null
     private var litxdbScopeKey: String = "local"
     private var litxdbScopePersisted = false
+    private var litxdbScopeBlocked = false
     private var litxdbClient: LitxdbSearchClient? = null
     private var litxdbLookupGeneration = 0L
     private var litxdbSelectDraftGeneration = 0
@@ -5266,7 +5267,7 @@ class AppState(
         // AUTH68: one reason per launch, overwritten in place; null on a healthy or absent record.
         memberSavedLoginNotice = savedLoginExplanation(
             savedLoginDiagnosisForRead(outcome, memberVaultClearPending),
-            sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+            sessionOnly = savedLoginSessionOnly(),
         )
     }
 
@@ -5299,7 +5300,7 @@ class AppState(
             memberAuthError = candidateCheckMessage(candidateCheck)
             memberSavedLoginNotice = savedLoginExplanation(
                 savedLoginDiagnosisForVerification(candidateCheck),
-                sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+                sessionOnly = savedLoginSessionOnly(),
             )
             clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             return
@@ -5359,7 +5360,7 @@ class AppState(
                 memberSavedLoginNotice = savedLoginDiagnosisForCheck(
                     MemberCheckOutcome.Challenge(recheck.verifyUrl),
                 )?.let {
-                    savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+                    savedLoginExplanation(it, sessionOnly = savedLoginSessionOnly())
                 }
             }
             is NativeMemberRecheckOutcome.Rejected -> {
@@ -5384,7 +5385,7 @@ class AppState(
                     } else {
                         savedLoginDiagnosisForVerification(expiryCheck)
                     },
-                    sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+                    sessionOnly = savedLoginSessionOnly(),
                 )
                 clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             }
@@ -5393,7 +5394,7 @@ class AppState(
                 memberSavedLoginNotice = savedLoginDiagnosisForCheck(
                     memberCheckOutcomeForRecheck(recheck.decision),
                 )?.let {
-                    savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+                    savedLoginExplanation(it, sessionOnly = savedLoginSessionOnly())
                 }
                 if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
                     // SessionOnly has no saved credential to lock; an unverifiable memory session
@@ -5432,7 +5433,7 @@ class AppState(
         memberSavedLoginNotice = savedLoginDiagnosisForCheck(
             MemberCheckOutcome.Unavailable,
         )?.let {
-            savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+            savedLoginExplanation(it, sessionOnly = savedLoginSessionOnly())
         }
         if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
             memberSessionState.onExpired(session)
@@ -5487,8 +5488,12 @@ class AppState(
         memberSessionSavedForCurrentAccount = false
     }
 
+    private fun savedLoginSessionOnly(): Boolean =
+        memberLoginPolicy.mode == NativeAuthMode.SessionOnly ||
+            memberCredentialPresence != MemberCredentialPresence.Present
+
     private fun candidateCheckMessage(check: ActivationCandidateCheck): String {
-        val sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly
+        val sessionOnly = savedLoginSessionOnly()
         return when (check) {
             ActivationCandidateCheck.MissingExpiry,
             ActivationCandidateCheck.MalformedExpiry,
@@ -5526,7 +5531,7 @@ class AppState(
     }
 
     private fun sectionDeniedMessage(): String =
-        if (memberLoginPolicy.mode == NativeAuthMode.Persistent) {
+        if (!savedLoginSessionOnly() && !memberVaultClearPending) {
             "Access denied for this section. Your saved login is kept on this device."
         } else {
             "Access denied for this section. Private views stay locked; sign in again to retry."
@@ -5859,7 +5864,7 @@ class AppState(
                     // AUTH68: records whether this launch's opt-in write committed. Null on success.
                     memberSavedLoginNotice = savedLoginExplanation(
                         savedLoginDiagnosisForWrite(outcome.persistence),
-                        sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+                        sessionOnly = outcome.persistence !is NativeAuthPersistence.Saved,
                     )
                 }
             }
@@ -6463,11 +6468,22 @@ class AppState(
     }
 
     private fun ensureLitxdbController() {
-        if (litxdbAgeHandoffController != null) return
+        val existing = litxdbAgeHandoffController
+        if (existing != null) {
+            if (litxdbTermsRepository != null || litxdbScopeBlocked) return
+            // Retry scope persistence when an earlier startup attempt failed and storage recovered.
+            val preferences = litxdbTermsStore as? LitxdbTermsPreferences ?: return
+            val persistedScope = preferences.currentScopeOrNull() ?: return
+            litxdbScopeKey = persistedScope
+            litxdbScopePersisted = true
+            litxdbTermsRepository = LitXdbTermsRepository(preferences, persistedScope)
+            return
+        }
         val preferences = litxdbTermsStore as? LitxdbTermsPreferences
         val persistedScope = preferences?.currentScopeOrNull()
         litxdbScopeKey = persistedScope ?: "local"
         litxdbScopePersisted = preferences == null || persistedScope != null
+        litxdbScopeBlocked = false
         litxdbTermsRepository = if (preferences != null && persistedScope == null) {
             null
         } else {
@@ -6677,7 +6693,14 @@ class AppState(
                 } else {
                     val old = LitXdbTermsRepository(store, previous)
                     val outcome = old.withdrawOutcome()
-                    litxdbTermsRepository = old
+                    if (outcome == LitXdbWithdrawalOutcome.UNSAVED) {
+                        // No durable denial could be written; keep this process blocked.
+                        litxdbTermsRepository = null
+                        litxdbScopePersisted = false
+                        litxdbScopeBlocked = true
+                    } else {
+                        litxdbTermsRepository = old
+                    }
                     litxdbWithdrawalFailed = outcome == LitXdbWithdrawalOutcome.UNSAVED
                     litxdbTermsMessage = null
                 }

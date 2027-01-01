@@ -849,6 +849,34 @@ class LitxdbSelectDispatchIntegrationTest {
     }
 
     @Test
+    fun failedConsentWriteKeepsTheCapturedSelectionAndRetrySendsOneSearch() {
+        val path = ProductionSelectHarness(initialDraft = "synthetic draft")
+        path.termsStore.failWrites = true
+        try {
+            assertTrue(path.dispatch.capture(LitxdbSelectTrigger.ExplicitSelection))
+            path.litxdbTermsPromptVisible = true
+            assertFalse(path.dispatch.confirmTerms())
+            assertEquals(LITXDB_SELECT_CONSENT_FAILED_MESSAGE, path.litxdbTermsMessage)
+            assertTrue(path.dispatch.hasPending())
+            assertEquals(LitXdbTermsStatus.MISSING, path.termsStatus)
+            assertTrue(path.transport.executed.isEmpty())
+
+            path.termsStore.failWrites = false
+            assertTrue(path.dispatch.confirmTerms())
+            path.drained()
+
+            assertEquals(LitXdbTermsStatus.CONFIRMED, path.termsStatus)
+            assertFalse(path.litxdbTermsPromptVisible)
+            assertEquals(SearchEngine.LitXdb, path.engine)
+            assertEquals(1, path.transport.searchPosts.size)
+            assertEquals(1, path.published.size)
+            assertEquals("synthetic draft", path.published.single().query)
+        } finally {
+            path.close()
+        }
+    }
+
+    @Test
     fun oneFailureIsOneLogicalSearchAndConnectionFallbackStaysBelowTheTransportBoundary() {
         val transport = CountingTransport(
             response = { _, _ ->

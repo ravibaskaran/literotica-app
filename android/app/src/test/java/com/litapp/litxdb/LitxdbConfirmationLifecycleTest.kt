@@ -496,4 +496,35 @@ class LitxdbConfirmationLifecycleTest {
         assertFalse(withdrawFail.handoff.isActive)
         assertEquals(0, withdrawFail.handoffCalls)
     }
+
+    @Test
+    fun case12_rotationWithClearFailureTombstonesOldScopeWithoutLeakingToNewScope() {
+        val durable = LifecycleDurable()
+        val harness = LifecycleHarness(durable)
+        harness.open()
+        harness.transition(LifecycleTransition.FreshSignInVerified, SYNTHETIC_READER_A)
+        assertTrue(harness.confirm())
+        val previous = harness.scopeKey!!
+
+        harness.termsStore.failClear = true
+        harness.transition(LifecycleTransition.FreshSignInVerified, SYNTHETIC_READER_B)
+        val next = harness.scopeKey!!
+        assertNotEquals(previous, next)
+        assertEquals(LitXdbTermsStatus.MISSING, harness.status)
+        assertFalse(harness.isAllowed)
+        assertEquals(LitXdbTermsStatus.DECLINED, LitXdbTermsPolicy.status(durable.values[previous]))
+        assertFalse(LitXdbTermsRepository(harness.termsStore, previous).isAllowed)
+        assertNull(durable.values[next])
+        assertFalse(harness.handoff.isActive)
+        assertEquals(0, harness.handoffCalls)
+
+        val restarted = LifecycleHarness(durable)
+        restarted.open()
+        assertEquals(next, restarted.scopeKey)
+        assertEquals(LitXdbTermsStatus.MISSING, restarted.status)
+        assertFalse(restarted.isAllowed)
+        assertFalse(restarted.explicitSelect().active)
+        assertEquals(0, restarted.handoffCalls)
+        assertNoSensitivePersistence(durable, SYNTHETIC_READER_A, SYNTHETIC_READER_B)
+    }
 }

@@ -233,8 +233,12 @@ class MemberAccountUiStateTest {
             accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Absent, true),
         )
         assertEquals(
-            AccountScreenSurface.LockedSavedCredential,
+            AccountScreenSurface.SignInForm,
             accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.Present, true),
+        )
+        assertEquals(
+            AccountScreenSurface.SignInForm,
+            accountScreenSurface(false, MemberSessionStatus.ExpiredOrRevoked, MemberCredentialPresence.ReadFailed, true),
         )
         assertEquals(
             AccountScreenSurface.SignInForm,
