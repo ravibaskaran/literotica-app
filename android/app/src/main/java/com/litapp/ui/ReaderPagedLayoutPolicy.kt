@@ -17,6 +17,13 @@ package com.litapp.ui
  * [ReaderPagedBudget.charBudget]. That is what keeps expansion and collapse
  * from repaginating the work, moving the current display page, writing reading
  * progress or restarting narration.
+ *
+ * When measured chrome leaves less than one full body line plus the bounded
+ * disclosure floor, [ReaderPagedBudget.useScrollFallback] is true. The paged
+ * screen then renders the column as one bounded scroll container (expanded
+ * bodies inline, no nested scroll) rather than a fixed paged layout with a
+ * zero-height prose or disclosure area. The fallback decision depends only on
+ * the viewport, typography and measured chrome, never on disclosure state.
  */
 internal object ReaderPagedLayoutPolicy {
 
@@ -29,11 +36,21 @@ internal object ReaderPagedLayoutPolicy {
     /** Prose lines the header tries to leave on screen when the viewport allows it. */
     const val MIN_PROSE_LINES = 4
 
+    /** A fixed paged column needs at least one complete body line plus the disclosure floor. */
+    const val MIN_PAGED_PROSE_LINES = 1
+
     /** Clamp on the character budget. The lower bound is deliberately small for large text. */
     const val MIN_CHAR_BUDGET = 40
     const val MAX_CHAR_BUDGET = 1800
 
     private const val BASE_TEXT_SP = ReaderSettings.BASE_TEXT_SP
+    private const val MIN_FONT_SCALE = 0.1f
+    private const val MAX_FONT_SCALE = 8f
+    private const val MIN_LINE_SPACING = 0.5f
+    private const val MAX_LINE_SPACING = 6f
+    private const val MAX_MARGIN_DP = 512f
+    private const val MAX_PARAGRAPH_SPACING_DP = 256f
+    private const val MAX_VIEWPORT_DP = 10_000f
 
     // First-frame chrome estimates. Measured values replace these in Screens.kt.
     private const val TITLE_BLOCK_DP = 76f
@@ -71,38 +88,69 @@ internal object ReaderPagedLayoutPolicy {
         disclosureHeaderHeightDp: Float? = null,
         bottomHeightDp: Float? = null,
     ): ReaderPagedBudget {
-        val width = viewportWidthDp.takeIf { it.isFinite() && it > 0f } ?: 1f
-        val height = viewportHeightDp.takeIf { it.isFinite() && it > 0f } ?: 1f
-        val scale = fontScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-        val spacing = lineSpacing.takeIf { it.isFinite() && it > 0f } ?: 1.5f
-        val margin = marginDp.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 20f
-        val paragraph = paragraphSpacingDp.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 18f
+        val width = viewportWidthDp.takeIf { it.isFinite() && it > 0f }
+            ?.coerceAtMost(MAX_VIEWPORT_DP) ?: 1f
+        val height = viewportHeightDp.takeIf { it.isFinite() && it > 0f }
+            ?.coerceAtMost(MAX_VIEWPORT_DP) ?: 1f
+        val scale = fontScale.takeIf { it.isFinite() && it > 0f }
+            ?.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE) ?: 1f
+        val spacing = lineSpacing.takeIf { it.isFinite() && it > 0f }
+            ?.coerceIn(MIN_LINE_SPACING, MAX_LINE_SPACING) ?: 1.5f
+        val margin = marginDp.takeIf { it.isFinite() }?.coerceIn(0f, MAX_MARGIN_DP) ?: 20f
+        val paragraph = paragraphSpacingDp.takeIf { it.isFinite() }
+            ?.coerceIn(0f, MAX_PARAGRAPH_SPACING_DP) ?: 18f
         val contentWidthDp = (width - margin * 2f).coerceAtLeast(1f)
 
         val bodyLineDp = BASE_TEXT_SP * scale * spacing
         val proseMinFull = bodyLineDp * MIN_PROSE_LINES
         val titleEstimate = TITLE_BLOCK_DP + (scale - 1f).coerceAtLeast(0f) * TITLE_LINE_DP
-        val titleDp = titleHeightDp?.takeIf { it.isFinite() && it >= 0f } ?: titleEstimate
-        val headerEstimate = headerControlHeightDp(contentWidthDp, scale) + DISCLOSURE_GROUP_CHROME_DP
-        val headerDp = disclosureHeaderHeightDp
+        val titleDp = titleHeightDp
             ?.takeIf { it.isFinite() && it >= 0f }
-            ?.plus(DISCLOSURE_GROUP_CHROME_DP)
-            ?: headerEstimate
-        val bottomDp = bottomHeightDp?.takeIf { it.isFinite() && it >= 0f } ?: NAV_ROW_DP
+            ?.coerceAtMost(MAX_VIEWPORT_DP)
+            ?: titleEstimate
+        val headerEstimate = headerControlHeightDp(contentWidthDp, scale) + DISCLOSURE_GROUP_CHROME_DP
+        val measuredHeaderDp = disclosureHeaderHeightDp
+            ?.takeIf { it.isFinite() && it >= 0f }
+            ?.coerceAtMost(MAX_VIEWPORT_DP)
+        // The FlowRow always contains at least one 48 dp header row, even if a
+        // transient measurement reports 0 during the first layout pass.
+        val headerDp = if (measuredHeaderDp != null) {
+            measuredHeaderDp.coerceAtLeast(HEADER_CHIP_DP) + DISCLOSURE_GROUP_CHROME_DP
+        } else {
+            headerEstimate
+        }
+        val bottomDp = (
+            bottomHeightDp
+                ?.takeIf { it.isFinite() && it >= 0f }
+                ?.coerceAtMost(MAX_VIEWPORT_DP)
+                ?: NAV_ROW_DP
+            ).coerceAtLeast(NAV_ROW_DP)
         val reserved = titleDp + headerDp + bottomDp + BLOCK_GAP_COUNT * paragraph
 
         // Navigation and the headers always fit: the paged column height is the
         // only upper bound. Prose gets its minimum when it fits, then the
         // disclosure floor, then everything else; navigation is never pushed out.
+        // If even one full prose line plus the disclosure floor does not fit, the
+        // screen must use the bounded scrolling fallback instead of clipping.
         val availableForProseAndBody = (height - reserved).coerceAtLeast(0f)
-        val proseReserve = proseMinFull.coerceAtMost(
-            (availableForProseAndBody - MIN_DISCLOSURE_BODY_DP).coerceAtLeast(0f),
-        )
-        val disclosureMaxHeightDp = (availableForProseAndBody - proseReserve)
-            .coerceIn(0f, MAX_DISCLOSURE_BODY_DP)
+        val minimumPagedProse = bodyLineDp * MIN_PAGED_PROSE_LINES
+        val useScrollFallback = availableForProseAndBody < minimumPagedProse + MIN_DISCLOSURE_BODY_DP
+        val proseReserve = if (useScrollFallback) {
+            0f
+        } else {
+            proseMinFull.coerceAtMost(
+                (availableForProseAndBody - MIN_DISCLOSURE_BODY_DP).coerceAtLeast(0f),
+            )
+        }
+        val disclosureMaxHeightDp = if (useScrollFallback) {
+            0f
+        } else {
+            (availableForProseAndBody - proseReserve).coerceIn(0f, MAX_DISCLOSURE_BODY_DP)
+        }
 
         val charsPerLine = contentWidthDp / (BASE_TEXT_SP * scale * AVG_CHAR_EM)
-        val proseHeightForChars = (availableForProseAndBody - disclosureMaxHeightDp).coerceAtLeast(bodyLineDp)
+        val proseHeightForChars = (availableForProseAndBody - disclosureMaxHeightDp)
+            .coerceAtLeast(bodyLineDp)
         val proseLines = (proseHeightForChars / bodyLineDp).coerceAtLeast(1f)
         val charBudget = (charsPerLine * proseLines).toInt().coerceIn(MIN_CHAR_BUDGET, MAX_CHAR_BUDGET)
 
@@ -111,6 +159,7 @@ internal object ReaderPagedLayoutPolicy {
             proseMinHeightDp = proseReserve,
             reservedHeightDp = reserved,
             charBudget = charBudget,
+            useScrollFallback = useScrollFallback,
         )
     }
 
@@ -140,17 +189,28 @@ internal object ReaderPagedLayoutPolicy {
 /**
  * What the paged header and the pagination pass both need, from one measured
  * viewport and measured chrome. Priority ladder: navigation/header fit, then
- * prose minimum when it fits, then the disclosure floor. [reservedHeightDp]
- * plus [disclosureMaxHeightDp] plus [proseMinHeightDp] never exceeds the
- * paged column height the budget was computed for.
+ * prose minimum when it fits, then the disclosure floor.
+ *
+ * While [useScrollFallback] is false, [reservedHeightDp] plus
+ * [disclosureMaxHeightDp] plus [proseMinHeightDp] never exceeds the paged
+ * column height, [proseMinHeightDp] is at least one full body line, and
+ * [disclosureMaxHeightDp] is at least
+ * [ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP] (and at most
+ * [ReaderPagedLayoutPolicy.MAX_DISCLOSURE_BODY_DP]). When it is true the
+ * column cannot hold the reserved chrome plus a usable prose/disclosure pair:
+ * [proseMinHeightDp] and [disclosureMaxHeightDp] are 0, [reservedHeightDp] may
+ * exceed the column height, and the caller must use the bounded scrolling
+ * fallback.
  */
 internal data class ReaderPagedBudget(
-    /** Aggregate cap for all expanded disclosure bodies; 0 only on a degenerate viewport. */
+    /** Aggregate cap for all expanded disclosure bodies; 0 in the scrolling fallback. */
     val disclosureMaxHeightDp: Float,
-    /** Space the header guarantees for reading text when the viewport permits it. */
+    /** Space the header guarantees for reading text while paged; 0 in the scrolling fallback. */
     val proseMinHeightDp: Float,
     /** Measured or estimated title, disclosure header, bottom nav and three column gaps. */
     val reservedHeightDp: Float,
     /** Characters per display page, for [com.litapp.core.PaginationOptions]. */
     val charBudget: Int,
+    /** True when measured chrome leaves no usable fixed prose/disclosure area. */
+    val useScrollFallback: Boolean = false,
 )

@@ -228,11 +228,16 @@ internal fun savedLoginExplanation(
     -> null
     SavedLoginDiagnosis.SaveWriteFailed -> persistenceWarningForWrite(true)
     SavedLoginDiagnosis.LocallyExpired ->
-        "Your saved session has no valid expiry on this device. " +
+        "Your session has expired or has no valid expiry on this device. " +
             "Sign in again to keep member content available. Your local Library is unchanged."
     SavedLoginDiagnosis.ServerRejected ->
-        "Literotica rejected this saved login. Sign in again to view member content. " +
-            "Your local Library is unchanged."
+        if (sessionOnly) {
+            "Literotica rejected this session. Sign in again to view member content. " +
+                "Your local Library is unchanged."
+        } else {
+            "Literotica rejected this saved login. Sign in again to view member content. " +
+                "Your local Library is unchanged."
+        }
     SavedLoginDiagnosis.NetworkTemporary ->
         memberRecoveryMessage(MemberSessionStatus.Unavailable, sessionOnly)
     SavedLoginDiagnosis.RateLimited ->

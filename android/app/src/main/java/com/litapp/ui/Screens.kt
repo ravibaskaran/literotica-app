@@ -89,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -2617,8 +2618,10 @@ private fun ReaderScreen(
     }
     // RD68: one budget for the paged page area, from measured chrome when the layout has it.
     // Disclosure state is never an input, so opening a panel cannot repaginate.
-    val readerConfiguration = LocalConfiguration.current
     val readerDensity = LocalDensity.current
+    val readerWindowSize = LocalWindowInfo.current.containerSize
+    val readerWindowWidthDp = with(readerDensity) { readerWindowSize.width.toDp().value }
+    val readerWindowHeightDp = with(readerDensity) { readerWindowSize.height.toDp().value }
     val systemFontScale = readerDensity.fontScale
     var measuredPagedHeightPx by remember(reader.epoch) { mutableIntStateOf(0) }
     var measuredReaderTitlePx by remember(reader.epoch) { mutableIntStateOf(0) }
@@ -2629,8 +2632,8 @@ private fun ReaderScreen(
     val measuredDisclosureHeaderDp = with(readerDensity) { measuredDisclosureHeaderPx.toDp().value }.takeIf { it > 0f }
     val measuredReaderBottomDp = with(readerDensity) { measuredReaderBottomPx.toDp().value }.takeIf { it > 0f }
     val pagedBudget = remember(
-        readerConfiguration.screenWidthDp,
-        readerConfiguration.screenHeightDp,
+        readerWindowWidthDp,
+        readerWindowHeightDp,
         systemFontScale,
         settings.fontScale,
         settings.lineSpacing,
@@ -2642,9 +2645,9 @@ private fun ReaderScreen(
         measuredReaderBottomDp,
     ) {
         ReaderPagedLayoutPolicy.budget(
-            viewportWidthDp = readerConfiguration.screenWidthDp.toFloat(),
+            viewportWidthDp = readerWindowWidthDp,
             viewportHeightDp = measuredPagedHeightDp
-                ?: (readerConfiguration.screenHeightDp.toFloat() - 56f).coerceAtLeast(1f),
+                ?: (readerWindowHeightDp - 56f).coerceAtLeast(1f),
             fontScale = settings.fontScale * systemFontScale,
             lineSpacing = settings.lineSpacing,
             marginDp = settings.margin,
@@ -3268,6 +3271,7 @@ private fun ReaderScreen(
             val layout = paginatedLayout
             val page = layout.page(displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0)))
             val pageScrollState = rememberScrollState()
+            val scrollFallback = pagedBudget.useScrollFallback
             LaunchedEffect(displayPageIndex) { pageScrollState.scrollTo(0) }
             Column(
                 modifier = Modifier
@@ -3277,7 +3281,14 @@ private fun ReaderScreen(
                     .padding(horizontal = settings.margin.dp)
                     .onSizeChanged {
                         if (it.height != measuredPagedHeightPx) measuredPagedHeightPx = it.height
-                    },
+                    }
+                    .then(
+                        if (scrollFallback) {
+                            Modifier.verticalScroll(pageScrollState)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
             ) {
                 Column(
@@ -3306,12 +3317,14 @@ private fun ReaderScreen(
                 // RD67 paged mode: the disclosure group stays before the prose and outside the
                 // weighted page area, so expanded bodies scroll inside themselves while the page
                 // area remains scrollable and the Previous/Next row stays pinned and reachable.
+                // RD68 extreme constraints: the whole paged column becomes one bounded scroll
+                // with inline disclosure bodies; this flag never depends on disclosure state.
                 ReaderDisclosureGroup(
                     disclosure = disclosure,
                     tags = tagsPanel,
                     details = detailsPanel,
                     chapters = chaptersPanel,
-                    bounded = true,
+                    bounded = !scrollFallback,
                     maxBodyHeight = pagedBudget.disclosureMaxHeightDp.dp,
                     onHeaderHeightPx = {
                         if (it != measuredDisclosureHeaderPx) measuredDisclosureHeaderPx = it
@@ -3325,10 +3338,14 @@ private fun ReaderScreen(
                     onOpenChapter = { entry -> jumpToReaderChapter(state, reader, entry) },
                 )
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(pageScrollState),
+                    modifier = if (scrollFallback) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(pageScrollState)
+                    },
                     verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
                 ) {
                     page?.segments?.forEach { segment ->

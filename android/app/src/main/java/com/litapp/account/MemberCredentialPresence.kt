@@ -67,6 +67,8 @@ fun credentialPresenceAfterClear(outcome: VaultClearOutcome?): MemberCredentialP
  * A failed clear must not turn an unreadable/corrupt saved record into a normal
  * present credential; keep [MemberCredentialPresence.ReadFailed] so removal and
  * honest read-failure copy remain available until a durable clear succeeds.
+ * Likewise, a failed clear on a device that already reported no saved login
+ * (SessionOnly or opted-out sign-out) must not invent a present credential.
  */
 fun credentialPresenceAfterClearAttempt(
     outcome: VaultClearOutcome?,
@@ -74,6 +76,7 @@ fun credentialPresenceAfterClearAttempt(
 ): MemberCredentialPresence = when {
     outcome?.isDurableSuccess() == true -> MemberCredentialPresence.Absent
     priorPresence == MemberCredentialPresence.ReadFailed -> MemberCredentialPresence.ReadFailed
+    priorPresence == MemberCredentialPresence.Absent -> MemberCredentialPresence.Absent
     else -> credentialPresenceAfterClear(outcome)
 }
 

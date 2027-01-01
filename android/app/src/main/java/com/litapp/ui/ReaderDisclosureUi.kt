@@ -40,10 +40,11 @@ import androidx.compose.ui.unit.sp
  * paragraph offsets, anchors, Find, Listen and pagination never count it as prose.
  *
  * RD68: in paged mode every expanded body shares one bounded, internally scrolling region of at
- * most [maxBodyHeight]. Three independent budgets could take 660 dp plus titles and push the prose
- * and the Previous/Next row off screen; one aggregate cap cannot. The headers stay outside the
- * region, always visible and independently toggleable. Scrolling mode passes `bounded = false` and
- * keeps unbounded inline bodies.
+ * most [maxBodyHeight], never below [ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP] so an expanded
+ * body cannot collapse to a zero-height viewport. Three independent budgets could take 660 dp plus
+ * titles and push the prose and the Previous/Next row off screen; one aggregate cap cannot. The
+ * headers stay outside the region, always visible and independently toggleable. Scrolling mode and
+ * the extreme paged scroll fallback pass `bounded = false` and keep unbounded inline bodies.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,10 +91,16 @@ internal fun ReaderDisclosureGroup(
         }
         val expandedSections = ReaderDisclosureSection.entries.filter { disclosure.isExpanded(it) }
         if (expandedSections.isNotEmpty()) {
+            // Keep a bounded body's viewport usable even if a caller passes zero or a bad value.
+            val safeMaxBodyHeight = maxBodyHeight.value
+                .takeIf { it.isFinite() }
+                ?.coerceAtLeast(ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP)
+                ?.dp
+                ?: ReaderPagedLayoutPolicy.MIN_DISCLOSURE_BODY_DP.dp
             val bodyModifier = if (bounded) {
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxBodyHeight)
+                    .heightIn(max = safeMaxBodyHeight)
                     .verticalScroll(bodyScroll)
             } else {
                 Modifier.fillMaxWidth()
