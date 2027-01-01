@@ -288,7 +288,11 @@ internal fun shouldOpenLitxdbTermsPrompt(reason: LitxdbDisabledReason?): Boolean
 @Composable
 fun LitxdbTermsDialog(state: AppState, palette: Palette) {
     if (state.litxdbTermsPromptVisible) {
-        var acknowledged by remember(state.litxdbTermsPromptVisible) { mutableStateOf(false) }
+        val confirmLabel = when {
+            state.litxdbSelectSendsSearch -> "I'm 18+ · Search LitXDB"
+            state.litxdbTermsPromptForSelection -> "I'm 18+ · Use LitXDB"
+            else -> "I'm 18 or older"
+        }
         AlertDialog(
             onDismissRequest = state::dismissLitxdbTermsPrompt,
             title = {
@@ -297,20 +301,6 @@ fun LitxdbTermsDialog(state: AppState, palette: Palette) {
             text = {
                 Column {
                     Text(LITXDB_DISCLOSURE_TEXT, color = palette.mut, style = AppType.body)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TagChip(
-                            label = "I confirm I'm 18 or older",
-                            variant = TagChipVariant.Selectable,
-                            palette = palette,
-                            selected = acknowledged,
-                            role = Role.Checkbox,
-                            onClick = { acknowledged = !acknowledged },
-                        )
-                    }
                     state.litxdbTermsMessage?.let { message ->
                         Text(
                             message,
@@ -320,37 +310,23 @@ fun LitxdbTermsDialog(state: AppState, palette: Palette) {
                                 .padding(top = 8.dp)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                         )
-                        AppButton(
-                            label = "Retry",
-                            onClick = { if (acknowledged) state.confirmLitxdbTerms() },
-                            enabled = acknowledged,
-                            palette = palette,
-                            style = AppButtonStyle.Secondary,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(
+                AppButton(
+                    label = confirmLabel,
                     onClick = { state.confirmLitxdbTerms() },
-                    enabled = acknowledged,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        "Confirm I'm 18 or older",
-                        color = if (acknowledged) palette.act else palette.mut,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                    palette = palette,
+                    style = AppButtonStyle.Primary,
+                )
             },
             dismissButton = {
                 TextButton(
                     onClick = state::dismissLitxdbTermsPrompt,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Not now", color = palette.mut, fontSize = 14.sp)
+                    Text("Cancel", color = palette.mut, fontSize = 14.sp)
                 }
             },
             containerColor = palette.panel,

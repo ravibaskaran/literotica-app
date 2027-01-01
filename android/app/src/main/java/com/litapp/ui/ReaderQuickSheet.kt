@@ -107,6 +107,7 @@ internal fun ReaderQuickSheet(
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     val displayTitle = submission?.title?.takeIf { it.isNotBlank() } ?: work.title
     val displayAuthor = submission?.authorName?.takeIf { it.isNotBlank() } ?: work.author
+    val storyTags = submission?.tags.orEmpty().ifEmpty { work.tags }
     val badges = remember(submission) {
         buildList {
             val sub = submission ?: return@buildList
@@ -169,8 +170,10 @@ internal fun ReaderQuickSheet(
                     onJumpToPage = onJumpToPage,
                     onOpenAuthor = onOpenAuthor,
                     onOpenComments = onOpenComments,
+                    tags = storyTags,
+                    onOpenTagsTab = { selectedTab = 1 },
                 )
-                1 -> QuickTagsTab(submission = submission, palette = palette, onOpenTag = onOpenTag)
+                1 -> QuickTagsTab(tags = storyTags, palette = palette, onOpenTag = onOpenTag)
                 2 -> QuickSeriesTab(
                     submission = submission,
                     palette = palette,
@@ -237,6 +240,8 @@ private fun QuickInfoTab(
     onJumpToPage: (Int) -> Unit,
     onOpenAuthor: (Int, String) -> Unit,
     onOpenComments: (() -> Unit)?,
+    tags: List<String>,
+    onOpenTagsTab: () -> Unit,
 ) {
     val sub = submission
     val stats = buildList {
@@ -277,6 +282,12 @@ private fun QuickInfoTab(
         } else {
             Text("No story stats available for this work.", color = palette.mut, style = AppType.supporting)
         }
+
+        StoryTagPreviewSection(
+            tags = tags,
+            palette = palette,
+            onOpenAll = onOpenTagsTab,
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FieldLabel("Synopsis", palette)
@@ -417,16 +428,16 @@ private fun QuickInfoTab(
 
 @Composable
 private fun QuickTagsTab(
-    submission: LiveSubmission?,
+    tags: List<String>,
     palette: Palette,
     onOpenTag: (String) -> Unit,
 ) {
-    val tags = submission?.tags.orEmpty().filter { it.isNotBlank() }
-    if (tags.isEmpty()) {
+    val visibleTags = tags.filter { it.isNotBlank() }
+    if (visibleTags.isEmpty()) {
         Text("No tags listed for this story.", color = palette.mut, style = AppType.supporting)
     } else {
         QuickSheetFlowRow {
-            tags.forEach { tag ->
+            visibleTags.forEach { tag ->
                 TagChip(
                     label = tag,
                     variant = TagChipVariant.Navigation,
@@ -726,4 +737,4 @@ private fun QuickStatPanel(label: String, value: String, palette: Palette) {
     }
 }
 
-private fun formatQuickCount(value: Int): String = String.format(Locale.US, "%,d", value)
+internal fun formatQuickCount(value: Int): String = String.format(Locale.US, "%,d", value)

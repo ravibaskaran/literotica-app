@@ -485,6 +485,7 @@ data class LiveSubmission(
         blockCount = 0L,
         chapterCount = 1L,
         revisionId = 0L,
+        tags = tags,
     )
 
     companion object {

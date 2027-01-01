@@ -3,12 +3,17 @@ package com.litapp.litxdb
 // Pure local LitXDB 18+ confirmation policy. No Android imports so JVM tests can
 // exercise fail-closed storage, notice versioning, withdrawal and scope isolation.
 
-const val LITXDB_NOTICE_VERSION = 2
+// v3 describes the one-action selection (LX67). A stored v2 record becomes
+// NEEDS_RECONFIRMATION, so the next explicit selection re-consents and nothing
+// prompts on launch, restore, preset or switch.
+const val LITXDB_NOTICE_VERSION = 3
 
 const val LITXDB_DISCLOSURE_TEXT =
     "I confirm I'm 18 or older.\n\n" +
-        "LitApp checks this confirmation on this device only. It does not send your 18+ confirmation, exact age or " +
-        "date of birth to LitXDB. Your search words and filters are sent only when you search. Suggestions are optional."
+        "This confirmation stays on this device. LitApp never sends this confirmation, your exact age or your date " +
+        "of birth to LitXDB. Choosing LitXDB sends the search you can see once, and so does each later switch into " +
+        "LitXDB. Confirming in Privacy only records the check. Suggestion lookups stay optional and you can " +
+        "withdraw this confirmation in Privacy."
 
 private const val PAYLOAD_PREFIX = "litxdb-terms"
 private const val CONFIRMED_KEY = "confirmed="

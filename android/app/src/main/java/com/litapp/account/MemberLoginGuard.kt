@@ -66,7 +66,7 @@ internal fun memberLoginGate(
             canRestoreToVerified = true,
             showClearSavedLogin = true,
             headline = LOGIN_AVAILABLE_HEADLINE,
-            explanation = "You can save this login on this device to stay signed in after the app restarts.",
+            explanation = "You can keep this login on this device while the session is valid. If it expires, use your password manager or sign in again.",
             mode = NativeAuthMode.Persistent,
             persistenceOptInRequired = true,
             canRecheckHeldSession = true,

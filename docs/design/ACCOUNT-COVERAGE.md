@@ -1,6 +1,6 @@
 # Account and collection boundaries
 
-The native session is **read-only**. Sign-in lasts for the app session by default; an explicit **Save my login on this device** opt-in stores only the session token in the OS-encrypted vault and revalidates it through the approved member read after restart. A guest can browse, search, read, use local lists and open eligible downloads. A browser login does not establish an app session.
+The native session is **read-only**. Sign-in lasts for the app session by default; an explicit **Keep me signed in on this device while my session is valid** opt-in stores only the session token in the OS-encrypted vault and revalidates it through the approved member read after restart. Expired sessions remain expired and offer user-confirmed password-manager filling instead of automatic reauthentication. A guest can browse, search, read, use local lists and open eligible downloads. A browser login does not establish an app session.
 
 | Surface | Native behaviour | Boundary |
 |---|---|---|

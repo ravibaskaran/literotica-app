@@ -1,5 +1,7 @@
 # LitApp 0.6.0 | LitXDB native search stories
 
+**Historical contract:** For the 0.6.7 implementation use [LX67](../../design-plans/067-search.md) instead of the separate checkbox/confirmation and no-query-on-explicit-selection clauses below. No other consent or network gate is relaxed.
+
 [Research and evidence](../design/LITXDB.md) · [Backlog](BACKLOG.md) · [Implementation plan](IMPLEMENTATION-PLAN.md)
 
 Owner approved 0.6.0 development while 0.5.0 phone testing is deferred. "Provider" means the service answering a search. All acceptance criteria below are release checks, not current passes.

@@ -1,6 +1,12 @@
 # Functional requirements
 
-This is the target, not a list of passing tests. Use [current evidence](../delivery/PROGRESS.md) and [open gates](../delivery/READINESS.md) for release decisions.
+## 0.6.7 (42), implemented host candidate; device/visual/TalkBack/live gates OPEN
+
+[Selected stories and acceptance](../delivery/UX-0.6.7.md) govern this increment. An explicit selection **into LitXDB** is also a single submit of the visible valid nonblank search, including the one-tap local 18+ activation. Disclose before sending. Privacy-only confirmation, passive state changes, typing and blank selections never submit. Later queries use Search or IME. No age data travels. This is the narrow exception to the prior separate-submit rule.
+
+Show real same-work tag previews on eligible story info surfaces. Put initially collapsed Tags, Story details and Chapters inside both reader modes. Keep preferences available outside a book through Settings and reuse existing stores. Retain valid saved sessions under the existing verification rules; after expiry offer user-confirmed password-manager filling, not automatic reauthentication. Existing network, content and credential restrictions stand.
+
+These boundaries are implemented in the 0.6.7 candidate and host-checked where testable; device, live, visual and TalkBack evidence is not claimed. Use [current evidence](../delivery/PROGRESS.md) and [open gates](../delivery/READINESS.md) for release decisions. 0.6.7 is not installed on the approved phone unless separately recorded there; no REL-01 or distribution is requested.
 
 ## Browse and search
 

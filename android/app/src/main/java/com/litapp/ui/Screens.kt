@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import com.litapp.core.LitLanguage
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,6 +112,7 @@ import com.litapp.applyWindowColors
 import com.litapp.core.DownloadFailureCategory
 import com.litapp.core.DownloadFailureInput
 import com.litapp.core.classifyDownloadFailure
+import com.litapp.core.confirmedSeriesPartNumber
 import com.litapp.core.downloadFailureUi
 import com.litapp.core.downloadJobProgress
 import com.litapp.core.downloadJobStateLabel
@@ -197,6 +199,24 @@ fun AppRoot(state: AppState) {
     val libraryList = rememberLazyListState()
     val catalogue = remember { LiveCatalogueNavigation() }
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var pendingLanguageChange by remember { mutableStateOf<Pair<LitLanguage, LanguageChangeWarning>?>(null) }
+    val requestLanguageChange: (LitLanguage) -> Unit = { lang ->
+        val decision = languageChangeDecision(
+            current = state.language,
+            requested = lang,
+            narrationWouldStop = listenFollowSessionIsLive(state.listenState.workId, state.listenState.status),
+        )
+        when (decision.outcome) {
+            LanguageChangeOutcome.Unchanged -> showLanguageSheet = false
+            LanguageChangeOutcome.Apply -> {
+                showLanguageSheet = false
+                state.launchUiLoad { state.chooseLanguage(lang) }
+            }
+            LanguageChangeOutcome.Confirm -> decision.warning?.let { warning ->
+                pendingLanguageChange = lang to warning
+            }
+        }
+    }
     val back = {
         when (state.tab) {
             in liveCatalogueRoutes -> catalogue.back(state)
@@ -217,7 +237,7 @@ fun AppRoot(state: AppState) {
             (state.tab == Route.Search && state.searchFromBrowse) ||
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings, Route.ListeningSettings,
-                Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.SaveDestination,
+                Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.Settings, Route.SaveDestination,
                 Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
                 Route.Journal, Route.ReadingInsights,
             ) || state.tab in LIBRARY_CHILDREN,
@@ -320,11 +340,38 @@ fun AppRoot(state: AppState) {
                 LanguageSheet(
                     selected = state.language,
                     palette = palette,
-                    onSelect = { lang ->
-                        showLanguageSheet = false
-                        state.launchUiLoad { state.chooseLanguage(lang) }
-                    },
+                    onSelect = requestLanguageChange,
                     onDismiss = { showLanguageSheet = false },
+                )
+            }
+            pendingLanguageChange?.let { (lang, warning) ->
+                AlertDialog(
+                    onDismissRequest = { pendingLanguageChange = null },
+                    title = { Text(warning.title, color = palette.ink, style = AppType.storyTitle) },
+                    text = { Text(warning.message, color = palette.mut, style = AppType.body) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingLanguageChange = null
+                                showLanguageSheet = false
+                                state.launchUiLoad { state.chooseLanguage(lang) }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(warning.confirmLabel, color = palette.acc, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { pendingLanguageChange = null },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(warning.cancelLabel, color = palette.mut, fontSize = 14.sp)
+                        }
+                    },
+                    containerColor = palette.panel,
+                    titleContentColor = palette.ink,
+                    textContentColor = palette.mut,
                 )
             }
         }
@@ -393,6 +440,7 @@ private fun ColumnScope.AppRootContent(
                 )
             }
             state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
+            state.tab == Route.Settings -> SettingsDirectoryScreen(state, palette, onOpenLanguage)
             state.failure != null -> Column(Modifier.padding(22.dp)) {
                 Text("Couldn’t load stories.", color = palette.ink)
                 TextButton(onClick = { state.launchUiLoad { state.load() } }) { Text("Retry", color = palette.act) }
@@ -462,8 +510,8 @@ private fun WordmarkBar(state: AppState, palette: Palette, onOpenLanguage: () ->
                     )
                 }
             }
-            IconButton(onClick = { state.tab = Route.Appearance }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Settings, contentDescription = "App appearance", tint = palette.act)
+            IconButton(onClick = { state.openSettings() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.act)
             }
         }
     }
@@ -1578,6 +1626,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                             onPrimary = { openShelfItem() },
                             onCollapse = { state.toggleStoryInfo(shelfInfoKey, item.workId) },
                             palette = palette,
+                            tags = work?.let { state.tagsForWork(it) }.orEmpty(),
                         )
                     }
                     }
@@ -1732,6 +1781,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                                 onPrimary = { work?.let { w -> state.launchUiLoad { state.openStoryFromWork(w) } } },
                                 onCollapse = { state.toggleStoryInfo(discoveryInfoKey, suggestion.workId) },
                                 palette = palette,
+                                tags = work?.let { state.tagsForWork(it) }.orEmpty(),
                             )
                         }
                         }
@@ -1762,7 +1812,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     subtitle = "Full-text search in downloads",
                     icon = Icons.Filled.Search,
                     palette = palette,
-                    onClick = { state.tab = Route.Offline },
+                    onClick = { state.openOffline() },
                 )
                 GroupedRow(
                     title = "Reading journal",
@@ -1791,7 +1841,7 @@ private fun LibraryScreen(state: AppState, palette: Palette, listState: LazyList
                     icon = LitIcons.Lock,
                     palette = palette,
                     showDivider = true,
-                    onClick = { state.tab = Route.Privacy },
+                    onClick = { state.openPrivacy(from = Route.Library) },
                 )
                 GroupedRow(
                     title = "Help & archives",
@@ -1873,6 +1923,7 @@ private fun ContinueReadingRow(
                 onPrimary = { state.launchUiLoad { state.openContinueEntry(entry) } },
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = infoWork?.let { state.tagsForWork(it) }.orEmpty(),
             )
         }
         val nextUnread = entry.nextUnread
@@ -1975,6 +2026,7 @@ private fun ReadingSuggestionRow(
                 onPrimary = { work?.let { state.openDetails(it) } },
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = work?.let { state.tagsForWork(it) }.orEmpty(),
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))
@@ -2060,6 +2112,7 @@ private fun ReadingQueueRow(
                 onPrimary = { state.launchUiLoad { state.openReadingQueueItem(item) } },
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = work?.let { state.tagsForWork(it) }.orEmpty(),
             )
         }
         FlowRow(
@@ -2439,6 +2492,7 @@ internal fun StoredRow(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = work.tags,
             )
         }
         if (onRemove != null) {
@@ -2577,7 +2631,10 @@ private fun ReaderScreen(
         if (settings.pageMode != ReaderPageMode.Paginated || reader.window != null || reader.blocks.isEmpty()) {
             null
         } else {
-            val charBudget = (900 - (settings.fontScale - 1f) * 260f - (settings.margin - 20f) * 4f)
+            // Reserve room for the always-present inline disclosure headers so a paginated
+            // page still fits the viewport; expanded bodies scroll inside their own bounds.
+            val headerAllowance = 80f + (settings.fontScale - 1f) * 120f
+            val charBudget = (900 - (settings.fontScale - 1f) * 260f - (settings.margin - 20f) * 4f - headerAllowance)
                 .toInt().coerceIn(320, 1800)
             paginateReading(
                 reader.manifest,
@@ -2653,6 +2710,51 @@ private fun ReaderScreen(
     )
     val pagesLoaded = reader.manifest.pagesDone
     val pagesTotal = reader.manifest.pagesTotal
+    // RD67: three independent inline disclosures, collapsed by default for this opening.
+    var savedDisclosureWorkId by rememberSaveable(reader.epoch) { mutableStateOf(reader.work.id) }
+    var savedDisclosureFlags by rememberSaveable(reader.epoch) { mutableStateOf(ReaderDisclosurePolicy.COLLAPSED) }
+    val disclosure = ReaderDisclosurePolicy.restore(reader.work.id, savedDisclosureWorkId, savedDisclosureFlags)
+    fun setDisclosure(next: ReaderDisclosureState) {
+        savedDisclosureWorkId = next.workId
+        savedDisclosureFlags = next.savedFlags
+    }
+    val storyTags = submission?.tags.orEmpty().ifEmpty { reader.work.tags }
+    val tagsPanel = remember(storyTags) {
+        ReaderDisclosurePolicy.tagsPanel(com.litapp.core.storyTagPreview(storyTags))
+    }
+    val detailsPanel = remember(submission, reader.work, reader.manifest.pagesDone) {
+        val words = state.loadedWordCount(reader.work.id).takeIf { it > 0 } ?: reader.work.wordCount
+        ReaderDisclosurePolicy.detailsPanel(
+            author = submission?.authorName?.takeIf { it.isNotBlank() } ?: reader.work.author,
+            category = submission?.categoryName?.takeIf { it.isNotBlank() } ?: reader.work.category,
+            duration = StoryDurationPolicy.label(reader.work.wordCount.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt() ?: 0),
+            stats = buildList {
+                if (words > 0L) add(ReaderDetailFact("Words", formatQuickCount(words.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())))
+                submission?.let { sub ->
+                    if (sub.viewCount > 0) add(ReaderDetailFact("Views", formatQuickCount(sub.viewCount)))
+                    if (sub.favoriteCount > 0) add(ReaderDetailFact("Favorites", formatQuickCount(sub.favoriteCount)))
+                    if (sub.commentCount > 0) add(ReaderDetailFact("Comments", formatQuickCount(sub.commentCount)))
+                }
+            },
+            synopsis = StorySynopsisPolicy.clean(submission?.description),
+        )
+    }
+    val seriesPart = remember(submission?.series, submission?.id, state.seriesInfoCache) {
+        val sub = submission ?: return@remember null
+        val series = sub.series?.let { state.seriesInfoFor(it.id) } ?: sub.series ?: return@remember null
+        val number = confirmedSeriesPartNumber(series, sub.id) ?: return@remember null
+        ReaderSeriesPart(number, series.partCount)
+    }
+    val chaptersPanel = remember(reader.manifest, focusOrdinal, partialIncomplete, pagesLoaded, pagesTotal, seriesPart) {
+        ReaderDisclosurePolicy.chaptersPanel(
+            chapters = reader.manifest.chapters,
+            anchorOrdinal = focusOrdinal,
+            partial = partialIncomplete,
+            pagesLoaded = pagesLoaded,
+            pagesTotal = pagesTotal,
+            series = seriesPart,
+        )
+    }
     val currentPage = pageNumberForOrdinal(
         reader.manifest.chapters,
         focusOrdinal ?: 0L,
@@ -3126,6 +3228,8 @@ private fun ReaderScreen(
         if (paginatedLayout != null) {
             val layout = paginatedLayout
             val page = layout.page(displayPageIndex.coerceIn(0, (layout.displayPageCount - 1).coerceAtLeast(0)))
+            val pageScrollState = rememberScrollState()
+            LaunchedEffect(displayPageIndex) { pageScrollState.scrollTo(0) }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -3148,33 +3252,58 @@ private fun ReaderScreen(
                     fontWeight = FontWeight(settings.fontWeight),
                     modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
                 )
-                page?.segments?.forEach { segment ->
-                    PaginatedSegmentText(
-                        segment = segment,
-                        readerPalette = readerPalette,
-                        settings = settings,
-                        listenRange = state.listenActiveRange?.takeIf { it.ordinal == segment.ordinal },
-                        onTap = { localOffset ->
-                            state.select(segment.ordinal, (segment.startOffset + localOffset).toLong())
-                        },
-                        onLongPress = { localOffset ->
-                            val absoluteOffset = segment.startOffset + localOffset
-                            state.select(segment.ordinal, absoluteOffset.toLong())
-                            highlightTarget = segment.ordinal to absoluteOffset
-                            highlightNoteDraft = ""
-                        },
-                    )
-                }
-                displayCoverageLabel(layout)?.let { note ->
-                    Text(note, color = readerPalette.muted, style = AppType.supporting)
-                }
-                providerPageLabel(
-                    providerPage = pageNumberForOrdinal(reader.manifest.chapters, page?.startAnchor?.ordinal ?: 0L),
-                    providerPagesTotal = layout.providerPagesTotal,
-                    providerPagesLoaded = layout.providerPagesLoaded,
-                    partial = layout.providerPartial,
-                )?.let { label ->
-                    Text(label, color = readerPalette.muted, style = AppType.supporting)
+                // RD67 paged mode: the disclosure group stays before the prose and outside the
+                // weighted page area, so expanded bodies scroll inside themselves while the page
+                // area remains scrollable and the Previous/Next row stays pinned and reachable.
+                ReaderDisclosureGroup(
+                    disclosure = disclosure,
+                    tags = tagsPanel,
+                    details = detailsPanel,
+                    chapters = chaptersPanel,
+                    bounded = true,
+                    readerPalette = readerPalette,
+                    palette = palette,
+                    allTags = storyTags,
+                    onToggle = { section -> setDisclosure(disclosure.toggle(section)) },
+                    onOpenAllChapters = { state.launchUiLoad { state.openContents(reader.work) } },
+                    onLoadNextPage = { state.launchUiLoad { state.retryPartialReaderFetch() } },
+                    onOpenChapter = { entry -> jumpToReaderChapter(state, reader, entry) },
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(pageScrollState),
+                    verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
+                ) {
+                    page?.segments?.forEach { segment ->
+                        PaginatedSegmentText(
+                            segment = segment,
+                            readerPalette = readerPalette,
+                            settings = settings,
+                            listenRange = state.listenActiveRange?.takeIf { it.ordinal == segment.ordinal },
+                            onTap = { localOffset ->
+                                state.select(segment.ordinal, (segment.startOffset + localOffset).toLong())
+                            },
+                            onLongPress = { localOffset ->
+                                val absoluteOffset = segment.startOffset + localOffset
+                                state.select(segment.ordinal, absoluteOffset.toLong())
+                                highlightTarget = segment.ordinal to absoluteOffset
+                                highlightNoteDraft = ""
+                            },
+                        )
+                    }
+                    displayCoverageLabel(layout)?.let { note ->
+                        Text(note, color = readerPalette.muted, style = AppType.supporting)
+                    }
+                    providerPageLabel(
+                        providerPage = pageNumberForOrdinal(reader.manifest.chapters, page?.startAnchor?.ordinal ?: 0L),
+                        providerPagesTotal = layout.providerPagesTotal,
+                        providerPagesLoaded = layout.providerPagesLoaded,
+                        partial = layout.providerPartial,
+                    )?.let { label ->
+                        Text(label, color = readerPalette.muted, style = AppType.supporting)
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -3319,6 +3448,20 @@ private fun ReaderScreen(
                         fontSize = 30.sp,
                         fontFamily = FontFamily.Serif,
                         modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                    )
+                    ReaderDisclosureGroup(
+                        disclosure = disclosure,
+                        tags = tagsPanel,
+                        details = detailsPanel,
+                        chapters = chaptersPanel,
+                        bounded = false,
+                        readerPalette = readerPalette,
+                        palette = palette,
+                        allTags = storyTags,
+                        onToggle = { section -> setDisclosure(disclosure.toggle(section)) },
+                        onOpenAllChapters = { state.launchUiLoad { state.openContents(reader.work) } },
+                        onLoadNextPage = { state.launchUiLoad { state.retryPartialReaderFetch() } },
+                        onOpenChapter = { entry -> jumpToReaderChapter(state, reader, entry) },
                     )
                 }
             }
@@ -3657,9 +3800,17 @@ private fun ReaderScreen(
             onDismiss = { showComfortSheet = false },
             onOpenFullSettings = {
                 showComfortSheet = false
-                state.tab = Route.ReaderSettings
+                state.openReaderSettings(from = Route.Reader)
             },
         )
+    }
+}
+
+private fun jumpToReaderChapter(state: AppState, reader: ReaderState, entry: ReaderChapterEntry) {
+    val ordinal = reader.manifest.chapters.firstOrNull { it.index == entry.index }?.firstOrdinal ?: return
+    state.launchUiLoad {
+        state.recordReaderJumpFor(reader.work.id, "contents", entry.title)
+        state.openReader(reader.work, ordinal, 0L)
     }
 }
 
@@ -4012,12 +4163,6 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "Reader typography: Reader → Aa.",
-                color = palette.mut,
-                style = AppType.supporting,
-            )
             Spacer(Modifier.height(16.dp))
         }
     }

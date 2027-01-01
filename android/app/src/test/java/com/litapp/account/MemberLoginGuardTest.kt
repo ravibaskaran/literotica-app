@@ -104,7 +104,8 @@ class MemberLoginGuardTest {
         assertTrue(gate.canRestoreToVerified)
         assertTrue(gate.persistenceOptInRequired)
         assertTrue(gate.preservesGuestAccess)
-        assertTrue(gate.explanation.contains("save this login"))
+        assertTrue(gate.explanation.contains("keep this login on this device while the session is valid"))
+        assertTrue(gate.explanation.contains("password manager"))
     }
 
     @Test

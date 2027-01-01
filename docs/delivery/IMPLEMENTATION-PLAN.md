@@ -1,5 +1,9 @@
 # Implementation and acceptance order
 
+## 0.6.7 (42) | Host candidate implemented; release checks and device gates pending
+
+The five stories are implemented in the working tree with new pure policy tests and AppState/route wiring; the [OpenCode execution prompt](OPENCODE-0.6.7.md) remains the release checklist. Device, live, visual and TalkBack gates are OPEN, and no 0.6.7 APK is installed or published. Historical device coverage does not block these host checks, and the existing release decision boundary stands.
+
 ## 0.6.6 (41) | Account, Appearance and launcher
 
 1. Keep pre-save authorization and verify that only a current attempt can publish its completed persistence outcome. Keep expiry, rejection and opt-out policy unchanged.

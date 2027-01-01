@@ -249,6 +249,7 @@ internal fun NewStoriesFeed(
                             onPrimary = openLead,
                             onCollapse = { state.toggleStoryInfo(newStoriesInfoKey, story.workId) },
                             palette = palette,
+                            tags = story.tags,
                         )
                     }
                 }

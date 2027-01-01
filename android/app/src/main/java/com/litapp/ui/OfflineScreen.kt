@@ -228,6 +228,7 @@ private fun OfflineWorks(
                     primaryLabel = state.storyPrimaryLabel(work.id),
                     expanded = state.storyInfoOpen(infoKey, work.id),
                     onToggleInfo = { state.toggleStoryInfo(infoKey, work.id) },
+                    tags = state.tagsForWork(work),
                 )
                 Hairline(palette)
             }
@@ -244,6 +245,7 @@ private fun OfflineRow(
     primaryLabel: String = "Read",
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
+    tags: List<String> = emptyList(),
 ) {
     val density = LocalDensityTokens.current
     val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
@@ -319,6 +321,7 @@ private fun OfflineRow(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = tags,
             )
         }
     }
@@ -429,6 +432,7 @@ private fun OfflineHitRow(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = work?.let { state.tagsForWork(it) }.orEmpty(),
             )
         }
     }

@@ -27,6 +27,8 @@ data class Work(
     val pagesTotal: Int = 0,
     /** Stored page/chapter bodies for the current revision. */
     val pagesDone: Int = 0,
+    /** Same-work tags when the current row came from verified live/provider metadata. */
+    val tags: List<String> = emptyList(),
 ) {
     companion object {
         fun from(json: JSONObject) = Work(

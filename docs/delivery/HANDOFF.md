@@ -1,5 +1,9 @@
 # Working on LitApp
 
+## Next task | Selected scope, 0.6.7 (42), host candidate implemented
+
+Review the five [UX-0.6.7](UX-0.6.7.md) stories and the [OpenCode task](OPENCODE-0.6.7.md) results in [Progress](PROGRESS.md) and [Readiness](READINESS.md). 0.6.7 source and host candidate are not yet an approved release; record release checks and approved device/live/visual/TalkBack gates separately. 0.6.6 remains the last installed verified version. The new expiry report is not resolved by the earlier two cold restarts. No distribution requested.
+
 ## Current handoff | 0.6.6 (41)
 
 Use [Progress](PROGRESS.md) for the exact artifact and results, [Backlog](BACKLOG.md) for remaining checks and [Readiness](READINESS.md) for acceptance. Preserve the existing Library and account, never collect credentials. A successful upgrade restore does not exercise the fresh sign-in write path. If the user reports another loss, note only whether Account shows a retry, expiration, storage warning or empty sign-in form. Do not inspect tokens. Sync is source and docs only.

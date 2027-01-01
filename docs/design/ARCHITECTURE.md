@@ -1,5 +1,9 @@
 # Android architecture
 
+## 0.6.7 boundaries
+
+Implementation contracts and status are in [UX-0.6.7](../delivery/UX-0.6.7.md). AppState consumes one ephemeral, explicit select-and-search intent (`LitxdbSelectIntentHolder` / `LitxdbSelectSearchPolicy`) after local consent and provider gates. Snapshot current input before applying provider state; fence responses by generation. No effect-driven auto-submit. Story info and Reader share the pure `StoryTagPreview` same-work projection. Reader disclosures (`ReaderDisclosurePolicy`) remain outside the prose/anchor model and inside the scrolling reader header item. Settings is a navigation directory, not a new store. Platform Autofill (`ContentType.Username` / `ContentType.Password`) may assist explicit native credential entry; it is not a new session, token renewal or authority to import browser data. 0.6.7 host behavior is verified as a candidate; device, visual, TalkBack and live gates remain OPEN.
+
 | Owner | Responsibility |
 |---|---|
 | Compose and AppState | Navigation, UI state, request ownership and cancellation. UI events delegate to the owner instead of directly fetching or writing data. |

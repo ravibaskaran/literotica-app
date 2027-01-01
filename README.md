@@ -12,7 +12,7 @@ I built LitApp because I wanted to spend less time finding my place and more tim
 
 ## If you sign in
 
-You can read your Favourites, Read Later, supported story lists and Activity in the app. Changes to your Literotica account still happen on the website. To stay signed in after Android closes the app, tick **Save my login on this device** when you sign in. Your local Library stays put.
+You can read your Favourites, Read Later, supported story lists and Activity in the app. Changes to your Literotica account still happen on the website. To stay signed in after Android closes the app, tick **Keep me signed in on this device while my session is valid** when you sign in. If the session expires, use your password manager or sign in again. Your local Library stays put.
 
 Backups save your Library records and reading positions, not the stories themselves.
 

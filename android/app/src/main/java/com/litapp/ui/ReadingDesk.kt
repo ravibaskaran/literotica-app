@@ -240,11 +240,13 @@ internal fun StoryInfoPanel(
     onCollapse: () -> Unit,
     palette: Palette,
     modifier: Modifier = Modifier,
+    tags: List<String> = emptyList(),
 ) {
     // NX-12: clean once here so every surface rejects blank, markup-only and null-like text.
     val cleaned = remember(synopsis) { StorySynopsisPolicy.clean(synopsis) }
     val preview = remember(cleaned) { StorySynopsisPolicy.preview(cleaned) }
     var showAll by remember(cleaned) { mutableStateOf(false) }
+    var showAllTags by remember(tags) { mutableStateOf(false) }
     val metadata = StorySelectorPolicy.metadataLine(category, duration)
     Column(
         modifier = modifier
@@ -265,6 +267,13 @@ internal fun StoryInfoPanel(
                 style = AppType.supporting.copy(fontFeatureSettings = TABULAR_NUMS),
             )
         }
+        StoryTagPreviewSection(
+            tags = tags,
+            palette = palette,
+            expanded = showAllTags,
+            onExpand = { showAllTags = true },
+            onCollapse = { showAllTags = false },
+        )
         if (cleaned.isBlank()) {
             Text(
                 StorySynopsisPolicy.EMPTY_MESSAGE,
@@ -336,6 +345,7 @@ internal fun StorySelectorRow(
     winner: Boolean = false,
     trailingSuppressed: Boolean = false,
     coverKey: String = title,
+    tags: List<String> = emptyList(),
 ) {
     val density = LocalDensityTokens.current
     val cleanedSynopsis = remember(synopsis) { StorySynopsisPolicy.clean(synopsis) }
@@ -426,6 +436,7 @@ internal fun StorySelectorRow(
                 onPrimary = onRead,
                 onCollapse = { onToggleInfo?.invoke() },
                 palette = palette,
+                tags = tags,
             )
         } else {
             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))

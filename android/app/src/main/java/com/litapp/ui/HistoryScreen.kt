@@ -170,6 +170,7 @@ fun HistoryScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
                                             primaryLabel = state.storyPrimaryLabel(work.id),
                                             expanded = state.storyInfoOpen(historyInfoKey, work.id),
                                             onToggleInfo = { state.toggleStoryInfo(historyInfoKey, work.id) },
+                                            tags = state.tagsForWork(work),
                                         )
                                         Hairline(palette)
                                     }
@@ -310,6 +311,7 @@ private fun HistoryRow(
     primaryLabel: String = "Read",
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
+    tags: List<String> = emptyList(),
 ) {
     val density = LocalDensityTokens.current
     val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
@@ -385,6 +387,7 @@ private fun HistoryRow(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = tags,
             )
         }
     }

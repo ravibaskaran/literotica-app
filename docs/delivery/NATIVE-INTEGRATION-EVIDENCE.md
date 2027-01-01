@@ -1,6 +1,6 @@
 # Member session and verification
 
-**H-02: Persistent (opt-in saved login).** Fresh sign-in defaults to process memory; an explicit **Save my login on this device** opt-in stores only the session token in the OS-encrypted vault. Cold restore revalidates through the approved H-02 v2 member read before private content unlocks. [Account coverage](../design/ACCOUNT-COVERAGE.md) defines destinations. [Progress](PROGRESS.md) records what has been observed.
+**H-02: Persistent (opt-in saved login).** Fresh sign-in defaults to process memory; an explicit **Keep me signed in on this device while my session is valid** opt-in stores only the session token in the OS-encrypted vault. Cold restore revalidates through the approved H-02 v2 member read before private content unlocks. [Account coverage](../design/ACCOUNT-COVERAGE.md) defines destinations. [Progress](PROGRESS.md) records what has been observed.
 
 ## Fresh sign-in
 

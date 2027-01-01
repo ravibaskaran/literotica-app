@@ -334,6 +334,7 @@ fun DeviceListsScreen(state: AppState, palette: Palette, modifier: Modifier = Mo
                     expanded = state.storyInfoOpen(listInfoKey, work.id),
                     onToggleInfo = { state.toggleStoryInfo(listInfoKey, work.id) },
                     onRemove = { removeWork(selected.id, work.id) },
+                    tags = state.tagsForWork(work),
                 )
             }
 
@@ -559,6 +560,7 @@ private fun ListWorkRow(
     primaryLabel: String = "Read",
     expanded: Boolean = false,
     onToggleInfo: (() -> Unit)? = null,
+    tags: List<String> = emptyList(),
 ) {
     val density = LocalDensityTokens.current
     val showJacket = StoryRowDensityPolicy.usesJacket(density.density)
@@ -643,6 +645,7 @@ private fun ListWorkRow(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = tags,
             )
         }
         Hairline(palette)

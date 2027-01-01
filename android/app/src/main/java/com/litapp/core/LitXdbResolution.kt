@@ -78,6 +78,7 @@ internal fun resolveLitxdbItem(item: LitXdbSearchItem): LitxdbItemResolution {
         blockCount = 0L,
         chapterCount = 1L,
         revisionId = 0L,
+        tags = item.tags,
     )
     return LitxdbItemResolution.Resolved(
         work = work,

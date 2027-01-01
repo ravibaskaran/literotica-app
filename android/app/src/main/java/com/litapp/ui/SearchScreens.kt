@@ -261,7 +261,7 @@ fun SearchScreen(state: AppState, palette: Palette) {
                 modifier = Modifier.padding(bottom = 8.dp),
                 inputModifier = Modifier.focusRequester(focusRequester),
             )
-            // LX-04: checked one-of-many engine chiclets; switching never searches.
+            // LX67: selecting LitXDB sends the visible valid query once; new typing waits for Search.
             ChoiceFlowRow(
                 selectableGroup = true,
                 modifier = Modifier.padding(bottom = 4.dp),
@@ -279,6 +279,16 @@ fun SearchScreen(state: AppState, palette: Palette) {
                         onClick = { state.selectSearchEngine(engine) },
                     )
                 }
+            }
+            state.litxdbSelectDisclosure?.let { disclosure ->
+                Text(
+                    disclosure,
+                    color = palette.mut,
+                    style = AppType.supporting,
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             val availability = state.litxdbAvailability
             val engineNotice = state.searchEngineNotice
@@ -837,6 +847,7 @@ private fun SearchResultRow(
         coverKey = work.coverKey.ifBlank { work.id },
         duration = duration,
         synopsis = synopsis,
+        tags = work.tags,
         primaryLabel = StorySelectorPolicy.primaryActionLabel(status == ReadingStatus.InProgress),
         onRead = onOpen,
         palette = palette,

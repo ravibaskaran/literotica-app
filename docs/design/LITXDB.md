@@ -1,5 +1,9 @@
 # LitApp | LitXDB native search research
 
+## 0.6.7 selected change (implemented in the 0.6.7 candidate; device/live gates OPEN)
+
+[One-tap activation and search](../../design-plans/067-search.md) supersedes only the earlier checkbox and mandatory second submit **when explicitly selecting LitXDB from Search**. A disclosed, valid current query runs once; an empty query, Privacy-only confirmation or passive restore sends nothing. Notice version 3 states the local-only confirmation and the one-action send rule; it re-prompts for re-confirmation on the next explicit selection (never at launch). All local-only age, network, provider isolation and withdrawal boundaries remain. The 0.6.0-0.6.6 observations below are historical, not the new target.
+
 30 December 2026 · Independent research for 0.6.0 · Owner approved 0.6.0 development
 
 **Decision: plan native search assuming third-party use is permitted.** No operator outreach or permission milestone is required for implementation. This is the owner's planning assumption, not independently verified authorisation. The [LitXDB website](https://litxdb.com/) returned structured JSON for guest searches and filters. Use the existing Reader for verified official stories.

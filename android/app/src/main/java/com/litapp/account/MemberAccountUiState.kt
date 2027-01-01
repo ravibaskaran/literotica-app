@@ -71,6 +71,14 @@ internal const val SIGNED_IN_STATUS_LABEL = "Signed in"
 
 internal fun signedInStatusLabel(): String = SIGNED_IN_STATUS_LABEL
 
+/**
+ * AUTH67 opt-in label. The saved JWT still expires; LitApp stores no password, so
+ * recovery is an on-device password manager or manual entry. Never promise more.
+ */
+internal const val REMEMBER_SIGN_IN_LABEL =
+    "Keep me signed in on this device while my session is valid. " +
+        "If it expires, you can use your password manager."
+
 internal enum class MemberAuthRecoveryKind {
     None,
     BadCredentials,

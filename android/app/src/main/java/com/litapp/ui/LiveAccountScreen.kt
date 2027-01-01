@@ -49,11 +49,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -79,6 +81,7 @@ import com.litapp.account.MemberSignInFieldError
 import com.litapp.account.HOME_CONTINUE_HEADING
 import com.litapp.account.HOME_PREVIEW_HEADING
 import com.litapp.account.LOCAL_DEVICE_SOURCE_LABEL
+import com.litapp.account.REMEMBER_SIGN_IN_LABEL
 import com.litapp.account.SIGN_IN_UNAVAILABLE_HEADLINE
 import com.litapp.account.SeriesUpdateLink
 import com.litapp.account.WEBSITE_TOOLS_ENTRY_SUBTITLE
@@ -334,6 +337,9 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     },
                     placeholder = "Username or email",
                     palette = palette,
+                    // Platform Autofill only: the on-device manager decides whether it has
+                    // credentials for this app, and a fill never submits this form.
+                    inputModifier = Modifier.semantics { contentType = ContentType.Username },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     a11yLabel = "Username or email",
                     minHeight = 48.dp,
@@ -349,6 +355,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     },
                     placeholder = "Password",
                     palette = palette,
+                    inputModifier = Modifier.semantics { contentType = ContentType.Password },
                     visualTransformation = if (form.obscurePassword) {
                         PasswordVisualTransformation()
                     } else {
@@ -415,7 +422,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                                 onValueChange = { persistOptIn = it },
                             )
                             .semantics(mergeDescendants = true) {
-                                contentDescription = "Save my login on this device"
+                                contentDescription = REMEMBER_SIGN_IN_LABEL
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -429,7 +436,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             ),
                         )
                         Text(
-                            "Save my login on this device",
+                            REMEMBER_SIGN_IN_LABEL,
                             color = palette.ink,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(start = 6.dp),
@@ -2548,6 +2555,7 @@ private fun ActivityRowItem(
                 onPrimary = onOpen,
                 onCollapse = onToggleInfo,
                 palette = palette,
+                tags = row.submission.tags,
             )
         }
         if (seriesLink != null) {
@@ -2801,6 +2809,7 @@ internal fun LiveSubmissionRow(
                 onPrimary = onOpen,
                 onCollapse = { onToggleInfo?.invoke() },
                 palette = palette,
+                tags = submission.tags,
             )
         } else {
             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.rule))

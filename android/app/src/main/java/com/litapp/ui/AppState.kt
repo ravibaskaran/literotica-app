@@ -221,6 +221,15 @@ import com.litapp.data.LitXdbLookupSuggestion
 import com.litapp.data.LitXdbSearchOptions
 import com.litapp.data.SearchEngine
 import com.litapp.litxdb.LITXDB_LIVE_NETWORK_POLICY_APPROVED
+import com.litapp.litxdb.LITXDB_SELECT_CONSENT_FAILED_MESSAGE
+import com.litapp.litxdb.LITXDB_SELECT_UNAVAILABLE_MESSAGE
+import com.litapp.litxdb.LitxdbSelectAction
+import com.litapp.litxdb.LitxdbSelectIntentHolder
+import com.litapp.litxdb.LitxdbSelectOutcome
+import com.litapp.litxdb.LitxdbSelectState
+import com.litapp.litxdb.LitxdbSelectTrigger
+import com.litapp.litxdb.captureLitxdbSelectIntent
+import com.litapp.litxdb.litxdbSelectionSearchSpec
 import com.litapp.litxdb.LitXdbAgeHandoffMechanism
 import com.litapp.litxdb.LitXdbAgeHandoffResult
 import com.litapp.litxdb.LitXdbTermsPolicy
@@ -341,6 +350,7 @@ enum class Route {
     ReaderSettings, ListeningSettings, SaveDestination, DeviceLists, Offline, Journal, ReadingInsights,
     CategoryFeed, Series, Author,
     TagsHub, Contests, AuthorsHub, NewStories, StoryComments, HelpEditorial,
+    Settings,
 }
 
 internal fun maySaveProsePosition(
@@ -549,6 +559,10 @@ class AppState(
 
     private var appearanceFrom by mutableStateOf(Route.Library)
     private var filtersFrom by mutableStateOf(Route.Search)
+    private var settingsFrom by mutableStateOf(Route.Library)
+    private var privacyFrom by mutableStateOf(Route.Library)
+    private var offlineFrom by mutableStateOf(Route.Library)
+    private var readerSettingsFrom by mutableStateOf(Route.Reader)
     private var tabState by mutableStateOf(Route.Browse)
     var tab: Route
         get() = tabState
@@ -830,6 +844,33 @@ class AppState(
     private var litxdbScopeKey: String = "local"
     private var litxdbClient: LitxdbSearchClient? = null
     private var litxdbLookupGeneration = 0L
+    private val litxdbSelectIntent = LitxdbSelectIntentHolder()
+    private var litxdbSelectDraftGeneration = 0
+    val litxdbTermsPromptForSelection: Boolean
+        get() = litxdbSelectIntent.hasPending()
+    private fun litxdbCanSendVisibleQuery(): Boolean =
+        litxdbProviderAvailability(
+            termsStatus = LitXdbTermsStatus.CONFIRMED,
+            mode = litxdbAgeHandoffController?.lastMechanismMode ?: litxdbMechanism.mode,
+            networkPolicyApproved = litxdbNetworkPolicyApproved,
+            providerEnabled = litxdbProviderEnabled,
+            languageSupported = litxdbSupportsLanguage(languageId),
+        ) is LitxdbProviderAvailability.Available
+    val litxdbSelectSendsSearch: Boolean
+        get() = litxdbSelectIntent.hasPending() &&
+            litxdbCanSendVisibleQuery() &&
+            cleanedQueryTerms(searchDraftQuery).isNotEmpty() &&
+            litxdbSelectState().validationError == null
+    val litxdbSelectDisclosure: String?
+        get() {
+            if (searchEngine == SearchEngine.LitXdb || cleanedQueryTerms(searchDraftQuery).isEmpty()) return null
+            if (!litxdbCanSendVisibleQuery()) return null
+            return if (litxdbSelectState().validationError != null) {
+                "Switching to LitXDB keeps this search text without sending it."
+            } else {
+                "Switching to LitXDB sends this search."
+            }
+        }
     private var litxdbMemoryStore = object : LitXdbTermsStore {
         private val values = mutableMapOf<String, String>()
         override fun read(scopeKey: String): String? = values[scopeKey]
@@ -844,6 +885,13 @@ class AppState(
 
     fun storyInfoOpen(listKey: String, workId: String): Boolean =
         storyDisclosure.listKey == listKey && storyDisclosure.isOpen(workId)
+
+    /** Same-work tags already held on device from live/provider metadata; never fetched here. */
+    fun tagsForWork(work: Work): List<String> =
+        liveSubmissions[work.id]?.tags
+            ?: liveSubmissions[work.coverKey]?.tags
+            ?: liveSubmissions["lit:${work.coverKey}"]?.tags
+            ?: work.tags
 
     fun toggleStoryInfo(listKey: String, workId: String) {
         storyInfoVisibleListKey = listKey
@@ -1957,10 +2005,33 @@ class AppState(
     }
 
     fun openAppearance(from: Route = tab) {
-        appearanceFrom = from
+        appearanceFrom = if (from == Route.Appearance) appearanceFrom else from
         tabState = Route.Appearance
     }
 
+    fun openSettings(from: Route = tab) {
+        settingsFrom = if (from == Route.Settings) settingsFrom else from
+        tab = Route.Settings
+    }
+
+    fun openPrivacy(from: Route = tab) {
+        privacyFrom = if (from == Route.Privacy) privacyFrom else from
+        tab = Route.Privacy
+    }
+
+    fun openOffline(from: Route = tab) {
+        offlineFrom = if (from == Route.Offline) offlineFrom else from
+        tab = Route.Offline
+    }
+
+    fun openReaderSettings(from: Route = Route.Reader) {
+        readerSettingsFrom = if (from == Route.ReaderSettings) readerSettingsFrom else from
+        tab = Route.ReaderSettings
+    }
+
+    fun settingsOriginRoute(): Route = settingsFrom
+    fun privacyOriginRoute(): Route = privacyFrom
+    fun readerSettingsOriginRoute(): Route = readerSettingsFrom
     fun appearanceOriginRoute(): Route = appearanceFrom
     fun filtersOriginRoute(): Route = filtersFrom
     fun authorOriginRoute(): Route = authorFrom
@@ -3299,6 +3370,7 @@ class AppState(
 
     suspend fun chooseLanguage(lang: LitLanguage) {
         if (lang == language) return
+        litxdbSelectIntent.clear()
         invalidateReaderOpen()
         spinnerGeneration++
         spinnerBusy = false
@@ -6318,6 +6390,88 @@ class AppState(
         )
     }
 
+    private fun captureLitxdbSelection(trigger: LitxdbSelectTrigger) {
+        litxdbSelectIntent.capture(
+            captureLitxdbSelectIntent(
+                trigger = trigger,
+                alreadyActive = searchEngine == SearchEngine.LitXdb,
+                visibleQuery = searchDraftQuery,
+                draftGeneration = litxdbSelectDraftGeneration,
+                languageId = languageId,
+                scopeKey = litxdbScopeKey,
+            ),
+        )
+    }
+
+    private fun litxdbSelectState(): LitxdbSelectState {
+        val filters = SearchFilters()
+        val candidate = SearchSpec(
+            query = cleanedQueryTerms(searchDraftQuery),
+            scope = searchSpec.scope,
+            sort = SearchSort.Title,
+            filters = filters,
+            engine = SearchEngine.LitXdb,
+            litxdb = LitXdbSearchOptions(),
+        )
+        return LitxdbSelectState(
+            alreadyActive = searchEngine == SearchEngine.LitXdb,
+            query = searchDraftQuery,
+            draftGeneration = litxdbSelectDraftGeneration,
+            languageId = languageId,
+            scopeKey = litxdbScopeKey,
+            consentConfirmed = litxdbTermsStatus == LitXdbTermsStatus.CONFIRMED,
+            providerAvailable = litxdbEnabledForSearch,
+            unavailableMessage = (litxdbAvailability as? LitxdbProviderAvailability.Disabled)?.message,
+            litxdbFiltersVisible = false,
+            validationError = validateLitxdbRequest(candidate, languageId),
+        )
+    }
+
+    private fun submitLitxdbSelectionOnce(outcome: LitxdbSelectOutcome) {
+        val options = if (outcome.sendLitxdbDraftOptions) {
+            normalizedLitxdbOptions(litxdbDraftOptions)
+        } else {
+            LitXdbSearchOptions()
+        }
+        searchDraftQuery = outcome.query
+        searchAdvancedQuery = outcome.query
+        val filters = SearchFilters()
+        searchDraftFilters = filters
+        litxdbDraftOptions = options
+        litxdbDraftError = null
+        searchDraftError = null
+        searchSpec = litxdbSelectionSearchSpec(searchSpec, outcome, filters, options)
+        submitSearch()
+        searchEngineNotice = null
+    }
+
+    private fun switchAndSearchLitxdbSelection(): Boolean {
+        val outcome = litxdbSelectIntent.resolve(litxdbSelectState())
+        when (outcome.action) {
+            LitxdbSelectAction.None -> return switchSearchEngineState(SearchEngine.LitXdb)
+            LitxdbSelectAction.Blocked -> {
+                searchEngineNotice = outcome.message
+                return false
+            }
+            LitxdbSelectAction.SwitchOnly, LitxdbSelectAction.SearchOnce -> Unit
+        }
+        if (!switchSearchEngineState(SearchEngine.LitXdb)) {
+            litxdbTermsMessage = "Couldn't switch to LitXDB. Try again."
+            return false
+        }
+        when (outcome.action) {
+            LitxdbSelectAction.SearchOnce -> submitLitxdbSelectionOnce(outcome)
+            else -> {
+                searchEntryFocusRequested = true
+                if (outcome.message != null) {
+                    litxdbDraftError = outcome.message
+                    searchDraftError = outcome.message
+                }
+            }
+        }
+        return true
+    }
+
     private fun restoreLitxdbState(rawPreference: String?) {
         litxdbWithdrawalFailed = false
         searchEnginePreference = decodeSearchEnginePreference(rawPreference)
@@ -6370,11 +6524,13 @@ class AppState(
     }
 
     fun requestLitxdbTermsPrompt() {
+        litxdbSelectIntent.clear()
         litxdbTermsPromptVisible = true
         litxdbTermsMessage = null
     }
 
     fun dismissLitxdbTermsPrompt() {
+        litxdbSelectIntent.clear()
         litxdbTermsPromptVisible = false
         litxdbTermsMessage = null
     }
@@ -6384,8 +6540,30 @@ class AppState(
         val confirmed = litxdbTermsRepository?.confirm() == true
         refreshLitxdbAvailability()
         if (!confirmed) {
-            litxdbTermsMessage = "Couldn't save your 18+ confirmation on this device."
+            litxdbTermsMessage = LITXDB_SELECT_CONSENT_FAILED_MESSAGE
             return false
+        }
+        val outcome = litxdbSelectIntent.resolve(litxdbSelectState())
+        if (outcome.action == LitxdbSelectAction.Blocked) {
+            litxdbTermsMessage = outcome.message
+            return false
+        }
+        if (outcome.action == LitxdbSelectAction.SwitchOnly || outcome.action == LitxdbSelectAction.SearchOnce) {
+            val activated = litxdbAgeHandoffController?.activateFromExplicitSelection(
+                litxdbTermsStatus,
+                litxdbSupportsLanguage(languageId),
+            )
+            if (activated == null || !activated.active || activated.pending) {
+                litxdbTermsMessage = activated?.message ?: LITXDB_SELECT_UNAVAILABLE_MESSAGE
+                captureLitxdbSelection(LitxdbSelectTrigger.ExplicitSelection)
+                return false
+            }
+            if (!switchSearchEngineState(SearchEngine.LitXdb)) {
+                litxdbTermsMessage = "Couldn't switch to LitXDB. Try again."
+                captureLitxdbSelection(LitxdbSelectTrigger.ExplicitSelection)
+                return false
+            }
+            if (outcome.action == LitxdbSelectAction.SearchOnce) submitLitxdbSelectionOnce(outcome)
         }
         litxdbTermsPromptVisible = false
         litxdbTermsMessage = null
@@ -6396,6 +6574,7 @@ class AppState(
 
     fun withdrawLitxdbTerms(): Boolean {
         ensureLitxdbController()
+        litxdbSelectIntent.clear()
         val outcome = litxdbTermsRepository?.withdrawOutcome() ?: LitXdbWithdrawalOutcome.UNSAVED
         litxdbAgeHandoffController?.withdraw()
         refreshLitxdbAvailability()
@@ -6448,6 +6627,7 @@ class AppState(
     }
 
     private fun handleLitxdbUserChanged(rotateScope: Boolean) {
+        litxdbSelectIntent.clear()
         invalidateLitxdbLookups()
         litxdbAgeHandoffController?.onUserChanged()
         if (rotateScope) {
@@ -6504,6 +6684,11 @@ class AppState(
         }
         if (!canSelectEngine(target, litxdbEnabledForSearch)) {
             val availability = litxdbAvailability
+            if (target == SearchEngine.LitXdb &&
+                shouldOpenLitxdbTermsPrompt((availability as? LitxdbProviderAvailability.Disabled)?.reason)
+            ) {
+                captureLitxdbSelection(LitxdbSelectTrigger.ExplicitSelection)
+            }
             searchEngineNotice = (availability as? LitxdbProviderAvailability.Disabled)?.message
                 ?: "LitXDB is currently unavailable."
             if (target == SearchEngine.LitXdb &&
@@ -6514,15 +6699,18 @@ class AppState(
             return false
         }
         if (target == SearchEngine.LitXdb) {
+            captureLitxdbSelection(LitxdbSelectTrigger.ExplicitSelection)
             ensureLitxdbController()
             val outcome = litxdbAgeHandoffController?.activateFromExplicitSelection(
                 litxdbTermsStatus,
                 litxdbSupportsLanguage(languageId),
             )
             if (outcome == null || !outcome.active || outcome.pending) {
+                litxdbSelectIntent.clear()
                 searchEngineNotice = outcome?.message ?: "LitXDB is currently unavailable."
                 return false
             }
+            return switchAndSearchLitxdbSelection()
         }
         return switchSearchEngineState(target)
     }
@@ -6565,6 +6753,7 @@ class AppState(
         }
         val switched = switchEngine(sessions, target, searchDraftQuery, litxdbEnabledForSearch)
         if (!switched.accepted) {
+            litxdbSelectIntent.clear()
             searchEngineNotice = "LitXDB is currently unavailable."
             return false
         }
@@ -6579,6 +6768,7 @@ class AppState(
     }
 
     private fun applySearchEngineSnapshot(snapshot: SearchEngineSnapshot) {
+        litxdbSelectIntent.clear()
         searchGeneration = cancelSearchRequests()
         requestedSearchCursor = null
         invalidateLitxdbLookups()
@@ -6664,6 +6854,7 @@ class AppState(
 
     fun applyLitxdbOptions(queryOverride: String? = null) {
         if (searchEngine != SearchEngine.LitXdb) return
+        litxdbSelectIntent.clear()
         val query = cleanedQueryTerms(queryOverride ?: searchAdvancedQuery)
         val candidate = SearchSpec(
             query = query,
@@ -6743,10 +6934,13 @@ class AppState(
     private enum class LitxdbLookupKind { Categories, Tags, Authors }
 
     fun searchQuery(query: String) {
+        litxdbSelectIntent.clear()
+        litxdbSelectDraftGeneration += 1
         searchDraftQuery = query
     }
 
     fun openSearch(fromBrowse: Boolean, explicitQuery: Boolean = false) {
+        litxdbSelectIntent.clear()
         searchOrigin = if (fromBrowse) tab else null
         searchDetailsReturn = null
         searchEntryFocusRequested = fromBrowse
@@ -6765,6 +6959,7 @@ class AppState(
     }
 
     fun submitSearch() {
+        litxdbSelectIntent.clear()
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
         val query = cleanedQueryTerms(searchDraftQuery)
@@ -6776,6 +6971,7 @@ class AppState(
     }
 
     fun clearSearchQuery() {
+        litxdbSelectIntent.clear()
         searchAutoPresetPending = false
         lastRemovedSearchConstraint = null
         searchDraftQuery = ""
@@ -6928,6 +7124,7 @@ class AppState(
     }
 
     suspend fun applySavedSearch(id: Long): Boolean {
+        litxdbSelectIntent.clear()
         val saved = savedSearches.firstOrNull { it.id == id } ?: return false
         val payload = SearchPresetCodec.decode(saved.payload)
         if (payload == null) {
@@ -7050,6 +7247,8 @@ class AppState(
     }
 
     fun editSearchAdvancedQuery(query: String) {
+        litxdbSelectIntent.clear()
+        litxdbSelectDraftGeneration += 1
         searchAdvancedQuery = query
         searchDraftError = null
     }
@@ -8271,9 +8470,13 @@ class AppState(
             }
             Route.AdvancedFilters -> filtersFrom.takeIf { it != Route.AdvancedFilters } ?: Route.Search
             Route.Reader -> readerFrom
-            Route.Privacy, Route.History, Route.DeviceLists, Route.Offline, Route.Journal, Route.ReadingInsights -> Route.Library
+            Route.Privacy -> privacyFrom.takeIf { it != Route.Privacy } ?: Route.Library
+            Route.Offline -> offlineFrom.takeIf { it != Route.Offline } ?: Route.Library
+            Route.History, Route.DeviceLists, Route.Journal, Route.ReadingInsights -> Route.Library
             Route.Appearance -> appearanceFrom.takeIf { it != Route.Appearance } ?: Route.Library
-            Route.Contents, Route.Find, Route.ReaderSettings -> Route.Reader
+            Route.Contents, Route.Find -> Route.Reader
+            Route.ReaderSettings -> readerSettingsFrom.takeIf { it != Route.ReaderSettings } ?: Route.Reader
+            Route.Settings -> settingsFrom.takeIf { it != Route.Settings } ?: Route.Library
             Route.ListeningSettings -> {
                 listenVoicePickerOpen = false
                 listeningSettingsFrom.takeIf { it != Route.ListeningSettings } ?: Route.Reader

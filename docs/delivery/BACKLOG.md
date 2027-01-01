@@ -1,5 +1,16 @@
 # Open work
 
+## 0.6.7 (42) | Host implementation candidate; device/live/visual/TalkBack OPEN
+
+- [x] P0 [LX67](../../design-plans/067-search.md): one-tap local 18+ activation and one current-query submit on explicit LitXDB switch. Host policy/spec tests plus AppState wiring; device/live request-count proof remains OPEN.
+- [x] P0 [AUTH67](../../design-plans/067-account.md): host diagnosis found no reproducible defect in the session layer; existing expiry/transient policy preserved, truthful copy and Android Autofill content types added. Device password-manager acceptance remains OPEN.
+- [x] P1 [TAG67](../../design-plans/067-tags.md): shared same-work tag preview in eligible story info panels and Reader Info; host policy tests.
+- [x] P1 [RD67](../../design-plans/067-reader.md): three inline Reader disclosures, collapsed by default in both modes; host policy tests; 392 x 816 visual/TalkBack remain OPEN.
+- [x] P1 [SET67](../../design-plans/067-settings.md): defaults hub, origin-aware Back and playback-aware language changes; host policy tests; long-label visual remains OPEN.
+- [ ] P0 REL67: release checks, signed APK, optional connected-device smoke, scoped cleanup, fast-forward sync and Codex handoff. [Execution prompt](OPENCODE-0.6.7.md).
+
+Prior uncompleted checks are recorded below; the owner does not want them to delay this work. They are not passes or distribution approval.
+
 ## 0.6.6 (41) | Immediate follow-up
 
 - [x] Reflow Compact and DEFAULT and audit other constrained label/action rows.

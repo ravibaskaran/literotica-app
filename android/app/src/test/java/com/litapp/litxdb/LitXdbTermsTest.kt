@@ -49,11 +49,13 @@ class LitXdbTermsTest {
     fun disclosureTextAndNoticeVersionAreExact() {
         val expected =
             "I confirm I'm 18 or older.\n\n" +
-                "LitApp checks this confirmation on this device only. It does not send your 18+ confirmation, exact age or " +
-                "date of birth to LitXDB. Your search words and filters are sent only when you search. Suggestions are optional."
+                "This confirmation stays on this device. LitApp never sends this confirmation, your exact age or your date " +
+                "of birth to LitXDB. Choosing LitXDB sends the search you can see once, and so does each later switch into " +
+                "LitXDB. Confirming in Privacy only records the check. Suggestion lookups stay optional and you can " +
+                "withdraw this confirmation in Privacy."
         val repository = LitXdbTermsRepository(FakeTermsStore(), "guest-local-a")
 
-        assertEquals(2, LITXDB_NOTICE_VERSION)
+        assertEquals(3, LITXDB_NOTICE_VERSION)
         assertEquals(expected, LITXDB_DISCLOSURE_TEXT)
         assertEquals(expected, repository.disclosureText())
     }
@@ -167,7 +169,7 @@ class LitXdbTermsTest {
 
         assertTrue(repository.confirm())
         assertTrue(repository.isAllowed)
-        assertEquals("litxdb-terms|confirmed=1|notice=2", store.values["guest-local-a"])
+        assertEquals("litxdb-terms|confirmed=1|notice=3", store.values["guest-local-a"])
         assertEquals(LitXdbTermsPolicy.accept(), LitXdbTermsPolicy.decode(store.values["guest-local-a"]))
         assertTrue(LitXdbTermsRepository(store, "guest-local-a").isAllowed)
     }
@@ -176,7 +178,7 @@ class LitXdbTermsTest {
     fun encodedPayloadHasOnlyFlagAndNoticeVersion() {
         val encoded = LitXdbTermsPolicy.encode(LitXdbTermsPolicy.accept())
 
-        assertEquals(listOf("litxdb-terms", "confirmed=1", "notice=2"), encoded.split('|'))
+        assertEquals(listOf("litxdb-terms", "confirmed=1", "notice=3"), encoded.split('|'))
         val lower = encoded.lowercase()
         listOf("age", "dob", "birth", "identity", "18").forEach { forbidden ->
             assertFalse("unexpected $forbidden in $encoded", lower.contains(forbidden))

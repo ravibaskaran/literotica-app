@@ -297,7 +297,10 @@ fun PrivacyScreen(state: AppState, palette: Palette, modifier: Modifier = Modifi
 
         SectionHeading("Privacy", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         Note("Your library, reading positions and history stay on this device.", palette)
-        Note("Choose Save my login on this device to stay signed in after a restart. Signing out keeps your library.", palette)
+        Note(
+            "Choose Keep me signed in on this device while your session is valid. If it expires, you can use your password manager or sign in again. Signing out keeps your library.",
+            palette,
+        )
 
         SectionHeading("LitXDB search", palette, Modifier.padding(top = 24.dp, bottom = 2.dp))
         val litxdbStatusText = if (state.litxdbWithdrawalFailed) {
