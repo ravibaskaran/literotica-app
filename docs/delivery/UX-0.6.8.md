@@ -1,12 +1,10 @@
 # LitApp 0.6.8 (43) | Focused reliability and UX maintenance
 
-Planning baseline: 0.6.7 (42), main `a105ebe`. The five 0.6.7 outcomes and their closed/open gates are in [UX-0.6.7](UX-0.6.7.md); the design plans reused here are linked per story below. The version bump is applied in the working tree as `versionCode 43` / `versionName "0.6.8"`; no 0.6.8 freeze, host run, build or artifact is recorded in these delivery files yet. This is a feature brief, not build or device evidence. [Backlog](BACKLOG.md) tracks status, [Readiness](READINESS.md) owns gates and [Progress](PROGRESS.md) owns observed results.
-
-**Pending execution.** 0.6.8 host verification, build, sign/preflight, install and sync evidence will be appended to [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md) by the orchestrator after execution. No 0.6.8 test counts, digests, artifact names or dates are claimed here.
+Planning baseline: 0.6.7 (42), main `a105ebe`. The five 0.6.7 outcomes and their closed/open gates are in [UX-0.6.7](UX-0.6.7.md); the design plans reused here are linked per story below. 0.6.8 is frozen as `versionCode 43` / `versionName "0.6.8"` at source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef` (tree `01d547f7c1687bdfe843a833c317be44bef1132c`), host-verified, signed and NOT installed. This remains a feature brief: [Progress](PROGRESS.md) owns actual host results, [Readiness](READINESS.md) owns gates and [Backlog](BACKLOG.md) tracks status. Device, visual, TalkBack, Autofill and live wire-count gates remain OPEN; no REL-01.
 
 ## Where 0.6.8 starts
 
-Four narrow maintenance stories follow the 0.6.7 Poco smoke record. They are one layout fix, one diagnosis, one reliability fix and one record correction, not a navigation rewrite, launcher change or new visual baseline. Source still has to be frozen and the whole 0.6.8 chain still has to run before any 0.6.8 artifact exists.
+Four narrow maintenance stories follow the 0.6.7 Poco smoke record. They are one layout fix, one diagnosis, one reliability fix and one record correction, not a navigation rewrite, launcher change or new visual baseline. The host candidate and signed artifact exist; optional targeted device checks require explicit owner approval of exact digest `FAADF5FC6ABD468892D56763FD54306DEFF8E6BEC802243E9D4DC0C4DF412772`.
 
 | State | Meaning | Applies to |
 |---|---|---|
@@ -82,4 +80,4 @@ No new visual baseline, launcher artwork, site writes, comments, ratings, follow
 | Explicit LitXDB switch and return | One-shot behaviour on screen, wire count only if approved |
 | Settings, Privacy copy, TalkBack and Autofill | Record what ran; leave untested items open |
 
-A missing phone, no eligible story, an existing age confirmation or an unavailable password manager keeps that specific check open. It is not permission to change user data or to call a gate passed.
+A missing phone, no eligible story, an existing age confirmation or an unavailable password manager keeps that specific check open. It is not permission to change user data or to call a gate passed. As of this record, no 0.6.8 device pass has run; the phone still has 0.6.7 installed.

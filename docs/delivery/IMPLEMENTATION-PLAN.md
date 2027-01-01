@@ -1,12 +1,10 @@
 # Implementation and acceptance order
 
-## 0.6.8 (43) | Planned maintenance; not executed
+## 0.6.8 (43) | Host-verified signed candidate; device pass pending owner approval
 
-Owner-scoped maintenance follow-up after the 0.6.7 Poco smoke, recorded as four stories in [UX-0.6.8](UX-0.6.8.md): RD68 paged Reader disclosure overflow, AUTH68 saved-login diagnosis and privacy-safe recovery, LX68 `SwitchOnly` and one-shot selection reliability, and DOC68 documentation consistency. `versionCode 43` / `versionName "0.6.8"` is applied in the working tree; no 0.6.8 freeze, host run, build or artifact is recorded yet.
+Owner-scoped maintenance follow-up after the 0.6.7 Poco smoke, recorded as four stories in [UX-0.6.8](UX-0.6.8.md): RD68 paged Reader disclosure overflow, AUTH68 saved-login diagnosis and privacy-safe recovery, LX68 `SwitchOnly` and one-shot selection reliability, and DOC68 documentation consistency. `versionCode 43` / `versionName "0.6.8"` is frozen at `3804f451fbced5e0063f13ce23faff7e04ab62ef` (tree `01d547f7c1687bdfe843a833c317be44bef1132c`).
 
-Delivery sequence to use: (1) baseline the current main, confirm the version identity and freeze the source; (2) parallel owners for the Reader layout fix in the Reader surfaces and the LitXDB selection policy, with one integrator owning `AppState.kt`, `Screens.kt` and the shared primitives; (3) red tests first for all-expanded paged layout, `SwitchOnly` restoration and one-shot request counts; (4) AUTH68 records a classified diagnosis before any account code or copy change, and makes no fix claim unless the defect is proven or the failure path is reproduced; (5) frozen host/QA/lint chain, fresh arm64 native, debug and release assembly, sign and preflight, then the focused device pass in [UX-0.6.8](UX-0.6.8.md) only with owner approval; (6) documents-only record and handoff. Host, device and live evidence stay separate.
-
-**Pending execution.** 0.6.8 host, build, sign/preflight, install and sync evidence will be appended to [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md) by the orchestrator after execution. Do not record 0.6.8 as complete or copy 0.6.7 counts forward.
+Delivery followed: (1) baseline `a105ebe`, version bump to 43 / 0.6.8 after showing the proposed Gradle file; (2) parallel workstreams delivered policies/analysis, orchestrator integrated `AppState.kt`, `Screens.kt`, `ReaderDisclosureUi.kt` and `LiveAccountScreen.kt`; (3) focused tests and an independent read-only QA review produced FAIL findings that were fixed and rechecked to PASS; (4) frozen host/QA gate PASS, lint/assemble, fresh arm64 native, release assembly, sign and byte-exact preflight PASS; (5) focused device pass remains pending explicit owner approval of exact digest `FAADF5FC6ABD468892D56763FD54306DEFF8E6BEC802243E9D4DC0C4DF412772`; (6) docs record and GitHub sync follow. Host, device and live evidence stay separate; 0.6.8 is not installed and no REL-01 is recorded.
 
 ## 0.6.7 (42) | Host verified, installed on Poco; remaining gates OPEN
 

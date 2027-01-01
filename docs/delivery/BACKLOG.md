@@ -1,14 +1,14 @@
 # Open work
 
-## 0.6.8 (43) | Planned maintenance, not executed; no candidate
+## 0.6.8 (43) | Host-verified signed candidate, NOT installed; device/visual gates OPEN
 
-- [ ] P0 [RD68](UX-0.6.8.md): paged Reader disclosure overflow at 392 x 816 dp and 150% text. Keep prose, page indicator and Previous/Next reachable when all three disclosures are expanded; host layout/state tests plus a paired light/dark visual check.
-- [ ] P0 [AUTH68](UX-0.6.8.md): saved-login reliability diagnosis and privacy-safe recovery model. Separate server rejection, local expiry, vault read/write failure, transient revalidation failure and UI stage before changing code; no credential collection or token inspection.
-- [ ] P1 [LX68](UX-0.6.8.md): `SwitchOnly` restoration and one-shot selection reliability. One send per explicit switch, the visible draft survives the switch, and request counts are proven on the shared host builder. The LitXDB local 18+ record observed on 0.6.7 still needs owner confirmation.
-- [ ] P1 [DOC68](UX-0.6.8.md): documentation consistency. Real log names, correct 0.6.6 status, and results kept attached to their own artifacts.
-- [ ] P0 REL68 host build/checks: confirm the 43 / 0.6.8 version identity, source freeze, host chain, fresh native, signed artifact, preflight and a focused device pass.
+- [x] P0 [RD68](UX-0.6.8.md): paged Reader disclosure overflow at 392 x 816 dp and 150% text. Aggregate bounded disclosure region, measured paged budget, policy/state tests and QA recheck passed; rendered 392 x 816 dp 150% light/dark visual check remains OPEN.
+- [x] P0 [AUTH68](UX-0.6.8.md): saved-login reliability diagnosis and privacy-safe recovery model. Diagnosis model, production notice wiring, truthful local-expiry copy and synthetic tests passed; no data-loss root cause reproduced; owner observation remains OPEN.
+- [x] P1 [LX68](UX-0.6.8.md): `SwitchOnly` restoration and one-shot selection reliability. Visible draft/focus restoration, `None` no-switch, policy and dispatch-builder tests passed; real device exact wire count remains OPEN. The LitXDB local 18+ record observed on 0.6.7 still needs owner confirmation.
+- [x] P1 [DOC68](UX-0.6.8.md): documentation consistency. Real log names, correct 0.6.6 status, and results kept attached to their own artifacts.
+- [x] P0 REL68 host build/checks: 43 / 0.6.8 identity, source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef`, host chain, fresh native, signed artifact `FAADF5FC...412772`, preflight PASS; cleanup 382,016,590 bytes. Focused device pass remains OPEN and requires exact-digest owner approval.
 
-**Pending execution.** 0.6.8 host, build, sign/preflight, install and sync evidence will be appended to [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md) by the orchestrator after execution. No item above is done.
+**Host complete; not installed.** 0.6.8 was not installed on the Poco; 0.6.7 remains installed. Device smoke, visual/TalkBack/Autofill and live wire proof remain OPEN; no REL-01. See [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md).
 
 ## 0.6.7 (42) | Host verified and installed on Poco; remaining gates OPEN
 
