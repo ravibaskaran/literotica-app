@@ -5580,17 +5580,10 @@ class AppState(
                 promote = { candidate, promotedGeneration ->
                     if (!memberCoordinator.isCurrent(promotedGeneration) || !memberAuthOps.isCurrent(authOp)) {
                         false
-                    } else if (memberCoordinator.acceptVerified(candidate, promotedGeneration)) {
-                        clearMemberContentOnly()
-                        memberSession = candidate
-                        memberQuarantined = memberCoordinator.quarantined
-                        memberSessionStatus = memberCoordinator.status
-                        memberAuthOutcomeVersion++
-                        handleLitxdbUserChanged(rotateScope = true)
-                        syncPendingRoutesFromCoordinator()
-                        true
                     } else {
-                        false
+                        // This authorizes the candidate inside the coordinator only. Do not
+                        // publish Compose-visible signed-in state until persistence has returned.
+                        memberCoordinator.acceptVerified(candidate, promotedGeneration)
                     }
                 },
             )
@@ -5623,6 +5616,18 @@ class AppState(
                 }
                 NativeAuthOutcome.Stale -> Unit
                 is NativeAuthOutcome.Verified -> {
+                    // The orchestrator calls its promotion guard before an opted-in vault write,
+                    // but publishes Verified only after that write has completed (or failed with
+                    // an explicit session-only fallback). Keep UI state hidden until this point.
+                    if (!memberCoordinator.isCurrent(generation) || !memberAuthOps.isCurrent(authOp) ||
+                        memberCoordinator.current != outcome.session
+                    ) return
+                    clearMemberContentOnly()
+                    memberSession = outcome.session
+                    memberQuarantined = memberCoordinator.quarantined
+                    memberSessionStatus = memberCoordinator.status
+                    handleLitxdbUserChanged(rotateScope = true)
+                    syncPendingRoutesFromCoordinator()
                     memberAuthError = null
                     when (val persistence = outcome.persistence) {
                         NativeAuthPersistence.NotPersisted,

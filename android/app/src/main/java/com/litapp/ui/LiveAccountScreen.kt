@@ -411,6 +411,7 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                             .toggleable(
                                 value = persistOptIn,
                                 role = Role.Checkbox,
+                                enabled = !state.memberAuthBusy && !attemptIssued,
                                 onValueChange = { persistOptIn = it },
                             )
                             .semantics(mergeDescendants = true) {

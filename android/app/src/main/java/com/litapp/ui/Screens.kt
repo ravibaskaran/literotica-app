@@ -3936,6 +3936,8 @@ internal data class AppearanceDensityChoice(
     val selected: Boolean,
 )
 
+internal fun appearanceDensityBadgeStacks(fontScale: Float): Boolean = fontScale >= 1.3f
+
 internal fun appearanceDensityChoices(selected: LayoutDensity): List<AppearanceDensityChoice> = listOf(
     AppearanceDensityChoice(
         density = LayoutDensity.Compact,
@@ -4021,6 +4023,7 @@ private fun AppearanceScreen(state: AppState, palette: Palette) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DensityWireframeCard(
     title: String,
@@ -4033,6 +4036,7 @@ private fun DensityWireframeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stackBadge = appearanceDensityBadgeStacks(LocalDensity.current.fontScale)
     val shape = RoundedCornerShape(14.dp)
     val bg = if (selected) palette.soft else ChickletPalettes.cardSurface(dark)
     val border = if (selected) palette.act else ChickletPalettes.cardBorder(dark)
@@ -4089,26 +4093,36 @@ private fun DensityWireframeCard(
                 }
             }
         }
-        Row(
+        // Wrap the whole badge on narrow cards, even at standard font scale.
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            maxItemsInEachRow = if (stackBadge) 1 else 2,
         ) {
-            Text(title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (badge != null) {
-                Text(
-                    badge.uppercase(),
-                    color = palette.on,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier
-                        .background(palette.act, RoundedCornerShape(5.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                )
-            }
+            Text(
+                title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (badge != null) DensityChoiceBadge(badge, palette)
         }
         Text(description, color = palette.mut, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
     }
+}
+
+@Composable
+private fun DensityChoiceBadge(badge: String, palette: Palette) {
+    Text(
+        badge.uppercase(),
+        color = palette.on,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.ExtraBold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .background(palette.act, RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    )
 }
 
 private fun formatWords(words: Long): String = when {

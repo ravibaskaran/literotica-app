@@ -45,4 +45,12 @@ class ShellControlsPolicyTest {
             assertEquals(density, choices.single { it.selected }.density)
         }
     }
+
+    @Test
+    fun appearanceDensityBadge_stacks_only_at_accessibility_font_scales() {
+        assertFalse(appearanceDensityBadgeStacks(1f))
+        assertFalse(appearanceDensityBadgeStacks(1.2f))
+        assertTrue(appearanceDensityBadgeStacks(1.3f))
+        assertTrue(appearanceDensityBadgeStacks(1.5f))
+    }
 }

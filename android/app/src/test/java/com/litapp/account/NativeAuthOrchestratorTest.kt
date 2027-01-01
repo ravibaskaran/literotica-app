@@ -74,6 +74,7 @@ class NativeAuthOrchestratorTest {
         var saveOutcome: VaultWriteOutcome = VaultWriteOutcome.Saved
         var pendingCleanup = false
         var record: MemberSession? = null
+        var onSave: (() -> Unit)? = null
 
         override fun read(): VaultReadOutcome {
             readCalls += 1
@@ -82,6 +83,7 @@ class NativeAuthOrchestratorTest {
 
         override fun save(session: MemberSession): VaultWriteOutcome {
             saveCalls += 1
+            onSave?.invoke()
             if (saveOutcome == VaultWriteOutcome.Saved) record = session
             return saveOutcome
         }
@@ -171,8 +173,10 @@ class NativeAuthOrchestratorTest {
 
     @Test
     fun failedPersistenceKeepsSessionInMemoryButReportsFailure() = runBlocking {
+        val events = mutableListOf<String>()
         val vault = FakeVault().apply {
             saveOutcome = VaultWriteOutcome.Failed(VaultFailureReason.StorageInaccessible)
+            onSave = { events += "save" }
         }
         val orchestrator = NativeAuthOrchestrator(
             transport = FakeTransport(fresh = { _, _, token -> issued(token) }),
@@ -188,10 +192,12 @@ class NativeAuthOrchestratorTest {
             persistOptIn = true,
             isCurrent = { true },
         ) { _, _ ->
+            events += "promote"
             promoted = true
             true
         }
         assertTrue(promoted)
+        assertEquals(listOf("promote", "save"), events)
         assertVerified(
             outcome,
             candidate,
@@ -204,6 +210,68 @@ class NativeAuthOrchestratorTest {
             credentialPresenceAfterSave(
                 MemberVaultSaveResult.Failed(VaultFailureReason.StorageInaccessible, pendingClearResolved = false),
             ),
+        )
+    }
+
+    @Test
+    fun optedInSessionMustPassPromotionAuthorizationBeforeVaultSave() = runBlocking {
+        val events = mutableListOf<String>()
+        val vault = FakeVault().apply { onSave = { events += "save" } }
+        val orchestrator = NativeAuthOrchestrator(
+            transport = FakeTransport(fresh = { _, _, token -> issued(token) }),
+            vaultOwner = MemberVaultOwner(vault),
+            gate = approved(NativeAuthMode.Persistent),
+            nowEpochSeconds = { now },
+        )
+
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            4L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { session, _ ->
+            events += "promote:${vault.record == null}"
+            true
+        }
+
+        assertVerified(outcome, candidate, NativeAuthPersistence.Saved(pendingClearResolved = false))
+        assertEquals(listOf("promote:true", "save"), events)
+        assertEquals(candidate, vault.record)
+    }
+
+    @Test
+    fun persistenceExceptionReturnsExplicitSessionOnlyFallbackAfterPromotionAuthorization() = runBlocking {
+        val events = mutableListOf<String>()
+        val vault = FakeVault().apply {
+            onSave = {
+                events += "save"
+                throw IllegalStateException("storage unavailable")
+            }
+        }
+        val orchestrator = NativeAuthOrchestrator(
+            transport = FakeTransport(fresh = { _, _, token -> issued(token) }),
+            vaultOwner = MemberVaultOwner(vault),
+            gate = approved(NativeAuthMode.Persistent),
+            nowEpochSeconds = { now },
+        )
+
+        val outcome = orchestrator.attemptSignIn(
+            "member",
+            "pw",
+            5L,
+            persistOptIn = true,
+            isCurrent = { true },
+        ) { _, _ ->
+            events += "authorize"
+            true
+        }
+
+        assertEquals(listOf("authorize", "save"), events)
+        assertVerified(
+            outcome,
+            candidate,
+            NativeAuthPersistence.Failed(VaultFailureReason.Unknown, pendingClearResolved = false),
         )
     }
 
