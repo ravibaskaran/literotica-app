@@ -1,4 +1,25 @@
-# Verification record | 0.6.5 (40)
+# Verification record
+
+## 0.6.6 (41) | Candidate verification
+
+**Scope.** Appearance (LOCAL-LIBRARY, paired light/dark references in UI-BASELINE) now wraps the DEFAULT badge as a unit and places it below Compact at large font sizes. In 0.6.5 on the Poco at 392 × 816 dp and 150%, both themes split the word after “Compa”. Code inspection covered density cards, chip groups, tabs, action rows and language selection. No other identical failure was confirmed. Long translated language names still merit visual checks.
+
+**Login.** The owner confirmed a fresh 0.6.5 sign-in with saving selected; Account showed Signed in. The later report is loss immediately after closing. The old promotion callback published signed-in state before the optional encrypted write completed. The new flow authorizes the candidate first, then waits for the write outcome and checks the current attempt before publishing success. The opt-in cannot change during submission. Failed writes still yield a session-only warning. No password storage, automatic credential replay or expiry extension. This fixes an ordering defect, not proof of the cause of every lost session.
+
+**Launcher.** Replaced the previous artwork with a wordless book and flame on a pine gradient. Followed the [app-icon-gen](https://github.com/xzhih/app-icon-skill/tree/main/skills/app-icon-gen) direct-authoring approach, adapted to Android vector layers. Inspected an unmasked rendering, circular preview, and 64 px color and monochrome renders. These are not evidence of launcher rendering on the phone.
+
+**Release artifact.** Source `bf40dd5f03c72043cdcb09319df254dfa99433d1`, tree `022823a5e267ccc32b3b7fbedf06e6955fb82179`. Signed local `.cache/release/litapp-0.6.6-arm64-v8a-signed.apk`, com.litapp, arm64-v8a, 4,767,775 bytes. Preflight verified package, version, expected signer and byte-identical fresh native build, staging and packaged library. The mapping ID matches the packaged DEX.
+
+| Identifier | Value |
+|---|---|
+| APK SHA-256 | `51E8EF35E8F802BCCCAF74C84D42A5796F2B41923C096E0517ACCB8E06A2D008` |
+| Signer certificate SHA-256 | `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0` |
+| Native SHA-256 | `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B` |
+| R8 mapping ID | `4ab13bb227ddf31ac490e75b9758ed11076bacb2af9777a88abd7f1562582511` |
+
+**Host.** Rust fmt, 127 tests across 12 targets and Clippy passed. QA self-test: 34/34 passed. Host test phases ran separately. The first Android run stopped at test compilation because the new fallback test inferred an internal proof return type. The retry explicitly returns Unit (test-only change, no APK inputs changed). Android JVM: 1,250 tests in 140 suites, no failures, errors or skips. Release and debug assembled. Debug lint: 0 errors, 32 warnings and 33 hints. Logs: `.cache/reader-run/066-{rust,qa,assemble,host2,sign,preflight}.log`.
+
+## 0.6.5 (40)
 
 ## Authentication recovery and saved login
 

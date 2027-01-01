@@ -1,6 +1,10 @@
 # Working on LitApp
 
-## Current handoff | 0.6.5 (40), installed candidate
+## Current handoff | 0.6.6 (41)
+
+Use [Progress](PROGRESS.md) for the exact artifact and results, [Backlog](BACKLOG.md) for remaining checks and [Readiness](READINESS.md) for acceptance. Preserve the existing Library and account, never collect credentials. A successful upgrade restore does not exercise the fresh sign-in write path. If the user reports another loss, note only whether Account shows a retry, expiration, storage warning or empty sign-in form. Do not inspect tokens. Sync is source and docs only.
+
+## Historical handoff | 0.6.5 (40), installed candidate
 
 Work on existing main. App source freeze: `b2dda9e6128937dc1fccd5501ce33e78460e795d`. The signed arm64 APK and its five companion files are local only. SHA-256: `3CF5788FB516826A53F0184BDF3BFC698F196C4016A83B053367E35E0CB5C07C`. Check [progress](PROGRESS.md) for the build and device evidence, [readiness](READINESS.md) for gates, and [backlog](BACKLOG.md) for remaining work. Source sync is not binary publication or REL-01.
 

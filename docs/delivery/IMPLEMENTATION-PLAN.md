@@ -1,5 +1,11 @@
 # Implementation and acceptance order
 
+## 0.6.6 (41) | Account, Appearance and launcher
+
+1. Keep pre-save authorization and verify that only a current attempt can publish its completed persistence outcome. Keep expiry, rejection and opt-out policy unchanged.
+2. Check LOCAL-LIBRARY Appearance with large fonts, both themes and the default badge. Verify adaptive foreground, background and monochrome layers.
+3. Verify release provenance, then update in place without clearing data. Confirm installed identity, account recovery and process changes independently. Record actual outcomes in [Progress](PROGRESS.md).
+
 ## 0.6.5 | Saved-login verification (versionCode 40; focused smoke, not release approval)
 
 The exact signed candidate was installed in place over 0.6.4 on the Poco with signer, unchanged install time and installed base APK digest verified. Existing opt-in saved login remained signed in after a confirmed force-stop/relaunch; Read Later loaded member rows without credential entry. Before upgrade, saved-login retry and cold restart succeeded on 0.6.4. The earlier error was not reproduced, so its cause remains unconfirmed. No sign-out, data clear or new credential exchange was performed. Host checks and signed artifact verification passed; see [progress](PROGRESS.md). Account error visuals and live failure simulation, full visual/accessibility checks and remaining release gates stay OPEN. See `.cache/reader-run/065-poco-smoke-result.md`; no REL-01 or publication.

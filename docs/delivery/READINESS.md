@@ -1,5 +1,11 @@
 # Release decision
 
+## 0.6.6 (41) | Candidate only, REL-01 open
+
+The login write-order fix, density label reflow and adaptive icon require candidate-specific verification. See [Progress](PROGRESS.md) for what ran. No earlier acceptance, waiver, or release decision transfers. Saved-login restore is not equivalent to fresh opt-in or overnight retention. Keep untested visual, TalkBack and live journeys open. No publication or release-set pruning.
+
+**Verified on host.** Android and Rust tests, QA self-test, release assembly and native preflight passed. See [Progress](PROGRESS.md) for the exact signed digest and scoped evidence.
+
 ## 0.6.5 status (saved-login retest passed; release NO-GO)
 
 0.6.5 / versionCode 40 is a focused saved-login recovery/error-copy update. App source: `b2dda9e6128937dc1fccd5501ce33e78460e795d`. GitHub source synchronization is separate from a public release. The approved in-place Poco update from 0.6.4 to 0.6.5 was verified against the signed preflight candidate: installed base APK SHA-256 `3CF5788FB516826A53F0184BDF3BFC698F196C4016A83B053367E35E0CB5C07C` matched. Original install time was unchanged. This is a narrow account retest, not full release acceptance. **NO REL-01 is requested or recorded.**

@@ -241,7 +241,7 @@ class NativeAuthOrchestratorTest {
     }
 
     @Test
-    fun persistenceExceptionReturnsExplicitSessionOnlyFallbackAfterPromotionAuthorization() = runBlocking {
+    fun persistenceExceptionReturnsExplicitSessionOnlyFallbackAfterPromotionAuthorization() = runBlocking<Unit> {
         val events = mutableListOf<String>()
         val vault = FakeVault().apply {
             onSave = {
