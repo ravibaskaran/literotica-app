@@ -19,6 +19,10 @@
 
 **Host.** Rust fmt, 127 tests across 12 targets and Clippy passed. QA self-test: 34/34 passed. Host test phases ran separately. The first Android run stopped at test compilation because the new fallback test inferred an internal proof return type. The retry explicitly returns Unit (test-only change, no APK inputs changed). Android JVM: 1,250 tests in 140 suites, no failures, errors or skips. Release and debug assembled. Debug lint: 0 errors, 32 warnings and 33 hints. Logs: `.cache/reader-run/066-{rust,qa,assemble,host2,sign,preflight}.log`.
 
+**Poco device and live account.** In-place install matched the exact SHA-256 above, version 0.6.6 (41) and original firstInstallTime. Account initially showed Sign in, not an inherited verified session. The owner then signed in privately with Save my login checked. Account showed Signed in and Sign out after each of two force-stop/relaunch cycles with distinct process IDs and no further credential entry. This is an immediate cold-restore pass, not an overnight test or proof of why the previous session was missing.
+
+**Visual smoke.** On the installed candidate at 784 × 1632 px / 320 dpi (392 × 816 dp) and font scale 1.5, both light and dark Appearance showed Compact unbroken, DEFAULT on a separate line and Spacious readable. The wordless book/flame icon rendered in Android App info. The phone was restored to physical 1220 × 2712, 480 dpi, font scale 1.1 and night mode off, then returned to signed-in Account. No private screenshots retained. Full visual and TalkBack acceptance remain open.
+
 ## 0.6.5 (40)
 
 ## Authentication recovery and saved login

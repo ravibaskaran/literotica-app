@@ -5,8 +5,9 @@
 - [x] Reflow Compact and DEFAULT and audit other constrained label/action rows.
 - [x] Replace launcher artwork with wordless adaptive and monochrome layers.
 - [x] Separate authorization from visible sign-in completion and freeze the save choice during submission.
-- [ ] Check fresh saved sign-in, immediate close/reopen and cold restore on this digest. Distinguish a missing save from temporary revalidation failure or confirmed expiry. Do not record account details.
-- [ ] Check Appearance in both themes with enlarged text and inspect the installed launcher icon. Spot-check long language names on narrow layouts.
+- [x] Owner completed fresh saved sign-in. Two force-stop/relaunch cycles restored signed-in Account.
+- [x] Verified Appearance in both themes at 150% and the installed adaptive icon in App info.
+- [ ] Check natural retention over time and long language names on narrow layouts.
 - [ ] Complete broader candidate-specific journeys, accessibility, independent acceptance and owner release decision. No binary publication approved.
 
 Unchecked items are open; completed items record their context. [Readiness](READINESS.md) owns the acceptance criteria, owner dispositions and waivers. [Progress](PROGRESS.md) owns observed results.
