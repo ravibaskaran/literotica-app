@@ -33,7 +33,11 @@ enum class LitxdbSelectAction {
     /** Already active, stale or passive: no switch and no request. */
     None,
 
-    /** Activate LitXDB and keep the visible draft without sending it. */
+    /**
+     * Activate LitXDB and keep the visible draft without sending it. The outcome carries that
+     * draft in [LitxdbSelectOutcome.visibleDraft], because the switch restores LitXDB's earlier
+     * snapshot over the visible fields and would otherwise show a query the user cannot see.
+     */
     SwitchOnly,
 
     /** Activate LitXDB, apply the visible draft, and submit exactly one search. */
@@ -77,6 +81,14 @@ data class LitxdbSelectOutcome(
     val sendLitxdbDraftOptions: Boolean = false,
     val message: String? = null,
     val retryAvailable: Boolean = false,
+    /**
+     * The exact text the visible query fields held when the switch was decided. A non-search
+     * switch must write it back after the destination snapshot is applied, so the fields never
+     * show an older retained query instead of the blank or refused text the user is looking at.
+     */
+    val visibleDraft: String? = null,
+    /** True when the switch leaves the query field ready to edit (blank or refused draft). */
+    val focusInput: Boolean = false,
 )
 
 const val LITXDB_SELECT_UNAVAILABLE_MESSAGE = "LitXDB is currently unavailable."
@@ -171,11 +183,20 @@ private fun resolveLitxdbSelectIntentOutcome(
         )
     }
     val query = cleanedQueryTerms(state.query)
-    if (query.isEmpty()) return LitxdbSelectOutcome(LitxdbSelectAction.SwitchOnly)
-    // A draft that cannot be sent keeps the switch and the visible text, and sends nothing.
+    if (query.isEmpty()) {
+        return LitxdbSelectOutcome(
+            action = LitxdbSelectAction.SwitchOnly,
+            visibleDraft = state.query,
+            focusInput = true,
+        )
+    }
+    // A draft that cannot be sent keeps the switch, the exact visible text and its feedback, and
+    // sends nothing. Leaving visibleDraft null here would hand the user the older retained query.
     if (state.validationError != null) {
         return LitxdbSelectOutcome(
             action = LitxdbSelectAction.SwitchOnly,
+            visibleDraft = state.query,
+            focusInput = true,
             message = state.validationError,
         )
     }

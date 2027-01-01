@@ -24,18 +24,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
  * RD67 inline reader disclosures. The caller keeps this group inside the existing header item so
  * paragraph offsets, anchors, Find, Listen and pagination never count it as prose.
+ *
+ * RD68: in paged mode every expanded body shares one bounded, internally scrolling region of at
+ * most [maxBodyHeight]. Three independent budgets could take 660 dp plus titles and push the prose
+ * and the Previous/Next row off screen; one aggregate cap cannot. The headers stay outside the
+ * region, always visible and independently toggleable. Scrolling mode passes `bounded = false` and
+ * keeps unbounded inline bodies.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -45,6 +53,8 @@ internal fun ReaderDisclosureGroup(
     details: ReaderDetailsPanel,
     chapters: ReaderChaptersPanel,
     bounded: Boolean,
+    maxBodyHeight: Dp = ReaderPagedLayoutPolicy.MAX_DISCLOSURE_BODY_DP.dp,
+    onHeaderHeightPx: (Int) -> Unit = {},
     readerPalette: ReaderPalette,
     palette: Palette,
     allTags: List<String>,
@@ -53,6 +63,8 @@ internal fun ReaderDisclosureGroup(
     onLoadNextPage: () -> Unit,
     onOpenChapter: (ReaderChapterEntry) -> Unit,
 ) {
+    // Hoisted so toggling one panel never resets the other bodies' scroll position.
+    val bodyScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -60,7 +72,9 @@ internal fun ReaderDisclosureGroup(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { onHeaderHeightPx(it.height) },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -74,17 +88,18 @@ internal fun ReaderDisclosureGroup(
                 )
             }
         }
-        ReaderDisclosureSection.entries.forEach { section ->
-            if (disclosure.isExpanded(section)) {
-                val bodyModifier = if (bounded) {
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState())
-                } else {
-                    Modifier.fillMaxWidth()
-                }
-                Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val expandedSections = ReaderDisclosureSection.entries.filter { disclosure.isExpanded(it) }
+        if (expandedSections.isNotEmpty()) {
+            val bodyModifier = if (bounded) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(bodyScroll)
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                expandedSections.forEach { section ->
                     when (section) {
                         ReaderDisclosureSection.Tags -> ReaderTagsBody(tags, allTags, palette, readerPalette)
                         ReaderDisclosureSection.StoryDetails -> ReaderDetailsBody(details, readerPalette)

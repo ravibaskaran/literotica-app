@@ -117,6 +117,134 @@ internal fun shouldResumePendingRoute(
     return pending.expectedUserId == null || pending.expectedUserId == verifiedUserId
 }
 
+/**
+ * AUTH68 saved-login diagnosis. One value per disposition the account contract must keep
+ * apart, so a lost login can be explained without a history log: the value is derived from
+ * the current read/write/verification evidence and never records identifiers, expiry
+ * instants, queries, cookies or raw responses. A local expiry is deliberately separate from
+ * a server rejection, and every transient value implies the saved record was kept.
+ */
+internal enum class SavedLoginDiagnosis {
+    /** Storage reports no record: never saved, or already physically removed. */
+    NoSavedLogin,
+    /** This build or this user's choice keeps the session for the process only. */
+    SessionOnly,
+    /** An opted-in write committed, so the next launch can offer the saved login. */
+    SavedWriteSucceeded,
+    /** An opted-in write did not commit; the session stays for this process only. */
+    SaveWriteFailed,
+    /** The saved record's own expiry has passed on this device's clock, not a server verdict. */
+    LocallyExpired,
+    /** An authorized read was refused: the saved session is no longer usable. */
+    ServerRejected,
+    /** Offline, timeout, not found or an unclassified service error; the record is kept. */
+    NetworkTemporary,
+    /** The site is rate limiting requests; the record is kept and retried later. */
+    RateLimited,
+    /** Manual verification is required before private content can load; the record is kept. */
+    VerificationChallenge,
+    /** Key-store or storage could not be read now; the record was not erased. */
+    StorageUnavailable,
+    /** Missing key or corrupt record: unrecoverable, needs removal or a fresh sign-in. */
+    Unrecoverable,
+    /** The user removed the saved login or signed out on this device. */
+    RemovedByUser,
+    /** A saved record was read, verified and promoted for this launch. */
+    Restored,
+}
+
+/** Classifies a cold-restore vault read. A registered clear outranks whatever storage holds. */
+internal fun savedLoginDiagnosisForRead(
+    outcome: VaultReadOutcome,
+    pendingClear: Boolean,
+): SavedLoginDiagnosis = when {
+    pendingClear -> SavedLoginDiagnosis.RemovedByUser
+    outcome is VaultReadOutcome.Restored -> SavedLoginDiagnosis.Restored
+    outcome is VaultReadOutcome.TransientFailure -> SavedLoginDiagnosis.StorageUnavailable
+    outcome is VaultReadOutcome.Unrecoverable -> SavedLoginDiagnosis.Unrecoverable
+    else -> SavedLoginDiagnosis.NoSavedLogin
+}
+
+/** Classifies what the sign-in attempt managed to persist, independently of read state. */
+internal fun savedLoginDiagnosisForWrite(persistence: NativeAuthPersistence): SavedLoginDiagnosis =
+    when (persistence) {
+        is NativeAuthPersistence.Saved -> SavedLoginDiagnosis.SavedWriteSucceeded
+        is NativeAuthPersistence.Failed -> SavedLoginDiagnosis.SaveWriteFailed
+        NativeAuthPersistence.NotPersisted,
+        NativeAuthPersistence.OptedOut,
+        -> SavedLoginDiagnosis.SessionOnly
+    }
+
+/**
+ * Classifies a held session before any authorized read is sent. An unusable or expired
+ * record is not proof of server revocation, so it never maps to [SavedLoginDiagnosis.ServerRejected].
+ */
+internal fun savedLoginDiagnosisForVerification(check: ActivationCandidateCheck): SavedLoginDiagnosis =
+    when (check) {
+        ActivationCandidateCheck.Eligible -> SavedLoginDiagnosis.Restored
+        ActivationCandidateCheck.Expired,
+        ActivationCandidateCheck.MissingExpiry,
+        ActivationCandidateCheck.MalformedExpiry,
+        -> SavedLoginDiagnosis.LocallyExpired
+        ActivationCandidateCheck.InvalidToken,
+        ActivationCandidateCheck.InvalidSubject,
+        -> SavedLoginDiagnosis.Unrecoverable
+    }
+
+/**
+ * Classifies a bounded authorized read result. A 401 is the only confirmed rejection, but a
+ * locally expired held session is reduced to the same check outcome, so classify expiry with
+ * [savedLoginDiagnosisForVerification] before this call.
+ * Null means the result is not a saved-login disposition: the identity lock keeps its own
+ * locked surface and says nothing about whether this device holds a usable record.
+ */
+internal fun savedLoginDiagnosisForCheck(outcome: MemberCheckOutcome): SavedLoginDiagnosis? =
+    when (outcome) {
+        MemberCheckOutcome.Ok -> SavedLoginDiagnosis.Restored
+        MemberCheckOutcome.Unauthorized -> SavedLoginDiagnosis.ServerRejected
+        MemberCheckOutcome.Offline,
+        MemberCheckOutcome.NotFound,
+        MemberCheckOutcome.Unavailable,
+        -> SavedLoginDiagnosis.NetworkTemporary
+        MemberCheckOutcome.RateLimited -> SavedLoginDiagnosis.RateLimited
+        is MemberCheckOutcome.Challenge -> SavedLoginDiagnosis.VerificationChallenge
+        MemberCheckOutcome.IdentityUnconfirmed -> null
+    }
+
+/**
+ * One non-sensitive explanation per diagnosis, or null when there is nothing to explain.
+ * Callers assign the result, so a later success clears a stale notice without extra state.
+ * Wording is shared with the existing recovery and read-failure copy to keep one voice.
+ */
+internal fun savedLoginExplanation(
+    diagnosis: SavedLoginDiagnosis,
+    sessionOnly: Boolean = false,
+): String? = when (diagnosis) {
+    SavedLoginDiagnosis.NoSavedLogin,
+    SavedLoginDiagnosis.SessionOnly,
+    SavedLoginDiagnosis.SavedWriteSucceeded,
+    SavedLoginDiagnosis.Restored,
+    SavedLoginDiagnosis.RemovedByUser,
+    -> null
+    SavedLoginDiagnosis.SaveWriteFailed -> persistenceWarningForWrite(true)
+    SavedLoginDiagnosis.LocallyExpired ->
+        "Your saved session has no valid expiry on this device. " +
+            "Sign in again to keep member content available. Your local Library is unchanged."
+    SavedLoginDiagnosis.ServerRejected ->
+        "Literotica rejected this saved login. Sign in again to view member content. " +
+            "Your local Library is unchanged."
+    SavedLoginDiagnosis.NetworkTemporary ->
+        memberRecoveryMessage(MemberSessionStatus.Unavailable, sessionOnly)
+    SavedLoginDiagnosis.RateLimited ->
+        memberRecoveryMessage(MemberSessionStatus.RateLimited, sessionOnly)
+    SavedLoginDiagnosis.VerificationChallenge ->
+        memberRecoveryMessage(MemberSessionStatus.ChallengeRequired, sessionOnly)
+    SavedLoginDiagnosis.StorageUnavailable ->
+        credentialReadFailureMessage(VaultFailureReason.StorageInaccessible)
+    SavedLoginDiagnosis.Unrecoverable ->
+        credentialReadFailureMessage(VaultFailureReason.KeyMissing)
+}
+
 internal fun persistenceWarningForWrite(failed: Boolean): String? =
     if (failed) {
         "Signed in for this session, but the login could not be saved on this device. You will need to sign in again after the app closes."

@@ -304,10 +304,20 @@ internal class NativeAuthOrchestrator(
             )
             return NativeMemberRecheckOutcome.Unconfirmed(decision)
         }
-        if (checkActivationCandidate(session, nowEpochSeconds()) != ActivationCandidateCheck.Eligible) {
+        val candidateCheck = checkActivationCandidate(session, nowEpochSeconds())
+        if (candidateCheck != ActivationCandidateCheck.Eligible) {
+            // AUTH68: an unusable local record is not proof of server revocation. Keep a local
+            // expiry, a missing expiry and a malformed expiry apart from a refused session.
+            val reason = when (candidateCheck) {
+                ActivationCandidateCheck.Expired,
+                ActivationCandidateCheck.MissingExpiry,
+                ActivationCandidateCheck.MalformedExpiry,
+                -> IdentityRejectedReason.SessionExpiredLocally
+                else -> IdentityRejectedReason.RevokedCredentials
+            }
             val decision = decideMemberVerification(
                 origin,
-                IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials),
+                IdentityConfirmationOutcome.Rejected(reason),
                 loginPolicy,
                 retryBound = 0,
             )

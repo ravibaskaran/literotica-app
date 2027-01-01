@@ -1,6 +1,16 @@
 # Open work
 
-## 0.6.7 (42) | Host implementation candidate; device/live/visual/TalkBack OPEN
+## 0.6.8 (43) | Planned maintenance, not executed; no candidate
+
+- [ ] P0 [RD68](UX-0.6.8.md): paged Reader disclosure overflow at 392 x 816 dp and 150% text. Keep prose, page indicator and Previous/Next reachable when all three disclosures are expanded; host layout/state tests plus a paired light/dark visual check.
+- [ ] P0 [AUTH68](UX-0.6.8.md): saved-login reliability diagnosis and privacy-safe recovery model. Separate server rejection, local expiry, vault read/write failure, transient revalidation failure and UI stage before changing code; no credential collection or token inspection.
+- [ ] P1 [LX68](UX-0.6.8.md): `SwitchOnly` restoration and one-shot selection reliability. One send per explicit switch, the visible draft survives the switch, and request counts are proven on the shared host builder. The LitXDB local 18+ record observed on 0.6.7 still needs owner confirmation.
+- [ ] P1 [DOC68](UX-0.6.8.md): documentation consistency. Real log names, correct 0.6.6 status, and results kept attached to their own artifacts.
+- [ ] P0 REL68 host build/checks: confirm the 43 / 0.6.8 version identity, source freeze, host chain, fresh native, signed artifact, preflight and a focused device pass.
+
+**Pending execution.** 0.6.8 host, build, sign/preflight, install and sync evidence will be appended to [Progress](PROGRESS.md), [Readiness](READINESS.md) and [Handoff](HANDOFF.md) by the orchestrator after execution. No item above is done.
+
+## 0.6.7 (42) | Host verified and installed on Poco; remaining gates OPEN
 
 - [x] P0 [LX67](../../design-plans/067-search.md): one-tap local 18+ activation and one current-query submit on explicit LitXDB switch. Host policy/spec tests plus AppState wiring; device/live request-count proof remains OPEN.
 - [x] P0 [AUTH67](../../design-plans/067-account.md): host diagnosis found no reproducible defect in the session layer; existing expiry/transient policy preserved, truthful copy and Android Autofill content types added. Device password-manager acceptance remains OPEN.

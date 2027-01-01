@@ -563,13 +563,15 @@ internal fun LiveAccountScreen(state: AppState, palette: Palette) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                val lockedBody = lockedSavedLoginBody(presence, state.memberCredentialFailureReason)
                 Text(
-                    lockedSavedLoginBody(presence, state.memberCredentialFailureReason),
+                    lockedBody,
                     color = palette.mut,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                state.memberAuthError?.takeIf { it.isNotBlank() }?.let { message ->
+                // One explanation only: the locked body already states the read failure verbatim.
+                state.memberAuthError?.takeIf { it.isNotBlank() && it != lockedBody }?.let { message ->
                     Text(
                         message,
                         color = palette.act,
@@ -1719,11 +1721,22 @@ private fun LazyListScope.memberAccountFeedback(
     scope: CoroutineScope,
 ) {
     val notice = state.memberAccountNotice
-    val warning = state.memberPersistenceWarning?.takeIf { it != notice }
+    val diagnosis = state.memberSavedLoginNotice?.takeIf {
+        it.isNotBlank() && it != notice && it != state.memberPersistenceWarning && it != state.memberAuthError
+    }
+    val warning = state.memberPersistenceWarning?.takeIf { it != notice && it != diagnosis }
     val pendingClear = state.memberVaultClearPending
-    if (notice == null && warning == null && !pendingClear) return
+    if (notice == null && diagnosis == null && warning == null && !pendingClear) return
     item {
         MemberAccountNoticeRow(state, palette)
+        diagnosis?.let {
+            Text(
+                it,
+                color = palette.act,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         warning?.let {
             Text(
                 it,

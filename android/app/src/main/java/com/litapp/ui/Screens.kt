@@ -73,6 +73,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.LocalActivity
@@ -2613,6 +2615,45 @@ private fun ReaderScreen(
         if (reader.window != null) ordinal.takeIf { it in 0 until reader.manifest.blockCount }?.toInt()
         else reader.blocks.indexOfFirst { it.ordinal == ordinal }.takeIf { it >= 0 }
     }
+    // RD68: one budget for the paged page area, from measured chrome when the layout has it.
+    // Disclosure state is never an input, so opening a panel cannot repaginate.
+    val readerConfiguration = LocalConfiguration.current
+    val readerDensity = LocalDensity.current
+    val systemFontScale = readerDensity.fontScale
+    var measuredPagedHeightPx by remember(reader.epoch) { mutableIntStateOf(0) }
+    var measuredReaderTitlePx by remember(reader.epoch) { mutableIntStateOf(0) }
+    var measuredDisclosureHeaderPx by remember(reader.epoch) { mutableIntStateOf(0) }
+    var measuredReaderBottomPx by remember(reader.epoch) { mutableIntStateOf(0) }
+    val measuredPagedHeightDp = with(readerDensity) { measuredPagedHeightPx.toDp().value }.takeIf { it > 0f }
+    val measuredReaderTitleDp = with(readerDensity) { measuredReaderTitlePx.toDp().value }.takeIf { it > 0f }
+    val measuredDisclosureHeaderDp = with(readerDensity) { measuredDisclosureHeaderPx.toDp().value }.takeIf { it > 0f }
+    val measuredReaderBottomDp = with(readerDensity) { measuredReaderBottomPx.toDp().value }.takeIf { it > 0f }
+    val pagedBudget = remember(
+        readerConfiguration.screenWidthDp,
+        readerConfiguration.screenHeightDp,
+        systemFontScale,
+        settings.fontScale,
+        settings.lineSpacing,
+        settings.margin,
+        settings.paragraphSpacing,
+        measuredPagedHeightDp,
+        measuredReaderTitleDp,
+        measuredDisclosureHeaderDp,
+        measuredReaderBottomDp,
+    ) {
+        ReaderPagedLayoutPolicy.budget(
+            viewportWidthDp = readerConfiguration.screenWidthDp.toFloat(),
+            viewportHeightDp = measuredPagedHeightDp
+                ?: (readerConfiguration.screenHeightDp.toFloat() - 56f).coerceAtLeast(1f),
+            fontScale = settings.fontScale * systemFontScale,
+            lineSpacing = settings.lineSpacing,
+            marginDp = settings.margin,
+            paragraphSpacingDp = settings.paragraphSpacing,
+            titleHeightDp = measuredReaderTitleDp,
+            disclosureHeaderHeightDp = measuredDisclosureHeaderDp,
+            bottomHeightDp = measuredReaderBottomDp,
+        )
+    }
     val paginatedLayout: PaginatedReadingLayout? = remember(
         reader.epoch,
         reader.blocks,
@@ -2627,20 +2668,18 @@ private fun ReaderScreen(
         settings.wordSpacing,
         settings.characterSpacing,
         settings.alignment,
+        pagedBudget,
     ) {
         if (settings.pageMode != ReaderPageMode.Paginated || reader.window != null || reader.blocks.isEmpty()) {
             null
         } else {
-            // Reserve room for the always-present inline disclosure headers so a paginated
-            // page still fits the viewport; expanded bodies scroll inside their own bounds.
-            val headerAllowance = 80f + (settings.fontScale - 1f) * 120f
-            val charBudget = (900 - (settings.fontScale - 1f) * 260f - (settings.margin - 20f) * 4f - headerAllowance)
-                .toInt().coerceIn(320, 1800)
+            // RD68: page size comes from ReaderPagedLayoutPolicy, the same policy that bounds the
+            // disclosure region, so the two cannot disagree about how much page there is.
             paginateReading(
                 reader.manifest,
                 reader.blocks,
                 PaginationOptions(
-                    charBudget = charBudget,
+                    charBudget = pagedBudget.charBudget,
                     paragraphGapChars = (settings.paragraphSpacing * 1.4f).roundToInt().coerceAtLeast(4),
                 ),
             )
@@ -3235,23 +3274,35 @@ private fun ReaderScreen(
                     .weight(1f)
                     .then(proseWidthModifier)
                     .fillMaxWidth()
-                    .padding(horizontal = settings.margin.dp),
+                    .padding(horizontal = settings.margin.dp)
+                    .onSizeChanged {
+                        if (it.height != measuredPagedHeightPx) measuredPagedHeightPx = it.height
+                    },
                 verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
             ) {
-                Text(
-                    "${reader.work.title} / ${chapter?.title ?: "Chapter 1"}",
-                    color = readerPalette.accent,
-                    style = AppType.supporting,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    chapter?.title ?: reader.work.title,
-                    color = readerPalette.text,
-                    fontSize = 30.sp,
-                    fontFamily = readerFontFamily(settings.fontFamily),
-                    fontWeight = FontWeight(settings.fontWeight),
-                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged {
+                            if (it.height != measuredReaderTitlePx) measuredReaderTitlePx = it.height
+                        },
+                    verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
+                ) {
+                    Text(
+                        "${reader.work.title} / ${chapter?.title ?: "Chapter 1"}",
+                        color = readerPalette.accent,
+                        style = AppType.supporting,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        chapter?.title ?: reader.work.title,
+                        color = readerPalette.text,
+                        fontSize = 30.sp,
+                        fontFamily = readerFontFamily(settings.fontFamily),
+                        fontWeight = FontWeight(settings.fontWeight),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                    )
+                }
                 // RD67 paged mode: the disclosure group stays before the prose and outside the
                 // weighted page area, so expanded bodies scroll inside themselves while the page
                 // area remains scrollable and the Previous/Next row stays pinned and reachable.
@@ -3261,6 +3312,10 @@ private fun ReaderScreen(
                     details = detailsPanel,
                     chapters = chaptersPanel,
                     bounded = true,
+                    maxBodyHeight = pagedBudget.disclosureMaxHeightDp.dp,
+                    onHeaderHeightPx = {
+                        if (it != measuredDisclosureHeaderPx) measuredDisclosureHeaderPx = it
+                    },
                     readerPalette = readerPalette,
                     palette = palette,
                     allTags = storyTags,
@@ -3305,6 +3360,14 @@ private fun ReaderScreen(
                         Text(label, color = readerPalette.muted, style = AppType.supporting)
                     }
                 }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged {
+                            if (it.height != measuredReaderBottomPx) measuredReaderBottomPx = it.height
+                        },
+                    verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp),
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3425,6 +3488,7 @@ private fun ReaderScreen(
                     SeriesEndOfferCard(offer, readerPalette, palette) {
                         offer.target?.let { target -> state.launchUiLoad { state.openSeriesEndTarget(target) } }
                     }
+                }
                 }
             }
         } else LazyColumn(

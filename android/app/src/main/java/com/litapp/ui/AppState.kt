@@ -10,6 +10,12 @@ import com.litapp.account.LatestOperation
 import com.litapp.account.MemberActivityRequestContext
 import com.litapp.account.MemberActivityScrollAnchors
 import com.litapp.account.MemberCheckOutcome
+import com.litapp.account.SavedLoginDiagnosis
+import com.litapp.account.savedLoginDiagnosisForCheck
+import com.litapp.account.savedLoginDiagnosisForRead
+import com.litapp.account.savedLoginDiagnosisForVerification
+import com.litapp.account.savedLoginDiagnosisForWrite
+import com.litapp.account.savedLoginExplanation
 import com.litapp.account.MemberScrollAnchor
 import com.litapp.account.toRawMemberList
 import com.litapp.account.MemberCredentialPresence
@@ -2729,6 +2735,13 @@ class AppState(
         private set
     var memberPersistenceWarning by mutableStateOf<String?>(null)
         private set
+    /**
+     * AUTH68: one non-sensitive reason why the saved login on this device is not usable right now.
+     * Overwritten at each evidence point and null on success, so it can never become a history.
+     * Rendered only where no other notice explains the same cause.
+     */
+    var memberSavedLoginNotice by mutableStateOf<String?>(null)
+        private set
     /** True only after the current session's credential was durably saved with explicit opt-in. */
     var memberSessionSavedForCurrentAccount by mutableStateOf(false)
         private set
@@ -4897,6 +4910,7 @@ class AppState(
         memberSessionSavedForCurrentAccount = false
         memberPersistenceWarning = null
         memberAccountNotice = null
+        memberSavedLoginNotice = null
         memberPendingRoute = null
         memberResumedRoute = null
         memberAuthOps.cancel()
@@ -5044,6 +5058,7 @@ class AppState(
                     memberChallengeUrl = null
                     memberChallengeFromSignIn = false
                     memberChallengeGeneration = -1L
+                    memberSavedLoginNotice = null
                     syncPendingRoutesFromCoordinator()
                 }
                 return
@@ -5203,6 +5218,11 @@ class AppState(
                 memberAuthError = credentialReadFailureMessage(outcome.reason)
             }
         }
+        // AUTH68: one reason per launch, overwritten in place; null on a healthy or absent record.
+        memberSavedLoginNotice = savedLoginExplanation(
+            savedLoginDiagnosisForRead(outcome, memberVaultClearPending),
+            sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+        )
     }
 
     private suspend fun verifyMemberSession(
@@ -5232,6 +5252,10 @@ class AppState(
             memberChallengeGeneration = -1L
             syncPendingRoutesFromCoordinator()
             memberAuthError = candidateCheckMessage(candidateCheck)
+            memberSavedLoginNotice = savedLoginExplanation(
+                savedLoginDiagnosisForVerification(candidateCheck),
+                sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+            )
             clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             return
         }
@@ -5273,6 +5297,7 @@ class AppState(
                 memberChallengeUrl = null
                 memberChallengeFromSignIn = false
                 memberChallengeGeneration = -1L
+                memberSavedLoginNotice = null
                 syncPendingRoutesFromCoordinator()
             }
             is NativeMemberRecheckOutcome.Challenge -> {
@@ -5286,6 +5311,11 @@ class AppState(
                 memberChallengeGeneration = -1L
                 syncPendingRoutesFromCoordinator()
                 memberAuthError = recheck.message
+                memberSavedLoginNotice = savedLoginDiagnosisForCheck(
+                    MemberCheckOutcome.Challenge(recheck.verifyUrl),
+                )?.let {
+                    savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+                }
             }
             is NativeMemberRecheckOutcome.Rejected -> {
                 memberSessionState.onExpired(session)
@@ -5301,10 +5331,25 @@ class AppState(
                 memberChallengeGeneration = -1L
                 syncPendingRoutesFromCoordinator()
                 memberAuthError = recheck.decision.explanation
+                // AUTH68: keep the cause after the record is cleared, where no banner survives.
+                val expiryCheck = checkActivationCandidate(session, System.currentTimeMillis() / 1000L)
+                memberSavedLoginNotice = savedLoginExplanation(
+                    if (expiryCheck == ActivationCandidateCheck.Eligible) {
+                        SavedLoginDiagnosis.ServerRejected
+                    } else {
+                        savedLoginDiagnosisForVerification(expiryCheck)
+                    },
+                    sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+                )
                 clearInvalidSavedCredential(memberCoordinator.generation, priorPresence, priorReason)
             }
             is NativeMemberRecheckOutcome.Unconfirmed -> {
                 memberSessionState.clear()
+                memberSavedLoginNotice = savedLoginDiagnosisForCheck(
+                    memberCheckOutcomeForRecheck(recheck.decision),
+                )?.let {
+                    savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+                }
                 if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
                     // SessionOnly has no saved credential to lock; an unverifiable memory session
                     // returns to explicit sign-in instead of a locked dead-end surface.
@@ -5339,6 +5384,11 @@ class AppState(
 
     private fun applyRecheckFailure(generation: Long, session: MemberSession, message: String) {
         memberCoordinator.finishVerification(generation)
+        memberSavedLoginNotice = savedLoginDiagnosisForCheck(
+            MemberCheckOutcome.Unavailable,
+        )?.let {
+            savedLoginExplanation(it, sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly)
+        }
         if (memberLoginPolicy.mode == NativeAuthMode.SessionOnly) {
             memberSessionState.onExpired(session)
             memberCoordinator.nextGeneration()
@@ -5633,6 +5683,7 @@ class AppState(
         memberChallengeFromSignIn = false
         memberChallengeGeneration = -1L
         memberAccountNotice = null
+        memberSavedLoginNotice = null
         memberSession = null
         memberSessionStatus = MemberSessionStatus.SignedOut
         memberQuarantined = false
@@ -5760,6 +5811,11 @@ class AppState(
                             memberSessionSavedForCurrentAccount = false
                         }
                     }
+                    // AUTH68: records whether this launch's opt-in write committed. Null on success.
+                    memberSavedLoginNotice = savedLoginExplanation(
+                        savedLoginDiagnosisForWrite(outcome.persistence),
+                        sessionOnly = memberLoginPolicy.mode == NativeAuthMode.SessionOnly,
+                    )
                 }
             }
             memberAuthOutcomeVersion++
@@ -6447,8 +6503,11 @@ class AppState(
 
     private fun switchAndSearchLitxdbSelection(): Boolean {
         val outcome = litxdbSelectIntent.resolve(litxdbSelectState())
+        // LX68: the switch applies LitXDB's retained snapshot over the visible fields, so the text
+        // the user is looking at is captured here and written back after the switch.
+        val visibleDraft = searchDraftQuery
         when (outcome.action) {
-            LitxdbSelectAction.None -> return switchSearchEngineState(SearchEngine.LitXdb)
+            LitxdbSelectAction.None -> return false
             LitxdbSelectAction.Blocked -> {
                 searchEngineNotice = outcome.message
                 return false
@@ -6462,7 +6521,8 @@ class AppState(
         when (outcome.action) {
             LitxdbSelectAction.SearchOnce -> submitLitxdbSelectionOnce(outcome)
             else -> {
-                searchEntryFocusRequested = true
+                restoreLitxdbSelectDraft(outcome.visibleDraft ?: visibleDraft)
+                if (outcome.focusInput) searchEntryFocusRequested = true
                 if (outcome.message != null) {
                     litxdbDraftError = outcome.message
                     searchDraftError = outcome.message
@@ -6470,6 +6530,12 @@ class AppState(
             }
         }
         return true
+    }
+
+    /** LX68: keeps the visible query after a provider switch restored LitXDB's retained snapshot. */
+    private fun restoreLitxdbSelectDraft(draft: String) {
+        searchDraftQuery = draft
+        searchAdvancedQuery = draft
     }
 
     private fun restoreLitxdbState(rawPreference: String?) {
@@ -6544,6 +6610,8 @@ class AppState(
             return false
         }
         val outcome = litxdbSelectIntent.resolve(litxdbSelectState())
+        // LX68: taken before the switch applies LitXDB's retained snapshot over the visible fields.
+        val visibleDraft = searchDraftQuery
         if (outcome.action == LitxdbSelectAction.Blocked) {
             litxdbTermsMessage = outcome.message
             return false
@@ -6563,7 +6631,18 @@ class AppState(
                 captureLitxdbSelection(LitxdbSelectTrigger.ExplicitSelection)
                 return false
             }
-            if (outcome.action == LitxdbSelectAction.SearchOnce) submitLitxdbSelectionOnce(outcome)
+            when (outcome.action) {
+                LitxdbSelectAction.SearchOnce -> submitLitxdbSelectionOnce(outcome)
+                // A first-time confirmation follows the same rules as every later switch.
+                else -> {
+                    restoreLitxdbSelectDraft(outcome.visibleDraft ?: visibleDraft)
+                    if (outcome.focusInput) searchEntryFocusRequested = true
+                    if (outcome.message != null) {
+                        litxdbDraftError = outcome.message
+                        searchDraftError = outcome.message
+                    }
+                }
+            }
         }
         litxdbTermsPromptVisible = false
         litxdbTermsMessage = null

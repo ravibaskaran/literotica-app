@@ -8,9 +8,13 @@ import com.litapp.core.initialSearchEngineSessions
 import com.litapp.core.switchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** An older LitXDB draft that the destination snapshot would restore over the visible field. */
+private const val RETAINED_LITXDB_DRAFT = "old litxdb draft"
 
 /**
  * Synthetic stand-in for the AppState surface around LX67: the visible draft, the engine
@@ -32,6 +36,10 @@ private class FakeSearchSurface(
     var validationError: String? = null
     var searches = 0
     var switches = 0
+    /** The query field after the switch applied the retained LitXDB snapshot. */
+    var draft: String = query
+    /** False models the LX68 pre-fix caller that ignored the draft the outcome carried. */
+    var restoresVisibleDraft = true
     val holder = LitxdbSelectIntentHolder()
 
     fun state(): LitxdbSelectState = LitxdbSelectState(
@@ -68,8 +76,14 @@ private class FakeSearchSurface(
         ) {
             engineIsLitxdb = true
             switches += 1
+            // The switch restores LitXDB's retained snapshot over the visible fields first.
+            draft = RETAINED_LITXDB_DRAFT
+            if (restoresVisibleDraft) outcome.visibleDraft?.let { draft = it }
         }
-        if (outcome.action == LitxdbSelectAction.SearchOnce) searches += 1
+        if (outcome.action == LitxdbSelectAction.SearchOnce) {
+            searches += 1
+            draft = outcome.query
+        }
         return outcome
     }
 
@@ -81,6 +95,7 @@ private class FakeSearchSurface(
 
     fun type(text: String) {
         query = text
+        draft = text
         draftGeneration += 1
         holder.clear()
     }
@@ -433,5 +448,120 @@ class LitxdbSelectSearchPolicyTest {
         assertEquals(1, surface.switches)
         assertFalse(surface.engineIsLitxdb)
         assertFalse(surface.holder.hasPending())
+    }
+
+    // LX68: the switch restores LitXDB's retained snapshot, so a non-search switch must carry the
+    // visible text back itself. Without it the field shows an older query the user never typed now.
+
+    @Test
+    fun aBlankVisibleDraftStaysBlankAndIsNeverReplacedByTheRetainedQuery() {
+        listOf("", "   ", ", ,").forEach { blank ->
+            val surface = FakeSearchSurface(query = blank)
+            assertTrue(surface.capture())
+
+            val outcome = surface.confirm()
+
+            assertEquals(LitxdbSelectAction.SwitchOnly, outcome.action)
+            assertEquals(blank, outcome.visibleDraft)
+            assertTrue(outcome.focusInput)
+            assertFalse(outcome.sendLitxdbDraftOptions)
+            assertEquals("visible field for '$blank'", blank, surface.draft)
+            assertEquals(0, surface.searches)
+            assertEquals(1, surface.switches)
+        }
+    }
+
+    @Test
+    fun anInvalidVisibleDraftKeepsItsExactTextAndItsFeedbackAndSendsNothing() {
+        val tooLong = "sea " + "x".repeat(500)
+        val surface = FakeSearchSurface(query = tooLong)
+        surface.validationError = "Search query must be 500 characters or fewer."
+        assertTrue(surface.capture())
+
+        val outcome = surface.confirm()
+
+        assertEquals(LitxdbSelectAction.SwitchOnly, outcome.action)
+        assertEquals(tooLong, outcome.visibleDraft)
+        assertEquals("", outcome.query)
+        assertEquals("Search query must be 500 characters or fewer.", outcome.message)
+        assertTrue(outcome.focusInput)
+        assertFalse(outcome.sendLitxdbDraftOptions)
+        assertEquals(tooLong, surface.draft)
+        assertEquals(0, surface.searches)
+        assertEquals(1, surface.switches)
+    }
+
+    @Test
+    fun reproduction_aCallerThatIgnoresTheCarriedDraftShowsTheRetainedQueryInstead() {
+        // This is the LX68 defect before the fix: SwitchOnly returned no draft to restore, so the
+        // destination snapshot stayed on screen and replaced the blank field the user was editing.
+        val surface = FakeSearchSurface(query = "")
+        surface.restoresVisibleDraft = false
+        assertTrue(surface.capture())
+
+        val outcome = surface.confirm()
+
+        assertEquals(LitxdbSelectAction.SwitchOnly, outcome.action)
+        assertEquals(RETAINED_LITXDB_DRAFT, surface.draft)
+        assertNotNull(outcome.visibleDraft)
+        assertEquals("", outcome.visibleDraft)
+        assertEquals(0, surface.searches)
+    }
+
+    @Test
+    fun aFirstTimeConfirmationFollowsTheSameRulesAsALaterSwitch() {
+        val invalid = "Search query must be 500 characters or fewer."
+        listOf(
+            "" to null,
+            "sea" to null,
+            ("sea " + "x".repeat(500)) to invalid,
+        ).forEach { (draft, error) ->
+            val firstTime = FakeSearchSurface(query = draft)
+            firstTime.validationError = error
+            assertFalse("first-time surface starts without a confirmation", firstTime.consentConfirmed)
+            firstTime.select()
+
+            val later = FakeSearchSurface(query = draft)
+            later.validationError = error
+            later.consentConfirmed = true
+            later.select()
+
+            assertEquals("searches for '$draft'", later.searches, firstTime.searches)
+            assertEquals("switches for '$draft'", later.switches, firstTime.switches)
+            assertEquals("engine for '$draft'", later.engineIsLitxdb, firstTime.engineIsLitxdb)
+            assertEquals("visible field for '$draft'", later.draft, firstTime.draft)
+            assertTrue("first-time selection always activates LitXDB", firstTime.engineIsLitxdb)
+        }
+    }
+
+    @Test
+    fun aBlankSwitchCannotBypassTheLocalConfirmation() {
+        val surface = FakeSearchSurface(query = "")
+        surface.consentSaveSucceeds = false
+        assertTrue(surface.capture())
+
+        val outcome = surface.confirm()
+
+        assertEquals(LitxdbSelectAction.Blocked, outcome.action)
+        assertTrue(outcome.retryAvailable)
+        assertNull(outcome.visibleDraft)
+        assertEquals(0, surface.switches)
+        assertEquals(0, surface.searches)
+        assertFalse(surface.engineIsLitxdb)
+    }
+
+    @Test
+    fun aStaleDraftChangeDropsThePendingBlankSwitchAsWell() {
+        val surface = FakeSearchSurface(query = "")
+        surface.capture()
+
+        surface.type("seaside")
+
+        val outcome = surface.confirm()
+        assertEquals(LitxdbSelectAction.None, outcome.action)
+        assertNull(outcome.visibleDraft)
+        assertEquals(0, surface.switches)
+        assertEquals(0, surface.searches)
+        assertFalse(surface.engineIsLitxdb)
     }
 }

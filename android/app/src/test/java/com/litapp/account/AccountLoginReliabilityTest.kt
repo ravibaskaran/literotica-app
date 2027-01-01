@@ -124,9 +124,11 @@ class AccountLoginReliabilityTest {
 
         assertTrue(outcome is NativeMemberRecheckOutcome.Rejected)
         assertEquals(
-            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.RevokedCredentials),
+            IdentityConfirmationOutcome.Rejected(IdentityRejectedReason.SessionExpiredLocally),
             (outcome as NativeMemberRecheckOutcome.Rejected).decision.outcome,
         )
+        // A local expiry is refused without ever being reported as a server revocation.
+        assertFalse(outcome.decision.explanation.orEmpty().contains("revoked"))
         assertEquals(0, transport.readCalls)
         assertEquals(0, transport.exchangeCalls)
     }

@@ -76,6 +76,11 @@ internal enum class IdentityRejectedReason {
     RevokedCredentials,
     AccountMismatch,
     InvalidExpectedAccount,
+    /**
+     * AUTH68: the saved record's expiry passed on this device's clock. It is refused like a
+     * rejection, but it is not a server verdict and must never be worded as revocation.
+     */
+    SessionExpiredLocally,
 }
 
 internal enum class IdentityTransientReason {
@@ -364,6 +369,9 @@ private fun identityExplanationFor(
 ): String = when (reason) {
     IdentityRejectedReason.RevokedCredentials ->
         "Your session has ended or was revoked. Sign in again to view member content."
+    IdentityRejectedReason.SessionExpiredLocally ->
+        "Your saved session is no longer valid on this device. Sign in again to view member content. " +
+            "Reading and your local Library still work."
     IdentityRejectedReason.AccountMismatch ->
         if (sessionOnly) {
             "The confirmed account did not match this sign-in. Sign in again to view member content."
