@@ -1,5 +1,9 @@
 # Implementation and acceptance order
 
+## Post-0.6.8 host-only hardening | proposed 0.6.9 scope; NOT installed
+
+After the signed 0.6.8 APK was installed on the Poco, a focused host-only hardening pass addressed five workstreams without changing versionCode/versionName and without creating a new artifact: LitXDB confirmation scope durability and isolation, a single production LitXDB selection dispatch, saved-login clear/copy corrections, Reader paged extreme-constraint fallback, and the `LocalWindowInfo` lint fix. Delivery followed: read-only workstreams; orchestrator integration into `AppState.kt`, `Screens.kt` and `LitxdbTermsPreferences.kt`; focused tests; independent read-only QA review PASS; post-review fail-closed placeholder fix; final host/QA/debug gates PASS. Exact results are in [Progress](PROGRESS.md) and gates in [Readiness](READINESS.md). No new signed APK, install, device pass, visual/TalkBack/live proof or REL-01 was produced. The installed 0.6.8 APK remains the last artifact and does not contain these changes; any 0.6.9 candidate requires owner version approval, fresh build/sign/preflight and digest-specific install approval.
+
 ## 0.6.8 (43) | Host-verified and installed with quick Poco smoke; remaining visual/TalkBack/Autofill/live gates OPEN
 
 Owner-scoped maintenance follow-up after the 0.6.7 Poco smoke, recorded as four stories in [UX-0.6.8](UX-0.6.8.md): RD68 paged Reader disclosure overflow, AUTH68 saved-login diagnosis and privacy-safe recovery, LX68 `SwitchOnly` and one-shot selection reliability, and DOC68 documentation consistency. `versionCode 43` / `versionName "0.6.8"` is frozen at `3804f451fbced5e0063f13ce23faff7e04ab62ef` (tree `01d547f7c1687bdfe843a833c317be44bef1132c`).

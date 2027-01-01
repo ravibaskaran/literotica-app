@@ -1,15 +1,15 @@
 # LitApp 0.6.8 (43) | Focused reliability and UX maintenance
 
-Planning baseline: 0.6.7 (42), main `a105ebe`. The five 0.6.7 outcomes and their closed/open gates are in [UX-0.6.7](UX-0.6.7.md); the design plans reused here are linked per story below. 0.6.8 is frozen as `versionCode 43` / `versionName "0.6.8"` at source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef` (tree `01d547f7c1687bdfe843a833c317be44bef1132c`), host-verified, signed and NOT installed. This remains a feature brief: [Progress](PROGRESS.md) owns actual host results, [Readiness](READINESS.md) owns gates and [Backlog](BACKLOG.md) tracks status. Device, visual, TalkBack, Autofill and live wire-count gates remain OPEN; no REL-01.
+Planning baseline: 0.6.7 (42), main `a105ebe`. The five 0.6.7 outcomes and their closed/open gates are in [UX-0.6.7](UX-0.6.7.md); the design plans reused here are linked per story below. 0.6.8 is frozen as `versionCode 43` / `versionName "0.6.8"` at source freeze `3804f451fbced5e0063f13ce23faff7e04ab62ef` (tree `01d547f7c1687bdfe843a833c317be44bef1132c`), host-verified, signed and installed on Poco with quick smoke; it is not release-accepted. Post-0.6.8 host-only hardening (proposed 0.6.9) is not contained in the installed 0.6.8 APK. This remains a feature brief: [Progress](PROGRESS.md) owns actual host results, [Readiness](READINESS.md) owns gates and [Backlog](BACKLOG.md) tracks status. Device, visual, TalkBack, Autofill and live wire-count gates remain OPEN; no REL-01.
 
 ## Where 0.6.8 starts
 
-Four narrow maintenance stories follow the 0.6.7 Poco smoke record. They are one layout fix, one diagnosis, one reliability fix and one record correction, not a navigation rewrite, launcher change or new visual baseline. The host candidate and signed artifact exist; optional targeted device checks require explicit owner approval of exact digest `FAADF5FC6ABD468892D56763FD54306DEFF8E6BEC802243E9D4DC0C4DF412772`.
+Four narrow maintenance stories follow the 0.6.7 Poco smoke record. They are one layout fix, one diagnosis, one reliability fix and one record correction, not a navigation rewrite, launcher change or new visual baseline. The host candidate and signed artifact exist and are installed on the approved Poco with quick smoke; any further targeted device checks require explicit owner approval of exact digest `FAADF5FC6ABD468892D56763FD54306DEFF8E6BEC802243E9D4DC0C4DF412772`, and the post-freeze host fixes need a new candidate before device testing.
 
 | State | Meaning | Applies to |
 |---|---|---|
-| Installed | Present on the approved phone with a verified identity | 0.6.7 (42) now; 0.6.6 (41) before it |
-| Verified | Host, build and device checks ran on that exact artifact | 0.6.6 and 0.6.7, each on its own artifact |
+| Installed | Present on the approved phone with a verified identity | 0.6.8 (43) now; 0.6.7 (42) and 0.6.6 (41) before it |
+| Verified | Host, build and device checks ran on that exact artifact | 0.6.8, 0.6.7 and 0.6.6, each on its own artifact |
 | Release-accepted | Independent acceptance, dispositions and REL-01 recorded in [Readiness](READINESS.md) | No 0.6.x version |
 | Publicly released | Published artifact, tag or upload | None |
 

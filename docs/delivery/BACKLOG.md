@@ -1,5 +1,17 @@
 # Open work
 
+## Post-0.6.8 host-only hardening (proposed 0.6.9; NOT in the installed 0.6.8 APK)
+
+- [x] LitXDB confirmation lifecycle: durable verified scope writes with fail-closed behavior, local saved-login removal rotates scope, rotation clear/tombstone fallback, placeholder never used as previous scope, unused fail-open helpers removed; saved-login restore preserves scope; 11-case lifecycle matrix.
+- [x] LitXDB selection: production `LitxdbSelectDispatch` extraction and 11-test dispatch integration path; no live network proof yet.
+- [x] Saved-login reliability: failed clear of an absent credential keeps it absent, local-expiry/server/transient copy corrected, 4-case lifecycle audit; no 0.6.7 saved-login regression proved.
+- [x] Reader paged extreme constraints: policy clamps, `useScrollFallback` independent of disclosure state, disclosure floor, single bounded scroll fallback, 11-case viewport policy tests; rendered proof remains OPEN.
+- [x] Lint/debt: `LocalWindowInfo` removes 4 new warnings; final lint 33 warnings / 34 hints / 0 errors; no new dependency.
+- [x] Post-0.6.8 host gate and review: Rust 127 / 12 targets, Android 151 suites / 1398 tests, QA 34/0, debug BUILD SUCCESSFUL, independent QA PASS; logs `.cache/reader-run/068-post2-host.log`, `068-post2-qa.log`, `068-post2-debug.log`.
+- [ ] Proposed 0.6.9 candidate: owner version approval, fresh native/release/sign/preflight, digest-specific install approval, then device and visual/TalkBack/live gates. The installed 0.6.8 APK does not include these fixes.
+- [ ] Owner decision: same-account fresh reauthentication currently rotates the opaque LitXDB scope conservatively; preserving confirmation would need owner-approved identity linkage.
+- [ ] Remaining residual debt: AppState-adapter tests are mirrored rather than JVM-exercised, viewport tests have no Compose renderer and some simulated sections, fallback pagination uses the minimum character budget.
+
 ## 0.6.8 (43) | Host-verified and installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN
 
 - [x] P0 [RD68](UX-0.6.8.md): paged Reader disclosure overflow at 392 x 816 dp and 150% text. Aggregate bounded disclosure region, measured paged budget, policy/state tests and QA recheck passed; rendered 392 x 816 dp 150% light/dark visual check remains OPEN.
