@@ -1,8 +1,8 @@
 # Working on LitApp
 
-## Next task | Selected scope, 0.6.7 (42), host candidate implemented
+## Next task | Selected scope, 0.6.7 (42), host candidate NOT installed
 
-Review the five [UX-0.6.7](UX-0.6.7.md) stories and the [OpenCode task](OPENCODE-0.6.7.md) results in [Progress](PROGRESS.md) and [Readiness](READINESS.md). 0.6.7 source and host candidate are not yet an approved release; record release checks and approved device/live/visual/TalkBack gates separately. 0.6.6 remains the last installed verified version. The new expiry report is not resolved by the earlier two cold restarts. No distribution requested.
+Review the five [UX-0.6.7](UX-0.6.7.md) stories, the [OpenCode task](OPENCODE-0.6.7.md) results, [Progress](PROGRESS.md) and [Readiness](READINESS.md). Source freeze `885d044c2c4a1f4e1f1239d469c306bc5f399ad6`, tree `eb1904d1b45f9a8704a11c47a111abba96d78b82`. Signed local candidate `.cache/release/litapp-0.6.7-arm64-v8a-signed.apk`, 4,800,543 bytes, SHA-256 `43E6E5DA1138C652E0642FAF8E02A53284E3E6D9A4EACCADF15788AE66B9A717`, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, native `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B`, R8 ID `44fc192c1679585e602c0c1dfb51c3e9ea47867d6b2c606c72085f4ebe4accdf`. Host checks, signing and preflight passed; no device install or live evidence. Device in-place upgrade/smoke, live one-shot LitXDB proof, 392 x 816 dp light/dark and 150% visual checks, TalkBack and password-manager Autofill acceptance remain OPEN. Require separate exact-digest approval before installing; no REL-01, publication, tag, upload or pruning.
 
 ## Current handoff | 0.6.6 (41)
 

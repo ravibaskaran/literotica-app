@@ -1,5 +1,13 @@
 # Release decision
 
+## 0.6.7 (42) | Host candidate only, NOT installed, REL-01 open
+
+The five selected stories are implemented and host-checked in the 0.6.7 candidate: one-action LitXDB selection, same-work tag previews, inline Reader disclosures, truthful saved-login copy with Autofill content types, and the Settings directory. The independent reviewer's three blockers (paged Reader layout, Downloads settings destination and LX67 destination-snapshot coverage) were fixed; see [Progress](PROGRESS.md) for exact results. No earlier waiver or release decision transfers. 0.6.6 remains the last installed verified version.
+
+**Verified on host.** Rust fmt, Clippy and 127 tests across 12 targets; Android 145 suites / 1327 tests with no failures, errors or skips; QA self-test 34 checks / 0 failed; debug lint/assemble with 0 errors, 33 warnings and 34 hints; fresh native, release build, signing, sidecar verification and release preflight all passed. Source freeze `885d044c2c4a1f4e1f1239d469c306bc5f399ad6`; signed `.cache/release/litapp-0.6.7-arm64-v8a-signed.apk` SHA-256 `43E6E5DA1138C652E0642FAF8E02A53284E3E6D9A4EACCADF15788AE66B9A717`, 4,800,543 bytes, signer `97890d7f49677185018ed97716fa983a5df2a7aa8ed2505c37d4d1f14a94eaa0`, native `2554CC0B7FCF330CDC4594809AC4564881D5A25CA97C58A749C5A5CF31B4090B`, R8 ID `44fc192c1679585e602c0c1dfb51c3e9ea47867d6b2c606c72085f4ebe4accdf`. Logs: `.cache/reader-run/067-final-{host,qa,debug2,release,sign,verify,preflight}.log`.
+
+**Open gates.** No install or device/live/visual/TalkBack evidence; 392 x 816 dp light/dark and 150% checks for Settings, Reader disclosures and tag previews, TalkBack, password-manager Autofill acceptance and live one-shot LitXDB request counts remain OPEN. LX67 host tests use synthetic surfaces, and AUTH67 found no reproducible account-layer defect. No REL-01, publication, tag, upload or pruning.
+
 ## 0.6.6 (41) | Candidate only, REL-01 open
 
 The login write-order fix, density label reflow and adaptive icon require candidate-specific verification. See [Progress](PROGRESS.md) for what ran. No earlier acceptance, waiver, or release decision transfers. Saved-login restore is not equivalent to fresh opt-in or overnight retention. Keep untested visual, TalkBack and live journeys open. No publication or release-set pruning.
