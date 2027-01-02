@@ -1,5 +1,9 @@
 # Release decision
 
+## Production decision pending
+
+0.6.9 (44) is a tested candidate, not general availability. Current main adds unbuilt About source. No render, compilation, distribution eligibility or REL-01 is implied. See [PRD-01 to PRD-05](BACKLOG.md) and the [audit brief](OPENCODE-PRODUCTION-AUDIT.md). Keep signed candidate, current source and repository eligibility decisions separate.
+
 ## 0.6.9 (44) | Consolidated maintenance release | installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN; no REL-01
 
 0.6.9 is the consolidated maintenance release at `versionCode 44` / `versionName "0.6.9"`, frozen at `e43d1beb7ce7a367e37f6d519c1d8c12a95a39f6` (tree `1ac378d6d7460bbe1f3f0687b8f36c86d02411cd`, parent `a6520cd3004c10f2a1f6a7db9f756fe25561b94c`). Its source scope carries forward the four [UX-0.6.8](UX-0.6.8.md) stories and the post-0.6.8 host-only hardening from `a554070` (fail-closed LitXDB scope persistence and local-removal rotation, `LitxdbSelectDispatch` single production selection path, saved-login clear/copy corrections, Reader paged extreme-constraint fallback and `LocalWindowInfo` lint fix), plus the 0.6.9 review corrections (Agent A P3 fixes, Agent B B1 recovery-surface fix, Agent C copy-truthfulness fix); see [UX-0.6.9](UX-0.6.9.md) and [Progress](PROGRESS.md). The signed candidate was installed in place over 0.6.8 on Poco `KRTCNJXCR4JZ55OV` with matching digest `A86C81438A53F4380CEFEA3681922B8546F4D8730DE1F02FD3E5351945C3CFC5`, versionCode 44 / 0.6.9 and preserved `firstInstallTime`; quick smoke passed and is recorded below. The previous installed artifact was signed 0.6.8 (`FAADF5FC6ABD468892D56763FD54306DEFF8E6BEC802243E9D4DC0C4DF412772`), whose evidence remains historical.

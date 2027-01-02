@@ -351,6 +351,7 @@ enum class Route {
     CategoryFeed, Series, Author,
     TagsHub, Contests, AuthorsHub, NewStories, StoryComments, HelpEditorial,
     Settings,
+    About,
 }
 
 internal fun maySaveProsePosition(
@@ -8518,6 +8519,7 @@ class AppState(
             Route.Appearance -> appearanceFrom.takeIf { it != Route.Appearance } ?: Route.Library
             Route.Contents, Route.Find -> Route.Reader
             Route.ReaderSettings -> readerSettingsFrom.takeIf { it != Route.ReaderSettings } ?: Route.Reader
+            Route.About -> Route.Settings
             Route.Settings -> settingsFrom.takeIf { it != Route.Settings } ?: Route.Library
             Route.ListeningSettings -> {
                 listenVoicePickerOpen = false

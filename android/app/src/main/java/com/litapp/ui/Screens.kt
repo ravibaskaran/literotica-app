@@ -240,7 +240,7 @@ fun AppRoot(state: AppState) {
             (state.tab == Route.Search && state.searchFromBrowse) ||
             state.tab in setOf(
                 Route.Details, Route.AdvancedFilters, Route.Reader, Route.ReaderSettings, Route.ListeningSettings,
-                Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.Settings, Route.SaveDestination,
+                Route.Contents, Route.Find, Route.Privacy, Route.Appearance, Route.Settings, Route.About, Route.SaveDestination,
                 Route.CloudflareVerify, Route.StoryComments, Route.HelpEditorial,
                 Route.Journal, Route.ReadingInsights,
             ) || state.tab in LIBRARY_CHILDREN,
@@ -443,6 +443,7 @@ private fun ColumnScope.AppRootContent(
                 )
             }
             state.tab == Route.LiveAccount -> LiveAccountScreen(state, palette)
+            state.tab == Route.About -> AboutScreen(palette)
             state.tab == Route.Settings -> SettingsDirectoryScreen(state, palette, onOpenLanguage)
             state.failure != null -> Column(Modifier.padding(22.dp)) {
                 Text("Couldn’t load stories.", color = palette.ink)

@@ -131,11 +131,12 @@ class SettingsHubPolicyTest {
                 SettingsRowId.Appearance,
                 SettingsRowId.Downloads,
                 SettingsRowId.Privacy,
+                SettingsRowId.About,
             ),
             rows.map { it.id },
         )
         assertEquals(
-            listOf(null, Route.ReaderSettings, Route.ListeningSettings, Route.Appearance, Route.Offline, Route.Privacy),
+            listOf(null, Route.ReaderSettings, Route.ListeningSettings, Route.Appearance, Route.Offline, Route.Privacy, Route.About),
             rows.map { it.route },
         )
         assertEquals(
@@ -146,6 +147,7 @@ class SettingsHubPolicyTest {
                 "Appearance",
                 "Downloads",
                 "Privacy & storage",
+                "About LitApp",
             ),
             rows.map { it.title },
         )
@@ -181,6 +183,7 @@ class SettingsHubPolicyTest {
         // Links to existing destinations never change with a preference.
         assertEquals(base[4], changed[4])
         assertEquals(base[5], changed[5])
+        assertEquals(base[6], changed[6])
     }
 
     @Test
@@ -199,7 +202,7 @@ class SettingsHubPolicyTest {
         assertNull(rows.first().route)
         assertEquals(Route.Settings, SETTINGS_HUB_ORIGIN)
         assertEquals(
-            listOf(Route.ReaderSettings, Route.ListeningSettings, Route.Appearance, Route.Offline, Route.Privacy),
+            listOf(Route.ReaderSettings, Route.ListeningSettings, Route.Appearance, Route.Offline, Route.Privacy, Route.About),
             rows.drop(1).map { it.route },
         )
     }

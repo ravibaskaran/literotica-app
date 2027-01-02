@@ -18,6 +18,7 @@ internal enum class SettingsRowId {
     Appearance,
     Downloads,
     Privacy,
+    About,
 }
 
 /** A row opens the catalogue language sheet when [route] is null, otherwise that route. */
@@ -73,6 +74,12 @@ internal fun settingsHubRows(input: SettingsHubInput): List<SettingsRow> = listO
         summary = "Backup, saved login and LitXDB",
         route = Route.Privacy,
     ),
+    SettingsRow(
+        id = SettingsRowId.About,
+        title = "About LitApp",
+        summary = "Version, source code and licences",
+        route = Route.About,
+    ),
 )
 
 /** SET67: the directory and its stored choices are reachable without a saved login. */
@@ -82,7 +89,8 @@ internal fun settingsRowRequiresAccount(id: SettingsRowId): Boolean = when (id) 
     SettingsRowId.ListeningDefaults,
     SettingsRowId.Appearance,
     SettingsRowId.Downloads,
-    SettingsRowId.Privacy -> false
+    SettingsRowId.Privacy,
+    SettingsRowId.About -> false
 }
 
 /**

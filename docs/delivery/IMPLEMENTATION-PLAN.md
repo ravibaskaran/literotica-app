@@ -1,5 +1,9 @@
 # Implementation and acceptance order
 
+## Next decision: independent distribution
+
+Run [PRD-01](OPENCODE-PRODUCTION-AUDIT.md) with PRD-02 distribution research and PRD-03 evidence review in parallel. Reconcile blockers before proposing fixes. Verify PRD-04 on a later approved build; PRD-05 public information must reflect actual availability. Submission, release approval and publication are separate decisions.
+
 ## 0.6.9 (44) | Consolidated maintenance release (installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN)
 
 Baseline main `a6520cd3004c10f2a1f6a7db9f756fe25561b94c`; target `versionCode 44` / `versionName "0.6.9"`. 0.6.9 consolidates the four [UX-0.6.8](UX-0.6.8.md) stories (RD68, AUTH68, LX68, DOC68) with the post-0.6.8 host-only hardening from `a554070` and review corrections: fail-closed LitXDB confirmation scope durability and isolation with local saved-login removal rotation, single production `LitxdbSelectDispatch` selection path, saved-login clear/copy corrections, Reader paged extreme-constraint fallback, and the `LocalWindowInfo` lint fix. See [UX-0.6.9](UX-0.6.9.md) for scope, preserved boundaries and the five-minute device smoke checklist. The hardening is not in the installed 0.6.8 APK (`FAADF5FC...412772`), which remains the last installed artifact.

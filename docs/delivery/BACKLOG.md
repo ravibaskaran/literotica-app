@@ -1,5 +1,15 @@
 # Open work
 
+## Production readiness, after 0.6.9
+
+| ID | Priority | Outcome and acceptance |
+|---|---|---|
+| PRD-01 | P0 decision | [Independent audit](OPENCODE-PRODUCTION-AUDIT.md): separate signed candidate, main and channel verdicts with traceable evidence and QA counter-review. No release by inference. |
+| PRD-02 | P1 distribution | Compare F-Droid and an alternative. Record adult-content rules, service dependencies, anti-features, asset licences and build recipe gaps. Before submission, prove a clean Linux source build and agree signing/update continuity. No Play scope. |
+| PRD-03 | P1 evidence | Reconcile session expiry and recovery copy, network retry and LitXDB dispatch with existing evidence. Keep actual wire count, owner-assisted login/Autofill, visual and TalkBack checks open until independently evidenced or explicitly dispositioned. |
+| PRD-04 | P2 About | Source added, not shipped. Next approved build: verify guest access, actual package version, external GitLab action and no-handler fallback, Back to Settings, narrow light/dark and TalkBack. |
+| PRD-05 | P2 listing | Verify mirrored README and public project summary/topics. Suggested description: “Unofficial Android reader for Literotica (18+), with local reading lists, offline downloads and on-device narration.” Topics: android, kotlin, jetpack-compose, rust, ebook-reader. No store badges before listing. |
+
 ## 0.6.9 (44) | Consolidated maintenance release (installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN)
 
 - [x] 0.6.8 stories carried into 0.6.9 source: RD68, AUTH68, LX68 and DOC68; see [UX-0.6.8](UX-0.6.8.md). Historical 0.6.8 evidence remains attached to the installed 0.6.8 APK.
