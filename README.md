@@ -22,7 +22,7 @@ Backups include reading progress, history, bookmarks and local lists. A v2 backu
 
 ## Availability
 
-LitApp is in testing, not a general release. The current candidate targets **Android 8.0 or newer on ARM64**. Source on main may include changes not present in the candidate. F-Droid and similar repositories are planned distribution options, not confirmed listings.
+LitApp is in testing, not a general release. The current candidate targets **Android 8.0 or newer on ARM64**. Source on main may include changes not present in the candidate. No public app repository listing or general download is available yet.
 
 ## Building and contributing
 

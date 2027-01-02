@@ -1,8 +1,10 @@
 # Implementation and acceptance order
 
-## Next decision: independent distribution
+## Production readiness decision (audit completed 2027-01-02)
 
-Run [PRD-01](OPENCODE-PRODUCTION-AUDIT.md) with PRD-02 distribution research and PRD-03 evidence review in parallel. Reconcile blockers before proposing fixes. Verify PRD-04 on a later approved build; PRD-05 public information must reflect actual availability. Submission, release approval and publication are separate decisions.
+[PRODUCTION-READINESS](PRODUCTION-READINESS.md) records the completed six-workstream read-only audit and independent QA challenge. Verdicts: existing signed 0.6.9 candidate NO-GO for public distribution; current main `caddf346` NO-GO; general public APK distribution NO-GO; F-Droid main submission NO-GO as a planned target; recommended alternative self-hosted F-Droid-compatible repository plus direct signed APK CONDITIONAL GO, subject to owner channel/signing and compliance decisions and P1 fixes. No P0 code defect was confirmed; implementation should wait for owner decisions rather than speculative fixes. See [PRD-06 to PRD-17](BACKLOG.md). Submission, release approval and publication remain separate decisions; no REL-01, tag, release upload or pruning is authorized.
+
+Recommended next version, if the owner authorizes fixes and a candidate: `0.6.10` / `versionCode 45` (current main still declares 44 / 0.6.9 and adds unbuilt About). Candidate sequence must be: approve exact fixes (PRD-06, PRD-07, selected P2s), bump version only after approval, independent review, frozen host/build/sign/preflight, candidate-specific device and visual/TalkBack/Autofill/live evidence or explicit dispositions, docs record and fast-forward GitHub sync only. Never push or edit GitLab directly; verify mirror lag separately.
 
 ## 0.6.9 (44) | Consolidated maintenance release (installed on Poco with quick smoke; visual/TalkBack/Autofill/live gates OPEN)
 
